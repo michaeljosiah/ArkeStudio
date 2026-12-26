@@ -1,5 +1,6 @@
 import { TopviewApprovalSchema, TopviewCheckSchema } from "./topview.js";
 import { InspectTakeSchema } from "./take-request.js";
+import { ReviewFindingSchema } from "./return-picture.js";
 import { VoiceConversationCommandSchema, VoiceConversationResponseSchema, type VoiceConversationResponse } from "./voice-conversation.js";
 import { PromptTargetSchema, PromptInspectSourceSchema } from "./prompt-tools.js";
 import { ProductionLookInputSchema } from "./production-look.js";
@@ -1924,6 +1925,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   TopviewCheckSchema,
   TopviewApprovalSchema,
   InspectTakeSchema,
+  ReviewFindingSchema,
   z.object({ kind: z.literal("approve-animatic"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
     previousId: UlidSchema.nullable() }).strict(),

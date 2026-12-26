@@ -5,14 +5,14 @@ import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
-import { TopviewReturn } from "../src/components/topview-return.js";
+import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { ClientMessageSchema, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
-function returnedPass() {
+function returnedPass(hasAudio = true) {
   const world = cutLayoutFixture().world!;
   const production = world.productions[0]!;
   const take = production.takes.find(item => item.kind === "clip" && item.coversShots.includes("sh_12"))!;
@@ -47,7 +47,7 @@ function returnedPass() {
   take.cost = { estimatedMicroUsd: 150000, actualMicroUsd: null };
   take.mediaHash = digest;
   const probe = production.takeMediaInfo[take.id] = { sourceHash: digest, probedAt: at,
-    mediaInfo: { durationSec: 145 / 24, hasAudio: true, hasVideo: true } };
+    mediaInfo: { durationSec: 145 / 24, hasAudio, hasVideo: true } };
   production.animaticApprovals = [{ productionId, format: 1, requestId: approvalId, digest, sceneId: "sc_04",
     revision: 1, sceneVersion: 1, snapshot: "fixture", approvedAt: at, media: [{ path: "artifacts/old.png", file, hash: digest }] }];
   const first: Take = { ...take, id: "tk_" + ulid(), coversShots: ["sh_12"],
@@ -240,6 +240,79 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     await act(async () => root.unmount());
   }
   assert.equal(paused, true);
+});
+
+it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
+  const { world, production, review, take } = returnedPass(false);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const record = production.animaticApprovals![0]!;
+  const render = () => act(async () => root.render(<ReturnMonitor world={world}
+    review={{ ...review(), retake: { record, sourceId: take.id, resolution: 720 } }} />));
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
+  const click = (label: string) => act(async () => button(label)!.click());
+  try {
+    await render();
+    const video = container.querySelector("video")!;
+    let paused = true, start = .5;
+    Object.defineProperties(video, {
+      readyState: { value: 1 }, paused: { get: () => paused },
+      played: { get: () => ({ length: 1, start: () => start, end: () => video.currentTime }) },
+    });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
+    const end = () => act(async () => { video.currentTime = 1.25; video.dispatchEvent(new window.Event("timeupdate")); });
+    assert.equal(button("Listen to return"), undefined);
+    await click("Possible flash · frame 3");
+    assert.equal(button("Allow exception"), undefined);
+    await click("Watch change");
+    assert.equal(video.currentTime, 0);
+    assert.equal(video.muted, true);
+    await end();
+    assert.equal(paused, true);
+    assert.equal(button("Allow exception"), undefined, "gap in the played interval");
+    start = 0;
+    await click("Watch change");
+    await click("Pause return");
+    await end();
+    assert.equal(button("Allow exception"), undefined);
+    await click("Watch change");
+    await end();
+    assert.equal(button("Allow exception")!.disabled, true);
+    const reason = container.querySelector("textarea")!;
+    await act(async () => { reason.value = "  Planned lightning.  "; reason.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await click("Allow exception");
+    const command = sent[0]!;
+    assert.ok(command.kind === "review-return-finding");
+    assert.equal(command.sourceId, take.id);
+    assert.equal(command.at, .125);
+    assert.deepEqual(command.decision, { kind: "allow", reason: "Planned lightning.", startSec: 0, endSec: 1.125 });
+    const { kind: _kind, worldId, ...row } = command;
+    const at = new Date().toISOString();
+    await act(async () => emitEvent({ type: "return-finding.result", at, worldId, requestId: command.requestId,
+      productionId: record.productionId, status: "saved", reason: "Exception recorded." }));
+    production.findingReviews = [{ ...row, format: 1, by: "user", ts: at }];
+    await render();
+    assert.match(container.textContent!, /Exception allowed · Planned lightning/);
+    assert.equal(button("Prepare retake"), undefined);
+    await click("Reopen finding");
+    assert.deepEqual(sent[1], { ...command, requestId: (sent[1] as typeof command).requestId,
+      previousId: command.requestId, decision: { kind: "reopen" } });
+    assert.equal(sent.length, 2);
+    production.findingReviews[0]!.sourceId = "tk_" + ulid();
+    await render();
+    assert.ok(button("Prepare retake"), "another return of the same bytes does not inherit a decision");
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async () => {

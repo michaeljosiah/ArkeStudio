@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
 import type { Take } from "./take.js";
 
 export const RETURN_STRIP_FILE = "return-strip.png";
@@ -13,8 +14,62 @@ const exclusions = {
   change: "Keep people and objects continuous. Do not make anyone or anything appear or vanish abruptly.",
 };
 
-export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined }[]) {
-  return [...new Set(samples.flatMap(sample => sample.finding ? [exclusions[sample.finding]] : []))];
+export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined; excepted?: boolean }[]) {
+  return [...new Set(samples.flatMap(sample => sample.finding && !sample.excepted ? [exclusions[sample.finding]] : []))];
+}
+
+// SPEC-069 R-68. Review one second either side of the native finding, bounded
+// by the source file. A seek to the flagged frame alone leaves it unresolved.
+export function findingWindow(at: number, durationSec: number) {
+  return { startSec: Math.max(0, at - 1), endSec: Math.min(durationSec, at + 1) };
+}
+
+const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+const review = {
+  requestId: UlidSchema, productionId: SlugSchema, sourceId: TakeIdSchema, sourceHash: digest,
+  approvalId: UlidSchema, approvalDigest: digest, previousId: UlidSchema.nullable(),
+  at: z.number().finite().nonnegative(), finding,
+  decision: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("allow"), reason: z.string().trim().min(1).max(500),
+      startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive() }).strict(),
+    z.object({ kind: z.literal("reopen") }).strict(),
+  ]),
+};
+export const ReviewFindingSchema = z.object({
+  kind: z.literal("review-return-finding"), worldId: UlidSchema, ...review,
+}).strict();
+export const FindingReviewSchema = z.object({
+  format: z.literal(1), ts: IsoDateTimeSchema, by: z.literal("user"), ...review,
+}).strict();
+export type FindingReview = z.infer<typeof FindingReviewSchema>;
+
+/** Reject a damaged history as a unit so a lost reopen cannot silently
+ * turn an older exception back on. */
+export function parseFindingReviews(raw: string, productionId: string): FindingReview[] {
+  if (raw && !raw.endsWith("\n")) throw new Error("Incomplete return review history.");
+  const seen = new Set<string>();
+  const latest = new Map<string, FindingReview>();
+  return raw.split("\n").filter(line => line.trim()).map(line => {
+    const record = FindingReviewSchema.parse(JSON.parse(line));
+    const { sourceId, sourceHash, approvalId, approvalDigest, at, finding, requestId, decision } = record;
+    const key = JSON.stringify([sourceId, sourceHash, approvalId, approvalDigest, at, finding]);
+    const prior = latest.get(key);
+    if (record.productionId !== productionId || seen.has(requestId) ||
+      record.previousId !== (prior?.requestId ?? null) ||
+      (decision.kind === "reopen") !== (prior?.decision.kind === "allow")) {
+      throw new Error("Invalid return review history.");
+    }
+    if (decision.kind === "allow") {
+      // Only the source can confirm a clipped end. Check the outer bounds here.
+      const bounds = findingWindow(at, Infinity);
+      if (decision.startSec !== bounds.startSec || decision.endSec <= at || decision.endSec > bounds.endSec) {
+        throw new Error("Invalid return review interval.");
+      }
+    }
+    seen.add(requestId);
+    latest.set(key, record);
+    return record;
+  });
 }
 
 export const ReturnPictureSchema = z.object({
@@ -34,13 +89,21 @@ export type ReturnPicture = z.infer<typeof ReturnPictureSchema>;
 
 /** SPEC-069 R-68. The strip belongs to the measured source, never a segment
  * or a newer attempt. Keep picture changes separate from person identification. */
-export function returnPicture(source: Take, productionId: string, fps: number, durationSec: number) {
+export function returnPicture(source: Pick<Take, "id" | "mediaHash" | "params">, productionId: string, fps: number, durationSec: number,
+  reviews: readonly FindingReview[] = [], approval?: { approvalId: string; approvalDigest: string }) {
   const parsed = ReturnPictureSchema.safeParse(source.params.topviewPicture);
   if (!parsed.success || source.mediaHash !== parsed.data.sourceHash ||
     Math.abs(durationSec - parsed.data.durationSec) > .025) return null;
   const { samples, width, height } = parsed.data;
-  return { width, height, path: `productions/${productionId}/takes/${source.id}/${RETURN_STRIP_FILE}`,
-    samples: samples.map(({ at, finding }, index) => ({
-      at, index, frame: Math.floor(at * fps + 1e-6), finding,
-    })) };
+  const history = reviews.filter(item => item.productionId === productionId && item.sourceId === source.id &&
+    item.sourceHash === source.mediaHash && item.approvalId === approval?.approvalId && item.approvalDigest === approval.approvalDigest);
+  return { width, height, sourceHash: parsed.data.sourceHash, durationSec,
+    path: `productions/${productionId}/takes/${source.id}/${RETURN_STRIP_FILE}`,
+    samples: samples.map(({ at, finding }, index) => {
+      const records = finding ? history.filter(item => item.at === at && item.finding === finding) : [];
+      const last = records.at(-1)?.decision;
+      const window = findingWindow(at, durationSec);
+      const excepted = last?.kind === "allow" && last.startSec === window.startSec && last.endSec === window.endSec;
+      return { at, index, frame: Math.floor(at * fps + 1e-6), finding, records, excepted };
+    }) };
 }
