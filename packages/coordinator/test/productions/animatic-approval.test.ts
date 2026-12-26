@@ -6,7 +6,11 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
-import { happyWanBody } from "@arke-studio/contracts";
+import { happyWanBody, TopviewApprovalSchema, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
+import { TopviewTakes } from "../../src/productions/topview.js";
+import { JobQueue } from "../../src/queue/dispatcher.js";
+import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { until } from "../wait.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -68,14 +72,115 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.equal(plan.request.estimate.balance, null);
   assert.equal(plan.request.inputImages[0]?.digest, sha256(drawing));
   assert.equal(plan.request.inputImages[0]?.bindings[0]?.path, copy);
-  assert.match(plan.request.prompt, /<IMAGE1> composition for shot 12/);
+  assert.match(plan.request.prompt, /<<<Image1>>> composition for shot 12/);
   const body = happyWanBody(plan.request, digest => digest === sha256(drawing) ? "upload-id" : "");
   assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "upload-id" }]);
+  assert.ok(!("inputAudios" in body));
   assert.equal(body.prompt, plan.request.prompt);
   assert.ok(!JSON.stringify(body).includes(copy));
   assert.throws(() => happyWanBody(plan.request, () => ""), /Missing file/);
   const hd = await inspectTakeScore(store, { ...inspection, resolution: 1080 });
   assert.ok(hd.ok && hd.request.estimate.totalHundredths === 400 && hd.digest !== plan.digest);
+  await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
+    let price = 1600000, balance = 5000000, calls = 0, now = Date.now();
+    let issue: Error | undefined;
+    const key = "account:test-credential";
+    const ledger: LedgerEntry[] = [], arrived: Take[] = [], terminals: Job[] = [];
+    const journalPath = join(dir, "jobs.jsonl");
+    const host = { store: () => store, key: async () => key,
+      pricing: () => async () => ({ account: sha256("account"), payableMicros: price, listMicros: price, balanceMicros: balance }),
+      enqueue: (input: import("../../src/queue/dispatcher.js").EnqueueInput): Promise<Job> => queue.enqueue(input) };
+    const service = new TopviewTakes(host, () => now);
+    const queue = new JobQueue({ journalPath, getKey: host.key,
+      clients: { topview: {
+        declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
+        async submit(_, req) {
+          assert.ok((await readFile(journalPath, "utf8")).includes('"submitting"'));
+          assert.deepEqual(req.topview?.bytes.get(sha256(drawing)), drawing);
+          await req.topview!.revalidate();
+          calls++;
+          if (issue) throw issue;
+          return { remoteId: "task", acceptedAt: new Date().toISOString() };
+        },
+        async poll() { return { state: "succeeded", costCreditMicros: 2050000 }; },
+        async fetchArtifacts() {
+          const data = Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)]));
+          return [{ name: "take.mp4", contentType: "video/mp4", data }];
+        },
+        async cancel() { throw new Error("Unavailable"); },
+      } },
+      admit: async input => service.admits(input) ? { ok: true } : { ok: false, reason: "No approval" },
+      prepareTopview: job => service.prepare(job), emit: () => {}, onProviderFault: () => {},
+      ledger: { readJobIds: async () => new Set(), has: async () => false, append: async row => { ledger.push(row); } },
+      landInWorld: async (_, action) => { await action(dir); return true; },
+      onTerminal: async job => {
+        terminals.push(job);
+        arrived.push(...await recordTakesFromJob(store, job, 102500));
+      }, pollIntervalMs: 5, baseIntervalMs: 1,
+    });
+    await queue.start();
+    sub.after(() => queue.dispose());
+    const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest };
+    const approve = async () => {
+      const result = await service.run(check);
+      if (result.kind !== "quote") throw new Error(JSON.stringify(result));
+      return TopviewApprovalSchema.parse({ kind: "approve-topview-take", requestId: ulid(), worldId: store.worldId,
+        productionId: "saltlight", quoteId: result.quote.id, digest: plan.digest, payableMicros: result.quote.payableMicros, budgetMicros: 2000000,
+        microUsdPerCredit: 50000, allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true });
+    };
+    const stale = await approve();
+    assert.equal(TopviewApprovalSchema.safeParse({ ...stale, allowUploadAndSpend: false }).success, false);
+    now += 120001;
+    assert.equal((await service.run(stale)).kind, "refused");
+    assert.equal((await service.run({ ...await approve(), budgetMicros: price })).kind, "refused");
+    const priceChange = await approve();
+    price++;
+    assert.equal((await service.run(priceChange)).kind, "refused");
+    price--;
+    const full = await approve();
+    balance = 2000000;
+    assert.equal((await service.run(full)).kind, "refused");
+    balance = 5000000;
+    const edited = await approve();
+    await writeFile(join(dir, copy), "new bytes");
+    assert.equal((await service.run(edited)).kind, "refused");
+    await writeFile(join(dir, copy), drawing);
+    const authorized = await approve();
+    assert.equal((await new TopviewTakes(host).run(authorized)).kind, "refused");
+    assert.equal(calls, 0);
+    const outcomes = await Promise.all([service.run(authorized), service.run(authorized)]);
+    assert.deepEqual(outcomes.map(item => item.kind), ["queued", "refused"], JSON.stringify(outcomes));
+    await until(() => terminals.length > 0, "Topview terminal state");
+    assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Unexpected terminal state");
+    await until(() => arrived.length === 1, "Topview filing");
+    assert.equal(calls, 1);
+    assert.equal(arrived[0]!.prompt, plan.request.prompt);
+    assert.equal(arrived[0]!.references[0], copy);
+    assert.equal(ledger.length, 1);
+    assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
+    assert.equal(ledger[0]!.actualMicroUsd, 102500);
+    assert.equal(terminals[0]!.providerCostCreditMicros, 2050000);
+    assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);
+    await assert.rejects(service.prepare(terminals[0]!), /fresh/);
+    await assert.rejects(new TopviewTakes(host).prepare(terminals[0]!), /fresh/);
+    issue = new Error("Lost response");
+    const retry = await service.run(await approve());
+    if (retry.kind !== "queued") throw new Error(JSON.stringify(retry));
+    await until(() => queue.get(retry.jobId)?.status === "needs-reconciliation", "uncertain charge held");
+    await queue.resolveHeld(retry.jobId, "resubmit");
+    assert.equal(queue.get(retry.jobId)?.status, "needs-reconciliation");
+    assert.equal(calls, 2, "a held request cannot be sent again from Activity");
+    await queue.resolveHeld(retry.jobId, "discard");
+    assert.equal(ledger[1]!.actualMicroUsd, null, "abandoning an unknown charge is not free");
+    issue = Object.assign(new Error("private provider detail"), { topviewCode: "5001" });
+    const uncertain = await service.run(await approve());
+    if (uncertain.kind !== "queued") throw new Error(JSON.stringify(uncertain));
+    await until(() => queue.get(uncertain.jobId)?.status === "needs-reconciliation", "provider error held");
+    assert.match(queue.get(uncertain.jobId)!.error!, /Topview code 5001.*No automatic retry/);
+    assert.doesNotMatch(await readFile(journalPath, "utf8"), /private provider detail/);
+    assert.equal(calls, 3);
+    await queue.resolveHeld(uncertain.jobId, "discard");
+  });
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);

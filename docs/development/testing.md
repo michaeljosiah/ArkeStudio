@@ -136,11 +136,12 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
 
-For film approval and Take Score inspection (SPEC-069 R-21–R-24, R-28–R-29), run
+For film approval, Take Score inspection and Topview (SPEC-069 R-21–R-30, R-67), run
 these offline checks from the repository root, then the client tests from its workspace.
 
 ```sh
 node --import tsx --test packages/contracts/test/delivery-scopes.test.ts
+node --import tsx --test packages/providers/test/topview.test.ts packages/providers/test/manifest.test.ts
 node --import tsx --test packages/coordinator/test/productions/animatic-approval.test.ts packages/coordinator/test/arke-actions/human-decision-parity.test.ts
 cd packages/client
 node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
@@ -149,6 +150,29 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+#### Optional Topview check outside CI
+
+1. In Settings → Providers → Topview, enter the account owner's UID and API key
+   together as `UID:API_KEY`. Use Test with their permission. It reads the API balance.
+2. Use a copied world and cleared media. Approve a short animatic and inspect one
+   Take Score. Check live price and balance. This transmits task settings only.
+   Compare against the API wallet. Verify expiry disables approval. Stop here for
+   a no-spend check. Never include credentials or signed addresses in evidence.
+3. **Paid, separate explicit approval required.** Only the director may authorize
+   the displayed media, destination and spend. Enter the plan's USD cost per credit
+   for ledger conversion. Topview provides an estimate without a price reservation.
+   If a hard ceiling is required, stop. Never use live footage to test an uncertain retry.
+4. After that approval, compare a single task ID, reported credits, downloaded candidate
+   and unchanged Cut. Check the job's approval and reference order. Verify the actor's
+   voice against the master before claiming voice matching. Check the provider account
+   directly if the outcome is unknown. There is no documented remote cancellation.
+   Do not submit another take to recover a missing response.
+
+Provider references include the [price estimate](https://docs.topview.ai/reference/estimate-task-credits),
+[wallet](https://docs.topview.ai/reference/query_user_credit),
+[uploads](https://docs.topview.ai/reference/upload-api-usage) and
+[Omni Reference](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage).
 
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run
 `node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg

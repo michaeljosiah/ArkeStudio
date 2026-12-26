@@ -1,4 +1,5 @@
 import { mkdir, rename, rmdir } from "node:fs/promises";
+import { topviewLedgerCost, topviewProblem, TopviewDecisionSchema, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
 import { mingReferenceHash } from "../local-ai/ming-reference.js";
 import { dirname, extname, join } from "node:path";
@@ -114,6 +115,7 @@ export interface DispatchVideoSource {
 }
 
 export interface DispatchClient {
+  topviewPricing?: TopviewPricing;
   readonly declarations: ClientDeclarations;
   /** Drop source-bound optional transports while keeping the client reusable. */
   resetTransport?(): void;
@@ -127,6 +129,7 @@ export interface DispatchClient {
   submit(
     key: string,
     request: {
+      topview?: TopviewSubmission;
       model: string;
       capability: Capability;
       signal?: AbortSignal;
@@ -156,6 +159,7 @@ export interface DispatchClient {
     context?: { jobId?: string; attempt?: number; model?: string },
   ): Promise<{
     state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+    costCreditMicros?: number;
     costMicroUsd?: number;
     speechUsage?: SpeechUsage;
     error?: string;
@@ -211,6 +215,8 @@ export interface EnqueueInput {
 }
 
 export interface JobQueueOptions {
+  /** An unrepeatable host grant, separate from the durable request. */
+  prepareTopview?: (job: Job) => Promise<TopviewSubmission>;
   checkStorageBeforeSubmission?: () => boolean;
   artifactTransferSettings?: () => ArtifactTransferSettings | undefined;
   /** Host-resolved result writes and optional unsent headroom checks; no renderer path or replay authority. */
@@ -1447,6 +1453,18 @@ export class JobQueue {
       return;
     }
     try {
+      let topview: TopviewSubmission | undefined;
+      if (job.provider === "topview") {
+        try {
+          if (!this.opts.prepareTopview || submitting.attempt !== 1) throw new Error("Approve a fresh Take Score.");
+          topview = await this.opts.prepareTopview(submitting);
+        } catch (error) {
+          if (this.stillSubmitting(submitting)) await this.terminalize({ ...submitting, submissionRejected: true }, "failed",
+            error instanceof Error ? error.message : "Review the Topview request again.", undefined, "terminal");
+          return;
+        }
+        if (this.disposed || submitAbort.signal.aborted || !this.stillSubmitting(submitting)) return;
+      }
       // ③ the point of uncertainty.
       const accepted = await client.submit(
         key,
@@ -1454,6 +1472,7 @@ export class JobQueue {
           model: job.model,
           capability: job.capability,
           signal: submitAbort.signal,
+          ...(topview ? { topview } : {}),
           params: providerParams(job.params),
           ...(job.packModel ? { packModel: job.packModel } : {}),
           ...(isPackRecipe(job.model) ? { packRecipe: this.opts.packRecipe?.(job.model) } : {}),
@@ -1632,6 +1651,10 @@ export class JobQueue {
     const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
     const submissionRejected =
       typeof err === "object" && err !== null && (err as { submissionRejected?: unknown }).submissionRejected === true;
+    if (submissionRejected && job.provider === "topview") {
+      await this.terminalize({ ...job, submissionRejected }, "failed", message, undefined, "terminal");
+      return;
+    }
     if (submissionRejected && klass === "terminal") {
       // A witnessed request/content rejection is terminal. A witnessed 429 still takes the
       // transient branch below, and a credential fault returns to queued behind a paused lane.
@@ -1643,7 +1666,9 @@ export class JobQueue {
     // complete song in its library, even though another attempt would cost no money.
     const noSafeRetry = (local === false || job.provider === "acemusic") && (!client.declarations.supportsIdempotencyKey || client.declarations.holdUncertainSubmit);
     if (!submissionRejected && (job.imageService || noSafeRetry)) {
-      await this.holdForUser(job, klass);
+      const detail = job.provider === "topview" && err instanceof Error && "topviewCode" in err
+        ? topviewProblem(err.topviewCode) : undefined;
+      await this.holdForUser(job, klass, detail);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
       return;
     }
@@ -1814,6 +1839,11 @@ export class JobQueue {
       let poll;
       try {
         poll = await client.poll(key, current.providerJobId!, { jobId: job.id, attempt: job.attempt, model: job.model });
+        if (job.provider === "topview" && poll.costCreditMicros !== undefined) {
+          const decision = TopviewDecisionSchema.parse(job.params.topviewDecision);
+          poll.costMicroUsd = topviewLedgerCost(poll.costCreditMicros, decision.approval.microUsdPerCredit);
+          current = { ...current, providerCostCreditMicros: poll.costCreditMicros };
+        }
       } catch (err) {
         if (this.disposed) return;
         const klass = classifyError(err);
@@ -2303,7 +2333,7 @@ export class JobQueue {
     } else if (client?.declarations.reportsCost && costMicroUsd !== undefined) {
       actualMicroUsd = Math.round(costMicroUsd);
       actualSource = "provider-reported";
-    } else if (outcome === "succeeded") {
+    } else if (outcome === "succeeded" && job.provider !== "topview") {
       actualMicroUsd = job.estimatedMicroUsd;
       actualSource = "manifest-derived"; // derived, not measured (SPEC-008 R-17)
     } else {
@@ -2825,7 +2855,7 @@ export class JobQueue {
     return this.holdForUser(job);
   }
 
-  private async holdForUser(job: Job, failureClass?: FailureClass): Promise<ReconcileAction> {
+  private async holdForUser(job: Job, failureClass?: FailureClass, topviewDetail?: string): Promise<ReconcileAction> {
     const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
     // A duplicate on a local engine costs this machine's own GPU time and nothing else (R-12) —
     // wording that said "charge" here would be a hold nobody can price honestly.
@@ -2839,7 +2869,10 @@ export class JobQueue {
       ...job,
       status: "needs-reconciliation",
       ...(failureClass !== undefined ? { failureClass } : {}),
-      error: job.providerResultKind === "inline"
+      error: job.provider === "topview"
+        ? (topviewDetail ? topviewDetail + " " : "") +
+          "Topview may have accepted and charged this take. Check the account before approving a new Take Score. No automatic retry was made."
+        : job.providerResultKind === "inline"
         ? `The provider accepted this request, but its inline result was not saved before restart. No automatic retry was made. Resubmitting ${duplicateCost}.`
         : usesCodexImagePlan(job)
         ? `Arke lost track of this picture. Codex may have used your allowance; how much is unknown. Nothing was retried. Resubmitting ${duplicateCost}.`
@@ -3015,6 +3048,7 @@ export class JobQueue {
     try {
       const job = this.jobs.get(jobId);
       if (!job || job.status !== "needs-reconciliation") return;
+      if (job.provider === "topview" && decision === "resubmit") return;
       if (decision === "resubmit") {
         const priorSpeech = job.speechQuote?.unit === "token" && job.attempt > 0
           ? { speechAttempts: [...job.speechAttempts ?? [], { attempt: job.attempt, quote: job.speechQuote, usage: job.speechUsage ?? {},

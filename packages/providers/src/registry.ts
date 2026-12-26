@@ -1,5 +1,6 @@
 import type { SidecarHealthProbe } from "./clients/sidecar-health.js";
 import type { ClientDeclarations, ProviderId } from "@arke-studio/contracts";
+import { TopviewClient } from "./clients/topview.js";
 import { MartLlmClient } from "./clients/martllm.js";
 import { AnthropicClient } from "./clients/anthropic.js";
 import { AceMusicClient } from "./clients/ace-music.js";
@@ -109,6 +110,7 @@ export function createProviderClients(deps: ProviderClientDeps): Partial<Record<
   const { fetch: fetchImpl, capture, transport } = deps;
   const higgsfield = deps.higgsfield ?? missingHiggsfieldRunner();
   return {
+    topview: captureProviderClient("topview", fetch => new TopviewClient(fetch), fetchImpl, capture, undefined, transport),
     martllm: captureProviderClient("martllm", fetch => new MartLlmClient(fetch), fetchImpl, capture, undefined, transport),
     fal: captureProviderClient("fal", (fetch) => new FalClient(fetch), fetchImpl, capture, undefined, transport),
     acemusic: captureProviderClient("acemusic", fetch => new AceMusicClient(fetch, deps.aceMusicFailed), fetchImpl, capture),

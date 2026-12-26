@@ -87,7 +87,7 @@ import { ProviderMark } from "../components/provider-mark.js";
  * image to it, and a sign-in line with no model behind it is a dead end.
  */
 const GATED_ON_A_MODEL: readonly ProviderId[] = ["codex"];
-export const KEYED_PROVIDERS: readonly ProviderId[] = ["fal", "martllm", "higgsfield", "codex", "openai", "anthropic", "google", "elevenlabs", "mistral", "breezeblue", "fishaudio"];
+export const KEYED_PROVIDERS: readonly ProviderId[] = ["fal", "martllm", "topview", "higgsfield", "codex", "openai", "anthropic", "google", "elevenlabs", "mistral", "breezeblue", "fishaudio"];
 
 const ENGINES: readonly EngineId[] = ["comfyui", "ollama", "voxa"];
 
@@ -613,6 +613,7 @@ function ServicePane({ id }: { id: ProviderId }) {
         {info.credential === "external" ? <ProviderToolLine id={id} /> : <ProviderKeyLine id={id} />}
         {(id === "google" || id === "mistral") && <ProviderPlanLine id={id} />}
       </div>
+      {id === "topview" && <ModelsAside>Enter your Topview user ID followed by a colon and your API key, with no spaces. Test reads the API balance. HappyWan is available only through the approved scene’s Take Score.</ModelsAside>}
       {id === "martllm" && <ModelsAside>MartLLM sends requests to third-party sellers and keeps prompts and visual inputs for 90 days. Arke caps each job at the displayed estimate.</ModelsAside>}
       {compact && models.length > 0 && <div className="fy-provider-models">{models.map(model => {
         const enabled = unlocked.has(model.capability) && !disabled.has(model.id);

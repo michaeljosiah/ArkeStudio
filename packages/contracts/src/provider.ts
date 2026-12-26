@@ -68,6 +68,7 @@ export function scopedModelId(
 export const ProviderIdSchema = z.enum([
   "fal",
   "martllm",
+  "topview",
   "higgsfield",
   "codex",
   "openai",
@@ -142,6 +143,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     mapsReferenceKinds: ["image", "video", "audio"],
     // A request's status and result are read from fal's queue by its request id.
     answersById: true,
+  },
+  topview: {
+    displayName: "Topview", capabilities: ["video"], local: false, credential: "in-app",
+    keyHint: "Topview UID:API key", mapsReferenceKinds: ["image", "audio"], answersById: true,
   },
   martllm: {
     displayName: "MartLLM",

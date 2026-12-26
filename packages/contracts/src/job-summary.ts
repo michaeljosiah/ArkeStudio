@@ -42,7 +42,7 @@ export type JobSummary = z.infer<typeof JobSummarySchema>;
 export function jobSummary(job: Job): JobSummary {
   const params = { ...job.params };
   const omittedParams: string[] = [];
-  for (const key of ["prompt", "text", "turns", "instructions", "authoredText", "lookPrompt"]) {
+  for (const key of ["prompt", "text", "turns", "instructions", "authoredText", "lookPrompt", "topviewDecision"]) {
     if (key === "text" && job.target.kind === "voice-design") continue;
     if (Object.hasOwn(params, key)) { delete params[key]; omittedParams.push(key); }
   }

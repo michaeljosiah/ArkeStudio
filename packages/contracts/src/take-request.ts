@@ -39,12 +39,19 @@ export type TakeRequest = z.infer<typeof TakeRequestSchema>;
 
 // Topview Omni Reference, HappyWan without input video. Integer hundredths of
 // provider credits. A local estimate is never a binding quote or wallet reading.
+// https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage
+const happyWanRates = { 480: 30, 720: 50, 1080: 100 } as const;
+
+export function happyWanPublishedMicros({ resolution, duration }: Pick<TakeRequest, "resolution" | "duration">) {
+  return happyWanRates[resolution] * duration * 10_000;
+}
+
 export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
   const duration = Math.max(2, Math.ceil(frames / rate));
   if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0 || duration > 45) {
     throw new Error("Choose a shorter group. HappyWan accepts 2 to 45 whole seconds.");
   }
-  const hundredthsPerSecond = { 480: 30, 720: 50, 1080: 100 }[size];
+  const hundredthsPerSecond = happyWanRates[size];
   return { duration, headFrames: 0 as const, tailFrames: duration * rate - frames,
     estimate: { basis: "published-rate" as const, hundredthsPerSecond, totalHundredths: duration * hundredthsPerSecond,
       balance: null, bindingQuote: false as const } };
@@ -73,9 +80,23 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
   return { inputImages, inputAudios };
 }
 
+// The rendered docs can collapse the angle brackets. The raw Omni Reference
+// examples use the exact case-sensitive name inside three brackets on each side.
+export function happyWanReference(item: Pick<TakeInput, "name">) {
+  return `<<<${item.name}>>>`;
+}
+
+export function checkHappyWanReferences(request: Pick<TakeRequest, "prompt" | "inputImages" | "inputAudios">) {
+  const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
+  for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
+    if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");
+  }
+}
+
 /** Transport can only substitute a handle for the very same bytes. No local paths,
  * review metadata, credentials or pricing enter the provider body. */
 export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) => string) {
+  checkHappyWanReferences(request);
   const bind = (item: TakeInput) => {
     const fileId = fileIdFor(item.digest);
     if (!fileId) throw new Error("Missing file handle for " + item.name);
@@ -83,7 +104,8 @@ export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) =
   };
   const { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio } = request;
   return { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio,
-    inputImages: request.inputImages.map(bind), inputAudios: request.inputAudios.map(bind) };
+    ...(request.inputImages.length ? { inputImages: request.inputImages.map(bind) } : {}),
+    ...(request.inputAudios.length ? { inputAudios: request.inputAudios.map(bind) } : {}) };
 }
 
 export function takeRequestMaterial(request: TakeRequest): string {

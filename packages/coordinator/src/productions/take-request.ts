@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  animaticDecision, captureAnimaticRange, directTake, latestAnimatic, retainedMediaPath, takeInputs,
+  animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
   TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -48,13 +48,14 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       }
       const manifest = takeInputs(entries);
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
-        `<${item.name.toUpperCase()}> ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
+        `${happyWanReference(item)} ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
       const prompt = [...references, direction].join("\n");
       if (prompt.length > 20000) throw new Error("Split the group or shorten the direction to fit 20,000 characters.");
       const request = TakeRequestSchema.parse({ approvalId: approved.requestId, approvalDigest: approved.digest,
         productionId, sceneId, provider: "Topview", model: "HappyWan", endpoint: "/v1/common_task/omni_reference/task/submit",
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
         resolution, ...timing, ...manifest, prompt, sound: "mute-return-keep-master" });
+      checkHappyWanReferences(request);
       return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
     });
   } catch (error) {
