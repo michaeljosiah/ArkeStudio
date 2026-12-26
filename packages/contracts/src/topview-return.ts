@@ -4,6 +4,7 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
+import { returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming } from "./take-timing.js";
@@ -127,10 +128,12 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
   const comparison = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
   const issues: string[] = [];
+  const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
+  const matches = current && artifacts && currentScene(production, artifacts, request, latest);
   if (!latest) issues.push("The scene approval is unavailable.");
   else if (request.approvalId !== latest.requestId || request.approvalDigest !== latest.digest) {
     issues.push("This take belongs to an earlier approval.");
-  } else if (artifacts && !currentScene(production, artifacts, request, latest)) {
+  } else if (artifacts && !matches) {
     issues.push("The current scene no longer matches the approved Take Score.");
   }
   if (take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id) {
@@ -158,6 +161,8 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues,
     dialogue: returnDialogue(production, source, request, comparison.slots),
+    picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec) : null,
+    retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
     ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,
     estimateMicros: quote.payableMicros, cost: source.cost };

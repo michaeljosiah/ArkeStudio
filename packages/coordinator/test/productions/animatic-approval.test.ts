@@ -10,6 +10,8 @@ import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnRevie
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue } from "../../src/queue/dispatcher.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
+import { decodePng } from "../../src/references/png.js";
 import { until } from "../wait.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
@@ -91,6 +93,13 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       pricing: () => async () => ({ account: sha256("account"), payableMicros: price, listMicros: price, balanceMicros: balance }),
       enqueue: (input: import("../../src/queue/dispatcher.js").EnqueueInput): Promise<Job> => queue.enqueue(input) };
     const service = new TopviewTakes(host, () => now);
+    const pictureTools = {
+      probe: async () => parseAgentMediaProbe(Buffer.from(JSON.stringify({ format: { duration: 4 },
+        streams: [{ index: 0, codec_type: "video", width: 32, height: 18 }] }))),
+      grayFrames: async () => ({ width: 32, height: 18, fps: 24,
+        times: Array.from({ length: 96 }, (_, i) => i / 24),
+        frames: Array.from({ length: 96 }, (_, i) => new Uint8Array(32 * 18).fill(i === 7 ? 255 : 20)) }),
+    };
     const queue = new JobQueue({ journalPath, getKey: host.key,
       clients: { topview: {
         declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
@@ -116,6 +125,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       onTerminal: async job => {
         terminals.push(job);
         arrived.push(...await recordTakesFromJob(store, job, 102500, {
+          pictureTools, mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: false }) },
           boardCuts: async () => ({ durationSec: 4, cuts: [1] }),
         }));
       }, pollIntervalMs: 5, baseIntervalMs: 1,
@@ -161,10 +171,25 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     const returned = topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!;
     assert.deepEqual(returned.findings, [{ frame: plan.request.frameRate, message: "Unmatched cut" }]);
     assert.equal(returned.slots[0]!.picture, copy);
+    assert.ok(returned.picture);
+    assert.equal(returned.picture.samples.find(sample => sample.finding === "flash")?.frame, 7);
+    assert.equal(decodePng(await readFile(join(dir, returned.picture.path))).width, 320);
+    const retakeFor = arrived[0]!.id;
+    const retake = await inspectTakeScore(store, { ...inspection, retakeFor });
+    if (!retake.ok) throw new Error(retake.reason);
+    assert.match(retake.request.prompt, /Avoid sudden flashes/);
+    assert.equal(retake.request.retakeFor, retakeFor);
+    assert.notEqual(retake.digest, plan.digest);
+    assert.doesNotMatch(plan.request.prompt, /Avoid sudden flashes/);
+    assert.equal((await service.run({ ...check, retakeFor })).kind, "refused", "no reuse of the old digest");
+    assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "quote");
+    assert.equal(calls, 1, "a retake draft and fake quote cannot submit anything");
+    assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor: "tk_" + ulid() })).ok, false);
     assert.ok(!returned.issues.some(item => item.includes("current scene")));
     const changedCut = structuredClone(production());
     if (changedCut.timeline?.status !== "ready") throw new Error("Missing saved timeline");
     changedCut.timeline.timeline.mix.speechFirst = !changedCut.timeline.timeline.mix.speechFirst;
+    assert.equal(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.retake, null);
     assert.match(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.issues.join(" "), /current scene/);
     assert.equal(ledger.length, 1);
     assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
@@ -182,18 +207,22 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     await writeFile(join(dir, pass.landedFiles[0]!), "test pass");
     let scans = 0;
     const parts = await recordTakesFromJob(store, pass, null, {
+      pictureTools,
       boardCuts: async () => { scans++; return { durationSec: 4, cuts: [0.4, 2] }; },
     });
     assert.equal(parts.length, 3);
     assert.equal(scans, 1);
     assert.deepEqual(topviewCutScan(parts[0]!), { durationSec: 4, cuts: [0.4, 2] });
     assert.equal(parts[1]!.params.topviewCuts, undefined);
+    assert.ok(parts[0]!.params.topviewPicture);
+    assert.ok(parts.slice(1).every(item => !item.params.topviewPicture));
     const replay = await recordTakesFromJob(store, pass, null, {
       boardCuts: async () => { scans++; return null; },
     });
     assert.equal(scans, 1);
     assert.deepEqual(replay.map(item => item.id), parts.map(item => item.id));
     assert.deepEqual(topviewCutScan(replay[0]!), topviewCutScan(parts[0]!));
+    assert.deepEqual(replay[0]!.params.topviewPicture, JSON.parse(JSON.stringify(parts[0]!.params.topviewPicture)));
     assert.ok(parts.every(take => take.cost.actualMicroUsd === null && take.cost.actualSource === undefined));
     assert.equal(parts.filter(take => take.segment).reduce((sum, take) => sum + take.cost.estimatedMicroUsd, 0), pass.estimatedMicroUsd);
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);

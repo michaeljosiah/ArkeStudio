@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { pictureExclusions, returnPicture, ReturnPictureSchema, type Take } from "@arke-studio/contracts";
+import { decodePng } from "../../src/references/png.js";
+import { measureReturnPicture, scanReturnPicture } from "../../src/takes/return-picture.js";
+
+const hash = "sha256:" + "a".repeat(64);
+
+function clip() {
+  const width = 40, height = 24;
+  const times = Array.from({ length: 48 }, (_, i) => i / 24);
+  const frames = times.map(() => new Uint8Array(width * height).fill(60));
+  return { frames, times, width, height };
+}
+
+it("compares endpoints and retains native flash and flare frames between quarter seconds (#3827)", () => {
+  const picture = clip();
+  picture.frames[3]!.fill(250);
+  picture.frames[14]!.fill(240, 0, 80);
+  const scan = scanReturnPicture(picture, 2, hash)!;
+  assert.deepEqual(scan.evidence.samples.map(s => Math.round(s.at * 24)), [0, 3, 6, 12, 14, 18, 24, 30, 36, 42, 47]);
+  assert.deepEqual(scan.evidence.samples.flatMap(s => s.finding ?? []), ["flash", "flare"]);
+  const sheet = decodePng(scan.png);
+  assert.equal(sheet.width, 400);
+  assert.equal(sheet.height, 48);
+  assert.equal(sheet.pixels[0], 60);
+  assert.equal(sheet.pixels[40 * 4], 250);
+  assert.equal(sheet.pixels[24 * 400 * 4], 60);
+  const source = { id: "source", mediaHash: hash, params: { topviewPicture: scan.evidence } } as unknown as Take;
+  const review = returnPicture(source, "film", 30, 2)!;
+  assert.equal(review.samples[1]!.frame, 3, "display the Cut frame containing the event");
+  assert.equal(review.samples[1]!.at, .125, "seek the native timestamp, not the start of the Cut frame");
+  assert.equal(returnPicture(source, "film", 30, 3), null);
+  assert.equal(returnPicture({ ...source, mediaHash: "sha256:" + "b".repeat(64) }, "film", 30, 2), null);
+});
+
+it("flags a figure appearing beside a stationary shut door and disappearing again, without assigning an identity", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) {
+    // Fixed door and handle. A separate silhouette arrives with no intervening motion.
+    for (let y = 6; y < 20; y++) frame.fill(115, y * 40 + 3, y * 40 + 18);
+    frame[10 * 40 + 15] = 180;
+    if (i < 10 || i >= 35) continue;
+    for (let y = 2; y < 6; y++) frame.fill(155, y * 40 + 25, y * 40 + 29);
+    for (let y = 6; y < 22; y++) frame.fill(155, y * 40 + 23, y * 40 + 31);
+  }
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.flatMap(item => item.finding ? [[item.at, item.finding]] : []),
+    [[10 / 24, "change"], [35 / 24, "change"]]);
+  assert.equal(pictureExclusions(samples.map(item => ({ finding: item.finding }))).length, 1);
+});
+
+it("distinguishes a persistent lighting cut from a pulse and refuses truncated, malformed and unavailable scans", async () => {
+  const picture = clip();
+  for (const frame of picture.frames.slice(12)) frame.fill(235);
+  const scan = scanReturnPicture(picture, 2, hash)!;
+  assert.ok(scan.evidence.samples.every(item => !item.finding));
+  assert.equal(ReturnPictureSchema.safeParse({ ...scan.evidence, samples: [] }).success, false);
+  assert.equal(scanReturnPicture(picture, 3, hash), null);
+  picture.times[3] = 0;
+  assert.equal(scanReturnPicture(picture, 2, hash), null);
+  const tools = { probe: async () => { throw new Error("bad stream"); }, grayFrames: async () => ({ ...picture, fps: 24 }) };
+  assert.equal(await measureReturnPicture(tools, "clip.mp4", hash, new AbortController().signal), null);
+});
+
+it("uses presentation time for irregularly spaced frames", () => {
+  const picture = clip();
+  picture.times[6] = .26;
+  picture.times[12] = .49;
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.equal(samples[1]!.at, 5 / 24);
+  assert.equal(samples[2]!.at, .49);
+});

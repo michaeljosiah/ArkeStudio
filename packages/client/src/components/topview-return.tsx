@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { creditText, topviewFrame, topviewReturnReview, type ProductionBundle, type Take, type WorldBundle } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
+import { ReturnPictureStrip } from "./return-picture-strip.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
@@ -53,24 +54,28 @@ function ApprovedPicture({ src }: { src: string }) {
 
 type Playback = { onPlay?: ((video: HTMLVideoElement) => void) | undefined };
 
-function ReturnMonitor({ slug, review, onPlay }: { slug: string | undefined; review: Review } & Playback) {
+function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | undefined; review: Review } & Playback) {
+  const slug = world?.meta.slug;
   const video = useRef<HTMLVideoElement>(null);
   const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const length = review.sourceFrames ?? 0;
+  // A partial final frame is still reviewable. It does not supply a whole
+  // frame of coverage to the placement checks.
+  const length = review.info ? Math.ceil(review.info.durationSec * review.fps - 1e-6) : 0;
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const planned = topviewFrame(review.slots, frame);
-  const time = frame / review.fps;
-  const seek = (at: number) => {
+  const position = useRef(frame / review.fps);
+  const seek = useCallback((at: number, seconds = at / review.fps) => {
+    position.current = seconds;
     const player = video.current;
     if (player?.readyState) {
       if (!player.paused) player.pause();
-      player.currentTime = at / review.fps;
+      player.currentTime = seconds;
     }
     setCursor(at);
-  };
+  }, [review.fps]);
   const audition = () => {
     const player = video.current;
     if (!player) return;
@@ -101,7 +106,7 @@ function ReturnMonitor({ slug, review, onPlay }: { slug: string | undefined; rev
     let id = player.requestVideoFrameCallback(follow);
     return () => player.cancelVideoFrameCallback(id);
   }, [playing, review.fps, failed]);
-  if (!slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
+  if (!world || !slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
     return review.findings.length ? <ul>{review.findings.map(({ frame, message }, i) =>
       <li key={i}>Frame {frame} · {message}</li>)}</ul> : null;
   }
@@ -119,7 +124,7 @@ function ReturnMonitor({ slug, review, onPlay }: { slug: string | undefined; rev
             const player = event.currentTarget;
             if (!player.paused && !("requestVideoFrameCallback" in player)) setCursor(Math.floor(event.currentTarget.currentTime * review.fps));
           }}
-          onLoadedMetadata={event => { event.currentTarget.currentTime = time; }} onError={() => setFailed(true)} />}</div>
+          onLoadedMetadata={event => { event.currentTarget.currentTime = position.current; }} onError={() => setFailed(true)} />}</div>
     </div>
     <label>Source frame {frame}{planned && <> · {planned.shotId} · Scene frame {planned.sceneFrame}</>}
       <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%" }}
@@ -137,6 +142,7 @@ function ReturnMonitor({ slug, review, onPlay }: { slug: string | undefined; rev
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the returned sound.</p>}
+    <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} />
     <ReturnSpeech review={review} frame={frame} seek={seek} />
   </section>;
 }
@@ -158,7 +164,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
       {review.cost.actualMicroUsd === null ? " · Charge unconfirmed" : " · Recorded cost $" + (review.cost.actualMicroUsd / 1e6).toFixed(6)}</p>
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
-    <ReturnMonitor key={take.id + shotId} slug={world?.meta.slug} review={review} onPlay={onPlay} />
+    <ReturnMonitor key={take.id + shotId} world={world} review={review} onPlay={onPlay} />
     <p>Check continuity and sync against the approved animatic. These measurements do not place footage.</p>
   </section>;
 }
