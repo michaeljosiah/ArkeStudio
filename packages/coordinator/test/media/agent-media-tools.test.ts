@@ -8,6 +8,7 @@ import { createNodeMediaProcessRunner } from "../../src/media/node-media-process
 import { qualityInSnapshot } from "../../src/world-chat/media-measure.js";
 import { hashDistance, repeatHash } from "../../src/world-chat/cut-repeats.js";
 import { decodePng } from "../../src/references/png.js";
+import { measureReturnPicture } from "../../src/takes/return-picture.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { AnalyzeAudioArgsSchema } from "@arke-studio/contracts";
@@ -23,6 +24,20 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native return strip locates a one-frame flash at 25 fps and keeps the last frame (#3827)", { skip: !available }, async () => {
+  const folder = await tempDir("arke-return-strip-");
+  const rgb = Buffer.alloc(64 * 36 * 3 * 50, 40);
+  const frameBytes = 64 * 36 * 3;
+  rgb.fill(255, 9 * frameBytes, 10 * frameBytes);
+  const raw = join(folder, "flash.rgb"), path = join(folder, "flash.mkv");
+  await writeFile(raw, rgb);
+  await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
+  const scan = await measureReturnPicture(tools, path, "sha256:" + "b".repeat(64), signal());
+  assert.ok(scan);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [{ at: .36, finding: "flash" }]);
+  assert.equal(scan.evidence.samples.at(-1)!.at, 1.96);
+});
+
 test("native repeat review hashes the middle frame, tolerates a brighter composition and distinguishes a reversed gradient", { skip: !available }, async () => {
   const folder = await tempDir("arke-repeat-frame-");
   const make = async (name: string, lift: number) => {

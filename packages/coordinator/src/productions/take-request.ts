@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, matchesAnimatic, retainedMediaPath, takeInputs,
-  TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  pictureExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -49,12 +49,26 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       const manifest = takeInputs(entries);
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
         `${happyWanReference(item)} ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
-      const prompt = [...references, direction].join("\n");
+      // Rebuild the exclusions from this world's measured source on every
+      // inspection, quote and dispatch. No client-authored prompt fragment.
+      const { retakeFor } = inspection;
+      const exclusions: string[] = [];
+      if (retakeFor) {
+        const source = production.takes.find(take => take.id === retakeFor && !take.segment);
+        const review = source && topviewReturnReview(production, source, timing.pieces[0]!.shotId, world.artifacts);
+        if (!review?.picture || review.retake?.record.requestId !== approved.requestId ||
+          review.slots.length !== clipIds.length || review.slots.some((slot, i) => slot.clipId !== clipIds[i])) {
+          throw new Error("Reopen the measured return for this approved group before preparing a retake.");
+        }
+        exclusions.push(...pictureExclusions(review.picture.samples));
+        if (!exclusions.length) throw new Error("This return has no picture findings to exclude.");
+      }
+      const prompt = [...references, direction, ...exclusions].join("\n");
       if (prompt.length > 20000) throw new Error("Split the group or shorten the direction to fit 20,000 characters.");
       const request = TakeRequestSchema.parse({ approvalId: approved.requestId, approvalDigest: approved.digest,
         productionId, sceneId, provider: "Topview", model: "HappyWan", endpoint: "/v1/common_task/omni_reference/task/submit",
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
-        resolution, ...timing, ...manifest, prompt, sound: "mute-return-keep-master" });
+        resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt, sound: "mute-return-keep-master" });
       checkHappyWanReferences(request);
       return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
     });

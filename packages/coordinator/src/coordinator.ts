@@ -7619,6 +7619,7 @@ export class Coordinator {
             ...(this.opts.takePosterMaker !== undefined ? { poster: this.opts.takePosterMaker } : {}),
             // A board's segments are cut where its picture cuts (issue 3410), read as its checks read it.
             ...(this.boardCutsMeasure() !== undefined ? { boardCuts: this.boardCutsMeasure()! } : {}),
+            ...(this.opts.agentMediaTools ? { pictureTools: this.opts.agentMediaTools } : {}),
             onPosterUnavailable: (reason) => {
               void this.appLog?.append({
                 kind: "take.poster-unavailable",

@@ -747,6 +747,15 @@ hash-matched measurements. Client `components/topview-return.tsx` in Take diagno
 scrubs muted footage against the retained composition at the same source frame,
 mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
+For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
+reads native frame times and files a grayscale strip beside the source clip.
+Contracts `return-picture.ts` checks its source hash and duration. Client
+`components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
+and possible flashes, flares or abrupt changes. These checks do not establish
+who entered or left. A retake opens the existing Take Score panel. Only the
+source take ID travels with inspection and quote commands. The coordinator
+rebuilds exclusions from matching evidence for the approved group and binds
+them to a new request digest, price check and explicit approval.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
 in the local Take Score. `happyWanBody` omits that metadata. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
-import { UlidSchema, SceneIdSchema, SlugSchema } from "./ids.js";
+import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const resolution = z.union([z.literal(480), z.literal(720), z.literal(1080)]);
@@ -8,6 +8,7 @@ export const InspectTakeSchema = z.object({
   kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
   productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
   clipIds: z.array(z.string().min(1).max(200)).min(1).max(512), resolution,
+  retakeFor: TakeIdSchema.optional(),
 }).strict();
 
 const binding = z.object({
@@ -40,6 +41,7 @@ export const TakeRequestSchema = z.object({
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
   sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
   dialogueCues: z.array(dialogueCue).optional(),
+  retakeFor: TakeIdSchema.optional(),
   inputImages: z.array(input).max(50), inputAudios: z.array(input).max(10),
   estimate: z.object({ basis: z.literal("published-rate"), hundredthsPerSecond: z.number().int().positive(),
     totalHundredths: z.number().int().positive(), balance: z.null(), bindingQuote: z.literal(false) }).strict(),

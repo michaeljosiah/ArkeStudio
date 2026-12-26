@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import {
   ProvenanceSchema,
+  RETURN_STRIP_FILE,
   TopviewDecisionSchema,
   topviewCutScan,
   TakeIdSchema,
@@ -24,6 +25,7 @@ import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 import type { TakeQcAnalyzer, TakeQcUnavailableReason } from "./qc.js";
 import { POSTER_NAME, writePosterFor, type TakePosterMaker, type TakePosterUnavailableReason } from "./poster.js";
+import { measureReturnPicture, type PictureScan, type PictureTools } from "./return-picture.js";
 import { measureProductionMedia } from "../media/measurement.js";
 import type { MediaProbe } from "../media/probe.js";
 import type { MediaMeasurementResult } from "@arke-studio/contracts";
@@ -117,6 +119,7 @@ export interface TakeArrivalOptions {
    * analyzer is; a board's segments are then cut at its plan's seconds and say so.
    */
   boardCuts?: BoardCutsMeasure;
+  pictureTools?: PictureTools;
 }
 
 async function measureTake(store: WorldStore, productionId: string, take: Take, options: TakeArrivalOptions): Promise<void> {
@@ -156,6 +159,7 @@ async function takeForJob(store: WorldStore, productionId: string, jobId: string
  */
 const NOT_A_SETTING = new Set([
   "topviewCuts", // local evidence only, never a provider setting
+  "topviewPicture",
   "prompt",
   "text",
   "authoredText",
@@ -216,7 +220,13 @@ async function measureArrival(file: string | null, options: TakeArrivalOptions):
 }
 
 /** What an arrival reads from its clip, worked out before the gate. */
-interface PreparedArrival { identity: string; mediaHash: string | null; qc: TakeQc | null; poster: boolean; cuts: BoardCuts | null }
+interface PreparedArrival { identity: string; mediaHash: string | null; qc: TakeQc | null; poster: boolean; cuts: BoardCuts | null; picture: PictureScan | null }
+
+function pictureAtArrival(file: string, job: Job, hash: string | null, options: TakeArrivalOptions, signal: AbortSignal) {
+  if (job.provider !== "topview" || job.capability !== "video" || !hash || !options.pictureTools) return null;
+  return measureReturnPicture(options.pictureTools, file, hash,
+    options.mediaSignal ? AbortSignal.any([signal, options.mediaSignal]) : signal);
+}
 
 const fileIdentity = (s: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
@@ -248,7 +258,8 @@ async function prepareArrival(source: string, job: Job, options: TakeArrivalOpti
   const qc = await measureArrival(qcApplies(job) ? source : null, options);
   const poster = await writePosterFor(source, options.poster, options.onPosterUnavailable);
   const cuts = await measureBoardArrival(source, job, options, signal);
-  return { identity: fileIdentity(before), mediaHash, qc, poster, cuts };
+  const picture = await pictureAtArrival(source, job, mediaHash, options, signal);
+  return { identity: fileIdentity(before), mediaHash, qc, poster, cuts, picture };
 }
 
 /**
@@ -340,6 +351,11 @@ export async function recordTakesFromJob(
     // recovery reuse the original scan when finishing a partially filed pass.
     const scan = job.provider !== "topview" ? null : existingPrimary ? topviewCutScan(existingPrimary)
       : ready ? ready.cuts : await measureBoardArrival(finalMedia, job, options, store.closingSignal);
+    // File one strip beside the source, never per segment. Keep the measured
+    // findings and seek points even if writing the optional thumbnails fails.
+    const picture = existingPrimary || mediaName.toLowerCase() === RETURN_STRIP_FILE ? null : ready ? ready.picture
+      : await pictureAtArrival(finalMedia, job, mediaHash, options, store.closingSignal);
+    if (picture) await atomicWriteFile(join(takeDir, RETURN_STRIP_FILE), picture.png).catch(() => {});
     const base = {
       jobId: job.id,
       provider: job.provider,
@@ -395,7 +411,8 @@ export async function recordTakesFromJob(
         ...(actualMicroUsd !== null ? { actualSource } : {}),
       },
       media: mediaName,
-      ...(scan && mediaHash ? { params: { ...base.params, topviewCuts: { ...scan, sourceHash: mediaHash } } } : {}),
+      params: { ...base.params, ...(scan && mediaHash ? { topviewCuts: { ...scan, sourceHash: mediaHash } } : {}),
+        ...(picture ? { topviewPicture: picture.evidence } : {}) },
       ...(mediaHash ? { mediaHash } : {}),
       ...(qc !== null ? { qc } : {}),
     };
@@ -445,7 +462,7 @@ export async function recordTakesFromJob(
       });
       // A shot the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
       const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec, playsOn: entry.playsOn === true })), cuts, undefined, fixed);
-      const { topviewCuts: _scan, ...segmentParams } = primary.params;
+      const { topviewCuts: _scan, topviewPicture: _picture, ...segmentParams } = primary.params;
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;

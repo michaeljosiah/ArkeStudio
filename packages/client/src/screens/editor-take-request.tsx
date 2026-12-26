@@ -8,10 +8,11 @@ import { TopviewApproval } from "./editor-topview.js";
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
 /** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled }: {
+export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"] };
 }) {
-  const [resolution, setResolution] = useState<TakeRequest["resolution"]>(720);
+  const [resolution, setResolution] = useState<TakeRequest["resolution"]>(retake?.resolution ?? 720);
   const [result, show] = useState<Inspection | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<string | null>(null);
@@ -28,7 +29,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled }:
     setBusy(true);
     show(null);
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
-      approvalId: record.requestId, clipIds, resolution })) return;
+      approvalId: record.requestId, clipIds, resolution, ...(retake ? { retakeFor: retake.sourceId } : {}) })) return;
     setBusy(false);
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });

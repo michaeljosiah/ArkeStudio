@@ -52,6 +52,7 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
       allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true,
     } : {
       ...base, kind: "quote-topview", sceneId, approvalId, resolution, clipIds: score.pieces.map(piece => piece.clipId),
+      ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
     })) return;
     pending.current = null;
     setBusy(false);

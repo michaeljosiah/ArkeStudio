@@ -6,12 +6,17 @@ import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { TopviewReturn } from "../src/components/topview-return.js";
+import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
+import { ClientMessageSchema, type ClientMessage } from "@arke-studio/contracts";
+import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 function returnedPass() {
   const world = cutLayoutFixture().world!;
   const production = world.productions[0]!;
   const take = production.takes.find(item => item.kind === "clip" && item.coversShots.includes("sh_12"))!;
+  take.id = "tk_" + ulid();
   const digest = "sha256:" + "a".repeat(64), approvalId = ulid(), quoteId = ulid(), at = new Date().toISOString();
   const productionId = production.meta.id;
   const decision = TopviewDecisionSchema.parse({
@@ -32,7 +37,10 @@ function returnedPass() {
   const path = `productions/${productionId}/animatics/${file}`;
   decision.request.inputImages.push({ name: "Image1", digest, bindings: [{ role: "composition", shotId: "sh_13", path, subject: "shot 13" }] });
   const scan = { sourceHash: digest, durationSec: 145 / 24, cuts: [50 / 24] };
-  take.params = { topviewDecision: decision, topviewCuts: scan };
+  const samples = [{ at: 0 }, { at: .125, finding: "flash" },
+    ...Array.from({ length: 24 }, (_, index) => ({ at: (index + 1) / 4 }))];
+  take.params = { topviewDecision: decision, topviewCuts: scan,
+    topviewPicture: { format: 1, sourceHash: digest, durationSec: 145 / 24, width: 96, height: 54, samples } };
   take.media = "return.mp4";
   take.provider = "topview";
   take.coversShots = ["sh_12", "sh_13"];
@@ -199,6 +207,14 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     assert.match(container.querySelector("label")!.textContent!, /Scene frame 120/);
     await click("Frame 12");
     assert.equal(video.currentTime, 0.5);
+    await click("Possible flash · frame 3");
+    assert.equal(video.currentTime, .125);
+    assert.match(container.textContent!, /People are not identified automatically/);
+    assert.doesNotMatch(container.textContent!, /Prepare retake/, "a changed scene cannot prepare a retake");
+    await click("Last · 144");
+    assert.equal(video.currentTime, 6);
+    await click("First · 0");
+    assert.equal(video.currentTime, 0);
     assert.match(container.textContent!, /24 frames before cue start/);
     await click("First word · 21");
     assert.equal(video.currentTime, 21 / 24);
@@ -224,4 +240,45 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     await act(async () => root.unmount());
   }
   assert.equal(paused, true);
+});
+
+it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async () => {
+  const { world, production, review, take, decision } = returnedPass();
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const click = (label: string) => act(async () => {
+    Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+  });
+  const record = production.animaticApprovals![0]!;
+  const current = { ...review(), retake: { record, sourceId: take.id, resolution: 1080 as const } };
+  try {
+    await act(async () => root.render(<ReturnPictureStrip review={current} worldId={world.meta.worldId}
+      slug={world.meta.slug} seek={() => {}} />));
+    await click("Prepare retake");
+    assert.match(container.textContent!, /Avoid sudden flashes/);
+    assert.equal(sent.length, 0);
+    await click("Build Take Score");
+    const inspection = sent[0]!;
+    assert.ok(inspection.kind === "inspect-take-score");
+    assert.equal(inspection.retakeFor, take.id);
+    assert.deepEqual(inspection.clipIds, ["one", "two"]);
+    assert.equal(inspection.resolution, 1080);
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
+      worldId: inspection.worldId, productionId: inspection.productionId, requestId: inspection.requestId,
+      result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, retakeFor: take.id, resolution: 1080 } } }));
+    assert.equal(sent.length, 1);
+    await click("Check live price and balance");
+    assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "quote-topview"]);
+    assert.ok(sent[1]?.kind === "quote-topview" && sent[1].retakeFor === take.id);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
