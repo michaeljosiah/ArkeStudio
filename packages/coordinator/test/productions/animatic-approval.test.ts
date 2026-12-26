@@ -6,7 +6,7 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
-import { happyWanBody, TopviewApprovalSchema, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
+import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue } from "../../src/queue/dispatcher.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -115,7 +115,9 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       landInWorld: async (_, action) => { await action(dir); return true; },
       onTerminal: async job => {
         terminals.push(job);
-        arrived.push(...await recordTakesFromJob(store, job, 102500));
+        arrived.push(...await recordTakesFromJob(store, job, 102500, {
+          boardCuts: async () => ({ durationSec: 4, cuts: [1] }),
+        }));
       }, pollIntervalMs: 5, baseIntervalMs: 1,
     });
     await queue.start();
@@ -156,12 +158,20 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(calls, 1);
     assert.equal(arrived[0]!.prompt, plan.request.prompt);
     assert.equal(arrived[0]!.references[0], copy);
+    const returned = topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!;
+    assert.deepEqual(returned.findings, [{ frame: plan.request.frameRate, message: "Unmatched cut" }]);
+    assert.equal(returned.slots[0]!.picture, copy);
+    assert.ok(!returned.issues.some(item => item.includes("current scene")));
+    const changedCut = structuredClone(production());
+    if (changedCut.timeline?.status !== "ready") throw new Error("Missing saved timeline");
+    changedCut.timeline.timeline.mix.speechFirst = !changedCut.timeline.timeline.mix.speechFirst;
+    assert.match(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.issues.join(" "), /current scene/);
     assert.equal(ledger.length, 1);
     assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
     assert.equal(ledger[0]!.actualMicroUsd, 102500);
     assert.equal(terminals[0]!.providerCostCreditMicros, 2050000);
     const pass = structuredClone(terminals[0]!);
-    pass.id = ulid();
+    pass.id = "jb_" + ulid();
     delete pass.providerCostCreditMicros;
     pass.target = { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13"] };
     pass.params.shotPlan = [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 2 },
@@ -170,8 +180,20 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     await mkdir(join(dir, folder), { recursive: true });
     pass.landedFiles = [folder + "/take.mp4"];
     await writeFile(join(dir, pass.landedFiles[0]!), "test pass");
-    const parts = await recordTakesFromJob(store, pass, null);
+    let scans = 0;
+    const parts = await recordTakesFromJob(store, pass, null, {
+      boardCuts: async () => { scans++; return { durationSec: 4, cuts: [0.4, 2] }; },
+    });
     assert.equal(parts.length, 3);
+    assert.equal(scans, 1);
+    assert.deepEqual(topviewCutScan(parts[0]!), { durationSec: 4, cuts: [0.4, 2] });
+    assert.equal(parts[1]!.params.topviewCuts, undefined);
+    const replay = await recordTakesFromJob(store, pass, null, {
+      boardCuts: async () => { scans++; return null; },
+    });
+    assert.equal(scans, 1);
+    assert.deepEqual(replay.map(item => item.id), parts.map(item => item.id));
+    assert.deepEqual(topviewCutScan(replay[0]!), topviewCutScan(parts[0]!));
     assert.ok(parts.every(take => take.cost.actualMicroUsd === null && take.cost.actualSource === undefined));
     assert.equal(parts.filter(take => take.segment).reduce((sum, take) => sum + take.cost.estimatedMicroUsd, 0), pass.estimatedMicroUsd);
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);
