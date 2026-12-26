@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { creditText, findingWindow, previewReturnSlot, returnLineGaps, topviewFrame, topviewReturnReview, type ProductionBundle, type Take, type WorldBundle } from "@arke-studio/contracts";
+import {
+  creditText, findingWindow, previewReturnSlot, returnConforms, returnLineGaps, topviewFrame, topviewReturnReview,
+  type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
+} from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
+import { ReturnConformPreview } from "./return-conform-preview.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
@@ -11,7 +15,7 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
-function ReturnSpeech({ review, frame, seek }: { review: Review; frame: number; seek: (at: number) => void }) {
+function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; frame: number; guideFrame: number; seek: (at: number) => void }) {
   const { cues, heard, differences, unavailable } = review.dialogue;
   const gaps = useMemo(() => review.info?.hasAudio ? returnLineGaps(review.slots, review.dialogue) : [], [review]);
   const jump = (at: number, label: string) =>
@@ -26,7 +30,7 @@ function ReturnSpeech({ review, frame, seek }: { review: Review; frame: number; 
       ? "The transcript follows the approved words in order." : "No words expected or detected in the checked sound."}</p>}
     {cues.map(({ speaker, text, startFrame, endFrame, firstWordFrame, lastWordEnd, wholeReading }, i) =>
       <p key={i}>{jump(startFrame, "Cue")} {speaker} · {text} {!wholeReading && "(excerpt)"}
-        {frame >= startFrame && frame < endFrame && <strong> · In cue</strong>}
+        {guideFrame >= startFrame && guideFrame < endFrame && <strong> · In cue</strong>}
         {firstWordFrame !== undefined && <> {jump(firstWordFrame, "First word")}
           {firstWordFrame !== startFrame && <> · {count(Math.abs(firstWordFrame - startFrame))} {firstWordFrame < startFrame ? "before" : "after"} cue start</>}</>}
         {lastWordEnd !== undefined && lastWordEnd > endFrame && <> · Speech runs {count(lastWordEnd - endFrame)} past the cue</>}
@@ -79,15 +83,25 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const length = review.info ? Math.ceil(review.info.durationSec * review.fps - 1e-6) : 0;
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const [preview, showPreview] = useState<SlotPreview | null>(null);
+  const [groupId, showGroup] = useState<string | null>(null);
+  const proposals = useMemo(() => returnConforms(review.mapping?.windows ?? [],
+    review.info?.hasAudio ? review.dialogue : undefined), [review]);
+  const group = proposals.find(item => item.id === groupId);
   const previewEnd = useRef<number | null>(null);
   const selected = review.mapping?.windows.find(slot => slot.clipId === preview?.clipId);
   const mapped = useMemo(() => preview && selected ? previewReturnSlot(selected, preview.start) : null, [preview, selected]);
-  const planned = topviewFrame(mapped ? [mapped] : review.slots, frame);
+  // Both sides must show the same scene time, even when a different
+  // source in point was chosen to cover a neighbouring shot.
+  const approvedFrame = group ? group.plannedIn + frame - group.sourceIn
+    : mapped ? mapped.plannedIn + frame - mapped.takeStart : frame;
+  const planned = topviewFrame(review.slots, approvedFrame);
+  const proposed = group && topviewFrame(group.slots, frame);
   const position = useRef(frame / review.fps);
   const seek = useCallback((at: number, seconds = at / review.fps) => {
     watching.current = null;
     previewEnd.current = null;
     showPreview(null);
+    showGroup(null);
     position.current = seconds;
     const player = video.current;
     if (player?.readyState) {
@@ -105,9 +119,18 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     seek(last ? interval.takeEnd - 1 : interval.takeStart);
     showPreview(value);
   }, [review.mapping, preview, seek]);
+  const compareGroup = useCallback((proposal: ReturnConform, sceneFrame: number) => {
+    if (sceneFrame < proposal.sceneStart || sceneFrame >= proposal.sceneStart + proposal.duration) return;
+    seek(proposal.sourceIn + sceneFrame - proposal.sceneStart);
+    showGroup(proposal.id);
+  }, [seek]);
+  const closeGroup = useCallback(() => {
+    if (group) seek(group.plannedIn);
+  }, [group, seek]);
   const step = (at: number) => {
     seek(at);
     if (mapped && at >= mapped.takeStart && at < mapped.takeEnd) showPreview(preview);
+    if (group && at >= group.sourceIn && at < group.sourceEnd) showGroup(group.id);
   };
   const play = useCallback((muted: boolean) => {
     const player = video.current;
@@ -128,6 +151,12 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     previewEnd.current = mapped.takeEnd;
     play(true);
   }, [mapped, preview, compare, play]);
+  const playGroup = useCallback((proposal: ReturnConform) => {
+    if (!video.current?.paused || watching.current) return;
+    compareGroup(proposal, proposal.sceneStart);
+    previewEnd.current = proposal.sourceEnd;
+    play(true);
+  }, [compareGroup, play]);
   const stopSlot = useCallback((player: HTMLVideoElement, seconds: number) => {
     const end = previewEnd.current;
     if (end === null || seconds * review.fps + 1e-6 < end) return false;
@@ -143,6 +172,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     if (playing) { player.pause(); return; }
     if (watching.current || previewEnd.current !== null) return;
     showPreview(null);
+    showGroup(null);
     if (player.ended) seek(0);
     play(false);
   };
@@ -223,7 +253,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
           }}
           onLoadedMetadata={event => { event.currentTarget.currentTime = position.current; }} onError={() => setFailed(true)} />}</div>
     </div>
-    <label>Source frame {frame}{planned && <> · {planned.shotId} · Scene frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+    <label>Source frame {frame}{planned && <> · {proposed && "Approved "}{planned.shotId} · Scene frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+      {proposed && <> · Proposed {proposed.shotId}</>}
       <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%" }}
         aria-label="Return frame at Cut speed" onChange={event => step(event.currentTarget.valueAsNumber)} />
     </label>
@@ -240,10 +271,12 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the return.</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
+    {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
+      compare={compareGroup} play={playGroup} close={closeGroup} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
-    <ReturnSpeech review={review} frame={frame} seek={seek} />
+    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} seek={seek} />
   </section>;
 }
 
@@ -253,6 +286,8 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
   // Playback evidence expires when the measured source, approval or decisions change.
   const monitorKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.picture?.sourceHash, review.picture?.durationSec,
     review.mapping, review.slots.map(slot => slot.segmentId),
+    review.info?.hasAudio, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
+    review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5),
     review.retake?.record.requestId, review.retake?.record.digest,
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
   return <section aria-label="Topview return">

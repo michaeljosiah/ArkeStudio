@@ -755,6 +755,14 @@ keeps its previous picture. The preview reports the missing frames and leaves
 other scene positions alone. First-word comparisons and gaps between lines
 are timing evidence only. Leading silence can separate a guide from its first
 word. No preview writes a trim, moves a pause or changes the mix.
+When a slot runs short, contracts `return-conform.ts` looks for an unbroken
+run of adjoining shots with enough measured picture to keep both outside
+scene edges fixed. It can also compare a shared first-word offset when a
+single-shot slip cannot fit. Client `components/return-conform-preview.tsx`
+shows each changed cut and the differences between guide and transcript
+timing. The return monitor plays the proposed interval muted with the
+approved drawing at the same scene frame. This comparison cannot apply
+a conform, change a selection or grant delivery approval.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 Contracts `return-picture.ts` checks its source hash and duration. Client
