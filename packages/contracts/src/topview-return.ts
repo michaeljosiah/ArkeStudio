@@ -4,6 +4,7 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
+import { returnWindows, type ReturnSlot } from "./return-mapping.js";
 import { returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
@@ -92,18 +93,20 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
         if (frame !== takeStart) findings.push({ frame, message: "Cut moved from frame " + takeStart });
       }
     }
-    return { ...piece, picture: composition(request, approved, shotId), segmentId: segment?.id };
+    return { ...piece, picture: composition(request, approved, shotId), segmentId: segment?.id,
+      filed: filed && segment?.jobId === source.jobId && segment.provider === source.provider
+        ? { inSec: filed.inSec, outSec: filed.outSec, cut: cut ?? null } : null };
   });
   const cuts = scan?.cuts.map(at => Math.round(at * fps)) ?? null;
   cuts?.forEach((frame, i) => {
     if (!detected.has(i)) findings.push({ frame, message: frame >= request.durationFrames ? "Cut in the tail" : "Unmatched cut" });
   });
-  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame) };
+  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
 }
 
 /** Source time stays continuous across a jump to a non-adjacent scene slot.
  * Never loop or extend the approved drawing into the tail. */
-export function topviewFrame(slots: ReturnType<typeof comparePass>["slots"], frame: number) {
+export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "takeEnd" | "sceneStart" | "shotId" | "picture">[], frame: number) {
   const slot = slots.find(item => frame >= item.takeStart && frame < item.takeEnd);
   return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
 }
@@ -126,7 +129,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const measurement = production.takeMediaInfo[source.id];
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
-  const comparison = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
+  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest);
@@ -136,7 +139,8 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   } else if (artifacts && !matches) {
     issues.push("The current scene no longer matches the approved Take Score.");
   }
-  if (take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id) {
+  const superseded = take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id;
+  if (superseded) {
     issues.push("This segment is no longer the unique current version.");
   }
   if (!comparison.cuts) issues.push("Original cut scan unavailable.");
@@ -159,7 +163,9 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
       if (available < wanted) issues.push(`Short by ${frames(wanted - available)} at the planned speed.`);
     }
   }
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues,
+  const mapping = matches && !superseded && info?.hasVideo
+    ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
+  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
     retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,

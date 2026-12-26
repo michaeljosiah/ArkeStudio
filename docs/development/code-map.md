@@ -747,6 +747,14 @@ hash-matched measurements. Client `components/topview-return.tsx` in Take diagno
 scrubs muted footage against the retained composition at the same source frame,
 mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
+For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
+each source interval by measured cuts and file duration, counting only whole
+frames. `components/return-slot-preview.tsx` compares suggested or manual
+source in points with the original scene slot at normal speed. A short shot
+keeps its previous picture. The preview reports the missing frames and leaves
+other scene positions alone. First-word comparisons and gaps between lines
+are timing evidence only. Leading silence can separate a guide from its first
+word. No preview writes a trim, moves a pause or changes the mix.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 Contracts `return-picture.ts` checks its source hash and duration. Client
