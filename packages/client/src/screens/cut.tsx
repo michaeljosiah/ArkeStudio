@@ -384,6 +384,7 @@ function CutEditorScreen() {
   const masterDurationSec = view.kind === "spine" ? view.cut.trackDurationSec : view.kind === "silent" ? view.durationSec : null;
   const slug = world?.meta.slug;
   const [watchToken, setWatchToken] = useState(0);
+  const [animaticFor, setAnimaticFor] = useState<string | null>(null);
   const [selected, setSelected] = useState<CutSelection | null>(null);
   const [selectedTransition, setSelectedTransition] = useState<TransitionPair | null>(null);
   useEffect(() => { setSelectedTransition(null); }, [worldId, prodId]);
@@ -606,13 +607,22 @@ function CutEditorScreen() {
     current: pictureReview.timeline ?? transitionReview.timeline ?? editableTimeline, canonical: renderPlan?.ok ? renderPlan.plan : null, frameRate, active: effectReview.active,
     staleReason: effectReview.freshness.checking ? "Checking reviewed sources…" : effectReview.freshness.staleReason });
   const effectTimeline = effectProjection.timeline, effectPreviewPlan = effectProjection.plan, effectAnalysisContext = effectProjection.context;
+  // SPEC-069 R-17. Only the monitor changes. Proposals, checks, scan and export
+  // continue to see missing footage, even while its storyboard picture plays.
+  const shape = production && productionShape(production.meta);
+  const animaticKey = worldId && prodId && (shape?.kind === "film" || shape?.isEpisodic) &&
+    !production?.spine && !mediaOnly && timelineState.status === "ready" && renderPlan?.ok &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active ? worldId + "/" + prodId : null;
+  const animatic = animaticKey !== null && animaticFor === animaticKey;
+  const { renderPlan: boardPlan } = useRenderPlan({ production: animatic ? production : null,
+    artifacts: world?.artifacts, timelineState, timeline: editableTimeline, timelineError, subtitleView, subtitleHidden, animatic });
   const effectDraft = useHumanEffectDraft(effectTimeline, selected?.kind === "effect" ? selected.id : null,
-    effectPreviewPlan, setTimelineCommandError);
+    boardPlan?.ok ? boardPlan.plan : effectPreviewPlan, setTimelineCommandError);
   // A live trim can extend into a saved gap or beyond the saved end. Preview that draft through
   // the same planner; the authoritative plan still owns exports and proposal review.
   const { renderPlan: draftRenderPlan } = useRenderPlan({ production: draft ? production : null,
-    artifacts: world?.artifacts, timelineState, timeline: draft, timelineError, subtitleView, subtitleHidden });
-  const previewPlan = draftRenderPlan?.ok ? draftRenderPlan.plan : effectProjection.canonicalPlan;
+    artifacts: world?.artifacts, timelineState, timeline: draft, timelineError, subtitleView, subtitleHidden, animatic });
+  const previewPlan = draftRenderPlan?.ok ? draftRenderPlan.plan : boardPlan?.ok ? boardPlan.plan : effectProjection.canonicalPlan;
   /*
    * A plan the projection refuses — a placed artifact the world no longer has, say — blocks the
    * preview and the export by name, and nothing else (SPEC-039 R-39, R-40): the editor stays
@@ -662,9 +672,9 @@ function CutEditorScreen() {
    */
   /** Keyed on the plan, so the preview's frame loop restarts when the film changes and not before. */
   const spans = useMemo(
-    () => (draftRenderPlan?.ok ? planSpans(draftRenderPlan.plan) : effectReview.active && effectProjection.canonicalPlan ? planSpans(effectProjection.canonicalPlan)
+    () => (draftRenderPlan?.ok ? planSpans(draftRenderPlan.plan) : boardPlan?.ok ? planSpans(boardPlan.plan) : effectReview.active && effectProjection.canonicalPlan ? planSpans(effectProjection.canonicalPlan)
       : spineCut ? spineSpans(spineCut) : renderPlan?.ok ? planSpans(renderPlan.plan) : []),
-    [draftRenderPlan, !!effectReview.active, effectProjection.canonicalPlan, spineCut, renderPlan],
+    [draftRenderPlan, boardPlan, !!effectReview.active, effectProjection.canonicalPlan, spineCut, renderPlan],
   );
   /*
    * What a song not yet opened on the timeline still holds in `cut.json`: counted, because the
@@ -1160,7 +1170,7 @@ function CutEditorScreen() {
   }, [editableTimeline, storedTextKey]);
   const textDraft = useTextDraft({ timeline: editableTimeline, frame: viewerFrame, selected: storedTexts });
   const { renderPlan: textDraftRenderPlan } = useRenderPlan({ production: textDraft.viewer ? production : null,
-    artifacts: world?.artifacts, timelineState, timeline: textDraft.viewer?.timeline ?? null, timelineError, subtitleView, subtitleHidden });
+    artifacts: world?.artifacts, timelineState, timeline: textDraft.viewer?.timeline ?? null, timelineError, subtitleView, subtitleHidden, animatic });
   const viewer = cutViewerPlan(draftRenderPlan?.ok ? draftRenderPlan.plan : null,
     textDraftRenderPlan?.ok && textDraft.viewer ? { plan: textDraftRenderPlan.plan, pictureUrls: textDraft.viewer.pictureUrls } : null, effectDraft.plan);
   // A draft belongs to the titles it was typed for, and the typeface list to the sheet it was opened
@@ -1705,6 +1715,9 @@ function CutEditorScreen() {
       onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
   }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
+  const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
+    title="Preview storyboard pictures in unfilmed shots with the Cut’s sound. Export stays unchanged."
+    onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;
   const pendingLaneSlots = importsInFlight.flatMap((pending) =>
@@ -1794,6 +1807,7 @@ function CutEditorScreen() {
         {phone && <header className="fy-cut-back">
           <button type="button" aria-label="Back to production" onClick={() => navigate(`/w/${worldId}/p/${prodId}`)}><ChevronLeft size={20} /></button>
           <div><span>{production?.meta.title}</span><b>Cut · {cutTime(secondsToFrames(filmSec, frameRate), frameRate).split(".")[0]}</b></div>
+          {animaticToggle}
           <Button variant="primary" disabled={!!effectReview.active || !!transitionReview.active || !!pictureReview.active || timelineError !== null || renderError !== null} onClick={() => setExportOpen(true)}><Upload size={16} />Export</Button>
         </header>}
         <header className="fy-cuthead">
@@ -1835,6 +1849,7 @@ function CutEditorScreen() {
             <Play size={12} />
             {openEpisode !== null && sceneRange ? "Watch episode" : sceneRange ? "Watch scene" : "Watch from top"}
           </Button>
+          {!phone && animaticToggle}
           <Button size="sm" disabled={!renderPlan?.ok} onClick={() => setScanFrom(transport.time)}>Frame scan</Button>
           <CutChecks items={cutCheckItems} onShow={showCheckedClip} />
           <Button

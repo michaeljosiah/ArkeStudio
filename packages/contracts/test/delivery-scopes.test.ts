@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyTimelineCommands,
+  ArtifactSidecarSchema,
+  buildAnimaticPreview,
   AudioQcReportSchema,
   audioAtSec,
   buildFfmpegArgs,
@@ -290,6 +292,37 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 }
 
 describe("one timeline, three delivery scopes (#682)", () => {
+  const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
+    hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {
+    const value = production();
+    value.selections.sh_1!.startFrameArtifactId = PLATE;
+    value.selections.sh_2 = { startFrameArtifactId: PLATE, trimInSec: 0 };
+    const timeline = seedStoryPictureTimeline(value);
+    const input = { production: value, artifacts: [board], timeline: { status: "ready" as const, timeline },
+      scope: { kind: "production" as const }, preset: "review-cut" as const };
+    const before = structuredClone(input);
+    const ordinary = ok(buildRenderPlan(input)).plan;
+    const preview = ok(buildAnimaticPreview(input)).plan;
+    assert.deepEqual(preview.overlays, [{ path: "artifacts/drawing.png", startSec: 2, endSec: 3.52, still: true }]);
+    for (const time of [0, 1.99, 3.52, 8]) assert.deepEqual(pictureAtSec(preview, time), pictureAtSec(ordinary, time));
+    assert.deepEqual(preview.audio, ordinary.audio);
+    assert.equal(preview.totalSec, ordinary.totalSec);
+    assert.deepEqual(input, before);
+    assert.deepEqual(ok(buildRenderPlan(input)).plan, ordinary);
+    assert.deepEqual(ordinary.overlays, []);
+    for (const catalog of [[], [{ ...board, retiredAt: AT }], [{ ...board, production: "another" }],
+      [board, { ...board, id: BELLS, supersedes: PLATE }]]) {
+      assert.deepEqual(ok(buildAnimaticPreview({ ...input, artifacts: catalog })).plan, ordinary);
+    }
+    timeline.tracks[0]!.muted = true;
+    assert.deepEqual(buildAnimaticPreview(input), buildRenderPlan(input));
+    timeline.tracks[0]!.muted = false;
+    value.selections.sh_2!.acceptedTakeId = "tk_01J8E0000000000000000000T2";
+    assert.deepEqual(buildAnimaticPreview(input), buildRenderPlan(input), "keep a broken acceptance visible");
+  });
+
   it("keeps speech ducking at episode edges without reading an excluded artifact (#895)", () => {
     for (const [episodeId, voiceStartFrame, startSec, endSec] of [["ep_one", 89, 0, 3.52], ["ep_two", 60, 3.52, 9.52]] as const) {
       const value = production(), timeline = seedStoryPictureTimeline(value);
@@ -348,6 +381,15 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     const first = ok(buildRenderPlan({ ...input, scope: { kind: "episode", episodeId: "ep_one" } }));
     assert.deepEqual(first.plan.audio.filter(item => item.role === "dialogue").map(item => item.clipId), ["cl_dialogue-1"]);
+    value.selections.sh_2 = { startFrameArtifactId: PLATE, trimInSec: 0 };
+    const previewInput = { ...input, artifacts: [board] };
+    const episode = ok(buildAnimaticPreview({ ...previewInput, scope: { kind: "episode", episodeId: "ep_one" } })).plan;
+    assert.deepEqual(episode.audio, first.plan.audio);
+    assert.deepEqual(episode.overlays, [{ path: "artifacts/drawing.png", startSec: 2, endSec: 3.52, still: true }]);
+    const range = { kind: "range" as const, startFrame: 75, endFrame: 88 };
+    const partial = ok(buildAnimaticPreview({ ...previewInput, scope: range })).plan;
+    assert.deepEqual(partial, windowPlan(episode, 3, 3.52, range));
+    assert.equal(partial.audio.find(item => item.clipId === "cl_dialogue-1")!.sourceInSec, 1);
     const source = clips[1]!.source; assert.ok(source.kind === "performance");
     source.timing.overflow = { mode: "forbid" };
     const refused = buildRenderPlan({ ...input, scope: { kind: "episode", episodeId: "ep_one" } });

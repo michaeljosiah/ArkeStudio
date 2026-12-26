@@ -184,6 +184,33 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two", "Watch episode"]] as const) {
+  it(`toggles Animatic alongside ${label} without writing the edit (#3822)`, async () => {
+    await mount("/cut?" + address, state => {
+      season(state);
+      const world = state.world!, production = world.productions[0]!;
+      production.meta.kind = "series";
+      const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
+        file: "verse-board.png", production: production.meta.id };
+      world.artifacts.push(board);
+      production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+    });
+    const button = (name: string) => all(".fy-cuthead .ui-btn").find(item => item.textContent === name)!;
+    const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+    sent = [];
+    assert.equal(button("Animatic").getAttribute("aria-pressed"), "false");
+    await click(button("Animatic"));
+    assert.equal(button("Animatic").getAttribute("aria-pressed"), "true");
+    assert.ok(button(label));
+    assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
+    await click(button("Animatic"));
+    assert.equal(find(".fy-cutviewer img"), null);
+    assert.equal(button("Animatic").getAttribute("aria-pressed"), "false");
+    assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+    assert.deepEqual(sent, []);
+  });
+}
+
 it("opens an episode as its stretch of the film, with its panel, its scenes and Watch episode (295)", async () => {
   await mount("/cut?episode=ep_two", season);
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");

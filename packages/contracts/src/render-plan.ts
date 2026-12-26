@@ -1,5 +1,8 @@
 import { performanceClipTiming, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
+import type { ArtifactSidecar } from "./artifact.js";
+import { activeShotFrame } from "./shot-frame.js";
+import { linearizeSceneFlow } from "./scene-flow.js";
 import type { MediaMeasurementSource } from "./media-measurement.js";
 import type { ProductionBundle } from "./client-state.js";
 import {
@@ -609,6 +612,49 @@ export function legacyArtifactScopeRefusal(production: ProductionBundle,
  * track above the base lands as an overlay at its frame window.
  */
 export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
+  return planForCut(input);
+}
+
+/**
+ * SPEC-069 R-17–R-19. The monitor may hold a shot's own drawing for its authored
+ * interval. Keep that choice out of export, coverage, reviewed media and editor history.
+ * Use the Cut's measured dialogue clips and mix, including a partial word at a range edge.
+ */
+export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): RenderPlanResult {
+  const { production, artifacts } = input;
+  if (production.spine || input.timeline?.status !== "ready") return buildRenderPlan(input);
+  const index = {
+    artifacts: new Map(artifacts.map(item => [item.id, item])),
+    superseded: new Set(artifacts.flatMap(item => item.supersedes ? [item.supersedes] : [])),
+    takes: new Map(production.takes.map(take => [take.id, take])),
+  };
+  const frames = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const scene of production.scenes) {
+    const sequence = linearizeSceneFlow(scene);
+    if (sequence.kind === "invalid") return buildRenderPlan(input);
+    for (const { shot } of sequence.shots) {
+      // Slots are keyed by shot ID. An ambiguous legacy ID cannot safely borrow a picture.
+      if (seen.has(shot.id)) {
+        frames.delete(shot.id);
+        continue;
+      }
+      seen.add(shot.id);
+      const selection = production.selections[shot.id];
+      if (!selection || (selection.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction)) continue;
+      const accepted = selection.acceptedTakeId;
+      const take = accepted ? index.takes.get(accepted) : undefined;
+      // A broken accepted clip must still show its gap. A neighbour's steering frame is
+      // not a storyboard picture, even when it is valid for generation.
+      if (accepted && take?.kind !== "frame" && take?.kind !== "still") continue;
+      const frame = activeShotFrame(production, artifacts, shot.id, index);
+      if (frame && frame.kind !== "boundary") frames.set(shot.id, frame.path);
+    }
+  }
+  return planForCut(input, frames);
+}
+
+function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>): RenderPlanResult {
   const { production, artifacts, timeline, scope, preset, subtitles: subtitleChoice } = input;
   const frameRate = productionFrameRate(production.meta);
   if (timeline?.status === "invalid") return { ok: false, reason: `timeline is invalid: ${timeline.message}` };
@@ -618,7 +664,7 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
     if (timeline?.status !== "ready") return { ok: false, reason: CUT_RANGE_NEEDS_TIMELINE };
     const refusal = cutRangeRefusal(scope, null);
     if (refusal !== null) return { ok: false, reason: refusal };
-    return windowedDelivery(input, timeline, scope, scope);
+    return windowedDelivery(input, timeline, scope, scope, frames);
   }
   const legacyRefusal = scope.kind === "episode" ? null : legacyArtifactScopeRefusal(production, artifacts, timeline, scope);
   if (legacyRefusal !== null) return { ok: false, reason: legacyRefusal };
@@ -632,7 +678,7 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
     if (timeline !== undefined && timeline.status === "ready") {
       const range = episodeTimelineRange(production, timeline.timeline, scope.episodeId);
       if (!range.ok) return { ok: false, reason: `episode export refused: ${range.reason}` };
-      return windowedDelivery(input, timeline, range, scope);
+      return windowedDelivery(input, timeline, range, scope, frames);
     }
     // The legacy refusals — a spine with no episode authority among them — belong to the legacy
     // cut alone; a saved timeline has its own episode range above (round six).
@@ -806,6 +852,13 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
       stillOverlays.push({ path: text.path, startSec, endSec: startSec + entry.durationSec, still: true });
       continue;
     }
+    const drawing = clip?.source.kind === "shot" ? frames?.get(clip.source.shotId) : undefined;
+    if (drawing && clip && base) {
+      basePictures.push(pictureLayer(clip, base, drawing, true, 0));
+      items.push({ type: "black", durationSec: entry.durationSec });
+      stillOverlays.push({ path: drawing, startSec, endSec: startSec + entry.durationSec, still: true });
+      continue;
+    }
     const slateLabel = `${entry.label} · ${entry.durationSec.toFixed(1)}s`;
     items.push({ type: "slate", label: slateLabel, durationSec: entry.durationSec });
     if (clip !== undefined && base !== null) basePictures.push({ clipId: clip.id, trackId: base.id, order: base.order,
@@ -881,7 +934,7 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
  * disagreeing about what a clip is, or about a fade, a room or a cue that crosses the edge.
  */
 function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineState, { status: "ready" }>,
-  range: { startFrame: number; endFrame: number }, scope: RenderScope): RenderPlanResult {
+  range: { startFrame: number; endFrame: number }, scope: RenderScope, frames?: ReadonlyMap<string, string>): RenderPlanResult {
   const { production, artifacts } = input;
   const frameRate = productionFrameRate(production.meta);
   const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
@@ -920,7 +973,7 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
     // Named legacy audio is migration input; legacy rendering only reads overlay sound.
     audio: [],
   } };
-  const whole = buildRenderPlan({ ...input, production: scopedProduction, timeline: { status: "ready", timeline: scopedTimeline }, scope: { kind: "production" } });
+  const whole = planForCut({ ...input, production: scopedProduction, timeline: { status: "ready", timeline: scopedTimeline }, scope: { kind: "production" } }, frames);
   if (!whole.ok) return whole;
   // An episode's range is its own clips', so it lies inside the cut; a stretch's frames were named
   // by whoever asked, and one that runs past the cut's end is refused rather than padded with nothing.
