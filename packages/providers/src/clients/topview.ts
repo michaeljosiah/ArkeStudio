@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewBudget, topviewProblem, topviewRefusal,
   type CapabilityProbe, type TopviewPricing } from "@arke-studio/contracts";
-import { ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
+import { ProviderArtifactLimitError, ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
   type ArtifactFetchOptions, type FetchLike, type PollResult, type ProviderCallContext, type ProviderClient,
   type SubmitRequest, type SubmitResult } from "../types.js";
 import { withArtifactTransfer } from "./artifact-transfer.js";
 import { readArtifactBody } from "./artifact-body.js";
+import { ProviderTransportError, providerResponseTransportError } from "../transport.js";
 
 const api = "https://api.topview.ai";
 const route = "/v1/common_task/omni_reference/task";
@@ -62,7 +63,7 @@ export class TopviewClient implements ProviderClient {
     const res = await this.fetchImpl(api + path, { method: body ? "POST" : "GET", redirect: "error",
       headers: { Authorization: "Bearer " + token, "Topview-Uid": uid, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}), ...(signal ? { signal } : {}) })
-      .catch(() => { throw new Error("Topview did not acknowledge the request."); });
+      .catch(error => { throw error instanceof ProviderTransportError ? error : new ProviderTransportError(error); });
     let response: Reply | undefined;
     try {
       const bytes = await readArtifactBody(res, ARTIFACT_RESULT_LIMITS.maxRemoteMetadataBytes, signal);
@@ -77,7 +78,9 @@ export class TopviewClient implements ProviderClient {
       if (res.status === 402 || code === "4100" || code === 4100) {
         throw new ProviderPaymentRequiredError(detail ?? "Insufficient Topview credit. Review the balance.");
       }
-      if (res.status === 401 || res.status === 403) return reject(reason + " Check the Topview credential in Settings.");
+      if (res.status === 401 || res.status === 403) {
+        throw new ProviderAuthError("topview", `Topview returned HTTP ${res.status}. Check the credential in Settings.`);
+      }
       if ([400, 404, 413, 422].includes(res.status) || (detail && /^4(\d\d|00[0-7])$/.test(String(code)))) {
         return reject(detail ?? reason + " Check the task settings and media.");
       }
@@ -202,10 +205,16 @@ export class TopviewClient implements ProviderClient {
       const video = object(result.videos[0]);
       if (video.status !== "success") throw new Error("Topview video unavailable.");
       const response = await this.fetchImpl(mediaUrl(video.filePath, "download"), { redirect: "error", signal })
-        .catch(() => { throw new Error("Topview result download failed."); });
-      if (!response.ok) throw new Error("Topview result unavailable.");
+        .catch(error => { throw error instanceof ProviderTransportError ? error : new ProviderTransportError(error); });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error("Topview result download returned HTTP " + response.status + ".");
+      }
       const data = await readArtifactBody(response, artifactResultReadLimit(0, limits), signal)
-        .catch(() => { throw new Error("Could not read the Topview result within the download limits."); });
+        .catch(error => {
+          if (error instanceof ProviderArtifactLimitError || error instanceof ProviderTransportError) throw error;
+          throw providerResponseTransportError(response, error) ?? new ProviderTransportError(error);
+        });
       if (!data.length) throw new Error("Topview returned an empty result.");
       return [{ name: "take.mp4", contentType: "video/mp4", data }];
     });

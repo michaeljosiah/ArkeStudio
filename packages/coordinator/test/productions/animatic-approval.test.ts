@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, retainedMediaPath,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
@@ -160,6 +160,20 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
     assert.equal(ledger[0]!.actualMicroUsd, 102500);
     assert.equal(terminals[0]!.providerCostCreditMicros, 2050000);
+    const pass = structuredClone(terminals[0]!);
+    pass.id = ulid();
+    delete pass.providerCostCreditMicros;
+    pass.target = { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13"] };
+    pass.params.shotPlan = [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 2 },
+      { shotId: "sh_13", number: 13, startSec: 2, endSec: 4 }];
+    const folder = "productions/saltlight/incoming/unconfirmed";
+    await mkdir(join(dir, folder), { recursive: true });
+    pass.landedFiles = [folder + "/take.mp4"];
+    await writeFile(join(dir, pass.landedFiles[0]!), "test pass");
+    const parts = await recordTakesFromJob(store, pass, null);
+    assert.equal(parts.length, 3);
+    assert.ok(parts.every(take => take.cost.actualMicroUsd === null && take.cost.actualSource === undefined));
+    assert.equal(parts.filter(take => take.segment).reduce((sum, take) => sum + take.cost.estimatedMicroUsd, 0), pass.estimatedMicroUsd);
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);
     await assert.rejects(service.prepare(terminals[0]!), /fresh/);
     await assert.rejects(new TopviewTakes(host).prepare(terminals[0]!), /fresh/);

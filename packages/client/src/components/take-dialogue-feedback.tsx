@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { allowedDialogueFeedback, aggregateDialogueFeedback, ulid, type Take, type ProductionBundle, type TakeDialogueFeedback } from "@arke-studio/contracts";
 import { send, subscribeDialogueResults, useStore } from "../lib/store.js";
 import { Button } from "./ui.js";
+import { TopviewReturn } from "./topview-return.js";
 
 export function TakeDialogueFeedbackPanel({ worldId, production, take, shotId, embedded = false }: { worldId: string; production: ProductionBundle; take: Take; shotId: string; embedded?: boolean }) {
   const allowed = allowedDialogueFeedback(take, shotId);
@@ -14,6 +15,7 @@ export function TakeDialogueFeedbackPanel({ worldId, production, take, shotId, e
   const aggregates = aggregateDialogueFeedback(production.takes, feedback);
   const Container = embedded ? "div" : "details";
   return <Container style={{ padding: 12, overflowWrap: "anywhere" }}>{!embedded && <summary>Take diagnostics</summary>}
+    {take.provider === "topview" && <TopviewReturn production={production} take={take} shotId={shotId} />}
     {!allowed.length ? <p>This take has no frozen dialogue assessment.</p> : <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>{allowed.map(tag => <label key={tag}><input type="checkbox" checked={tags.includes(tag)} onChange={e => setTags(e.target.checked ? [...tags, tag] : tags.filter(t => t !== tag))} />{tag.replaceAll("-", " ")}</label>)}</div>
       <label>Diagnostic note<textarea style={{ width: "100%" }} value={note} maxLength={1000} onChange={e => setNote(e.target.value)} /></label>

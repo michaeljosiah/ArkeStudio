@@ -6,6 +6,7 @@ import {
   buildAnimaticPreview,
   captureAnimaticRange,
   animaticDecision,
+  matchesAnimatic,
   directTake,
   happyWanEstimate,
   takeInputs,
@@ -433,6 +434,30 @@ describe("one timeline, three delivery scopes (#682)", () => {
       "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
     page.shots[1]!.view!.viewId = "gone";
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
+  });
+
+  it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.meta.frameRate = 24;
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+    clips[0]!.durationFrames += 7;
+    for (const clip of clips.slice(1)) clip.startFrame += 7;
+    timeline.revision++;
+    const moved = capture();
+    assert.equal(moved.startFrame, before.startFrame + 7);
+    assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), true);
+    moved.plan.mix.speechFirst = !moved.plan.mix.speechFirst;
+    assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), false);
+    clips[2]!.durationFrames++;
+    clips[3]!.startFrame++;
+    clips[3]!.durationFrames--;
+    assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
   });
 
   it("requires a selected master, retains a crossing read and adds no face for off-screen speech (#3823, #3824)", () => {

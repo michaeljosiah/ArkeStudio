@@ -740,6 +740,12 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+The Take diagnostics panel uses contracts `topview-return.ts` to compare the sent shot
+with filed segment boundaries and a matching source measurement. It cannot change
+the Cut. Unknown costs remain unknown on all shot segments.
+Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
+keeping the saved snapshot intact. The comparison monitor reuses the Cut's
+`PreviewPictureLayers` and resolves media only from that approval's retained copies.
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.

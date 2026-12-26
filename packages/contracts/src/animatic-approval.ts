@@ -89,6 +89,32 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   return { ok: true as const, snapshot, reads: [...reads] };
 }
 
+// Keep the signed snapshot and its original place in the film intact. Only the
+// comparison runs on scene time, including for approvals made before this change.
+function sceneMaterial(snapshot: string) {
+  const value = JSON.parse(snapshot) as AnimaticRange;
+  const origin = value.startFrame;
+  const { plan } = value;
+  if (!Number.isSafeInteger(origin) || plan.scope.kind !== "range") throw new Error("Invalid scene range.");
+  const relative = <T extends { startFrame: number; endFrame: number }>(item: T) =>
+    ({ ...item, startFrame: item.startFrame - origin, endFrame: item.endFrame - origin });
+  const sec = origin / plan.frameRate;
+  const local = { ...relative(value), slots: value.slots.map(relative), plan: {
+    ...plan, scope: relative(plan.scope),
+    range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
+    ...(plan.effectRender ? { effectRender: relative(plan.effectRender) } : {}),
+  } };
+  // Subtracting a film offset can leave binary residue in windowed cue times.
+  return canonicalJson(JSON.parse(JSON.stringify(local, (key, item) =>
+    key.endsWith("Sec") && typeof item === "number" ? Math.round(item * 1e9) / 1e9 : item)));
+}
+
+export function matchesAnimatic(record: Pick<AnimaticApproval, "snapshot">, snapshot: string): boolean {
+  if (record.snapshot === snapshot) return true;
+  try { return sceneMaterial(record.snapshot) === sceneMaterial(snapshot); }
+  catch { return false; }
+}
+
 export async function animaticDigest(snapshot: string): Promise<string> {
   const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
   return "sha256:" + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");

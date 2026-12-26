@@ -31,7 +31,7 @@ export class PreviewPictureLayers {
   private span: PlaybackSpan | null = null;
   private pictures: VisiblePicture[] = [];
 
-  constructor(private host: HTMLElement) {}
+  constructor(private host: HTMLElement, private retainedUrl?: (path: string) => string | null) {}
 
   paint(span: PlaybackSpan | null, slug: string | undefined, pictureClass: string, at: number, playing: boolean,
     nowMs: number, discontinuity: number | undefined, ready: () => void): void {
@@ -46,7 +46,7 @@ export class PreviewPictureLayers {
         if (!wanted.has(layer)) { release(element); this.elements.delete(layer); }
       }
     }
-    if (!span || !slug) return;
+    if (!span || (!slug && !this.retainedUrl)) return;
     for (const [index, picture] of this.pictures.entries()) {
       const tag = picture.path === null ? "span" : picture.still ? "img" : "video";
       let element = this.elements.get(picture.layer);
@@ -69,7 +69,9 @@ export class PreviewPictureLayers {
         continue;
       }
       if (element.className !== pictureClass) element.className = pictureClass;
-      const src = mediaUrl(slug, picture.path);
+      // A missing retained copy must never fall back to today's source.
+      const src = this.retainedUrl ? this.retainedUrl(picture.path) : mediaUrl(slug!, picture.path);
+      if (!src) { release(element); this.elements.delete(picture.layer); continue; }
       if (picture.still) {
         if (element.getAttribute("src") !== src) element.setAttribute("src", src);
       } else {

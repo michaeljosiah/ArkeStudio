@@ -341,11 +341,12 @@ export function captureProviderClient(
         method: init?.method?.toUpperCase() ?? "GET", endpoint, headers: {}, body: null });
       try {
         const response = await request(url, init);
-        await capture.respond(id, { status: response.status, headers: {} });
-        await capture.finish(id, { status: response.status, headers: {}, body: null });
+        // A diagnostic write cannot erase an acknowledged paid task's only ID.
+        try { await capture.respond(id, { status: response.status, headers: {} }); } catch { /* best effort */ }
+        try { await capture.finish(id, { status: response.status, headers: {}, body: null }); } catch { /* best effort */ }
         return response;
-      } catch {
-        const failure = new Error("Topview transport failed.");
+      } catch (error) {
+        const failure = error instanceof ProviderTransportError ? error : new ProviderTransportError(error);
         await capture.fail(id, failure).catch(() => {});
         throw failure;
       }

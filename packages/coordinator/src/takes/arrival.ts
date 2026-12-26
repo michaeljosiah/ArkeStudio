@@ -398,6 +398,7 @@ export async function recordTakesFromJob(
     // the plan, which is what was bought, and marked allocated, summing exactly (R-5, D4).
     if (job.target.kind === "scene-pass" && shotPlan && shotPlan.length > 0) {
       const chargeBase = primary.cost.actualMicroUsd ?? primary.cost.estimatedMicroUsd;
+      const unconfirmed = job.provider === "topview" && primary.cost.actualMicroUsd === null;
       const totalSec = shotPlan.reduce((a, p) => a + (p.endSec - p.startSec), 0);
       const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
       const segmentIds = shotPlan.map((_, i) => {
@@ -459,10 +460,10 @@ export async function recordTakesFromJob(
           kind: "clip",
           cost: {
             estimatedMicroUsd: share,
-            actualMicroUsd: share,
+            actualMicroUsd: unconfirmed ? null : share,
             // Pass segments carry the same source as the pass they divide (SPEC-021 §2.9):
             // a local pass's segments are local-zero shares, not manifest-derived ones.
-            actualSource: primary.cost.actualSource ?? actualSource,
+            ...(unconfirmed ? {} : { actualSource: primary.cost.actualSource ?? actualSource }),
             allocated: true,
           },
           segment: { passTakeId: primaryId, inSec: bound.inSec, outSec: bound.outSec },
