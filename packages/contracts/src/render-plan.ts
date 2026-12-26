@@ -160,6 +160,9 @@ export interface RenderPlan extends ExportPlan {
 
 export type RenderPlanResult = { ok: true; plan: RenderPlan } | { ok: false; reason: string };
 
+/** Absolute base slots before compositing. A title above a missing drawing cannot fill its slot. */
+type AnimaticResult = RenderPlanResult & { basePictures?: readonly RenderPictureLayer[] };
+
 /** What the plan needs to know about an artifact; the sidecar already holds it. */
 export interface RenderArtifact {
   id: string;
@@ -621,6 +624,11 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
  * Use the Cut's measured dialogue clips and mix, including a partial word at a range edge.
  */
 export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): RenderPlanResult {
+  const result = buildAnimaticWithSlots(input);
+  return result.ok ? { ok: true, plan: result.plan } : result;
+}
+
+export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): AnimaticResult {
   const { production, artifacts } = input;
   if (production.spine || input.timeline?.status !== "ready") return buildRenderPlan(input);
   const index = {
@@ -654,7 +662,7 @@ export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> &
   return planForCut(input, frames);
 }
 
-function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>): RenderPlanResult {
+function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>): AnimaticResult {
   const { production, artifacts, timeline, scope, preset, subtitles: subtitleChoice } = input;
   const frameRate = productionFrameRate(production.meta);
   if (timeline?.status === "invalid") return { ok: false, reason: `timeline is invalid: ${timeline.message}` };
@@ -923,7 +931,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
     // So are the letterbox's bars (R-73), over the look: a film without them plans as it did.
     ...(record.letterbox !== undefined ? { letterbox: record.letterbox } : {}),
   };
-  return { ok: true, plan };
+  return frames ? { ok: true, plan, basePictures } : { ok: true, plan };
 }
 
 /**
@@ -934,7 +942,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
  * disagreeing about what a clip is, or about a fade, a room or a cue that crosses the edge.
  */
 function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineState, { status: "ready" }>,
-  range: { startFrame: number; endFrame: number }, scope: RenderScope, frames?: ReadonlyMap<string, string>): RenderPlanResult {
+  range: { startFrame: number; endFrame: number }, scope: RenderScope, frames?: ReadonlyMap<string, string>): AnimaticResult {
   const { production, artifacts } = input;
   const frameRate = productionFrameRate(production.meta);
   const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
@@ -984,7 +992,8 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
   // A stretch to the cut's last frame ends where the cut ends: exactly, though the cut's clips, added
   // up in seconds, land a hair either side of that frame, and though a cut of sound alone ends inside one.
   const to = scope.kind === "range" && range.endFrame === end ? whole.plan.totalSec : endSec;
-  return { ok: true, plan: windowPlan(whole.plan, startSec, to, scope) };
+  const basePictures = whole.basePictures?.filter(layer => layer.startFrame < range.endFrame && layer.endFrame > range.startFrame);
+  return { ok: true, plan: windowPlan(whole.plan, startSec, to, scope), ...(basePictures ? { basePictures } : {}) };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import {
   AUDIO_TRACK_KINDS,
   audibleTracks,
@@ -562,7 +562,8 @@ export function sceneFacts(input: {
  * The scene's own panel, over the film's settings (293c): its length and start, its shots placed,
  * its set-ups, how it comes in and goes out, its room; Open scene page and Lay out again.
  */
-export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain }: {
+export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain, timing }: {
+  timing?: ReactNode;
   scene: CutScene;
   facts: SceneFacts;
   disabled: boolean;
@@ -592,6 +593,7 @@ export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain }
         <Button variant="secondary" size="sm" onClick={onOpenPage}>Open scene page</Button>
         {onLayOutAgain !== null && <Button variant="ghost" size="sm" disabled={disabled} onClick={onLayOutAgain}>Lay out again</Button>}
       </div>
+      {timing}
       <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>
     </div>
   );

@@ -184,6 +184,33 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const scene = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    // The layout fixture includes two shots of the preceding scene on this page.
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  assert.equal(find(".fy-taketiming"), null);
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const panel = find(".fy-taketiming");
+  assert.match(panel.textContent!, /240 frames · 10.000 s/);
+  assert.match(panel.textContent!, /Take 96–239/);
+  assert.match(panel.textContent!, /Maren · “Listen.” from 0.000 s/);
+  await act(async () => { find(".fy-taketiming input").click(); });
+  assert.match(panel.textContent!, /144 frames · 6.000 s/);
+  assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
+  await click(find(".fy-taketiming__piece button"));
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
 for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two", "Watch episode"]] as const) {
   it(`toggles Animatic alongside ${label} without writing the edit (#3822)`, async () => {
     await mount("/cut?" + address, state => {

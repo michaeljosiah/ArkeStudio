@@ -70,6 +70,10 @@ button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offs
 .fy-scenepanel__rows .fy-dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
 .fy-scenepanel__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
 .fy-scenepanel__film { padding-top: 12px; border-top: 1px solid var(--border); }
+.fy-taketiming { margin-bottom: 14px; overflow-wrap: anywhere; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.fy-taketiming label, .fy-taketiming__piece { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.fy-taketiming input { flex: none; accent-color: var(--primary); }
+.fy-taketiming__piece { justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--border); }
 
 /* ---------- Open in Cut, on a scene's page (293f) ---------- */
 .fy-sw__opencut { gap: 6px; }

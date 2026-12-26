@@ -135,6 +135,7 @@ import { storyShotCount } from "./production-story.js";
 import { type PendingImport, type LibraryFilter, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
 import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
 import { CutTitle, EpisodePanel, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutEpisodes, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
+import { TakeTimingPreview } from "./editor-take-timing.js";
 import { playFrom } from "../lib/viewer-range.js";
 import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
@@ -2460,6 +2461,8 @@ function CutEditorScreen() {
               playheadFrame={playheadFrame}
               ripple={openWindow !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
+                timing={animatic && worldArtifacts && <TakeTimingPreview key={openScene.sceneId} sceneId={openScene.sceneId}
+                  production={production} artifacts={worldArtifacts} onSeek={seconds => transport.seek(seconds)} />}
                 facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate, artifacts: worldArtifacts ?? [] })}
                 disabled={commandsDisabled}
                 onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}

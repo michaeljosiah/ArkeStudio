@@ -1,0 +1,177 @@
+import { sceneSetUps } from "./arke-score.js";
+import type { ArtifactSidecar } from "./artifact.js";
+import type { ProductionBundle } from "./client-state.js";
+import { defaultExportPreset } from "./cut.js";
+import { sceneUnderLook } from "./production-look.js";
+import { productionAspect } from "./production-shape.js";
+import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
+import { linearizeSceneFlow } from "./scene-flow.js";
+import { basePictureTrack, orderedTrackClips, sceneStretches, type TimelineClip } from "./timeline.js";
+import { productionFrameRate } from "./world.js";
+
+interface Slot {
+  clipId: string;
+  shotId: string;
+  number: number;
+  title: string;
+  setUp: string;
+  /** Half-open bounds on the film clock, including any preceding scenes. */
+  startFrame: number;
+  endFrame: number;
+  path: string;
+  sourceId: string;
+  sourceInSec: number;
+  still: boolean;
+}
+
+interface Source {
+  kind: "artifact" | "take" | "performance";
+  id: string;
+  path: string;
+  hash: string | null;
+  sampleRateHz: number | null;
+}
+
+/** A detached reading of the saved edit, never an approval or authority to send media. */
+export interface AnimaticRange {
+  readonly productionId: string;
+  readonly sceneId: string;
+  readonly sceneVersion: number;
+  readonly aspect: string;
+  readonly startFrame: number;
+  readonly endFrame: number;
+  readonly slots: readonly Readonly<Slot>[];
+  readonly sources: readonly Readonly<Source>[];
+  readonly cues: Readonly<Record<string, { label: string; sourceId: string | undefined }>>;
+  readonly plan: RenderPlan;
+}
+
+type Refusal = { ok: false; reason: string };
+const refuse = (reason: string): Refusal => ({ ok: false, reason });
+
+// Pin only identities used by this range. A missing measurement stays unknown, including
+// for older accepted footage. A path by itself is never proof of identical bytes.
+function sourcesFor(plan: RenderPlan, production: ProductionBundle, artifacts: readonly ArtifactSidecar[]): Source[] {
+  const paths = new Set([...plan.audio, ...plan.overlays].map(item => item.path));
+  for (const item of plan.items) if ("path" in item) paths.add(item.path);
+  const sources: Source[] = [];
+  for (const item of artifacts) {
+    if (item.production && item.production !== production.meta.id) continue;
+    const path = `artifacts/${item.file}`;
+    if (paths.has(path)) sources.push({ kind: "artifact", id: item.id, path, hash: item.hash,
+      sampleRateHz: item.mediaInfo?.audioSampleRateHz ?? null });
+  }
+  const root = `productions/${production.meta.id}`;
+  for (const take of production.takes) {
+    const path = `${root}/takes/${take.id}/${take.media}`;
+    const info = production.takeMediaInfo[take.id];
+    if (paths.has(path)) sources.push({ kind: "take", id: take.id, path, hash: info?.sourceHash ?? null,
+      sampleRateHz: info?.mediaInfo.audioSampleRateHz ?? null });
+  }
+  for (const read of production.performances) {
+    const path = `${root}/performances/${read.id}/${read.file}`;
+    if (paths.has(path)) sources.push({ kind: "performance", id: read.id, path, hash: read.provenance.outputHash,
+      sampleRateHz: read.provenance.outputTechnical.sampleRateHz });
+  }
+  return sources;
+}
+
+/** SPEC-069 R-21. Refuse ambiguous coverage here without changing what the Cut can play. */
+export function captureAnimaticRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string):
+  { ok: true; range: AnimaticRange } | Refusal {
+  const state = production.timeline;
+  if (production.spine || state?.status !== "ready") return refuse("Lay out this scene on the film timeline first.");
+  const timeline = state.timeline;
+  if (timeline.frameRate !== productionFrameRate(production.meta)) return refuse("Check the saved Cut’s frame rate.");
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const stretch = sceneStretches(production, timeline).get(sceneId);
+  const base = basePictureTrack(timeline);
+  if (!scene || !stretch || !base || base.muted) return refuse("This scene needs a visible Picture track.");
+  const flow = linearizeSceneFlow(scene);
+  if (flow.kind === "invalid") return refuse("Resolve this scene’s shot order first.");
+  const shots = flow.shots.map(item => item.shot);
+  const byId = new Map(shots.map(shot => [shot.id, shot]));
+  const { setUpOf } = sceneSetUps(shots, sceneUnderLook(scene, production.meta.look).defaults, scene.score?.setUps);
+  const { startFrame, endFrame } = stretch;
+  const preview = buildAnimaticWithSlots({ production, artifacts, timeline: state, scope: { kind: "range", startFrame, endFrame },
+    preset: timelineUsesCompositor(timeline) ? defaultExportPreset(production.meta) : "review-cut" });
+  if (!preview.ok) return preview;
+  const sources = sourcesFor(preview.plan, production, artifacts);
+  // The same file can be filed twice. Follow the selected record, never the first
+  // catalogue entry with the same path. Take and performance paths include the ID.
+  const resolve = (path: string, artifactId?: string | null) => {
+    const matches = sources.filter(source => source.path === path &&
+      (source.kind !== "artifact" || !artifactId || source.id === artifactId));
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const clips = new Map<string, TimelineClip>(timeline.tracks.flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
+  const cues: Record<string, { label: string; sourceId: string | undefined }> = {};
+  for (const item of preview.plan.audio) {
+    const clip = item.clipId && clips.get(item.clipId);
+    if (!clip) continue;
+    const source = resolve(item.path, clip.source.kind === "artifact" ? clip.source.artifactId : undefined);
+    cues[clip.id] = { label: clip.source.label, sourceId: source?.id };
+  }
+  const pictures = new Map(preview.basePictures?.map(layer => [layer.clipId, layer]));
+  const slots: Slot[] = [];
+  const owned = new Set(stretch.clipIds);
+  let next = startFrame;
+  for (const clip of orderedTrackClips(base)) {
+    const end = clip.startFrame + clip.durationFrames;
+    if (end <= startFrame || clip.startFrame >= endFrame) continue;
+    const shot = clip.source.kind === "shot" && byId.get(clip.source.shotId);
+    if (!shot || !owned.has(clip.id) || clip.startFrame !== next || end > endFrame) {
+      return refuse("Take timing needs consecutive shot clips from this scene on Picture.");
+    }
+    const picture = pictures.get(clip.id);
+    if (!picture?.path) return refuse(`Shot ${shot.number} needs a drawing or footage on Picture.`);
+    const source = resolve(picture.path, production.selections[shot.id]?.startFrameArtifactId);
+    if (!source) return refuse(`Check the picture source for shot ${shot.number}.`);
+    slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
+      startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
+    next = end;
+  }
+  if (!slots.length || next !== endFrame || new Set(slots.map(slot => slot.shotId)).size !== shots.length) {
+    return refuse("Place every shot in this scene on Picture first.");
+  }
+  return { ok: true, range: structuredClone({ productionId: production.meta.id, sceneId, sceneVersion: scene.version,
+    aspect: productionAspect(production.meta), startFrame, endFrame, slots, sources, cues, plan: preview.plan }) };
+}
+
+/** SPEC-069 R-22–23. Join neighbours before clipping sound. A repeated camera set-up
+ * skips the intervening shots and their audio, keeping each original film destination. */
+export function takeTiming(range: AnimaticRange, clipIds: readonly string[]) {
+  const selected = new Set(clipIds);
+  const slots = range.slots.filter(slot => selected.has(slot.clipId));
+  if (!slots.length || slots.length !== clipIds.length || slots.some((slot, i) => slot.clipId !== clipIds[i])) {
+    return refuse("Choose clips from this scene once each, in Cut order.");
+  }
+  const runs: Array<{ startFrame: number; endFrame: number; takeStart: number }> = [];
+  let durationFrames = 0;
+  const pieces = slots.map(slot => {
+    const takeStart = durationFrames;
+    const last = runs.at(-1);
+    if (last && last.endFrame === slot.startFrame) last.endFrame = slot.endFrame;
+    else runs.push({ startFrame: slot.startFrame, endFrame: slot.endFrame, takeStart });
+    durationFrames += slot.endFrame - slot.startFrame;
+    return { ...slot, sceneStart: slot.startFrame - range.startFrame, takeStart, takeEnd: durationFrames };
+  });
+  if (runs.length > 1 && new Set(slots.map(slot => slot.setUp)).size !== 1) {
+    return refuse("Shots apart in the Cut must repeat the same camera set-up.");
+  }
+  const fps = range.plan.frameRate;
+  const audio = runs.flatMap(({ startFrame, endFrame, takeStart }) => {
+    const part = windowPlan(range.plan, (startFrame - range.startFrame) / fps, (endFrame - range.startFrame) / fps,
+      { kind: "range", startFrame, endFrame });
+    return part.audio.map(item => {
+      const cue = item.clipId ? range.cues[item.clipId] : undefined;
+      const source = range.sources.find(entry => entry.id === cue?.sourceId && entry.path === item.path);
+      const rate = source?.sampleRateHz;
+      return { clipId: item.clipId, label: cue?.label, sourceId: source?.id,
+        role: item.role, path: item.path, startSec: takeStart / fps + item.startSec,
+        endSec: takeStart / fps + item.endSec, sourceInSec: item.sourceInSec,
+        sourceSample: rate ? Math.round(item.sourceInSec * rate) : null };
+    });
+  });
+  return { ok: true as const, durationFrames, pieces, audio };
+}
