@@ -8553,6 +8553,22 @@ export class Coordinator {
       this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
       return;
     }
+    if (msg.kind === "restore-topview-return") {
+      const { requestId, worldId, productionId, takeId, shotId, baseRevision, timelineHash } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the return’s world first.");
+        await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision, requestId,
+          restoreReturn: { takeId, shotId, timelineHash } });
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "return-restoration.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "restored", reason: "Previous picture restored. Redo is available in the Cut." });
+      } catch (error) {
+        this.emit({ type: "return-restoration.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
+      return;
+    }
     if (msg.kind === "review-return-finding") {
       const { worldId, requestId, productionId } = msg;
       try {

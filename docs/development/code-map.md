@@ -763,6 +763,14 @@ shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
 approved drawing at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
+For a selected return, `components/return-restoration.tsx` shows the prior
+selections and any timing changes before the director restores them.
+Contracts `return-restoration.ts` limits the shortcut to the latest Cut
+switch for this pass, its continuity links and any internal picture cuts
+that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
+Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
+revision and live selections under the world gate, then uses ordinary Undo.
+The same entry is available to Redo. Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 Contracts `return-picture.ts` checks its source hash and duration. Client
