@@ -1,4 +1,4 @@
-import { freezeProductionTimeline, productionTimelineBody } from "../../src/world-chat/production-timeline.js";
+import { compileProductionTimelineRequest, freezeProductionTimeline, productionTimelineBody } from "../../src/world-chat/production-timeline.js";
 import { savedCutJoins } from "../../src/productions/join-verdicts.js";
 import { cutChecks, type JoinVerdictInput, type TimelineClipCommand } from "@arke-studio/contracts";
 import { currentTakeLook, takeLookKey, type TakeLookInput } from "@arke-studio/contracts";
@@ -5529,6 +5529,25 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     return (await loaded(w.log)).actions.find(a => a.actionId === prepared[0]!.intent.actionId)!;
   }
   const production = (w: Awaited<ReturnType<typeof setup>>) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+  it("places one series scene at its episode position on the reviewed card (#3837)", async () => {
+    const w = await setup({ kind: "production", productionId: PRODUCTION });
+    const [first, second] = production(w).scenes;
+    const card = await prepare(w, { operation: "assemble", sceneIds: [first!.id] });
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const bundle = w.store.getBundle();
+    const series = { ...production(w), episodes: [
+      { id: "ep_first", order: 1, version: 1, title: "First", scenes: [second!.id] },
+      { id: "ep_next", order: 2, version: 1, title: "Next", scenes: [first!.id] },
+    ] };
+    const store = Object.create(w.store, { getBundle: { value: () => ({ ...bundle, productions: [series] }) } });
+    const action = ModelWorldChatActionSchema.parse({ kind: "production-timeline-operation", productionId: PRODUCTION,
+      request: { operation: "assemble", sceneIds: [second!.id] }, checkReceiptIds: [currentReceipt(w.store, "timeline", PRODUCTION).id] });
+    assert.ok(action.kind === "production-timeline-operation");
+    const { commands } = compileProductionTimelineRequest(store, action);
+    assert.ok(commands.some(command => command.kind === "ripple" && command.atFrame === 0));
+    assert.ok(commands.some(command => command.kind === "place" && command.clip.startFrame === 0));
+  });
+
   it("assembles named scenes in supplied order only on approval, shows the strip, and restores them with exact history", async () => {
     const w = await setup({ kind: "production", productionId: PRODUCTION });
     const sceneIds = production(w).scenes.slice(0,2).map(s => s.id).reverse();

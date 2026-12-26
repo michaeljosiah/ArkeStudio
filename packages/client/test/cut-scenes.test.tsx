@@ -162,6 +162,16 @@ const season = (state: ClientState) => {
     { id: "ep_two", version: 1, order: 2, title: "The verse", scenes: ["sc_04", "sc_05"] }] as typeof production.episodes;
 };
 
+it("previews the actual episode neighbours before Lay out ripples the film (#3837)", async () => {
+  await mount("/cut?scene=sc_05", state => {
+    season(state);
+    state.world!.productions[0]!.episodes[1]!.scenes = ["sc_05", "sc_04"];
+  });
+  const panel = find("[data-testid=scene-panel]");
+  const goes = [...panel.querySelectorAll(".fy-cutinspect__row")].find(row => row.querySelector("span")?.textContent === "Goes");
+  assert.equal(goes?.querySelector("strong")?.textContent, "between 3 and 4");
+});
+
 it("lists each episode above its scenes in the picker (295)", async () => {
   await mount("/cut", season);
   await click(find(".fy-cutpick"));

@@ -6,6 +6,7 @@ import {
   applyTimelineCommands,
   assembleSceneCommands,
   clipSceneIds,
+  episodeTimelineRange,
   defaultEffectClip,
   genericEditorRequestRefusal,
   orderedTrackClips,
@@ -187,6 +188,38 @@ describe("the ripple", () => {
 });
 
 describe("a scene laid out between its neighbours", () => {
+  it("keeps the teaser and end credits together when the next episode is laid out (#3837)", () => {
+    const bundle = production();
+    bundle.episodes = [
+      { id: "ep_two", version: 1, order: 2, title: "Next", scenes: ["sc_three"] },
+      { id: "ep_one", version: 1, order: 1, title: "First", scenes: ["sc_two", "sc_one"] },
+    ];
+    const empty = seedEmptyPictureTimeline(bundle);
+    const first = assemble(bundle, assemble(bundle, empty, "sc_two"), "sc_one");
+    assert.deepEqual(picture(first).map(([id]) => id), ["cl_sh-3", "cl_sh-1", "cl_sh-2"]);
+    const range = episodeTimelineRange(bundle, first, "ep_one");
+    assert.equal(range.ok, true);
+    assert.deepEqual(sceneInsertionFrame(bundle, first, "sc_three"), { frame: 200, ripple: true });
+    const next = assemble(bundle, first, "sc_three");
+    assert.deepEqual(episodeTimelineRange(bundle, next, "ep_one"), range);
+    assert.equal(episodeTimelineRange(bundle, next, "ep_two").ok, true);
+    assert.deepEqual(cues(next), [["Wait.", 0, 100], ["Home.", 200, 250]]);
+    assert.deepEqual(picture(undoTimelineHistory(next)), picture(first));
+  });
+
+  it("uses the next episode as an anchor and leaves unassigned scenes after the episodes", () => {
+    const bundle = production();
+    bundle.episodes = [
+      { id: "ep_one", version: 1, order: 1, title: "First", scenes: ["sc_three"] },
+      { id: "ep_two", version: 1, order: 2, title: "Next", scenes: ["sc_two"] },
+    ];
+    const later = assemble(bundle, seedEmptyPictureTimeline(bundle), "sc_two");
+    assert.deepEqual(sceneInsertionFrame(bundle, later, "sc_three"), { frame: 0, ripple: true });
+    const both = assemble(bundle, later, "sc_three");
+    assert.deepEqual(sceneInsertionFrame(bundle, both, "sc_one"), { frame: 200, ripple: true });
+    assert.deepEqual(cues(both), [["Home.", 0, 50], ["Wait.", 100, 200]]);
+  });
+
   it("goes after the scene before it, and the scenes after it move later with their sound and words", () => {
     const bundle = production();
     let timeline = seedEmptyPictureTimeline(bundle);
