@@ -13,6 +13,7 @@ import {
   historySelectionChanges,
   migrateLegacyCut,
   redoTimelineHistory,
+  returnRestoration,
   resolveProductionArtifact,
   seedSpinePictureTimeline,
   seedFirstPictureTimeline,
@@ -75,7 +76,8 @@ export type TimelineWrite =
       baseRevision: number | null;
       sourceFingerprint: string;
     }
-  | { kind: "undo" | "redo"; baseRevision: number; requestId?: string; expectedEntryDigest?: string };
+  | { kind: "undo" | "redo"; baseRevision: number; requestId?: string; expectedEntryDigest?: string;
+      restoreReturn?: { takeId: string; shotId: string; timelineHash: string } };
 
 export class TimelineCommandRefused extends Error {
   constructor(readonly reason: string) {
@@ -225,6 +227,7 @@ async function writeTimeline(
         }
       : write;
 
+  const restore = command.kind === "undo" || command.kind === "redo" ? command.restoreReturn : undefined;
   return store.gateOp(async () => {
     const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
     if (!production) throw new TimelineCommandRefused(`production ${productionId} is not in this world`);
@@ -234,6 +237,13 @@ async function writeTimeline(
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
+    if (restore) {
+      const plan = returnRestoration(production, restore.takeId, restore.shotId);
+      if (effectAuthority !== "human" || command.kind !== "undo" || !plan || raw === null ||
+        plan.timelineHash !== restore.timelineHash || sha256(raw) !== restore.timelineHash) {
+        throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
+      }
+    }
     let dropped: string[] = [];
 
     let current: ProductionTimeline;
@@ -420,7 +430,7 @@ async function writeTimeline(
       files: [fileFor(timelinePath, raw, `${JSON.stringify(next, null, 2)}\n`), ...files, ...(command.kind === "commands" ? (command.attach ?? []) : [])],
     });
     return { dropped };
-  });
+  }, restore ? () => null : undefined);
 }
 
 /**
