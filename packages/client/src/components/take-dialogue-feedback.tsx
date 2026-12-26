@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { allowedDialogueFeedback, aggregateDialogueFeedback, ulid, type Take, type ProductionBundle, type TakeDialogueFeedback } from "@arke-studio/contracts";
-import { send, subscribeDialogueResults, useStore } from "../lib/store.js";
+import { send, subscribeDialogueResults, useStore, useWorld } from "../lib/store.js";
 import { Button } from "./ui.js";
 import { TopviewReturn } from "./topview-return.js";
 
@@ -9,13 +9,15 @@ export function TakeDialogueFeedbackPanel({ worldId, production, take, shotId, e
   const [tags, setTags] = useState<TakeDialogueFeedback["tags"]>([]), [note, setNote] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false), pending = useRef<string | null>(null);
   const { connection } = useStore();
+  const world = useWorld();
   useEffect(() => subscribeDialogueResults(result => { if (result.requestId === pending.current) { pending.current = null; setBusy(false); setNotice(result.reason); if (result.status === "saved") { setTags([]); setNote(""); } } }), []);
   useEffect(() => { if (connection !== "open" && busy) { setBusy(false); setNotice("Disconnected. Check saved feedback before retrying."); } }, [connection, busy]);
   const feedback = production.feedback ?? [];
   const aggregates = aggregateDialogueFeedback(production.takes, feedback);
   const Container = embedded ? "div" : "details";
   return <Container style={{ padding: 12, overflowWrap: "anywhere" }}>{!embedded && <summary>Take diagnostics</summary>}
-    {take.provider === "topview" && <TopviewReturn production={production} take={take} shotId={shotId} />}
+    {take.provider === "topview" && <TopviewReturn production={production} take={take} shotId={shotId}
+      world={world?.meta.worldId === worldId ? world : null} />}
     {!allowed.length ? <p>This take has no frozen dialogue assessment.</p> : <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>{allowed.map(tag => <label key={tag}><input type="checkbox" checked={tags.includes(tag)} onChange={e => setTags(e.target.checked ? [...tags, tag] : tags.filter(t => t !== tag))} />{tag.replaceAll("-", " ")}</label>)}</div>
       <label>Diagnostic note<textarea style={{ width: "100%" }} value={note} maxLength={1000} onChange={e => setNote(e.target.value)} /></label>

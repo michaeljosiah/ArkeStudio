@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { happyWanEstimate, TopviewDecisionSchema, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
+import { happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { TopviewReturn } from "../src/components/topview-return.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
-it("compares a returned take on the approved frame clock without selecting or placing it (#3827)", () => {
-  const production = cutLayoutFixture().world!.productions[0]!;
+function returnedPass() {
+  const world = cutLayoutFixture().world!;
+  const production = world.productions[0]!;
   const take = production.takes.find(item => item.kind === "clip" && item.coversShots.includes("sh_12"))!;
   const digest = "sha256:" + "a".repeat(64), approvalId = ulid(), quoteId = ulid(), at = new Date().toISOString();
   const productionId = production.meta.id;
@@ -24,7 +28,12 @@ it("compares a returned take on the approved frame clock without selecting or pl
         { clipId: "two", shotId: "sh_13", startFrame: 420, endFrame: 503, takeStart: 50, takeEnd: 133, sceneStart: 120 }],
       inputImages: [], inputAudios: [], sound: "mute-return-keep-master", prompt: "They walk on." },
   });
-  take.params = { topviewDecision: decision };
+  const file = digest.slice(7) + ".png";
+  const path = `productions/${productionId}/animatics/${file}`;
+  decision.request.inputImages.push({ name: "Image1", digest, bindings: [{ role: "composition", shotId: "sh_13", path, subject: "shot 13" }] });
+  const scan = { sourceHash: digest, durationSec: 145 / 24, cuts: [50 / 24] };
+  take.params = { topviewDecision: decision, topviewCuts: scan };
+  take.media = "return.mp4";
   take.provider = "topview";
   take.coversShots = ["sh_12", "sh_13"];
   take.cost = { estimatedMicroUsd: 150000, actualMicroUsd: null };
@@ -32,12 +41,21 @@ it("compares a returned take on the approved frame clock without selecting or pl
   const probe = production.takeMediaInfo[take.id] = { sourceHash: digest, probedAt: at,
     mediaInfo: { durationSec: 145 / 24, hasAudio: true, hasVideo: true } };
   production.animaticApprovals = [{ productionId, format: 1, requestId: approvalId, digest, sceneId: "sc_04",
-    revision: 1, sceneVersion: 1, snapshot: "fixture", approvedAt: at, media: [] }];
+    revision: 1, sceneVersion: 1, snapshot: "fixture", approvedAt: at, media: [{ path: "artifacts/old.png", file, hash: digest }] }];
+  const first: Take = { ...take, id: "tk_" + ulid(), coversShots: ["sh_12"],
+    params: { segmentCut: { planned: { inSec: 0, outSec: 50 / 24 }, out: "cut" } },
+    segment: { passTakeId: take.id, inSec: 0, outSec: 50 / 24 } };
   const segment: Take = { ...take, id: "tk_" + ulid(), coversShots: ["sh_13"],
     params: { segmentCut: { planned: { inSec: 50 / 24, outSec: 133 / 24 }, in: "cut" } },
     segment: { passTakeId: take.id, inSec: 50 / 24, outSec: 133 / 24 } };
-  const before = structuredClone(production);
+  production.takes.push(first, segment);
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
+  return { production, world, segment, first, review, probe, scan, path, take };
+}
+
+it("compares a returned take on the approved frame clock without selecting or placing it (#3827)", () => {
+  const { production, segment, review, probe } = returnedPass();
+  const before = structuredClone(production);
   const html = renderToStaticMarkup(<TopviewReturn production={production} take={segment} shotId="sh_13" />);
   assert.match(html, /Scene frame 120 · 83 frames needed/);
   assert.match(html, /Planned source frames 50–132 · Filed segment 50–132/);
@@ -49,10 +67,84 @@ it("compares a returned take on the approved frame clock without selecting or pl
   assert.equal(topviewReturnReview(production, segment, "sh_12"), null);
   probe.mediaInfo.durationSec = 132 / 24;
   assert.match(review().issues.join(" "), /Short by 1 frame at/);
+  assert.deepEqual(review().findings, [{ frame: 50, message: "sh_13 is short by 1 frame" }]);
   segment.segment!.inSec = 51 / 24;
   assert.match(review().issues.join(" "), /Start moved/);
   probe.sourceHash = "sha256:" + "b".repeat(64);
-  production.animaticApprovals[0]!.requestId = ulid();
+  production.animaticApprovals![0]!.requestId = ulid();
   assert.equal(review().sourceFrames, null);
   assert.match(review().issues.join(" "), /earlier approval.*No matching measurement/);
+});
+
+it("scrubs the whole return against pinned pictures, skipping the intervening scene frames and leaving handles blank", () => {
+  const { world, production, segment, review, path, scan } = returnedPass();
+  const { slots } = review();
+  assert.equal(topviewFrame(slots, 49)?.sceneFrame, 49);
+  assert.deepEqual(topviewFrame(slots, 50), { shotId: "sh_13", sceneFrame: 120, picture: path });
+  assert.equal(topviewFrame(slots, 132)?.sceneFrame, 202);
+  assert.equal(topviewFrame(slots, 133), null);
+  assert.deepEqual(review().findings, []);
+  scan.cuts = [12 / 24, 50 / 24, 140 / 24];
+  assert.deepEqual(review().findings, [{ frame: 12, message: "Unmatched cut" }, { frame: 140, message: "Cut in the tail" }]);
+  const html = renderToStaticMarkup(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />);
+  assert.match(html, /Source frame 50 · sh_13 · Scene frame 120/);
+  assert.match(html, /Planned cuts 1 · Detected in the file 3/);
+  assert.match(html, /Return frame at Cut speed/);
+  assert.ok(html.includes(path));
+  assert.match(html, /return.mp4/);
+  assert.doesNotMatch(html, /artifacts\/old.png/);
+  production.animaticApprovals![0]!.media[0]!.hash = "sha256:" + "b".repeat(64);
+  assert.equal(review().slots[1]!.picture, null);
+});
+
+it("separates missing, ambiguous, moved and superseded segments and ignores scans of other bytes", () => {
+  const { production, segment, first, review, scan } = returnedPass();
+  scan.cuts = [];
+  first.params.segmentCut = { planned: { inSec: 0, outSec: 50 / 24 }, out: "plan" };
+  assert.deepEqual(review().findings, [{ frame: 50, message: "No confirmed cut between shots" }]);
+  first.params.segmentCut = { planned: { inSec: 0, outSec: 50 / 24 }, out: "cut" };
+  first.segment!.outSec = segment.segment!.inSec = 49 / 24;
+  scan.cuts = [49 / 24];
+  assert.deepEqual(review().findings, [{ frame: 0, message: "sh_12 is short by 1 frame" },
+    { frame: 49, message: "Cut moved from frame 50" }]);
+  const replacement = { ...segment, id: "tk_" + ulid() };
+  production.takes.push(replacement);
+  assert.ok(review().findings.some(item => item.message.includes("Conflicting")));
+  replacement.params = { segmentCut: { planned: { inSec: 50 / 24, outSec: 133 / 24 }, in: "cut", replaces: segment.id } };
+  assert.equal(review().slots[1]!.segmentId, replacement.id);
+  assert.match(review().issues.join(" "), /no longer the unique current/);
+  production.takes = production.takes.filter(item => item.id !== first.id);
+  assert.match(review().findings[0]!.message, /Missing segment/);
+  scan.sourceHash = "sha256:" + "b".repeat(64);
+  assert.equal(review().cuts, null);
+  assert.match(review().issues.join(" "), /scan unavailable/);
+});
+
+it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
+  const { world, production, segment, scan } = returnedPass();
+  scan.cuts.unshift(12 / 24);
+  const before = structuredClone(production);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />));
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "readyState", { value: 1 });
+    const click = (label: string) => act(async () => {
+      Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+    });
+    await click("Previous frame");
+    assert.equal(video.currentTime, 49 / 24);
+    assert.match(container.querySelector("label")!.textContent!, /Scene frame 49/);
+    await click("Next frame");
+    assert.equal(video.currentTime, 50 / 24);
+    assert.match(container.querySelector("label")!.textContent!, /Scene frame 120/);
+    await click("Frame 12");
+    assert.equal(video.currentTime, 0.5);
+    assert.deepEqual(production, before);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

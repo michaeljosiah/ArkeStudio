@@ -740,8 +740,12 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
-The Take diagnostics panel uses contracts `topview-return.ts` to compare the sent shot
-with filed segment boundaries and a matching source measurement. It cannot change
+For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
+including unmatched cuts and single-shot results. Contracts `topview-return.ts`
+compares the approved scene and request with the current Cut, filed segments and
+hash-matched measurements. Client `components/topview-return.tsx` in Take diagnostics
+scrubs muted footage against the retained composition at the same source frame,
+mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
 keeping the saved snapshot intact. The comparison monitor reuses the Cut's

@@ -1,15 +1,114 @@
-import { segmentCutOf } from "./board-segments.js";
+import { z } from "zod";
+import { animaticDecision, latestAnimatic, matchesAnimatic, retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
+import type { ArtifactSidecar } from "./artifact.js";
+import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { Take } from "./take.js";
+import type { TakeRequest } from "./take-request.js";
+import { captureAnimaticRange, takeTiming } from "./take-timing.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 function frames(count: number) {
   return Math.abs(count) + (Math.abs(count) === 1 ? " frame" : " frames");
 }
 
+const scanSchema = z.object({
+  sourceHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  durationSec: z.number().positive().finite(),
+  cuts: z.array(z.number().positive().finite()),
+});
+
+/** Only evidence from the original media can describe a return. An empty
+ * measurement means no transitions detected. No measurement means unknown. */
+export function topviewCutScan(source: Take) {
+  const parsed = scanSchema.safeParse(source.params.topviewCuts);
+  if (!parsed.success || parsed.data.sourceHash !== source.mediaHash) return null;
+  const { durationSec, cuts } = parsed.data;
+  if (cuts.some((at, i) => at >= durationSec || (i > 0 && at <= cuts[i - 1]!))) return null;
+  return { durationSec, cuts };
+}
+
+function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest, approved: AnimaticApproval) {
+  const capture = captureAnimaticRange(production, artifacts, request.sceneId);
+  if (!capture.ok) return false;
+  const decision = animaticDecision(production, capture.range);
+  if (!decision.ok || !matchesAnimatic(approved, decision.snapshot)) return false;
+  const timing = takeTiming(capture.range, request.pieces.map(piece => piece.clipId));
+  return timing.ok && capture.range.plan.frameRate === request.frameRate && timing.durationFrames === request.durationFrames &&
+    timing.pieces.every((slot, i) => {
+      const piece = request.pieces[i]!;
+      return slot.shotId === piece.shotId && slot.sceneStart === piece.sceneStart &&
+        slot.takeStart === piece.takeStart && slot.takeEnd === piece.takeEnd;
+    });
+}
+
+function composition(request: TakeRequest, approved: AnimaticApproval | undefined, shotId: string) {
+  if (!approved) return null;
+  for (const input of request.inputImages) {
+    const binding = input.bindings.find(item => item.role === "composition" && item.shotId === shotId);
+    if (!binding) continue;
+    const pinned = approved.media.find(item => item.hash === input.digest && retainedMediaPath(approved, item.path) === binding.path);
+    if (pinned) return binding.path;
+  }
+  return null;
+}
+
+// R-31–33. Match within this pass, never against another attempt at the same
+// set-up. The original scan stays distinct from later segment corrections.
+function comparePass(production: ProductionBundle, source: Take, request: TakeRequest, approved: AnimaticApproval | undefined, sourceFrames: number | null) {
+  const { pieces, frameRate: fps } = request;
+  const current = currentPassSegments(production.takes, source.id);
+  const scan = topviewCutScan(source);
+  const findings: { frame: number; message: string }[] = [];
+  const detected = new Set<number>();
+  const slots = pieces.map((piece, i) => {
+    const { shotId, takeStart } = piece;
+    const candidates = current.get(shotId) ?? [];
+    const segment = candidates.length === 1 ? candidates[0] : undefined;
+    const cut = segment && segmentCutOf(segment);
+    const filed = segment?.segment;
+    if (pieces.length > 1 && !filed) findings.push({ frame: takeStart,
+      message: candidates.length ? "Conflicting segments for " + shotId : "Missing segment for " + shotId });
+    if (sourceFrames !== null && pieces.length > 1 && filed) {
+      const start = Math.round(filed.inSec * fps);
+      const end = Math.min(Math.round(filed.outSec * fps), sourceFrames);
+      const missing = piece.takeEnd - piece.takeStart - Math.max(0, end - start);
+      if (missing > 0) findings.push({ frame: start, message: shotId + " is short by " + frames(missing) });
+    }
+    if (i && filed) {
+      const prev = current.get(pieces[i - 1]!.shotId);
+      const previous = prev?.length === 1 ? prev[0] : undefined;
+      const frame = Math.round(filed.inSec * fps);
+      if (!previous?.segment || Math.abs(previous.segment.outSec - filed.inSec) > 1e-6) {
+        findings.push({ frame, message: "Filed segments do not meet" });
+      } else if (cut?.in !== "cut" || segmentCutOf(previous)?.out !== "cut") {
+        findings.push({ frame: takeStart, message: "No confirmed cut between shots" });
+      } else {
+        const index = scan?.cuts.findIndex(at => Math.abs(at - filed.inSec) < 1e-6) ?? -1;
+        if (index >= 0) detected.add(index);
+        else if (scan) findings.push({ frame, message: "Filed boundary differs from the original scan" });
+        if (frame !== takeStart) findings.push({ frame, message: "Cut moved from frame " + takeStart });
+      }
+    }
+    return { ...piece, picture: composition(request, approved, shotId), segmentId: segment?.id };
+  });
+  const cuts = scan?.cuts.map(at => Math.round(at * fps)) ?? null;
+  cuts?.forEach((frame, i) => {
+    if (!detected.has(i)) findings.push({ frame, message: frame >= request.durationFrames ? "Cut in the tail" : "Unmatched cut" });
+  });
+  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame) };
+}
+
+/** Source time stays continuous across a jump to a non-adjacent scene slot.
+ * Never loop or extend the approved drawing into the tail. */
+export function topviewFrame(slots: ReturnType<typeof comparePass>["slots"], frame: number) {
+  const slot = slots.find(item => frame >= item.takeStart && frame < item.takeEnd);
+  return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
+}
+
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
-export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string) {
+export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
   if (take.provider !== "topview") return null;
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
   const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
@@ -19,18 +118,27 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
   const piece = pieces[0]!;
   const fps = request.frameRate;
-  const latest = production.animaticApprovals?.findLast(record => record.sceneId === request.sceneId);
+  const latest = latestAnimatic(production, request.sceneId);
+  const approved = production.animaticApprovals?.find(record => record.sceneId === request.sceneId &&
+    record.requestId === request.approvalId && record.digest === request.approvalDigest);
   const measurement = production.takeMediaInfo[source.id];
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
+  const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
+  const comparison = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
   const issues: string[] = [];
   if (!latest) issues.push("The scene approval is unavailable.");
   else if (request.approvalId !== latest.requestId || request.approvalDigest !== latest.digest) {
     issues.push("This take belongs to an earlier approval.");
+  } else if (artifacts && !currentScene(production, artifacts, request, latest)) {
+    issues.push("The current scene no longer matches the approved Take Score.");
   }
+  if (take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id) {
+    issues.push("This segment is no longer the unique current version.");
+  }
+  if (!comparison.cuts) issues.push("Original cut scan unavailable.");
   if (!info) issues.push("No matching measurement for the source file.");
   else if (info.hasVideo !== true) issues.push(info.hasVideo === false ? "No video stream found." : "Video stream unverified.");
   if (source.qc?.status === "degraded") issues.push("Review repeated frames in the source.");
-  const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
   const wanted = piece.takeEnd - piece.takeStart;
   const cut = segmentCutOf(take);
   const start = take.segment ? Math.round(take.segment.inSec * fps) : 0;
@@ -48,6 +156,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     }
   }
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues,
+    ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,
     estimateMicros: quote.payableMicros, cost: source.cost };
 }

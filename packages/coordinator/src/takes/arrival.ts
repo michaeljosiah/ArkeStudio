@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import {
   ProvenanceSchema,
   TopviewDecisionSchema,
+  topviewCutScan,
   TakeIdSchema,
   TakeSchema,
   TAKE_MEDIA_IDENTITY_SCHEMA_VERSION,
@@ -154,6 +155,7 @@ async function takeForJob(store: WorldStore, productionId: string, jobId: string
  * the whole point of keeping it.
  */
 const NOT_A_SETTING = new Set([
+  "topviewCuts", // local evidence only, never a provider setting
   "prompt",
   "text",
   "authoredText",
@@ -226,7 +228,9 @@ function boardPlan(job: Job): ShotPlanEntry[] | null {
 
 /** A board's cuts, or null: total, as the measurement is, since a board is paid for whether or not its cuts can be read. */
 async function measureBoardArrival(file: string, job: Job, options: TakeArrivalOptions, signal: AbortSignal): Promise<BoardCuts | null> {
-  if (boardPlan(job) === null || options.boardCuts === undefined) return null;
+  // Even a one-shot Take Score can come back with an unexpected edit.
+  const single = job.provider === "topview" && job.capability === "video" && job.target.kind === "shot";
+  if ((!single && boardPlan(job) === null) || options.boardCuts === undefined) return null;
   return options.boardCuts(file, signal).catch(() => null);
 }
 
@@ -332,6 +336,10 @@ export async function recordTakesFromJob(
     // the state every reader already handles. One drawn before the gate moved in with the clip.
     if (!existingPrimary && !ready) await writePosterFor(join(takeDir, mediaName), options.poster, options.onPosterUnavailable);
 
+    // SPEC-069 R-31. Keep even cuts that didn't win a boundary match. On
+    // recovery reuse the original scan when finishing a partially filed pass.
+    const scan = job.provider !== "topview" ? null : existingPrimary ? topviewCutScan(existingPrimary)
+      : ready ? ready.cuts : await measureBoardArrival(finalMedia, job, options, store.closingSignal);
     const base = {
       jobId: job.id,
       provider: job.provider,
@@ -387,6 +395,7 @@ export async function recordTakesFromJob(
         ...(actualMicroUsd !== null ? { actualSource } : {}),
       },
       media: mediaName,
+      ...(scan && mediaHash ? { params: { ...base.params, topviewCuts: { ...scan, sourceHash: mediaHash } } } : {}),
       ...(mediaHash ? { mediaHash } : {}),
       ...(qc !== null ? { qc } : {}),
     };
@@ -423,6 +432,7 @@ export async function recordTakesFromJob(
       // The cuts were read before the gate from the very file now moved in; a file that changed
       // since, or a replay that finds its media already moved, is read again here.
       const cuts = shotPlan.length < 2 || kept.every((existing) => existing !== null) ? null
+        : job.provider === "topview" && (!existingPrimary || scan) ? scan
         : ready !== null ? ready.cuts
         : await measureBoardArrival(finalMedia, job, options, store.closingSignal);
       // An edge a kept segment already cut stays where that segment has it, so no frame is in two
@@ -435,6 +445,7 @@ export async function recordTakesFromJob(
       });
       // A shot the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
       const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec, playsOn: entry.playsOn === true })), cuts, undefined, fixed);
+      const { topviewCuts: _scan, ...segmentParams } = primary.params;
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;
@@ -454,7 +465,7 @@ export async function recordTakesFromJob(
           provenance: primary.provenance,
           ...(primary.prompt !== undefined ? { prompt: primary.prompt } : {}),
           // A pass of one shot has no edge between shots to say anything of.
-          references: primary.references, params: shotPlan.length > 1 ? { ...primary.params, segmentCut: cut } : primary.params,
+          references: primary.references, params: shotPlan.length > 1 ? { ...segmentParams, segmentCut: cut } : segmentParams,
           dispatchedAt: primary.dispatchedAt, ...(primary.completedAt ? { completedAt: primary.completedAt } : {}),
           coversShots: [entry.shotId] as Take["coversShots"],
           kind: "clip",
