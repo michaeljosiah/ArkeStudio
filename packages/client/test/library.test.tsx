@@ -582,6 +582,57 @@ async function settleWording() { await act(async () => { await new Promise(resol
 const lineRow = (screen: Mounted) => screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12"]')!;
 
 describe("Library saved performances (#2100)", () => {
+  it("reviews a measured read at its Picture slot and sends the selected source once (#3822)", async () => {
+    const state = stateWithPerformance(), production = state.world!.productions[0]!;
+    const saved = production.timeline;
+    if (saved?.status !== "ready") throw new Error("fixture timeline");
+    saved.timeline = applyTimelineCommands(saved.timeline, [{ kind: "delete", clipId: "cl_performance" }]);
+    saved.hash = "saved-cut";
+    production.performanceReview.selectionHash = "selected-source";
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      await act(async () => rowButton(screen, "line:sh_12").click());
+      await act(async () => action(screen, "Review placement")!.click());
+      assert.match(lineRow(screen).textContent!, /Cut frame \d+ · 2\.000s/);
+      const lead = lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
+      await typeInto(lead, "300");
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      assert.match(lineRow(screen).textContent!, /extend Picture/);
+      await act(async () => action(screen, "Cancel")!.click());
+      assert.equal(screen.sent.some(message => message.kind === "place-selected-performance"), false);
+      await act(async () => action(screen, "Review placement")!.click());
+      await typeInto(lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!, "0.125");
+      const confirm = action(screen, "Place selected read")!;
+      await act(async () => { confirm.click(); confirm.click(); });
+      const messages = screen.sent.filter(message => message.kind === "place-selected-performance");
+      assert.equal(messages.length, 1);
+      assert.deepEqual(messages[0], { kind: "place-selected-performance", requestId: messages[0]!.requestId,
+        worldId: state.world!.meta.worldId, productionId: production.meta.id, performanceId: PERFORMANCE,
+        expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash, expectedSelectionHash: "selected-source",
+        timing: DialogueTimingIntentSchema.parse({}), leadInSec: 0.125 });
+      assert.equal(commandsSent(screen).length, 0);
+    } finally { await close(screen); }
+  });
+
+  it("keeps a different performance on the shot and refuses to replace it from the Library (#3822)", async () => {
+    const state = stateWithPerformance(), saved = state.world!.productions[0]!.timeline;
+    if (saved?.status !== "ready") throw new Error("fixture timeline");
+    saved.hash = "saved-cut";
+    const source = saved.timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!.source;
+    if (source.kind !== "performance") throw new Error("fixture performance");
+    source.performanceId = "pf_01J8E0000000000000000000P2";
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      await act(async () => rowButton(screen, "line:sh_12").click());
+      await act(async () => action(screen, "Review placement")!.click());
+      assert.match(lineRow(screen).textContent!, /already has a performance/);
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      assert.equal(screen.sent.some(message => message.kind === "place-selected-performance"), false);
+    } finally { await close(screen); }
+  });
+
   it("shows the selected read across unrelated scene versions and locates its exact timeline source without writing", async () => {
     const state = stateWithPerformance(), screen = await mount(state, "?library=audio");
     try {
@@ -591,6 +642,7 @@ describe("Library saved performances (#2100)", () => {
       assert.equal(row.querySelector(".fy-artrow__voice")?.textContent, "Open scene");
       await act(async () => rowButton(screen, "line:sh_12").click());
       assert.equal(action(screen, "Add to timeline"), null, "a selected performance must not place a legacy take");
+      assert.equal(action(screen, "Review placement"), null, "a placed read remains a Locate action");
       await act(async () => action(screen, "Locate in timeline")!.click());
       assert.equal(screen.container.querySelector('[data-clip][aria-pressed="true"]')?.getAttribute("data-clip"), "cl_performance");
       assert.equal(commandsSent(screen).length, 0, "Locate is read-only");

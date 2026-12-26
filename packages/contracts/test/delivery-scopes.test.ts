@@ -295,6 +295,51 @@ describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
 
+  // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
+  // This proves the reference clock only. It says nothing about a provider's sync.
+  for (const cut of [72, 66]) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
+    const lengths = [cut, 120 - cut, 36, 72];
+    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / 24 }));
+    const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
+    value.meta.frameRate = 24;
+    const drawings = shots.map((shot, i) => {
+      const id = PLATE.slice(0, -1) + (i + 1);
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
+      return { ...board, id, file: `board-${i}.png` };
+    });
+    const cues = [["ade", 12, 108], ["click", 144, 145], ["ife", 162, 222]] as const;
+    const sources = cues.map(([name, start, end], i) => ({ ...board, id: PLATE.slice(0, -1) + (i + 5),
+      file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true } }));
+    const timeline = seedStoryPictureTimeline(value);
+    for (const [i, [name, start, end]] of cues.entries()) {
+      timeline.tracks.push({ id: `tr_${name}`, name, kind: name === "click" ? "audio" : "dialogue", order: i + 1, muted: false,
+        clips: [{ id: `cl_${name}`, startFrame: start, durationFrames: end - start, sourceInFrames: 0,
+          source: { kind: "artifact", artifactId: sources[i]!.id, label: name } }] });
+    }
+    const input = { production: value, artifacts: [...drawings, ...sources], timeline: { status: "ready" as const, timeline },
+      scope: { kind: "episode" as const, episodeId: "ep_one" }, preset: "review-cut" as const };
+    const preview = ok(buildAnimaticPreview(input)).plan;
+    assert.equal(preview.totalSec, 228 / 24);
+    for (const [frame, picture] of [[cut - 1, 0], [cut, 1], [120, 2], [156, 3]] as const) {
+      assert.equal(pictureAtSec(preview, frame / 24)?.path, `artifacts/board-${picture}.png`);
+    }
+    const idsAt = (frame: number) => audioAtSec(preview, frame / 24).map(clip => clip.clipId);
+    for (const frame of [11, 108, 143, 145, 161, 222]) assert.deepEqual(idsAt(frame), []);
+    for (const [name, start, end] of cues) {
+      assert.deepEqual(idsAt(start), ["cl_" + name]);
+      assert.deepEqual(idsAt(end - 1), ["cl_" + name]);
+    }
+    const range = ok(buildAnimaticPreview({ ...input, scope: { kind: "range", startFrame: cut, endFrame: 120 } })).plan;
+    assert.equal(range.audio.length, 1);
+    assert.equal(Math.round(range.audio[0]!.sourceInSec * 48000), cut === 72 ? 120000 : 108000);
+    assert.equal(Math.round((range.audio[0]!.sourceInSec + range.audio[0]!.endSec) * 48000), 192000);
+    value.selections.sh_1!.acceptedTakeId = TAKE_A;
+    const mixed = ok(buildAnimaticPreview(input)).plan;
+    assert.match(pictureAtSec(mixed, 0)!.path!, /clip\.mp4$/);
+    assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
+    assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
+  });
+
   it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {
     const value = production();
     value.selections.sh_1!.startFrameArtifactId = PLATE;
