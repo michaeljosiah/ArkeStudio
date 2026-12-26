@@ -9,23 +9,98 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
+function ReturnSpeech({ review, frame, seek }: { review: Review; frame: number; seek: (at: number) => void }) {
+  const { cues, heard, differences, unavailable } = review.dialogue;
+  const jump = (at: number, label: string) =>
+    <Button size="sm" variant="outline" disabled={at >= (review.sourceFrames ?? 0)} onClick={() => seek(at)}>{label} · {at}</Button>;
+  const active = heard.filter(word => frame >= word.frame && frame < word.endFrame);
+  const count = (n: number) => n + (n === 1 ? " frame" : " frames");
+  return <section aria-label="Return dialogue">
+    <strong>Dialogue · source frames</strong>
+    {unavailable && <p>{unavailable} Word comparison unavailable.</p>}
+    {!unavailable && <p>{differences.length ? "Check the highlighted words." : heard.some(word => word.probability < .5)
+      ? "Review the uncertain words in the local transcript." : heard.length
+      ? "The transcript follows the approved words in order." : "No words expected or detected in the checked sound."}</p>}
+    {cues.map(({ speaker, text, startFrame, endFrame, firstWordFrame, lastWordEnd, wholeReading }, i) =>
+      <p key={i}>{jump(startFrame, "Cue")} {speaker} · {text} {!wholeReading && "(excerpt)"}
+        {frame >= startFrame && frame < endFrame && <strong> · In cue</strong>}
+        {firstWordFrame !== undefined && <> {jump(firstWordFrame, "First word")}
+          {firstWordFrame !== startFrame && <> · {count(Math.abs(firstWordFrame - startFrame))} {firstWordFrame < startFrame ? "before" : "after"} cue start</>}</>}
+        {lastWordEnd !== undefined && lastWordEnd > endFrame && <> · Speech runs {count(lastWordEnd - endFrame)} past the cue</>}
+      </p>)}
+    {heard.length > 0 && <>
+      <p>Heard here · {active.map(word => word.text).join(" ") || "—"}</p>
+      <details><summary>Local transcript · jump to a word</summary>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {heard.map((word, i) => <Button key={i} size="sm" variant={active.includes(word) ? "secondary" : "ghost"}
+            disabled={word.frame >= (review.sourceFrames ?? 0)} onClick={() => seek(word.frame)}>
+            {word.text} · {word.frame}{word.probability < .5 ? " · uncertain" : ""}
+          </Button>)}
+        </div>
+      </details>
+    </>}
+    {differences.length > 0 && <ul>{differences.map(({ frame: at, text, kind }, i) =>
+      <li key={i}>{jump(at, kind === "extra" ? "Extra word" : "Missing from cue")} <mark>{text}</mark></li>)}</ul>}
+    <p>Speaker identity is unverified. A cue can include leading silence. The approved master stays in the mix.</p>
+  </section>;
+}
+
 function ApprovedPicture({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
   return failed ? <p>Approved picture unavailable.</p>
     : <img src={src} alt="Approved composition" style={{ width: "100%" }} onError={() => setFailed(true)} />;
 }
 
-function ReturnMonitor({ slug, review }: { slug: string | undefined; review: Review }) {
+type Playback = { onPlay?: ((video: HTMLVideoElement) => void) | undefined };
+
+function ReturnMonitor({ slug, review, onPlay }: { slug: string | undefined; review: Review } & Playback) {
   const video = useRef<HTMLVideoElement>(null);
-  const [cursor, seek] = useState(review.piece.takeStart);
+  const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const length = review.sourceFrames ?? 0;
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const planned = topviewFrame(review.slots, frame);
   const time = frame / review.fps;
+  const seek = (at: number) => {
+    const player = video.current;
+    if (player?.readyState) {
+      if (!player.paused) player.pause();
+      player.currentTime = at / review.fps;
+    }
+    setCursor(at);
+  };
+  const audition = () => {
+    const player = video.current;
+    if (!player) return;
+    if (playing) { player.pause(); return; }
+    setBlocked(false);
+    if (player.ended) seek(0);
+    player.muted = false;
+    void player.play().catch((error: unknown) => {
+      if (error instanceof Error && error.name === "AbortError") return;
+      player.muted = true;
+      setBlocked(true);
+    });
+  };
+  // The diagnostics sheet stays mounted when closed. Stop the source as
+  // soon as its monitor is dismissed or another candidate is selected.
   useEffect(() => {
-    if (video.current?.readyState) video.current.currentTime = time;
-  }, [time]);
+    const player = video.current;
+    return () => { player?.pause(); };
+  }, [review.sourcePath, review.info?.hasVideo, failed, slug]);
+  useEffect(() => {
+    const player = video.current;
+    if (!playing || !player?.requestVideoFrameCallback) return;
+    const follow: VideoFrameRequestCallback = (_, { mediaTime }) => {
+      if (player.paused) return;
+      setCursor(Math.floor(mediaTime * review.fps + 1e-6));
+      id = player.requestVideoFrameCallback(follow);
+    };
+    let id = player.requestVideoFrameCallback(follow);
+    return () => player.cancelVideoFrameCallback(id);
+  }, [playing, review.fps, failed]);
   if (!slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
     return review.findings.length ? <ul>{review.findings.map(({ frame, message }, i) =>
       <li key={i}>Frame {frame} · {message}</li>)}</ul> : null;
@@ -37,7 +112,13 @@ function ReturnMonitor({ slug, review }: { slug: string | undefined; review: Rev
           : <p>{planned ? "Approved picture unavailable." : "Outside the planned edit."}</p>}</div>
       <div>Returned picture
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}
-          aria-label="Returned picture, muted" style={{ width: "100%" }} src={mediaUrl(slug, review.sourcePath)}
+          aria-label="Returned picture" style={{ width: "100%" }} src={mediaUrl(slug, review.sourcePath)}
+          onPlay={event => { onPlay?.(event.currentTarget); setPlaying(true); }}
+          onPause={event => { event.currentTarget.muted = true; setPlaying(false); }}
+          onTimeUpdate={event => {
+            const player = event.currentTarget;
+            if (!player.paused && !("requestVideoFrameCallback" in player)) setCursor(Math.floor(event.currentTarget.currentTime * review.fps));
+          }}
           onLoadedMetadata={event => { event.currentTarget.currentTime = time; }} onError={() => setFailed(true)} />}</div>
     </div>
     <label>Source frame {frame}{planned && <> · {planned.shotId} · Scene frame {planned.sceneFrame}</>}
@@ -45,6 +126,7 @@ function ReturnMonitor({ slug, review }: { slug: string | undefined; review: Rev
         aria-label="Return frame at Cut speed" onChange={event => seek(event.currentTarget.valueAsNumber)} />
     </label>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {!failed && review.info.hasAudio && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => seek(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => seek(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart >= length}
@@ -54,10 +136,12 @@ function ReturnMonitor({ slug, review }: { slug: string | undefined; review: Rev
     </div>
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
+    {blocked && <p role="status">Could not play the returned sound.</p>}
+    <ReturnSpeech review={review} frame={frame} seek={seek} />
   </section>;
 }
 
-export function TopviewReturn({ production, take, shotId, world }: { production: ProductionBundle; take: Take; shotId: string; world?: WorldBundle | null }) {
+export function TopviewReturn({ production, take, shotId, world, onPlay }: { production: ProductionBundle; take: Take; shotId: string; world?: WorldBundle | null } & Playback) {
   const review = topviewReturnReview(production, take, shotId, world?.artifacts);
   if (!review) return <p>The original Topview request or shot mapping is unavailable.</p>;
   return <section aria-label="Topview return">
@@ -74,7 +158,7 @@ export function TopviewReturn({ production, take, shotId, world }: { production:
       {review.cost.actualMicroUsd === null ? " · Charge unconfirmed" : " · Recorded cost $" + (review.cost.actualMicroUsd / 1e6).toFixed(6)}</p>
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
-    <ReturnMonitor key={take.id + shotId} slug={world?.meta.slug} review={review} />
+    <ReturnMonitor key={take.id + shotId} slug={world?.meta.slug} review={review} onPlay={onPlay} />
     <p>Check continuity and sync against the approved animatic. These measurements do not place footage.</p>
   </section>;
 }

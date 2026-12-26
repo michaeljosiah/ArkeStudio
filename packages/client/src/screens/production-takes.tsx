@@ -453,7 +453,10 @@ export function TakesView({
         )}
         {picked && worldId && shotId && <>
           {compact && <button type="button" className="fy-takes__diagnostics" aria-haspopup="dialog" onClick={() => setDiagnostics(true)}>Take diagnostics<span aria-hidden="true">›</span></button>}
-          <ResponsiveSheet sheet={compact} open={diagnostics} title="Take diagnostics" onClose={() => setDiagnostics(false)} className="fy-takes-diagnostics-sheet"><TakeDialogueFeedbackPanel key={picked.id+shotId} embedded={compact} worldId={worldId} production={production} take={picked} shotId={shotId} /></ResponsiveSheet>
+          <ResponsiveSheet sheet={compact} open={diagnostics} title="Take diagnostics" onClose={() => setDiagnostics(false)} className="fy-takes-diagnostics-sheet">
+            <TakeDialogueFeedbackPanel key={picked.id+shotId} embedded={compact} sheetOpen={diagnostics} onPlay={video => playTake(video, picked.id)}
+              worldId={worldId} production={production} take={picked} shotId={shotId} />
+          </ResponsiveSheet>
         </>}
         {reject && world && <RejectTakeChoice key={reject.id} world={world} productionId={production.meta.id} take={reject} number={takes.indexOf(reject)+1} shotId={shotId ?? undefined} onClose={() => setReject(null)} />}
         <div className="fy-takes__foot">

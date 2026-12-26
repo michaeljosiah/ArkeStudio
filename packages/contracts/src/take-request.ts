@@ -21,6 +21,14 @@ const input = z.object({
 }).strict();
 export type TakeInput = z.infer<typeof input>;
 
+// Local review evidence bound to the Take Score. Never a provider body field.
+const dialogueCue = z.object({
+  performanceId: z.string().min(1), speaker: z.string().min(1), text: z.string().min(1),
+  startFrame: z.number().int().nonnegative(), endFrame: z.number().int().nonnegative(),
+  wholeReading: z.boolean(),
+}).strict();
+export type TakeDialogueCue = z.infer<typeof dialogueCue>;
+
 export const TakeRequestSchema = z.object({
   approvalId: UlidSchema, approvalDigest: hash, productionId: SlugSchema, sceneId: SceneIdSchema,
   provider: z.literal("Topview"), endpoint: z.literal("/v1/common_task/omni_reference/task/submit"),
@@ -31,6 +39,7 @@ export const TakeRequestSchema = z.object({
   pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
   sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  dialogueCues: z.array(dialogueCue).optional(),
   inputImages: z.array(input).max(50), inputAudios: z.array(input).max(10),
   estimate: z.object({ basis: z.literal("published-rate"), hundredthsPerSecond: z.number().int().positive(),
     totalHundredths: z.number().int().positive(), balance: z.null(), bindingQuote: z.literal(false) }).strict(),

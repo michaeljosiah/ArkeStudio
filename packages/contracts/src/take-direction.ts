@@ -7,7 +7,7 @@ import { effectiveFraming } from "./scene.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
-import { happyWanEstimate, type TakeBinding, type TakeRequest } from "./take-request.js";
+import { happyWanEstimate, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
 
@@ -92,6 +92,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         .map(line => line.text)].filter((line): line is string => !!line));
     return { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
   });
+  const dialogueCues: TakeDialogueCue[] = [];
   for (const item of timing.audio.filter(cue => cue.role === "dialogue")) {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
@@ -102,6 +103,11 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const duration = read.provenance.outputTechnical.durationSec;
     if (!duration || !/\.(mp3|wav)$/i.test(item.path)) throw new Error("Review the audio guide format and duration.");
     guides.set(item.path, duration);
+    // A reaction shot can use only the end of someone else's sentence.
+    // Keep that interval, but never expect the whole sentence inside it.
+    dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text,
+      startFrame: Math.round(item.startSec * fps), endFrame: Math.round(item.endSec * fps),
+      wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
     bindings.push({ role: "guide", subject: who, shotId, path: item.path });
     const playing = line.staves;
     directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use only the portion from ${item.sourceInSec.toFixed(3)}s of the guide${item.sourceSample === null ? "" : " (sample " + item.sourceSample + ")"} of this line: “${line.text}”.`,
@@ -119,5 +125,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     scene.score?.goingIn, ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
-  return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames };
+  dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
+  return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames,
+    ...(dialogueCues.length ? { dialogueCues } : {}) };
 }
