@@ -848,6 +848,8 @@ const CLIENT_COMMAND_METADATA = {
   "propose-performance-duration": action("production", "command", "scene-store", "authored-change", ["performances", "scenes"]),
   "place-selected-performance": action("production", "command", "timeline", "authored-change", ["performances", "scenes", "timeline"]),
   "clear-performance-selection": action("production", "command", "production-store", "authored-change", ["performances"]),
+  "inspect-take-score": humanOnly("The director inspects the approved scene and its local estimate."),
+  "approve-animatic": humanOnly("The director approves the scene they watched."),
   "review-performance": humanOnly("Only the person can audition and review a performance.", "performance"),
   "purge-performance": humanOnly("Only the person can purge performance media.", "performance"),
   "keep-performance-recording": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions."),

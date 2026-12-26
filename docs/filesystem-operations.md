@@ -286,6 +286,25 @@ The shared local audio foundation and the #255/#111 consumer boundaries are docu
 integration notes `architecture/character-audio-foundation.md` in the private document set (a
 sibling repository), not in this repository.
 
+## Approved film animatics
+
+In the Studio Cut, open a saved film or episode scene, enable **Animatic** and open
+**Take Score timing**. Watch the scene before choosing **Approve animatic**. That action
+records the saved screenplay revision, edit, media and mix. Review another version in
+the same inspector and use **Match Cut frame** to compare at a scene-relative frame.
+
+Under the production, `animatic-approvals.jsonl` holds the chronological decisions.
+`animatics/<sha256>.<extension>` holds copies of the played media. Identical files with
+the same extension share a copy within the production. These retained files use disk
+space and belong with the world when it is moved or backed up. The coordinator commits
+the new files and history together. Reapproval keeps earlier versions. An incomplete
+history requires repair before another decision.
+
+**Build Take Score** reads the approved files and current local reference kits. It
+calculates a [published Topview estimate](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
+for one HappyWan Omni Reference output without input video. Refresh after editing a
+reference. No provider call, upload, wallet check, purchase or generation occurs.
+
 ## Chapter review sidecars
 
 A chapter review creates owned atomic checkpoints at `productions/<production>/.reviews/chapters/<chapter>/<review-id>.json` and `latest.json`. These derived files include the reviewed prose, source hashes, model task receipts, findings and human decisions. They never alter manuscript or media files. Request identity prevents automatic replay of paid inference; recovery marks interrupted tasks and leaves retry to an explicit new review. See [chapter review](development/chapter-review.md) for limits and coverage.

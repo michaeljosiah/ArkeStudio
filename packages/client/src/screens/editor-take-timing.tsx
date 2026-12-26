@@ -1,10 +1,16 @@
 import { useMemo, useState } from "react";
 import {
-  captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  animaticDecision, latestAnimatic, captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { AnimaticReview } from "./editor-animatic-review.js";
+import { TakeRequestPanel } from "./editor-take-request.js";
 
 type Props = {
+  worldId: string;
+  playheadFrame: number;
+  disabled: boolean;
+  urlFor: (path: string) => string | null;
   production: ProductionBundle;
   sceneId: string;
   artifacts: readonly ArtifactSidecar[];
@@ -12,21 +18,30 @@ type Props = {
 };
 
 /** Review only. Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, onSeek }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
+  const approval = latestAnimatic(production, sceneId);
+  const current = useMemo(() => {
+    if (!approval || !capture?.ok) return null;
+    const decision = animaticDecision(production, capture.range);
+    return decision.ok && decision.snapshot === approval.snapshot ? approval : null;
+  }, [approval, capture, production]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
+      {open && <AnimaticReview {...review} production={production} sceneId={sceneId} range={capture?.ok ? capture.range : null} />}
       {capture && (capture.ok
-        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek} />
+        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
+            request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
+              clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor} />} />
         : <p role="status">{capture.reason}</p>)}
     </div>
   );
 }
 
-function Group({ range, onSeek }: { range: AnimaticRange; onSeek: Props["onSeek"] }) {
+function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props["onSeek"]; request: (ids: string[]) => React.ReactNode }) {
   const { slots, plan } = range;
   const [selection, setSelection] = useState(() => new Set(slots.slice(0, 2).map(slot => slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
@@ -64,6 +79,7 @@ function Group({ range, onSeek }: { range: AnimaticRange; onSeek: Props["onSeek"
           </p>
         ))}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
+        {request(timing.pieces.map(piece => piece.clipId))}
       </>}
     </>
   );

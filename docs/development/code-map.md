@@ -715,7 +715,14 @@ The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPr
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
-onto a take. The preview has no approval, pricing or dispatch authority.
+onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
+Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
+`productions/animatic-approval.ts` checks it against the owned world and commits its
+media and decision together. `world/scan.ts` restores history on reopen.
+`editor-take-request.tsx` requests a read-only inspection of the current approved group.
+Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
+`productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
+checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.

@@ -136,6 +136,20 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
 
+For film approval and Take Score inspection (SPEC-069 R-21–R-24, R-28–R-29), run
+these offline checks from the repository root, then the client tests from its workspace.
+
+```sh
+node --import tsx --test packages/contracts/test/delivery-scopes.test.ts
+node --import tsx --test packages/coordinator/test/productions/animatic-approval.test.ts packages/coordinator/test/arke-actions/human-decision-parity.test.ts
+cd packages/client
+node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
+```
+
+The copied world exercises closing, reopening, replaying the same decision, changing
+media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
+file handles to check the request body. Keep live provider calls out of these checks.
+
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run
 `node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
 installed. It samples the actual monitor and decoded MP4 through a transparent still, a

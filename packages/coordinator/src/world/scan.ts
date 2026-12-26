@@ -6,6 +6,7 @@ import { isWorldImagePath } from "@arke-studio/contracts";
 import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedbackSchema, type TakeDialogueFeedback, TakeChecksRecordSchema, JoinVerdictRecordSchema } from "@arke-studio/contracts";
 import { TakeLookRecordSchema } from "@arke-studio/contracts";
 import { RehearsalSessionSchema, deriveRehearsalLines, PerformanceBibleEventSchema, foldPerformanceBible } from "@arke-studio/contracts";
+import { AnimaticApprovalSchema } from "@arke-studio/contracts";
 import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema } from "@arke-studio/contracts";
 import { PerformanceRecordSchema } from "@arke-studio/contracts";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
@@ -1220,6 +1221,15 @@ export async function scanWorld(
         problems.push({ path: looksPath, message: (err as Error).message.slice(0, 500) });
       }
     }
+    const animaticPath = `productions/${id}/animatic-approvals.jsonl`;
+    const animaticApprovals = (await exists(join(pdir, "animatic-approvals.jsonl"))) ? await tryParse(animaticPath, raw => {
+      if (!raw.endsWith("\n")) throw new Error("Incomplete animatic approval history.");
+      return raw.split("\n").filter(Boolean).map(line => {
+        const record = AnimaticApprovalSchema.parse(JSON.parse(line));
+        if (record.productionId !== id || sha256(record.snapshot) !== record.digest) throw new Error("Invalid animatic approval.");
+        return record;
+      });
+    }) : null;
     const performanceReviewPath = `productions/${id}/performance-reviews.jsonl`;
     const performanceSelectionPath = `productions/${id}/performance-selections.json`;
     const performanceReviews = (await exists(join(pdir, "performance-reviews.jsonl"))) ? await tryParse(performanceReviewPath, raw => {
@@ -1286,6 +1296,7 @@ export async function scanWorld(
         : null,
       ...(episodeTakes.length > 0 ? { episodeTakes } : {}),
       rehearsals, rehearsalHashes, feedback,
+      ...(animaticApprovals ? { animaticApprovals } : {}),
       performanceReview: { reviews: performanceReviews ?? [], selections: performanceSelections ?? {},
         reviewHash: manifest[performanceReviewPath] ?? null, selectionHash: manifest[performanceSelectionPath] ?? null },
       performances,

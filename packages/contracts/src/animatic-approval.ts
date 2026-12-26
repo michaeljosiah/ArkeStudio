@@ -1,0 +1,100 @@
+import { z } from "zod";
+import { canonicalJson } from "./canonical-json.js";
+import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
+import { performanceLineKey } from "./performance.js";
+import { orderedShots } from "./scene-flow.js";
+import type { ProductionBundle } from "./client-state.js";
+import type { AnimaticRange } from "./take-timing.js";
+
+const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+export const AnimaticApprovalSchema = z.object({
+  format: z.literal(1), requestId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+  approvedAt: z.string().datetime(), sceneVersion: z.number().int().positive(),
+  revision: z.number().int().nonnegative(), digest,
+  snapshot: z.string().min(1),
+  media: z.array(z.object({ path: z.string().min(1), hash: digest,
+    file: z.string().regex(/^[0-9a-f]{64}\.(png|jpe?g|webp|avif|gif|mp4|mov|webm|m4v|mp3|wav|flac|ogg|m4a|aac)$/) }).strict()),
+}).strict().superRefine((record, ctx) => {
+  // Snapshot text is portable world data. Never hand a malformed record to the monitor.
+  try {
+    const snapshot = JSON.parse(record.snapshot);
+    const plan = snapshot.plan;
+    if (snapshot.sceneId === record.sceneId && snapshot.productionId === record.productionId &&
+      snapshot.sceneVersion === record.sceneVersion && [24, 25, 30].includes(plan.frameRate) &&
+      Number.isFinite(plan.totalSec) && plan.totalSec > 0 && Array.isArray(plan.items) &&
+      Array.isArray(plan.audio) && Array.isArray(plan.overlays) && Array.isArray(plan.speech) &&
+      plan.mix && Array.isArray(snapshot.slots) && snapshot.slots.length &&
+      record.media.every(item => item.file.startsWith(item.hash.slice(7) + ".")) &&
+      [...plan.audio, ...plan.overlays, ...snapshot.slots].every(item =>
+        typeof item.path === "string" && record.media.some(media => media.path === item.path))) return;
+  } catch { /* The scan reports an invalid review against its own file. */ }
+  ctx.addIssue({ code: "custom", message: "Invalid animatic snapshot or retained media." });
+});
+export type AnimaticApproval = z.infer<typeof AnimaticApprovalSchema>;
+
+export function latestAnimatic(production: ProductionBundle, sceneId: string) {
+  return production.animaticApprovals?.findLast(record => record.sceneId === sceneId);
+}
+
+/** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
+ * audible edit. No second approval is needed for a chosen read or picture. */
+export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
+  const scene = production.scenes.find(item => item.id === range.sceneId);
+  if (!scene || !scene.version || range.productionId !== production.meta.id || range.sceneVersion !== scene.version) {
+    return { ok: false as const, reason: "Reopen the saved scene before reviewing it." };
+  }
+  const shots = orderedShots(scene);
+  const problems: string[] = [];
+  const reads = new Set<string>();
+  const voices = range.plan.audio.filter(item => item.role === "dialogue");
+  const lines = scene.script?.blocks.length
+    ? scene.script.blocks.filter(block => block.kind === "dialogue").map(block => ({
+      blockId: block.id, speaker: block.speaker, text: block.text,
+      covered: shots.filter(shot => shot.covers?.some(cover => cover.blockId === block.id)),
+    }))
+    : shots.flatMap(shot => shot.audio && ["vo", "dialogue"].includes(shot.audio.kind)
+      ? [{ blockId: undefined, speaker: shot.audio.speaker, text: shot.audio.line, covered: [shot] }] : []);
+  for (const line of lines) {
+    const choices = line.covered.flatMap(shot => {
+      const key = performanceLineKey({ sceneId: scene.id, shotId: shot.id, ...(line.blockId ? { blockId: line.blockId } : {}) });
+      const id = production.performanceReview.selections[key]?.performanceId;
+      const read = production.performances.find(item => item.id === id);
+      return read && performanceLineKey(read.target) === key && read.target.speakerSheetId === line.speaker ? [read] : [];
+    });
+    const read = choices[0];
+    const label = line.text?.trim().slice(0, 65) || line.blockId || "Unwritten dialogue";
+    if (!read || !line.text?.trim() || choices.length !== 1 || reads.has(read.id)) {
+      problems.push(`Choose one master reading for “${label}”.`);
+      continue;
+    }
+    reads.add(read.id);
+    const played = voices.filter(item => item.clipId && range.cues[item.clipId]?.sourceId === read.id);
+    if (played.length !== 1) problems.push(`Place the selected reading once on Dialogue for “${label}”.`);
+  }
+  for (const cue of voices) {
+    const id = cue.clipId && range.cues[cue.clipId]?.sourceId;
+    if (!id || !reads.has(id)) problems.push(`Check the extra Dialogue at scene frame ${Math.round(cue.startSec * range.plan.frameRate)}.`);
+  }
+  if (range.plan.unmeasuredAudio?.length) problems.push("Measure the missing sound or mute it before approval.");
+  if (range.plan.effectRender?.issues.length) problems.push("Resolve the pending picture effects before approval.");
+  if (problems.length) return { ok: false as const, reason: problems.join(" ") };
+
+  // Timeline revisions and unrelated scenes can move without changing these frames.
+  const { revision: _revision, ...plan } = range.plan;
+  const snapshot = canonicalJson({
+    ...range, plan, script: scene.script ?? null, readings: [...reads],
+    screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
+    sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
+  });
+  return { ok: true as const, snapshot, reads: [...reads] };
+}
+
+export async function animaticDigest(snapshot: string): Promise<string> {
+  const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
+  return "sha256:" + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function retainedMediaPath(record: AnimaticApproval, path: string): string | null {
+  const item = record.media.find(media => media.path === path);
+  return item ? `productions/${record.productionId}/animatics/${item.file}` : null;
+}
