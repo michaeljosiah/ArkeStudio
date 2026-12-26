@@ -23,10 +23,13 @@ function setup() {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
     billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
-    filePath: "https://cdn.topview.ai/take.mp4?signature=secret", errorCode: undefined as unknown, httpStatus: 200 };
+    filePath: "https://cdn.topview.ai/take.mp4?signature=secret", errorCode: undefined as unknown, httpStatus: 200,
+    journalFault: "", downloadFault: "", pollStatus: 200 };
   const client = createProviderClients({
     capture: { track() {}, async start(row) { captured.push(row); return "id"; },
-      async respond(_, row) { captured.push(row); }, async finish(_, row) { captured.push(row); }, async fail(_, error) { captured.push(error); } },
+      async respond(_, row) { if (mock.journalFault === "respond") throw new Error("disk"); captured.push(row); },
+      async finish(_, row) { if (mock.journalFault === "finish") throw new Error("disk"); captured.push(row); },
+      async fail(_, error) { captured.push(error); } },
     fetch: async (url, init) => {
       const parsed = new URL(url), path = parsed.pathname;
       calls.push(path);
@@ -35,6 +38,10 @@ function setup() {
         assert.equal(init?.headers, undefined);
         assert.equal(init?.redirect, "error");
         if (init?.method === "PUT") uploads.push(Buffer.from(init.body as Uint8Array).toString());
+        const reset = Object.assign(new Error("private-token"), { code: "ECONNRESET" });
+        if (mock.downloadFault === "connect") throw reset;
+        if (mock.downloadFault === "stream") return new Response(new ReadableStream({ start(c) { c.error(reset); } }));
+        if (mock.downloadFault === "limit") return new Response("video", { headers: { "content-length": "999999999999" } });
         return new Response("video");
       }
       const headers = new Headers(init?.headers);
@@ -58,6 +65,7 @@ function setup() {
           { status: mock.httpStatus });
         return reply({ taskId: "task" });
       }
+      if (path.endsWith("/query") && mock.pollStatus !== 200) return Response.json({ code: 4006 }, { status: mock.pollStatus });
       if (path.endsWith("/query")) return reply({ taskId: "task", status: mock.status, costCredit: "2.1",
         videos: [{ status: "success", filePath: mock.filePath }] });
       throw new Error("Unexpected request");
@@ -228,6 +236,34 @@ it("downloads the signed path-style result only from the verified account and bu
   mock.storage = account + "/aigc";
   await assert.rejects(submit(), /preflight/);
   assert.equal(uploads.length, 0);
+});
+
+it("keeps an acknowledged ID if recording diagnostic headers or completion fails", async () => {
+  for (const fault of ["respond", "finish"]) {
+    const { mock, submit, bodies } = setup();
+    mock.journalFault = fault;
+    assert.equal((await submit()).remoteId, "task");
+    assert.equal(bodies.length, 1);
+  }
+});
+
+it("exposes polling credential faults and preserves download recovery without another submit", async () => {
+  const { mock, client, bodies, captured } = setup();
+  for (const status of [401, 403]) {
+    mock.pollStatus = status;
+    await assert.rejects(client.poll(key, "task"), new RegExp("HTTP " + status));
+  }
+  mock.pollStatus = 200;
+  for (const fault of ["connect", "stream", "limit"]) {
+    mock.downloadFault = fault;
+    await assert.rejects(client.fetchArtifacts(key, "task"), (e: Error & { failureClass?: string; artifactRetrievalHeld?: boolean }) => {
+      if (fault === "limit") assert.equal(e.artifactRetrievalHeld, true);
+      else assert.equal(e.failureClass, "transient");
+      assert.doesNotMatch(e.message + JSON.stringify(captured), /signature|token|secret/);
+      return true;
+    });
+  }
+  assert.equal(bodies.length, 0);
 });
 
 it("preserves safe business codes, holds uncertain outcomes and never retries", async () => {

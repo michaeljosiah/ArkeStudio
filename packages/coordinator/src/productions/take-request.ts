@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
+  animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, matchesAnimatic, retainedMediaPath, takeInputs,
   TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -23,7 +23,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       if (!capture.ok) throw new Error(capture.reason);
       const { range } = capture;
       const decision = animaticDecision(production, range);
-      if (!decision.ok || approved.snapshot !== decision.snapshot || approved.digest !== sha256(decision.snapshot)) {
+      if (!decision.ok || approved.digest !== sha256(approved.snapshot) || !matchesAnimatic(approved, decision.snapshot)) {
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }
       const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);

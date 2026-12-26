@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  animaticDecision, latestAnimatic, captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
@@ -26,7 +26,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
   const current = useMemo(() => {
     if (!approval || !capture?.ok) return null;
     const decision = animaticDecision(production, capture.range);
-    return decision.ok && decision.snapshot === approval.snapshot ? approval : null;
+    return decision.ok && matchesAnimatic(approval, decision.snapshot) ? approval : null;
   }, [approval, capture, production]);
   return (
     <div className="fy-taketiming">

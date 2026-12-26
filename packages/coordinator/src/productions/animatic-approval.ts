@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { AnimaticApprovalSchema, animaticDecision, captureAnimaticRange, latestAnimatic,
+import { AnimaticApprovalSchema, animaticDecision, captureAnimaticRange, latestAnimatic, matchesAnimatic,
   type AnimaticApproval, type ClientMessage } from "@arke-studio/contracts";
 import { currentPerformanceTarget } from "../audio/performances.js";
 import type { WorldStore } from "../world/store.js";
@@ -44,7 +44,7 @@ export async function approveAnimatic(store: WorldStore, request: Request) {
     const decision = animaticDecision(production, range);
     if (!decision.ok) throw new Error(decision.reason);
     if (sha256(decision.snapshot) !== request.expectedDigest) throw new Error("The saved edit changed. Watch it again before approving.");
-    if (last?.digest === request.expectedDigest) return;
+    if (last && matchesAnimatic(last, decision.snapshot)) return;
     for (const id of decision.reads) {
       const read = production.performances.find(item => item.id === id);
       if (!read || !currentPerformanceTarget(store, read.target)) throw new Error("Replace the reading made for an earlier line.");

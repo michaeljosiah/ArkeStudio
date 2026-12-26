@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  animaticDecision, animaticDigest, pictureAtSec, retainedMediaPath, ulid,
+  animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
   type AnimaticApproval, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
+import { spanAt } from "../lib/cut-playback.js";
+import { planSpans } from "../lib/plan-playback.js";
+import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useCutTransport } from "./editor-transport.js";
 
 type ReviewProps = {
@@ -48,7 +51,7 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     setBusy(false);
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
-  const current = decision?.ok && latest?.snapshot === decision.snapshot;
+  const current = decision?.ok && latest && matchesAnimatic(latest, decision.snapshot);
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
@@ -77,14 +80,38 @@ function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; ur
   }, [record, urlFor]);
   usePlanAudio({ plan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor: retained });
   const last = Math.max(0, plan.totalSec - 1 / plan.frameRate);
-  const picture = pictureAtSec(plan, Math.min(last, transport.time));
-  const src = picture?.path && retained(picture.path);
-  const video = useRef<HTMLVideoElement>(null);
+  const host = useRef<HTMLSpanElement>(null);
+  const spans = useMemo(() => planSpans(plan), [plan]);
+  const { playing, timeRef, discontinuityRef } = transport;
+  const pausedAt = playing ? null : transport.time;
   useEffect(() => {
-    if (video.current && picture && Math.abs(video.current.currentTime - picture.sourceSec) > 0.01) video.current.currentTime = picture.sourceSec;
-  }, [picture]);
+    if (!host.current) return;
+    const layers = new PreviewPictureLayers(host.current, retained);
+    let animation: number | undefined;
+    let previous: ReturnType<typeof spanAt> = null;
+    let seek = -1, generation = 0;
+    const ready = () => paint(performance.now());
+    const paint = (now: number) => {
+      const at = Math.min(last, timeRef.current);
+      const span = spanAt(spans, at);
+      // A cut can move within the same file, even by a single frame.
+      if (previous !== span || seek !== (discontinuityRef?.current ?? 0)) generation++;
+      previous = span;
+      seek = discontinuityRef?.current ?? 0;
+      layers.paint(span, undefined, "fy-cutviewer__video", at, playing, now, generation, ready);
+    };
+    const tick = (now: number) => { paint(now); animation = requestAnimationFrame(tick); };
+    ready();
+    if (playing && typeof requestAnimationFrame === "function") animation = requestAnimationFrame(tick);
+    return () => {
+      if (animation !== undefined) cancelAnimationFrame(animation);
+      layers.destroy();
+    };
+  }, [spans, retained, last, playing, timeRef, discontinuityRef, pausedAt]);
+  const source = spanAt(spans, Math.min(last, transport.time))?.path;
   return <>
-    {src ? picture?.still ? <img alt="Approved picture" src={src} /> : <video muted ref={video} src={src} playsInline /> : <p>Picture unavailable</p>}
+    <span ref={host} className="fy-taketiming__baseline" role="img" aria-label="Approved picture" />
+    {(!source || !retained(source)) && <p>Picture unavailable</p>}
     <span>Approved frame {Math.round(Math.min(last, transport.time) * plan.frameRate)}</span>
     <Button variant="secondary" size="sm" onClick={() => {
       if (!transport.playing && transport.time >= last) transport.seek(0);

@@ -37,7 +37,7 @@ Object.assign(dom.HTMLElement.prototype, {
   scrollIntoView() {}, setPointerCapture() {}, releasePointerCapture() {}, select() {},
 });
 Object.defineProperty(dom.HTMLElement.prototype, "clientWidth", { get: () => 1000, configurable: true });
-Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { pause() {}, play: () => Promise.resolve() });
+Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { readyState: 0, pause() {}, play: () => Promise.resolve() });
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: Root | null = null;
@@ -226,6 +226,23 @@ it("approves only a watched scene revision and inspects an approved group withou
     })) }];
   await act(async () => { __setStateForTest(next); });
   assert.match(find(".fy-taketiming").textContent!, /Approved animatic/);
+  const compare = (value: string) => act(async () => {
+    (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value } });
+  });
+  await compare(requestId);
+  await click(button("Play approval"));
+  const baseline = find(".fy-taketiming__baseline video") as HTMLVideoElement;
+  assert.match(baseline.src, /animatics/);
+  assert.ok(baseline.muted);
+  let plays = 0, pauses = 0;
+  Object.defineProperty(baseline, "readyState", { value: 2 });
+  baseline.play = async () => { plays++; };
+  baseline.pause = () => { pauses++; };
+  baseline.dispatchEvent(new dom.window.Event("loadeddata"));
+  assert.equal(plays, 1, "retained video plays natively while the approved mix runs");
+  await click(button("Pause approval"));
+  assert.ok(pauses > 0);
+  await compare("");
   await click(button("Build Take Score"));
   assert.deepEqual(sent.map(item => item.kind), ["approve-animatic", "inspect-take-score"]);
   const command = ClientMessageSchema.parse(sent[1]);
