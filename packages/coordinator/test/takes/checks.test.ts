@@ -395,7 +395,7 @@ const swayFrame = (i: number, dissolve = false) => {
  * with a chosen take that opens dark. The clip's sound stops at 5.5 s of its 6 s picture, and a
  * read of it past there is refused, as the native decoder refuses one (codex on PR 3306).
  */
-async function landed(options: { soundKind?: string; dissolve?: boolean } = {}) {
+async function landed(options: { soundKind?: string; dissolve?: boolean; topview?: boolean } = {}) {
   const dir = await makeTempWorld();
   const store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath));
@@ -406,7 +406,7 @@ async function landed(options: { soundKind?: string; dissolve?: boolean } = {}) 
     const clip = Buffer.from("CLIP fixture"), next = Buffer.from("NEXT fixture");
     const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
     const takeId = "tk_01M8CHECK00000000000000001", nextId = "tk_01M8CHECK00000000000000002";
-    const take = { ...base, id: takeId, coversShots: ["sh_12"], mediaHash: sha(clip) };
+    const take = { ...base, id: takeId, coversShots: ["sh_12"], mediaHash: sha(clip), ...(options.topview ? { provider: "topview" } : {}) };
     const neighbour = { ...base, id: nextId, coversShots: ["sh_13"], mediaHash: sha(next) };
     const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
     await store.commit({ kind: "media-fixture", source: "test", files: [
@@ -450,12 +450,28 @@ async function landed(options: { soundKind?: string; dissolve?: boolean } = {}) 
 }
 
 describe("a take checked when it lands", () => {
+  it("keeps the existing local word times for Topview once, without inventing times on text fallback (#3827)", async () => {
+    const { store, take, ports, takeId } = await landed({ topview: true });
+    const evidence = () => currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)?.returnSpeech;
+    let calls = 0;
+    const signal = new AbortController().signal;
+    await checkTake(store, "saltlight", takeId, { ...ports, speech: async bytes => { calls++; return ports.speech(bytes); } }, signal);
+    assert.equal(calls, 1);
+    assert.equal(evidence()?.startSec, 0);
+    assert.equal(evidence()?.endSec, 5.5);
+    assert.deepEqual(evidence()?.words.at(-1), word("here", 5.1));
+    await checkTake(store, "saltlight", takeId, { ...ports, speech: async () => { throw new Error("No timing"); },
+      transcribe: async () => "The verse under the water" }, signal);
+    assert.equal(evidence(), undefined);
+  });
+
   it("measures a clip of a shot with a line, records it beside the take, and the scan reads it back", async () => {
     const { store, take, tools, ports, takeId } = await landed();
     const result = await checkTake(store, "saltlight", takeId, ports, new AbortController().signal);
     assert.equal(result, "checked");
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
     assert.ok(record, "the scan read the record back, current for the take's media");
+    assert.equal(record.returnSpeech, undefined, "other providers keep their existing checks");
     const by = Object.fromEntries(record.items.map(item => [item.id, item]));
     assert.deepEqual(record.items.map(item => item.id), ["words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness", "outside"], "in the list's order");
     assert.equal(by["words"]!.says, "as written");

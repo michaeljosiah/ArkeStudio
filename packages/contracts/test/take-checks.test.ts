@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { currentTakeChecks, takeCheckSource, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TakeChecksRecordSchema, type Take, type TakeChecksRecord } from "../src/index.js";
+import { compareReturnWords, currentTakeChecks, takeCheckSource, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TakeChecksRecordSchema, type Take, type TakeChecksRecord } from "../src/index.js";
 
 /** A take's checks (design turn 287): measured once, read only while they are of the take's media. */
 const record: TakeChecksRecord = {
@@ -14,6 +14,35 @@ const record: TakeChecksRecord = {
 const beforeOutside = record.items.filter(item => item.id !== "outside");
 
 describe("a take's checks", () => {
+  it("keeps timed words relative to their checked interval and refuses reversed or out-of-range evidence (#3827)", () => {
+    const word = { text: "Wait", probability: .9, startSec: .25, endSec: .5 };
+    const valid = (words: typeof word[]) => TakeChecksRecordSchema.safeParse({
+      ...record, returnSpeech: { startSec: 4, endSec: 5, words },
+    }).success;
+    assert.ok(valid([]));
+    assert.ok(valid([word]));
+    assert.ok(!valid([{ ...word, endSec: .1 }]));
+    assert.ok(!valid([{ ...word, endSec: 1.2 }]));
+    assert.ok(!valid([word, { ...word, startSec: .1 }]));
+  });
+
+  it("tracks each reading separately and flags extra direction, repeated speech and missing lines (#3827)", () => {
+    const cues = [
+      { performanceId: "first", speaker: "Ade", text: "Ife, wait.", startFrame: 12, endFrame: 36, wholeReading: true },
+      { performanceId: "second", speaker: "Ife", text: "Don't go!", startFrame: 60, endFrame: 84, wholeReading: true },
+    ];
+    const heard = ["Ife", "wait", "Don’t", "go"].map((text, i) => ({ text, frame: i * 24, endFrame: i * 24 + 6, probability: .9 }));
+    const exact = compareReturnWords(cues, heard);
+    assert.deepEqual(exact.differences, []);
+    assert.deepEqual(exact.cues.map(item => [item.firstWordFrame, item.lastWordEnd]), [[0, 30], [48, 78]]);
+    const again = compareReturnWords(cues, [...heard, { ...heard[3]!, frame: 80, endFrame: 82 },
+      { text: "whispers", frame: 84, endFrame: 90, probability: .9 }]);
+    assert.deepEqual(again.differences.map(item => [item.text, item.frame]), [["go", 80], ["whispers", 84]]);
+    assert.equal(again.cues[0]!.firstWordFrame, undefined);
+    assert.deepEqual(compareReturnWords(cues, []).differences.map(item => item.frame), [12, 12, 60, 60]);
+    assert.deepEqual(compareReturnWords([], heard).differences.map(item => item.kind), Array(4).fill("extra"));
+  });
+
   it("holds an item measured or skipped, once", () => {
     assert.ok(TakeChecksRecordSchema.safeParse(record).success);
     assert.equal(TakeChecksRecordSchema.safeParse({ ...record, skipped: [{ id: "words", reason: "no-line" }] }).success, false);

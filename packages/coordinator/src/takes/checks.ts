@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   currentTakeChecks, orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeChecksOwed, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
-  type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
+  matchedHeard, ReturnSpeechSchema, spokenWords, type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
   type Shot, type Take, type TakeCheck, type TakeCheckId, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
@@ -32,26 +32,7 @@ const FPS = 10, EDGE = 256, MAX_SEC = 60;
 
 // ---------- Words ----------
 
-/** Words as compared: one case, apostrophes kept inside a word, everything that is not a letter or a digit dropped. */
-export function spokenWords(text: string): string[] {
-  return text.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u)
-    .map(word => word.replace(/^'+|'+$/g, "")).filter(Boolean);
-}
-
-/** The longest in-order run of the line's words in what was heard, as pairs of indices (line, heard). */
-export function matchedHeard(line: readonly string[], heard: readonly string[]): Array<{ line: number; heard: number }> {
-  const width = heard.length + 1, dp = new Uint16Array((line.length + 1) * width);
-  for (let i = line.length - 1; i >= 0; i--) for (let j = heard.length - 1; j >= 0; j--) {
-    dp[i * width + j] = line[i] === heard[j] ? 1 + dp[(i + 1) * width + j + 1]! : Math.max(dp[(i + 1) * width + j]!, dp[i * width + j + 1]!);
-  }
-  const used: Array<{ line: number; heard: number }> = [];
-  for (let i = 0, j = 0; i < line.length && j < heard.length;) {
-    if (line[i] === heard[j]) { used.push({ line: i, heard: j }); i++; j++; }
-    else if (dp[(i + 1) * width + j]! >= dp[i * width + j + 1]!) i++;
-    else j++;
-  }
-  return used;
-}
+export { spokenWords, matchedHeard } from "@arke-studio/contracts";
 
 /** A word the recogniser is this sure of is a voice; below it, a breath or the room can read as one. */
 const SURE = .5;
@@ -1144,6 +1125,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   // Set inside the read below; cast so the checker does not keep them at their first null.
   let level = null as { first: number; last: number } | null;
   let takeSound = null as Float32Array | null;
+  let returnSpeech: TakeChecksRecord["returnSpeech"];
   await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
     const { video, audio, durationSec } = await streamsOf(tools, snapshot.path, signal);
     if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
@@ -1184,6 +1166,13 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
       let heard: HeardWord[] | null = derivative === null ? null : await quietly(recognizeAgentSpeech({ bytes: derivative.bytes, durationSec: derivative.durationSec,
         streamIndex: audio.index, sourceStartSec: 0, viewStartSec: 0, read, signal }).then(transcript => transcript.words as AcousticWord[]))
         .then(words => (words === null && silent ? [] : words));
+      // Retain the existing local measurement only. Text fallback has no
+      // acoustic timestamps and cannot locate an event on the source clock.
+      if (take.provider === "topview" && heard !== null && heard.length <= 512) {
+        const evidence = ReturnSpeechSchema.safeParse({ startSec: start, endSec: soundStop,
+          words: heard.map(({ text, startSec, endSec, probability }) => ({ text, startSec, endSec, probability })) });
+        if (evidence.success) returnSpeech = evidence.data;
+      }
       /*
        * The recogniser refuses a take when it cannot place a word in time ("a word has no usable
        * timing or an unresolved pause"): on 0.5.137 that was shot 4 of Gold on Gold, a Pidgin line
@@ -1228,7 +1217,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   else skipped.push({ id: "light", reason: "no-neighbour" });
   items.sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
   return TakeChecksRecordSchema.parse({ schemaVersion: 1, kind: "after-take", ts: ports.now(), takeId: take.id, shotId: take.coversShots[0],
-    sourceHash: source.hash, items, skipped });
+    sourceHash: source.hash, items, skipped, ...(returnSpeech ? { returnSpeech } : {}) });
 }
 
 const queues = new WeakMap<WorldStore, Promise<unknown>>();

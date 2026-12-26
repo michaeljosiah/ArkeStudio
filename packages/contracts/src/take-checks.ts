@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AcousticWordSchema } from "./audiobook-word-timing.js";
 import { IsoDateTimeSchema, Sha256Schema, ShotIdSchema, TakeIdSchema } from "./ids.js";
 import type { Take } from "./take.js";
 
@@ -76,6 +77,13 @@ export const TakeCheckSkipSchema = z
   .strict();
 export type TakeCheckSkip = z.infer<typeof TakeCheckSkipSchema>;
 
+export const ReturnSpeechSchema = z.object({
+  startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive(),
+  words: z.array(AcousticWordSchema).max(512),
+}).strict().refine(value => value.endSec > value.startSec && value.words.every((word, i) =>
+  word.endSec > word.startSec && word.endSec <= value.endSec - value.startSec + .025 &&
+  (!i || word.startSec >= value.words[i - 1]!.startSec)));
+
 /**
  * One take's checks, a line of `productions/<id>/take-checks.jsonl`. Beside the take, never in it:
  * a take is the immutable record of what was asked and what came back, and a measurement made
@@ -93,6 +101,8 @@ export const TakeChecksRecordSchema = z
     sourceHash: Sha256Schema,
     items: z.array(TakeCheckSchema).max(TAKE_CHECKS.length),
     skipped: z.array(TakeCheckSkipSchema).max(TAKE_CHECKS.length),
+    /** SPEC-069 R-31, R-65. The source interval and its locally measured, interval-relative words. */
+    returnSpeech: ReturnSpeechSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

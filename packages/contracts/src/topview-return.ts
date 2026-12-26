@@ -3,6 +3,7 @@ import { animaticDecision, latestAnimatic, matchesAnimatic, retainedMediaPath, t
 import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import type { ProductionBundle } from "./client-state.js";
+import { returnDialogue } from "./return-dialogue.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming } from "./take-timing.js";
@@ -156,6 +157,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     }
   }
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues,
+    dialogue: returnDialogue(production, source, request, comparison.slots),
     ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,
     estimateMicros: quote.payableMicros, cost: source.cost };

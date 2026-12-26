@@ -747,6 +747,14 @@ hash-matched measurements. Client `components/topview-return.tsx` in Take diagno
 scrubs muted footage against the retained composition at the same source frame,
 mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
+For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
+in the local Take Score. `happyWanBody` omits that metadata. The existing local
+checker in `takes/checks.ts` keeps timed Topview words beside the source hash
+in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment
+measurements on the source clock and compares complete lines in order. The
+monitor can seek to a cue, a word or a difference and audition the return
+through the Takes screen’s playback controls. It leaves partial guides,
+missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
 keeping the saved snapshot intact. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.

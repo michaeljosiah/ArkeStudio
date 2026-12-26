@@ -152,6 +152,8 @@ export * from "./animatic-approval.js";
 export * from "./take-request.js";
 export * from "./topview.js";
 export * from "./topview-return.js";
+export * from "./spoken-words.js";
+export * from "./return-dialogue.js";
 export * from "./take-direction.js";
 export * from "./timeline-migration.js";
 export * from "./subtitles.js";

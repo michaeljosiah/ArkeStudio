@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
+import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { TopviewReturn } from "../src/components/topview-return.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
@@ -50,8 +50,58 @@ function returnedPass() {
     segment: { passTakeId: take.id, inSec: 50 / 24, outSec: 133 / 24 } };
   production.takes.push(first, segment);
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
-  return { production, world, segment, first, review, probe, scan, path, take };
+  return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
+
+function talkingPass() {
+  const pass = returnedPass();
+  const { production, take, first, segment, decision } = pass;
+  const word = (text: string, at: number) => ({ text, startSec: at / 24, endSec: (at + 3) / 24, probability: .94 });
+  const cue = { performanceId: "reading", speaker: "Ife", text: "Open the door!", startFrame: 45, endFrame: 80, wholeReading: true };
+  const payload = happyWanBody(decision.request, () => "file");
+  decision.request.dialogueCues = [cue];
+  assert.deepEqual(happyWanBody(decision.request, () => "file"), payload, "review cues stay out of the provider body");
+  const record = (part: Take, words: ReturnType<typeof word>[]) => ({
+    schemaVersion: 1 as const, kind: "after-take" as const, ts: new Date().toISOString(), takeId: part.id,
+    shotId: part.coversShots[0]!, sourceHash: take.mediaHash!, items: [], skipped: [],
+    returnSpeech: { startSec: part.segment!.inSec, endSec: part.segment!.outSec, words },
+  });
+  const second = record(segment, [word("the", 3), word("door", 9)]);
+  production.takeChecks = { [first.id]: record(first, [word("Open", 21)]), [segment.id]: second };
+  return { ...pass, cue, second, word };
+}
+
+it("compares one line over a shot change and identifies missing, wrong and repeated words on source time", () => {
+  const { review, second, word, cue } = talkingPass();
+  assert.equal(review().dialogue.cues[0]!.firstWordFrame, cue.startFrame - 24);
+  assert.equal(review().dialogue.cues[0]!.lastWordEnd, 62);
+  assert.deepEqual(review().dialogue.heard.map(item => item.frame), [21, 53, 59]);
+  assert.deepEqual(review().dialogue.differences, []);
+  second.returnSpeech.words = [word("the", 3), word("gate", 9), word("gate", 15)];
+  assert.deepEqual(review().dialogue.differences, [
+    { kind: "missing", text: "door", frame: 45 },
+    { kind: "extra", text: "gate", frame: 59 },
+    { kind: "extra", text: "gate", frame: 65 },
+  ]);
+  assert.equal(review().dialogue.cues[0]!.firstWordFrame, undefined);
+});
+
+it("withholds a word verdict for excerpts, overlap, gaps, older records and stale media", () => {
+  const { review, second, cue, decision, production } = talkingPass();
+  cue.wholeReading = false;
+  assert.match(review().dialogue.unavailable!, /part of a line/);
+  cue.wholeReading = true;
+  decision.request.dialogueCues!.push({ ...cue, speaker: "Ade" });
+  assert.match(review().dialogue.unavailable!, /overlap/);
+  decision.request.dialogueCues!.pop();
+  second.returnSpeech.startSec += .5;
+  assert.match(review().dialogue.unavailable!, /intervals/);
+  second.sourceHash = "sha256:" + "b".repeat(64);
+  assert.match(review().dialogue.unavailable!, /incomplete/);
+  delete production.takeChecks;
+  assert.match(review().dialogue.unavailable!, /incomplete/);
+  assert.deepEqual(review().dialogue.differences, []);
+});
 
 it("compares a returned take on the approved frame clock without selecting or placing it (#3827)", () => {
   const { production, segment, review, probe } = returnedPass();
@@ -121,17 +171,23 @@ it("separates missing, ambiguous, moved and superseded segments and ignores scan
 });
 
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
-  const { world, production, segment, scan } = returnedPass();
+  const { world, production, segment, scan } = talkingPass();
   scan.cuts.unshift(12 / 24);
   const before = structuredClone(production);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
   const root = createRoot(container);
+  const plays: HTMLVideoElement[] = [];
+  let paused = true;
   try {
-    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />));
+    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13"
+      onPlay={video => { plays.push(video); }} />));
     const video = container.querySelector("video")!;
     Object.defineProperty(video, "readyState", { value: 1 });
+    Object.defineProperty(video, "paused", { get: () => paused });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
     const click = (label: string) => act(async () => {
       Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
     });
@@ -143,8 +199,29 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     assert.match(container.querySelector("label")!.textContent!, /Scene frame 120/);
     await click("Frame 12");
     assert.equal(video.currentTime, 0.5);
+    assert.match(container.textContent!, /24 frames before cue start/);
+    await click("First word · 21");
+    assert.equal(video.currentTime, 21 / 24);
+    assert.match(container.textContent!, /Heard here · Open/);
+    await click("Cue · 45");
+    assert.equal(video.currentTime, 45 / 24);
+    await click("door · 59");
+    assert.equal(video.currentTime, 59 / 24);
+    assert.match(container.textContent!, /Heard here · door/);
+    await click("Listen to return");
+    assert.equal(plays[0], video);
+    assert.equal(video.muted, false);
+    assert.equal(video.currentTime, 59 / 24);
+    await act(async () => { video.currentTime = 63 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 63/);
+    await click("Frame 12");
+    assert.equal(paused, true);
+    assert.equal(video.muted, true);
+    await click("Listen to return");
+    assert.equal(paused, false);
     assert.deepEqual(production, before);
   } finally {
     await act(async () => root.unmount());
   }
+  assert.equal(paused, true);
 });

@@ -483,6 +483,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, true);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
+      startFrame: 0, endFrame: 36, wholeReading: false }]);
+    const whole = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.deepEqual(whole.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
+      startFrame: 12, endFrame: 108, wholeReading: true }]);
     assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
     assert.match(draft.direction, /sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
