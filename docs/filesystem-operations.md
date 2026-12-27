@@ -307,6 +307,12 @@ finding and previous decision. Keep the history with the production. Studio
 ignores a malformed history and requires repair before further decisions.
 Reviewing a finding leaves the media, selections, edit and ledger unchanged.
 
+**Restore previous picture** in Take diagnostics undoes a matching latest
+Cut switch. It restores the previous selections, trims, continuity links and
+any associated internal picture timing together through the normal timeline
+journal commit. Redo stays available in the Cut. A later trim or unrelated
+edit prevents the shortcut. The take, reviews and original charge stay on file.
+
 **Build Take Score** reads the approved files and current local reference kits. It
 calculates a [published Topview estimate](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
 for one HappyWan Omni Reference output without input video. Refresh after editing a

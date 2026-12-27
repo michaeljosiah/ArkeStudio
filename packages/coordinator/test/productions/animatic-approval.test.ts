@@ -6,7 +6,9 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
-import { findingWindow, parseFindingReviews } from "@arke-studio/contracts";
+import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
+import { setTrim } from "../../src/takes/review.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -316,4 +318,51 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   assert.deepEqual(production().animaticApprovals?.map(entry => entry.digest), [first.expectedDigest, second.expectedDigest]);
   await assert.rejects(approveAnimatic(store, { ...second, requestId: ulid() }), /Another approval/);
+
+  await t.test("restores the exact previous picture through Cut history and preserves charges and review evidence", async () => {
+    const takeId = allowed!.sourceId;
+    const shotId = "sh_12";
+    const previous = structuredClone(production().selections);
+    const take = () => production().takes.find(item => item.id === takeId)!;
+    const original = structuredClone(take());
+    const savedCut = () => {
+      const state = production().timeline;
+      if (state?.status !== "ready") throw new Error("Missing Cut");
+      return state.timeline;
+    };
+    await applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: savedCut().revision,
+      sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", shotId, takeId }] });
+    const reviews = await readFile(join(root, "reviews.jsonl"), "utf8");
+    const plan = returnRestoration(production(), takeId, shotId);
+    assert.ok(plan);
+    assert.equal(plan.selections[0]?.previous?.startFrameArtifactId, id);
+    const restore = { kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(),
+      restoreReturn: { takeId, shotId, timelineHash: plan.timelineHash } } as const;
+    const undo = () => applyHumanTimelineCommand(store, "saltlight", restore);
+    await assert.rejects(applyTimelineCommand(store, "saltlight", restore), /changed/);
+    await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...restore,
+      restoreReturn: { ...restore.restoreReturn, timelineHash: sha256("different") } }), /changed/);
+    await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...restore,
+      restoreReturn: { ...restore.restoreReturn, takeId: "tk_" + ulid() } }), /changed/);
+    await setTrim(store, production(), { shotId, trimInSec: .125 });
+    assert.equal(returnRestoration(production(), takeId, shotId), null);
+    await assert.rejects(undo(), /changed/);
+    assert.equal(savedCut().revision, restore.baseRevision);
+    assert.equal(production().selections[shotId]!.trimInSec, .125);
+    await setTrim(store, production(), { shotId, trimInSec: 0 });
+    await undo();
+    assert.deepEqual(production().selections, previous);
+    assert.equal(savedCut().revision, restore.baseRevision + 1);
+    assert.equal(savedCut().history.redo.length, 1);
+    await assert.rejects(undo(), /changed/);
+    await store.close();
+    store = await WorldStore.open(dir);
+    assert.deepEqual(production().selections, previous);
+    assert.deepEqual(take(), original);
+    assert.equal(await readFile(join(root, "reviews.jsonl"), "utf8"), reviews);
+    await applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: savedCut().revision });
+    assert.equal(production().selections[shotId]?.acceptedTakeId, takeId);
+    await assert.rejects(undo(), /changed/);
+    assert.deepEqual(take().cost, original.cost);
+  });
 });

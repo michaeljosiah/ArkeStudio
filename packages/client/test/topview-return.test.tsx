@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
+import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { applyTimelineCommands, returnRestoration, undoTimelineHistory } from "@arke-studio/contracts";
 import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -60,6 +62,99 @@ function returnedPass(hasAudio = true) {
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
+
+function switchedPass() {
+  const pass = returnedPass();
+  const { production, first, segment, take, decision } = pass;
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  const before = state.timeline;
+  const a = { acceptedTakeId: first.id, trimInSec: 0 };
+  const b = { acceptedTakeId: segment.id, trimInSec: 0, startFrameTakeId: take.id };
+  // The timeline and selections are separate world files.
+  production.selections.sh_12 = { ...a };
+  production.selections.sh_13 = { ...b };
+  const prior = { acceptedTakeId: "tk_" + ulid(), trimInSec: .25 };
+  const [left, right] = decision.request.pieces;
+  Object.assign(left!, { clipId: "cl_12", takeEnd: 96, endFrame: 396 });
+  Object.assign(right!, { clipId: "cl_13", takeStart: 96, takeEnd: 240, sceneStart: 96, startFrame: 396, endFrame: 540 });
+  const timeline = applyTimelineCommands(before, [
+    { kind: "trim", edge: "start", clipId: "cl_13", deltaFrames: 8 },
+    { kind: "trim", edge: "end", clipId: "cl_12", deltaFrames: 8 },
+  ], { label: "Return from Topview", sourceLength: () => 480, selections: [
+    { shotId: "sh_12", before: null, after: a }, { shotId: "sh_13", before: prior, after: b },
+  ] });
+  const hash = "sha256:" + "c".repeat(64);
+  production.timeline = { status: "ready", hash, timeline };
+  return { ...pass, before, timeline, hash, prior };
+}
+
+it("isolates one return and its internal cut from other selections, trims, mixes and edits", () => {
+  const { production, first, segment, timeline, before, prior } = switchedPass();
+  const plan = () => returnRestoration(production, segment.id, "sh_13");
+  assert.equal(plan()?.changes.length, 2);
+  assert.deepEqual(plan()?.selections.find(row => row.shotId === "sh_13")?.previous, prior);
+  assert.ok(plan()?.selections.some(row => row.continuity));
+  assert.deepEqual(undoTimelineHistory(timeline).tracks, before.tracks);
+  const latest = timeline.history.undo.at(-1)!;
+  assert.ok(latest.kind === "change");
+  latest.mix = { before: before.mix, after: { ...before.mix, speechFirst: !before.mix.speechFirst } };
+  assert.equal(plan(), null);
+  delete latest.mix;
+  production.selections.sh_12!.trimInSec = .5;
+  assert.equal(plan(), null, "a later choice on either shot protects both");
+  production.selections.sh_12!.trimInSec = 0;
+  const original = first.segment!.passTakeId;
+  first.segment!.passTakeId = "tk_" + ulid();
+  assert.equal(plan(), null, "a different pass cannot travel with the restoration");
+  first.segment!.passTakeId = original;
+  assert.ok(plan());
+  latest.clips.pop();
+  assert.equal(plan(), null, "an isolated trim is not a boundary adjustment");
+  timeline.history.undo.pop();
+  assert.equal(plan(), null);
+});
+
+it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {
+  const { world, production, segment, timeline, hash } = switchedPass();
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const click = (label: string) => act(async () => {
+    Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<ReturnRestoration worldId={world.meta.worldId} production={production}
+      takeId={segment.id} shotId="sh_13" />));
+    await click("Review restoration");
+    assert.match(container.textContent!, /sh_12 · Previous picture/);
+    assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
+    assert.match(container.textContent!, /sh_13 · Cut frames/);
+    await click("Cancel");
+    assert.equal(sent.length, 0);
+    await click("Review restoration");
+    await click("Restore previous picture");
+    assert.equal(sent.length, 1);
+    const command = sent[0]!;
+    assert.ok(command.kind === "restore-topview-return");
+    assert.deepEqual(command, { kind: "restore-topview-return", worldId: world.meta.worldId, productionId: production.meta.id,
+      requestId: command.requestId, baseRevision: timeline.revision, timelineHash: hash, takeId: segment.id, shotId: "sh_13" });
+    await act(async () => emitEvent({ type: "return-restoration.result", at: new Date().toISOString(),
+      worldId: command.worldId, requestId: command.requestId, productionId: command.productionId,
+      status: "refused", reason: "Selection changed." }));
+    assert.match(container.textContent!, /Selection changed/);
+    assert.equal(production.selections.sh_13!.acceptedTakeId, segment.id);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
 
 function talkingPass() {
   const pass = returnedPass();

@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from "react";
+import { returnRestoration, ulid, type ProductionBundle } from "@arke-studio/contracts";
+import { isRemoteSession } from "../lib/remote-session.js";
+import { send, useConnection } from "../lib/store.js";
+import { onEvent } from "../lib/store/events.js";
+import { Button } from "./ui.js";
+
+function range(value: { startFrame: number; durationFrames: number; sourceInFrames: number }) {
+  return value.startFrame + "–" + (value.startFrame + value.durationFrames - 1) + " from source frame " + value.sourceInFrames;
+}
+
+/** Restoring a selection and recording rejection feedback are separate
+ * operations. Never substitute a generic Undo when this exact one is stale. */
+export function ReturnRestoration({ worldId, production, takeId, shotId }: {
+  worldId: string; production: ProductionBundle; takeId: string; shotId: string;
+}) {
+  const connected = useConnection() === "open";
+  const [reviewing, review] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const pending = useRef<string | null>(null);
+  const productionId = production.meta.id;
+  useEffect(() => onEvent("return-restoration.result", event => {
+    if (event.worldId !== worldId || event.productionId !== productionId || event.requestId !== pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    review(null);
+    setNotice(event.reason);
+  }), [worldId, productionId]);
+  useEffect(() => {
+    if (connected) return;
+    review(null);
+    if (!pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect and check the current Cut before continuing.");
+  }, [connected]);
+
+  const selected = production.selections[shotId]?.acceptedTakeId === takeId;
+  if (!selected && !notice && !busy) return null;
+  const plan = returnRestoration(production, takeId, shotId);
+  const restore = () => {
+    if (!plan || reviewing !== plan.timelineHash || !connected || pending.current || isRemoteSession()) return;
+    const requestId = ulid();
+    pending.current = requestId;
+    setBusy(true);
+    setNotice("");
+    if (send({ kind: "restore-topview-return", requestId, worldId, productionId, takeId, shotId,
+      baseRevision: plan.baseRevision, timelineHash: plan.timelineHash })) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect to Studio to restore the previous picture.");
+  };
+  return <section aria-label="Restore picture">
+    {notice && <p role="status">{notice}</p>}
+    {busy ? <p role="status">Restoring the previous picture…</p> : !selected ? null : isRemoteSession() ?
+      <p>Open Studio on the host to restore the previous picture.</p> : !plan ?
+      <p>This selection has no isolated switch at the top of Cut history. Review the selection in the Cut.</p>
+      : reviewing !== plan.timelineHash ?
+        <Button size="sm" variant="outline" disabled={!connected} onClick={() => {
+          setNotice("");
+          review(plan.timelineHash);
+        }}>Review restoration</Button> : <>
+        <strong>Undo the latest return placement?</strong>
+        <ul>
+          {plan.selections.map(({ shotId, previous, picture, continuity }) => <li key={shotId}>
+            {shotId}{picture && <> · {previous?.acceptedTakeId ? "Previous take " + previous.acceptedTakeId : "Previous picture"}
+              {previous?.trimInSec ? " · trim " + previous.trimInSec + " s" : ""}</>}
+            {continuity && " · Restore continuity frame"}
+          </li>)}
+          {plan.changes.map(({ shotId, from, to }) =>
+            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}</li>)}
+        </ul>
+        <p>The take, review history and charge stay on file. You can redo this edit in the Cut.</p>
+        <Button size="sm" variant="outline" onClick={() => review(null)}>Cancel</Button>{" "}
+        <Button size="sm" disabled={!connected} onClick={restore}>Restore previous picture</Button>
+      </>}
+  </section>;
+}
