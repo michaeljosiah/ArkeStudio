@@ -383,6 +383,9 @@ provider actually reports what it charged.
 
 </div>
 
+Trying a scene at low resolution? [Compare a draft, a remake and an upscale](docs/film-takes.md)
+in the optional Topview workflow.
+
 ### Block it out with Arke
 
 Build with Arke turns a written beat into a staged scene. It works through a set of stage tools

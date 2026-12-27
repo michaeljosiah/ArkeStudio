@@ -168,6 +168,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
+    remake: matches && !superseded ? { record: latest, request } : null,
     retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
     ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,

@@ -9,6 +9,7 @@ import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
 import { ReturnConformPreview } from "./return-conform-preview.js";
 import { ReturnRestoration } from "./return-restoration.js";
+import { MakeFinal } from "../screens/editor-take-request.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
@@ -306,6 +307,8 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
     <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
+    {world && review.remake && <MakeFinal key={monitorKey} {...review.remake} worldId={world.meta.worldId}
+      urlFor={path => mediaUrl(world.meta.slug, path)} />}
     {world && <ReturnRestoration key={[world.meta.worldId, production.meta.id, take.id, shotId].join("/")}
       worldId={world.meta.worldId} production={production} takeId={take.id} shotId={shotId} />}
     <p>Check continuity and sync against the approved animatic. These measurements do not place footage.</p>

@@ -122,3 +122,19 @@ export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) =
 export function takeRequestMaterial(request: TakeRequest): string {
   return canonicalJson(TakeRequestSchema.parse(request));
 }
+
+/** A remake may change only the resolution and its price. Compare the rebuilt
+ * request, including the original retake exclusions, before offering a quote. */
+export function remakeDifference(source: TakeRequest, next: TakeRequest): string | null {
+  if (next.resolution <= source.resolution) return "Choose a higher resolution.";
+  if (source.prompt !== next.prompt) return "The prompt changed.";
+  if (canonicalJson([source.inputImages, source.inputAudios]) !== canonicalJson([next.inputImages, next.inputAudios])) {
+    return "The references changed.";
+  }
+  const expected = { ...source, resolution: next.resolution, estimate: next.estimate };
+  return takeRequestMaterial(expected) === takeRequestMaterial(next) ? null : "The approved edit or take settings changed.";
+}
+
+export function takeSizes(sizes: readonly TakeRequest["resolution"][], above?: TakeRequest["resolution"]) {
+  return sizes.filter(size => above === undefined || size > above).sort((a, b) => a - b);
+}

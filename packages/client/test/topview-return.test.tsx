@@ -8,6 +8,7 @@ import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, to
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, undoTimelineHistory } from "@arke-studio/contracts";
 import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
@@ -541,6 +542,65 @@ it("requires continuous playback and a reason, including for silent footage, and
     production.findingReviews[0]!.sourceId = "tk_" + ulid();
     await render();
     assert.ok(button("Prepare retake"), "another return of the same bytes does not inherit a decision");
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
+it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async () => {
+  const { world, production, decision } = returnedPass();
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  const state = cutLayoutFixture();
+  state.app.manifest!.takeRoutes = [{ id: "topview-happywan", provider: "topview", model: "HappyWan",
+    qualification: "preview", pricing: "live-credits", exactVoicePlayback: false, durationSeconds: [2, 45],
+    resolutions: [480, 720, 1080], maxImages: 50, maxAudio: 10, maxAudioSeconds: 45, maxVideo: 0 }];
+  __setStateForTest({ ...state, world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label);
+  const click = (label: string) => act(async () => { button(label)!.click(); });
+  const props = { record: production.animaticApprovals![0]!, worldId: world.meta.worldId, urlFor: () => null };
+  const draft = { ...decision.request, resolution: 480 as const, ...happyWanEstimate(133, 24, 480) };
+  const final = { ...draft, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080) };
+  try {
+    await act(async () => root.render(<TakeRequestPanel {...props} clipIds={["one", "two"]} disabled={false} />));
+    await click("Draft · 480p");
+    assert.ok(sent[0]?.kind === "inspect-take-score" && sent[0].resolution === 480);
+    await act(async () => root.render(<MakeFinal {...props} request={draft} />));
+    await click("Make final");
+    await click("Close remake");
+    assert.equal(sent.length, 1);
+    await click("Make final");
+    assert.deepEqual(Array.from(container.querySelectorAll("option"), item => item.textContent), ["720p", "1080p"]);
+    for (const changed of [true, false]) {
+      await click(changed ? "Build Take Score" : "Refresh Take Score");
+      const cmd = sent.at(-1)!;
+      assert.ok(cmd.kind === "inspect-take-score" && cmd.resolution === 1080 && !cmd.retakeFor);
+      assert.deepEqual(cmd.clipIds, ["one", "two"]);
+      await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
+        worldId: cmd.worldId, productionId: cmd.productionId, requestId: cmd.requestId,
+        result: { ok: true, digest: decision.quote.digest, request: changed ? { ...final, prompt: "Changed" } : final } }));
+      if (changed) {
+        assert.match(container.textContent!, /prompt changed/);
+        assert.equal(button("Check live price and balance"), undefined);
+      }
+    }
+    assert.match(container.textContent!, /480p → 1080p · Estimated credits 1.80 → 6.00/);
+    await click("Check live price and balance");
+    assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "inspect-take-score", "inspect-take-score", "quote-topview"]);
+    await act(async () => __setStateForTest({ ...state, world }, { connection: "closed" }));
+    assert.match(container.textContent!, /Reconnect and check Activity/);
+    await act(async () => __setStateForTest({ ...state, world }, { connection: "open" }));
+    assert.ok(button("Build Take Score"));
+    assert.equal(sent.length, 4, "reconnection never retries the quote");
+    await act(async () => root.render(<MakeFinal {...props} request={final} />));
+    assert.equal(container.textContent, "");
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);

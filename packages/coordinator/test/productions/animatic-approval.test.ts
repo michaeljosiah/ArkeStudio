@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, retainedMediaPath,
+import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, remakeDifference, retainedMediaPath,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
@@ -87,6 +87,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.throws(() => happyWanBody(plan.request, () => ""), /Missing file/);
   const hd = await inspectTakeScore(store, { ...inspection, resolution: 1080 });
   assert.ok(hd.ok && hd.request.estimate.totalHundredths === 400 && hd.digest !== plan.digest);
+  const draft = await inspectTakeScore(store, { ...inspection, resolution: 480 });
+  assert.ok(draft.ok && draft.request.estimate.totalHundredths === 120 && draft.digest !== hd.digest);
+  assert.equal(remakeDifference(draft.request, hd.request), null);
+  assert.match(remakeDifference(hd.request, draft.request)!, /higher/);
+  assert.match(remakeDifference(draft.request, { ...hd.request, inputImages: [] })!, /references/);
+  assert.match(remakeDifference(draft.request, { ...hd.request, durationFrames: 95 })!, /settings/);
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
     let price = 1600000, balance = 5000000, calls = 0, now = Date.now();
     let issue: Error | undefined;
@@ -173,6 +179,10 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(arrived[0]!.prompt, plan.request.prompt);
     assert.equal(arrived[0]!.references[0], copy);
     const returned = topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!;
+    assert.deepEqual(returned.remake?.request, plan.request);
+    assert.equal((await service.run({ ...check, resolution: 1080 })).kind, "refused", "the draft digest cannot quote another size");
+    assert.equal((await service.run({ ...check, resolution: 1080, digest: hd.digest })).kind, "quote");
+    assert.equal(calls, 1, "inspecting a remake and checking its price leave the first take alone");
     assert.deepEqual(returned.findings, [{ frame: plan.request.frameRate, message: "Unmatched cut" }]);
     assert.equal(returned.slots[0]!.picture, copy);
     assert.equal(returned.mapping?.windows[0]?.suggestedIn, null);

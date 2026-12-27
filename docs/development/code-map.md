@@ -724,6 +724,10 @@ media and decision together. `world/scan.ts` restores history on reopen.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
+size or reopens the original group from a current return in Take diagnostics.
+Contracts `remakeDifference` compares the fresh request with the saved one before
+showing the quote controls. Only resolution and the local estimate may differ.
 For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts
 `topview.ts`. The separate `takeRoutes` manifest entry keeps Topview out of automatic
 model routing. Coordinator `productions/topview.ts` owns expiring quotes, permission checks
