@@ -60,23 +60,32 @@ const DRAWN: Readonly<Record<string, ProductionCardPreview["kind"]>> = {
 
 /** The words a command uses when it takes something away. */
 const TAKES_AWAY: ReadonlySet<string> = new Set(["archive", "clear", "delete", "discard", "drop", "erase", "purge", "remove", "retire", "unassign"]);
-/** Where a prepared action says what it does. Prose is never read: a line that says "remove" removes nothing. */
-const COMMAND_KEYS: ReadonlySet<string> = new Set(["action", "command", "kind", "op", "operation", "type"]);
+/** Where a prepared action says what it does (`kind`, `operation`, `linkAction`). Prose is never read: a line that says "remove" removes nothing. */
+const COMMAND_KEY = /(?:action|command|kind|op|operation|type)$/i;
+/** Nothing here clears nothing: no version before it, no track after the last, or a title's look, which is always written whole. */
+const NOTHING_IS_NORMAL: ReadonlySet<string> = new Set(["baseHash", "baseRevision", "next", "edge", "shadow", "rule", "backing"]);
+/** In a change's own fields, one that is sent is one that is set, so an empty one empties it. */
+const emptied = (value: unknown) => value === "" || value === "clear" || (Array.isArray(value) && value.length === 0);
 
 /**
- * Whether a prepared action, or any command inside it, takes something away. Read from the payload,
- * because the card shows a command in words: a marker deleted from the audio spine and one added
- * are the same card to look at from here.
+ * Whether a prepared action, or any command inside it, takes something away: by the word its
+ * command uses, or by sending nothing for a field, which is how a cover, a voice or a synopsis is
+ * cleared. Read from the payload, because the card shows a command in words: a marker deleted from
+ * the audio spine and one added are the same card to look at from here. Only what was asked for is
+ * read: a scene card is stored with the whole scene before and after it, most of it unchanged.
  */
 export function takesAway(payload: unknown): boolean {
-  const left: unknown[] = [payload];
+  const asked = (payload as { action?: unknown } | null)?.action;
+  const left: Array<{ value: unknown; changes: boolean }> = [{ value: asked && typeof asked === "object" ? asked : payload, changes: false }];
   while (left.length) {
-    const one = left.pop();
-    if (Array.isArray(one)) { left.push(...one); continue; }
+    const { value: one, changes } = left.pop()!;
+    if (Array.isArray(one)) { left.push(...one.map(value => ({ value, changes: false }))); continue; }
     if (one === null || typeof one !== "object") continue;
     for (const [key, value] of Object.entries(one)) {
-      if (typeof value !== "string") left.push(value);
-      else if (COMMAND_KEYS.has(key) && value.split("-").some(word => TAKES_AWAY.has(word))) return true;
+      if (value === null && !NOTHING_IS_NORMAL.has(key)) return true;
+      if (changes && emptied(value)) return true;
+      if (typeof value !== "string") left.push({ value, changes: key === "changes" });
+      else if (COMMAND_KEY.test(key) && value.split("-").some(word => TAKES_AWAY.has(word))) return true;
     }
   }
   return false;
@@ -97,8 +106,9 @@ export function ownCardEligible(action: ConversationActionRecord): boolean {
   // Quoted, and the figure is nothing. A quote with no figure might cost, so it asks.
   if (agentFreeGenerationEligible(action)) return true;
   if (!OWN_CARD_KINDS.has(action.actionKind)) return false;
-  // Something on it is still the person's to settle.
-  if (body.family === "authored-diff" && (body.conflicts.length > 0 || body.openChoices.length > 0)) return false;
+  // Something on it is still the person's to settle, or a field that held something is left with nothing.
+  if (body.family === "authored-diff" && (body.conflicts.length > 0 || body.openChoices.length > 0 ||
+    body.fields.some(field => field.before && !field.after))) return false;
   return !previewTakesAway(action.actionKind, action.shown.productionPreview);
 }
 

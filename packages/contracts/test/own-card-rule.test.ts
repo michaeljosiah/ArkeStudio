@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { ModelWorldChatActionSchema } from "../src/world-chat-actions.js";
 import { appliedWithoutAsking, migrateLegacyScene, newId, ownCardEligible, ownCardRequestId, takesAway, ulid, UlidSchema, type ConversationActionCard, type Scene } from "../src/index.js";
 
 /** Which of Arke's own cards go through with nobody asked (SPEC-041 R-17a). */
 const card = (actionKind: string, cardFamily: string, permissionReason: string, body: Record<string, unknown> = {}, over: Record<string, unknown> = {}, productionPreview?: unknown) =>
-  ({ actionKind, cardFamily, authority: { kind: "world-store", id: "w" }, shown: { permissionReason, body: { family: cardFamily, ...(cardFamily === "authored-diff" ? { conflicts: [], openChoices: [] } : {}), ...body },
+  ({ actionKind, cardFamily, authority: { kind: "world-store", id: "w" }, shown: { permissionReason, body: { family: cardFamily, ...(cardFamily === "authored-diff" ? { fields: [{ label: "Name", before: "Old", after: "New" }], conflicts: [], openChoices: [] } : {}), ...body },
     ...(productionPreview ? { productionPreview } : {}) }, ...over }) as unknown as ConversationActionCard;
 
 it("applies a change that keeps what was there and costs nothing", () => {
@@ -74,6 +75,21 @@ it("reads what an action does from its commands, never from its prose", () => {
   assert.equal(takesAway(null), false);
 });
 
+it("asks when a field is left with nothing", () => {
+  assert.equal(takesAway({ action: { change: { linkAction: "remove", links: [{ target: "ch_a", type: "friend" }] } } }), true, "a relationship");
+  assert.equal(takesAway({ action: { command: { kind: "set-cover", artifactId: null } } }), true, "an album's cover");
+  assert.equal(takesAway({ action: { voice: null } }), true, "a voice");
+  assert.equal(takesAway({ action: { changes: { synopsis: "" } } }), true);
+  assert.equal(takesAway({ action: { changes: { arcs: [] } } }), true);
+  assert.equal(takesAway({ action: { changes: { masterLook: "clear" } } }), true);
+  assert.equal(takesAway({ action: { change: { name: "Mara", links: [], canonRules: [] } } }), false, "a list nobody filled in");
+  assert.equal(takesAway({ action: { baseHash: null, joins: [{ next: null }] } }), false, "no version before it, and no track after the last");
+  assert.equal(takesAway({ action: { command: { kind: "set-title", title: "Dusk" } }, scenePlan: { before: { synopsis: null }, after: { synopsis: null } } }), false, "the scene it is stored with");
+  assert.equal(takesAway({ request: { commands: [{ kind: "picture-motion", clipId: "c1", motion: null }] } }), true, "a clip's movement");
+  assert.equal(ownCardEligible(card("world-chat-reference-change", "authored-diff", "authored-change", { fields: [{ label: "Attached scope", before: "Winter", after: null }] })), false);
+  assert.equal(ownCardEligible(card("world-chat-reference-change", "authored-diff", "authored-change", { fields: [{ label: "Attached scope", before: null, after: "Winter" }] })), true);
+});
+
 it("records who decided: the card's own id when nobody was asked, a new one when somebody was", () => {
   const actionId = newId("act");
   assert.ok(UlidSchema.safeParse(ownCardRequestId(actionId)).success);
@@ -81,4 +97,30 @@ it("records who decided: the card's own id when nobody was asked, a new one when
   assert.equal(appliedWithoutAsking(decided(ownCardRequestId(actionId))), true);
   assert.equal(appliedWithoutAsking(decided(ulid())), false);
   assert.equal(appliedWithoutAsking({ actionId } as unknown as ConversationActionCard), false);
+});
+
+/**
+ * Every literal a card can carry, found in the schema itself, so a removing one added later under a
+ * name the rule does not read is caught here and not by somebody losing something.
+ */
+it("reads every word in a card's schema that takes something away", () => {
+  const found = new Map<string, unknown>();
+  const visit = (schema: any, path: readonly string[], open: readonly unknown[]): void => {
+    const def = schema?._def;
+    if (!def || open.includes(schema)) return;
+    const into = (next: unknown, at = path) => visit(next, at, [...open, schema]);
+    if (def.typeName === "ZodObject") for (const [key, value] of Object.entries(def.shape())) into(value, [...path, key]);
+    else if (def.typeName === "ZodLiteral" || def.typeName === "ZodEnum") {
+      for (const word of def.values ?? [def.value]) {
+        if (typeof word !== "string" || !/(^|-)(archive|clear|delete|discard|drop|erase|purge|remove|retire|unassign)(-|$)/.test(word)) continue;
+        found.set(`${path.join(".")}=${word}`, path.reduceRight<unknown>((value, key) => ({ [key]: value }), word));
+      }
+    } else if (def.options) for (const one of def.options.values()) into(one);
+    else for (const next of [def.innerType, def.schema, def.in, def.type, def.valueType, def.left, def.right, def.getter?.()]) if (next) into(next);
+  };
+  for (const action of ModelWorldChatActionSchema._def.options) visit(action, [], []);
+  const missed = [...found].filter(([, action]) => !takesAway({ action })).map(([name]) => name);
+  assert.ok(found.size > 15, `${found.size} found`);
+  // A clear sky is weather.
+  assert.deepEqual(missed.filter(name => !name.endsWith("atmosphere.sky=clear")), []);
 });

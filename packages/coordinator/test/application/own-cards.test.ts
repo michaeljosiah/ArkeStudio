@@ -188,7 +188,7 @@ it("every kind of card is either on the list that asks or applied", () => {
       ? { kind: "timeline", before: { tracks: [] }, after: { tracks: [] }, beforeSelections: {}, afterSelections: {} }
       : kind === "world-chat-production-scene" || kind === "world-chat-production-scene-command" ? { kind: "scene", before: null, after: migrateLegacyScene({ id: "sc_01", slug: "a", number: 1, title: "A", status: "draft", version: 1, shots: [] } as unknown as Scene) } : undefined;
     const card = { actionKind: kind, cardFamily: described.cardFamily, shown: { permissionReason: described.permissionReason,
-      body: { family: described.cardFamily, conflicts: [], openChoices: [] }, ...(drawn ? { productionPreview: drawn } : {}) } } as unknown as ConversationActionCard;
+      body: { family: described.cardFamily, fields: [], conflicts: [], openChoices: [] }, ...(drawn ? { productionPreview: drawn } : {}) } } as unknown as ConversationActionCard;
     return ownCardEligible(card) === ASKS.has(kind);
   });
   assert.deepEqual(wrong, []);

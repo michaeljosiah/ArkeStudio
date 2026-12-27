@@ -21333,6 +21333,7 @@ export class Coordinator {
           ...(stop === "failed" ? { detail: reason ?? "The run failed." } : { receipt: { kind: "comic-make", id: run, summary } }),
         });
         if (this.stillOpen(store)) {
+          await this.ownCardOwners.get(store)?.settle(card.conversationId);
           await this.refreshConversations(store);
           // The thread on screen holds its own copy of the card: without this it said Running for good (round 96).
           if (this.getState().worldChat?.conversationId === card.conversationId) await this.openWorldChat(store, card.conversationId);
@@ -21398,6 +21399,7 @@ export class Coordinator {
         ...(outcome.status === "completed" ? { receipt: outcome.receipt } : {}),
       });
       if (this.stillOpen(store)) {
+        await this.ownCardOwners.get(store)?.settle(card.conversationId);
         await this.refreshConversations(store);
         this.transport.broadcastSnapshot();
       }
