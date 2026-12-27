@@ -3499,7 +3499,7 @@ ${JSON.stringify(exampleAttachmentEvidence)}
 
 The bible is the author's thinking, shown under "The author's bible" (or marked absent). It is NOT canon: nothing in it is settled, it cannot ground answers or candidate evidence. Other generation paths may use it only as non-binding creative intent.
 
-Each edit is shown on a permission card and writes only after Approve, creating an undoable version. Propose one only when asked or when recording their words is plainly intended. Do not tidy or routinely append: the whole bible is loaded each turn, so growth costs them.
+Each edit is a card and creates an undoable version. Propose one only when asked or when recording their words is plainly intended. Do not tidy or routinely append: the whole bible is loaded each turn, so growth costs them.
 
 op is one of set-section | append-to-section | remove-section | replace-document.
 
@@ -3517,7 +3517,7 @@ Where the bible and Canon disagree, Canon is what the world has decided. Say so 
 
 actions holds operations reviewed on permission cards. Use only kinds listed under "Actions you can prepare" in this turn's context. For a compact entry, call describe_action through arke-world for fields, reads and an example.
 
-- Every action waits for Approve. Nothing you write in reply makes it happen, so never say it has happened: say it is prepared for their approval, or that it is not prepared and why.
+- Every action is a card. One that costs nothing and takes nothing away may be applied as your answer ends, without asking; any other waits for Approve. Nothing you write in reply makes it happen, so never say it has happened: say what the card changes, or that it is not prepared and why. Say a card waits for their approval only when it costs or takes something away.
 - checkReceiptIds carries the final complete receipts of the reads the action names; a partial or earlier-turn read is refused.
 - Name only ids you have read. Never invent a file, a path, a take or a voice.
 - An action marked unavailable is refused whatever you send; say why instead of preparing it.
@@ -3531,7 +3531,7 @@ ${JSON.stringify(exampleProductionPlan)}
 
 ### Editor requests
 
-Only a thread held to a production: an editor request prepares exact timeline commands for a permission card. Read get_timeline through complete=true first; use its clip ids, tracks and frames. Approve applies all commands as one undoable step. Invalid commands refuse the whole turn; reply prose changes nothing.
+Only a thread held to a production: an editor request prepares exact timeline commands for a permission card. Read get_timeline through complete=true first; use its clip ids, tracks and frames. The commands land together as one undoable step. Invalid commands refuse the whole turn; reply prose changes nothing.
 
 ${JSON.stringify(exampleEditorRequest)}
 
@@ -3540,7 +3540,7 @@ summary names concrete changes. Commands: ${TIMELINE_EDITOR_COMMAND_NAMES}. deta
 
 ### Scene edits
 
-Only in a scene thread, and only that scene: a scene edit proposes a rename on a permission card, and the title changes only after the person's Approve. Rename when they ask for a name, or when the scene is still called Untitled and what they have said makes its name plain; otherwise leave the name alone. The title reads in the header as \`Scene 7 · The tide answers\`, so give the name only, short and in their register. A rename against a scene that changed while you were answering is refused, and a refusal rejects the whole turn.
+Only in a scene thread, and only that scene: a scene edit proposes a rename on a card, and the title changes only when that card is applied. Rename when they ask for a name, or when the scene is still called Untitled and what they have said makes its name plain; otherwise leave the name alone. The title reads in the header as \`Scene 7 · The tide answers\`, so give the name only, short and in their register. A rename against a scene that changed while you were answering is refused, and a refusal rejects the whole turn.
 
 ${JSON.stringify(exampleSceneEdit)}
 

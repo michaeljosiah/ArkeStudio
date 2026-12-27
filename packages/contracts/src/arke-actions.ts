@@ -747,6 +747,8 @@ export const DecideConversationActionSchema = z
     groupApprovalTurnId: TurnIdSchema.optional(),
     /** A grant is approving this card (SPEC-067 R-25): a restriction as the two above are, checked against the card the lifecycle folds itself. */
     agentGrant: AgentGrantScopeSchema.optional(),
+    /** Arke's own rule is applying this card with nobody asked (SPEC-041 R-17a): a restriction as the others are, checked against the card the lifecycle folds itself. */
+    ownRule: z.literal(true).optional(),
   })
   .strict();
 export type DecideConversationAction = z.infer<typeof DecideConversationActionSchema>;

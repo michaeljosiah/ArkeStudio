@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
-import { newId, type ConversationActionCard } from "@arke-studio/contracts";
+import { newId, ownCardRequestId, ulid, type ConversationActionCard } from "@arke-studio/contracts";
 import { ConversationPermissionCard } from "../src/components/conversation.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -106,4 +106,17 @@ it("says Denied, not Starting, while a recorded Deny waits for its status", asyn
     type: "conversation-action.decision-result", at: action.createdAt, worldId: action.worldId, conversationId: action.conversationId, actionId: action.actionId,
     requestId: decision.requestId, decision: "deny", disposition: "recorded", status: "pending", deduplicated: false } as never));
   assert.equal(container.querySelector(".fy-actioncard__status")?.textContent, "Denied");
+});
+
+/* Nobody was asked for a card Arke's own rule applied (SPEC-041 R-17a), so it never reads as something the person approved. */
+it("says a card was applied without asking, and that the person approved the one they did", async () => {
+  const action = card();
+  const decided = (requestId: string): ConversationActionCard => ({ ...action, status: "completed", availableDecisions: [],
+    decision: { requestId, decision: "approve", actorId: "local-user", expectedConversationSeq: 4, expectedStatus: "pending", decidedAt: "2026-12-27T12:00:00Z" } });
+  const { render, container } = await setup(decided(ownCardRequestId(action.actionId)));
+  const audit = () => container.querySelector(".fy-actioncard__audit")?.textContent ?? "";
+  assert.match(audit(), /^Applied without asking · /);
+  assert.doesNotMatch(audit(), /You|approved/);
+  await render(decided(ulid()), 6);
+  assert.match(audit(), /^You · approved · /);
 });

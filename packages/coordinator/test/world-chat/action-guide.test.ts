@@ -112,16 +112,18 @@ describe("what a reply may say about a change (issue 3137)", () => {
 
   it("a change exists only as a card, and a card only for what the result carries", () => {
     for (const guide of guides) {
-      assert.match(guide, /a change to the world or a production exists only as a card the person approves/);
+      assert.match(guide, /a change to the world or a production exists only as a card, and this turn prepares/);
+      assert.match(guide, /A card that costs nothing and takes nothing away may be applied as your answer ends, without asking; any other waits for the person's Approve/);
       assert.match(guide, /this turn prepares a card only for what this result carries in actions, candidateOperations, bibleEdits, sceneEdits or editorRequests/);
       assert.match(guide, /Check what the result carries before writing reply/);
     }
   });
 
-  it("a change the result carries is prepared for approval, never done", () => {
+  it("a change the result carries is said as what it changes, never as done, and approval only where it is asked for", () => {
     for (const guide of guides) {
-      assert.match(guide, /A change it carries is prepared for their approval, and reply says so/);
-      assert.match(guide, /"Dropping the intro shots is prepared for your approval", never "I've dropped the intro shots"/);
+      assert.match(guide, /reply is written before any card is applied, so say what a card changes and never that it is done/);
+      assert.match(guide, /"This gives scene 2 its new title", never "I've renamed scene 2"/);
+      assert.match(guide, /only when it costs or takes something away: "Dropping the intro shots waits for your approval"/);
       assert.match(guide, /A change of yours has been made only when its card is recorded as completed under Recorded action outcomes/);
     }
   });

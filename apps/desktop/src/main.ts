@@ -1772,6 +1772,8 @@ async function initialize(): Promise<{ port: number }> {
     agentCardWaiting: (card) => { if (!shuttingDown) agentAttention.cardWaiting(card); },
     // The person's "Approve without asking" (SPEC-067 R-25b), kept with the pairing in Your agents and asked each time.
     agentApprovesWithoutAsking: (clientId) => agentAccess?.approvesWithoutAsking(clientId) ?? false,
+    // Arke asks before what costs or takes something away, and applies the rest (SPEC-041 R-17a; the owner, 2026-12-27).
+    appliesOwnCards: true,
   });
   coordinator = studioHost.coordinator;
   studioServer = studioHost.server;

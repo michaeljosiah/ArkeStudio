@@ -186,9 +186,10 @@ describe("the rendered guide", () => {
    * rides in each turn's action guide; this is the same said where the actions list is described,
    * so the two agree.
    */
-  it("says an action is prepared for approval or not prepared, never done", () => {
-    assert.match(guide, /Every action waits for Approve\. Nothing you write in reply makes it happen/);
-    assert.match(guide, /never say it has happened: say it is prepared for their approval, or that it is not prepared and why/);
+  it("says what a card changes or that it is not prepared, never that it is done", () => {
+    assert.match(guide, /Every action is a card\. One that costs nothing and takes nothing away may be applied as your answer ends, without asking; any other waits for Approve/);
+    assert.match(guide, /Nothing you write in reply makes it happen/);
+    assert.match(guide, /never say it has happened: say what the card changes, or that it is not prepared and why/);
   });
 
   /**
