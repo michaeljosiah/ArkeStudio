@@ -348,6 +348,11 @@ Linux job catches. The notes add these platform facts.
   length limit: the effect analysis fixture passes an FFmpeg graph larger than that limit through a
   file with a spaced path. Platform checks should exercise both FFmpeg 6's legacy graph option and
   the option file of FFmpeg 7 to 9.
+- To check HD colour through a fade, install FFmpeg and FFprobe and run
+  `node --import tsx --test --test-name-pattern="preserves HD colour" packages/coordinator/test/media/editor-effect-native.test.ts`.
+  The plain and faded cuts of the generated orange clip must both report TV range,
+  BT.709 matrix and primaries, and sRGB transfer. The check compares the final
+  unfaded luma and chroma samples too. A tag alone cannot correct a matrix mismatch.
 - To exercise the Windows process argument limit, run `node --import tsx scripts/smoke-windows-cut-inputs.mjs` with FFmpeg on PATH on a hard-link-capable volume. The disposable 400-clip cut uses long Unicode names, cancels once, then compares every delivered picture frame and the decoded audio with a four-clip reference.
 - Add `--crossfade` to time 400 clips against four equivalent clips with a 12-frame authored crossfade. It checks all 892 decoded frames, PCM audio and the blue/red midpoint. An optional MP4 path after `--crossfade` also compares the result with a previously exported baseline.
 - Electron keeps a 1024px minimum window and reserves 138px for the Windows caption buttons, so

@@ -43,6 +43,42 @@ async function alphaFile(path: string, pixels: Uint8Array | Uint8ClampedArray, c
   await processBytes(["-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "2x2", "-framerate", "24", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt", "bgra", "-f", "matroska", path], Buffer.concat(Array.from({ length: count }, () => Buffer.from(pixels))));
 }
 
+test("a picture fade preserves HD colour tags and the unfaded signal (#3839)", { skip: !hasFfmpeg }, async () => {
+  const dir = await fixtureDir("colour");
+  try {
+    const path = "orange.mp4";
+    await processBytes(["-f", "lavfi", "-i", "color=0xff6000:s=1280x720:r=24,format=rgb24",
+      "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1",
+      "-frames:v", "6", join(dir, path)]);
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: .25, overlays: [], audio: [],
+      items: [{ type: "clip", label: "Orange", path, durationSec: .25 }] };
+    const render = async (name: string) => {
+      const file = join(dir, name);
+      await processBytes(buildFfmpegArgs(plan, dir, file, "unused.ttf", []));
+      const probe = await media.run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-of", "json",
+        "-show_entries", "stream=color_range,color_space,color_transfer,color_primaries", file],
+        { signal: signal(), timeoutMs: 10_000, maxStdoutBytes: 32_768, maxStderrBytes: 32_768 });
+      assert.equal(probe.code, 0);
+      const tags = JSON.parse(new TextDecoder().decode(probe.stdout)).streams[0];
+      assert.deepEqual(tags, { color_range: "tv", color_space: "bt709", color_transfer: "iec61966-2-1", color_primaries: "bt709" }, name);
+      return processBytes(["-i", file, "-vf", "crop=2:2", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"]);
+    };
+    const plain = await render("plain.mp4");
+    plan.effectRender = { rendererVersion: "software-rgba-v2", width: 1280, height: 720, frameRate: 24,
+      startFrame: 0, endFrame: 6, issues: [], effectLayers: [], pictureLayers: [
+        { clipId: "one", trackId: "picture", order: 0, kind: "media", path, label: "Orange", still: false,
+          sourceInSec: 0, sourceSize: { width: 1280, height: 720 }, startFrame: 0, endFrame: 6, fit: "contain",
+          matte: "source-alpha", fadeIn: { startFrame: 0, durationFrames: 3 } }] };
+    const faded = await render("fade.mp4");
+    assert.equal(faded.length, 6 * 6);
+    assert.ok(faded[0]! < 22, "fade starts at black");
+    // Compare raw Y, Cb and Cr so simply labelling BT.601 pixels as BT.709 cannot pass.
+    for (const i of [30, 34, 35]) assert.ok(Math.abs(faded[i]! - plain[i]!) <= 4, `sample ${i}: ${faded[i]} vs ${plain[i]}`);
+  } finally {
+    if (!evidence) await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("sparse Normal, Screen and Add match full transparent intermediates before, inside and after their windows", { skip: !hasFfmpeg }, async () => {
   const dir = await fixtureDir("sparse-mask"), count = 9;
   try {
@@ -224,7 +260,9 @@ test("real native worker alpha is byte-identical to shared raster, probes images
     const decoded = await processBytes(["-i", output, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
     for (let frame = 0; frame < 3; frame++) assert.deepEqual(decoded.subarray(frame * 64 * 64 * 4, (frame + 1) * 64 * 64 * 4), Buffer.from(renderEffectLayersRgba([effect], 48 + frame, 24, 64, 64)));
     const image = join(dir, "image.png"); await processBytes(["-y", "-i", output, "-frames:v", "1", image]);
-    assert.deepEqual(await host.probePicture(image, signal()), { width: 64, height: 64 });
+    // Some FFprobe versions also report a one-frame duration for a PNG.
+    const { width, height } = await host.probePicture(image, signal());
+    assert.deepEqual({ width, height }, { width: 64, height: 64 });
     const controller = new AbortController(), cancelled = join(dir, "cancelled.mkv");
     await assert.rejects(host.renderAlpha({ effects: [effect], width: 64, height: 64, frameRate: 24, startFrame: 48, frameCount: 240,
       output: cancelled, signal: controller.signal, onProgress: () => controller.abort() }), /cancel/i);
