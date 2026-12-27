@@ -14,7 +14,7 @@ import { TakeComparisonCard } from "./take-comparison-card.js";
 import { ConversationActionGroup } from "./conversation-action-group.js";
 import { ChapterWordCounts } from "./chapter-word-counts.js";
 import { shortDateTime, sizeMb } from "../lib/format.js";
-import { CARD_WAITS_ON_EARLIER_CARD, CHAPTER_WORD_COUNT_LABEL, measuredChapterWords, worldChatTextRefusal } from "@arke-studio/contracts";
+import { appliedWithoutAsking, CARD_WAITS_ON_EARLIER_CARD, CHAPTER_WORD_COUNT_LABEL, measuredChapterWords, worldChatTextRefusal } from "@arke-studio/contracts";
 import { ProductionPlanCardView } from "./production-plan-card.js";
 import { ProductionSetupOutline } from "./production-setup-outline.js";
 import { HumanDecisionCardView } from "./human-decision-card.js";
@@ -529,8 +529,10 @@ export function ConversationPermissionCard({
       {hasExcerpt && excerptNotes.length === 0 && <p className="fy-actioncard__notice">Excerpt shown.{savedProposal ? " Review the full proposal for the complete text." : ""}</p>}
       {action.decision && (
         <div className="fy-actioncard__audit">
-          {action.decision.actorId === "local-user" ? "You" : action.decision.actorId}
-          {` · ${action.decision.decision === "approve" ? "approved" : "denied"} · ${shortDateTime(action.decision.decidedAt)}`}
+          {/* Nobody was asked for this one (SPEC-041 R-17a), so it never reads as something they approved. */}
+          {appliedWithoutAsking(action) ? "Applied without asking" : <>{action.decision.actorId === "local-user" ? "You" : action.decision.actorId}
+          {` · ${action.decision.decision === "approve" ? "approved" : "denied"}`}</>}
+          {` · ${shortDateTime(action.decision.decidedAt)}`}
         </div>
       )}
       {action.receipt && (

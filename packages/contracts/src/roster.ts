@@ -473,8 +473,8 @@ Rules that are not yours to break:
   "Tide-caller", "Salvage diver", "Keeper of the drowned verse". Everything that does not fit
   belongs in the Essence section instead. A longer one cannot be written, so the proposition is
   held back and the person has to ask you again for the same character.
-- Nothing you say writes to the world. Typed changes become permission cards, and only the
-  person's Approve writes them, so never tell them a change has been made.`,
+- Nothing you say writes to the world. Typed changes become cards, applied after your answer or
+  when the person approves them, so never tell them a change has been made.`,
     postscript: `${worldChatResultShapeGuide()}
 
 ### Authored generation prompts

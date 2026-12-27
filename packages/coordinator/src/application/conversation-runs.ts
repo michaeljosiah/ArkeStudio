@@ -55,6 +55,7 @@ import type { RetrievalDeps } from "../world-chat/retrieval.js";
 import type { WorldQueryServer } from "../harness/world-query.js";
 import type { SessionInput } from "../harness/session-files.js";
 import type { ConversationActionLifecycle } from "../arke-actions/lifecycle.js";
+import type { BoundOwnCard, OwnCards } from "./own-cards.js";
 import type { VoiceBackgroundContext } from "../voice/background.js";
 import type { LeasedTools } from "../harness/world-query.js";
 
@@ -76,6 +77,8 @@ export interface ConversationRunDependencies {
   activeStore(): WorldStore | null;
   query: Pick<WorldQueryServer, "start" | "attachLease" | "detachLease" | "leasedUrl"> & Partial<Pick<WorldQueryServer, "attachTools" | "detachTools">>;
   actions: ConversationActionLifecycle;
+  /** Applies the cards that cost nothing and take nothing away (SPEC-041 R-17a). Absent, every card waits for the person. */
+  ownCards?: Pick<OwnCards, "bound">;
   jobs: NonNullable<RetrievalDeps["getJobs"]>;
   generationRoutes?: NonNullable<RetrievalDeps["getGenerationRouteRows"]>;
   voiceCatalogue?: NonNullable<RetrievalDeps["getVoiceCatalogue"]>;
@@ -319,9 +322,13 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
     bindActions: async (actions) => {
       // Every binding appends to the same conversation, and proposal staging is also guarded per
       // conversation. Run them in turn; any failed intent remains durable for startup recovery.
+      const bound: BoundOwnCard[] = [];
       for (const action of actions) {
-        await actionLifecycle.bindIntent(action.intent, action.payload).catch(() => {});
+        const card = await actionLifecycle.bindIntent(action.intent, action.payload).catch(() => null);
+        if (card) bound.push({ card, payload: action.payload });
       }
+      // Only once every card of the answer is there: one may wait for another made with it.
+      await deps.ownCards?.bound(bound);
     },
     ...(summarise ? { summarise } : {}),
     extensions: deps.extensions,

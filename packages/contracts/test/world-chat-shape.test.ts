@@ -173,9 +173,9 @@ describe("the rendered guide", () => {
     assert.match(guide, /end exclusive/, "offsets are the exact slice the verifier takes");
   });
 
-  it("says Bible, scene and timeline changes wait for permission", () => {
-    assert.match(guide, /Each edit is shown on a permission card/);
-    assert.match(guide, /scene edit proposes a rename on a permission card/);
+  it("says Bible, scene and timeline changes are cards", () => {
+    assert.match(guide, /Each edit is a card and creates an undoable version/);
+    assert.match(guide, /scene edit proposes a rename on a card, and the title changes only when that card is applied/);
     assert.match(guide, /editor request prepares exact timeline commands for a permission card/);
     assert.doesNotMatch(guide, /lands at once|land immediately|no accept step/);
   });
@@ -186,9 +186,10 @@ describe("the rendered guide", () => {
    * rides in each turn's action guide; this is the same said where the actions list is described,
    * so the two agree.
    */
-  it("says an action is prepared for approval or not prepared, never done", () => {
-    assert.match(guide, /Every action waits for Approve\. Nothing you write in reply makes it happen/);
-    assert.match(guide, /never say it has happened: say it is prepared for their approval, or that it is not prepared and why/);
+  it("says what a card changes or that it is not prepared, never that it is done", () => {
+    assert.match(guide, /Every action is a card\. One that costs or takes something away waits for Approve; any other may be applied as your answer ends/);
+    assert.match(guide, /Nothing you write in reply makes it happen/);
+    assert.match(guide, /never say it has happened: say what it changes, or that it is not prepared and why/);
   });
 
   /**

@@ -70,6 +70,7 @@ import { type WorldChatInputRequest, type WorldChatInputRouting, type WorldChatL
 import { conversationReads, conversationRunDependencies, prepareTurnActions, type ConversationRunDependencies } from "./application/conversation-runs.js";
 import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-reads.js";
 import { AgentCards } from "./application/agent-cards.js";
+import { OwnCards } from "./application/own-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
 import { agentStandingAdapter } from "./application/agent-standing-card.js";
@@ -1014,6 +1015,11 @@ export interface CoordinatorOptions {
    * Asked as each card is prepared and each time its grant is used; absent, never.
    */
   agentApprovesWithoutAsking?: (clientId: string) => boolean;
+  /**
+   * Apply Arke's own cards that cost nothing and take nothing away as the answer that made them ends
+   * (SPEC-041 R-17a), and ask for the rest. The app's; a host that says nothing is asked for every card.
+   */
+  appliesOwnCards?: boolean;
   /** Host-only shutdown diagnostics, available after the transport closes. */
   onShutdownWait?: (owner: string) => void;
   adapter: HarnessAdapter | null;
@@ -1449,6 +1455,7 @@ export class Coordinator {
     },
   };
   private readonly conversationInputOwners = new WeakMap<WorldStore, ConversationInputs>();
+  private readonly ownCardOwners = new WeakMap<WorldStore, OwnCards>();
   private readonly grants: GrantStore | null;
   private readonly authoring: AuthoringService | null;
   // Not readonly: tests substitute it, typed through bracket access (issue 2795).
@@ -21326,6 +21333,7 @@ export class Coordinator {
           ...(stop === "failed" ? { detail: reason ?? "The run failed." } : { receipt: { kind: "comic-make", id: run, summary } }),
         });
         if (this.stillOpen(store)) {
+          await this.ownCardOwners.get(store)?.settle(card.conversationId);
           await this.refreshConversations(store);
           // The thread on screen holds its own copy of the card: without this it said Running for good (round 96).
           if (this.getState().worldChat?.conversationId === card.conversationId) await this.openWorldChat(store, card.conversationId);
@@ -21391,6 +21399,7 @@ export class Coordinator {
         ...(outcome.status === "completed" ? { receipt: outcome.receipt } : {}),
       });
       if (this.stillOpen(store)) {
+        await this.ownCardOwners.get(store)?.settle(card.conversationId);
         await this.refreshConversations(store);
         this.transport.broadcastSnapshot();
       }
@@ -21451,6 +21460,16 @@ export class Coordinator {
 
   private conversationActionLifecycle(store: WorldStore): ConversationActionLifecycle {
     return this.conversationActions(store).lifecycle;
+  }
+
+  /** Arke's own cards that need no answer, one owner for each open world: it remembers the ones waiting for another. */
+  private ownCards(store: WorldStore): OwnCards {
+    const existing = this.ownCardOwners.get(store);
+    if (existing) return existing;
+    const owner = new OwnCards({ store, lifecycle: () => this.conversationActionLifecycle(store),
+      refused: refusal => { void this.appLog?.append({ level: "warn", event: "world-chat.own-card-asked", ...refusal }); } });
+    this.ownCardOwners.set(store, owner);
+    return owner;
   }
 
   private conversationAuthoring(store: WorldStore): ConversationAuthoringService {
@@ -21567,6 +21586,7 @@ export class Coordinator {
       activeStore: () => this.opts.provider.openStore?.() ?? null,
       query: this.worldQuery,
       actions: this.conversationActionLifecycle(store),
+      ...(this.opts.appliesOwnCards ? { ownCards: this.ownCards(store) } : {}),
       jobs: () => this.jobQueue?.listJobs() ?? [],
       buildItems: () => this.conversationBuildItems(store.worldId),
       exports: () => this.durableExportReads(store.worldId),
@@ -21656,6 +21676,9 @@ export class Coordinator {
   }
 
   private async refreshConversationOutcome(store: WorldStore, conversationId: ConversationId): Promise<void> {
+    if (!this.stillOpen(store)) return;
+    // A card that waited for the one just settled goes now, so what is published below is after it.
+    await this.ownCardOwners.get(store)?.settle(conversationId);
     if (!this.stillOpen(store)) return;
     // Card acceptance commits through the store just like the proposal panel. Publish that
     // bundle before the completed card, or its chapters and overview stay at their old values.
