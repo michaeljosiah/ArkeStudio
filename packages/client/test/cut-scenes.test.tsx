@@ -283,6 +283,27 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(generate.hasAttribute("disabled"));
 });
 
+it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete production.selections.sh_12;
+    delete production.selections.sh_13;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = find('[aria-label="Missing pictures"]');
+  assert.match(list.textContent!, /Cut frames 420–515/);
+  assert.match(list.textContent!, /Cut frames 516–659/);
+  assert.match(list.querySelectorAll("a")[1]!.getAttribute("href")!, /\/scenes\/sc_04\/shots\/sh_13$/);
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  await click(list.querySelector("button")!);
+  assert.deepEqual(sent, []);
+});
+
 it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);

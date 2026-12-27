@@ -47,6 +47,7 @@ export interface AnimaticRange {
 }
 
 type Refusal = { ok: false; reason: string };
+type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string };
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
 // Pin only identities used by this range. A missing measurement stays unknown, including
@@ -78,7 +79,7 @@ function sourcesFor(plan: RenderPlan, production: ProductionBundle, artifacts: r
 
 /** SPEC-069 R-21. Refuse ambiguous coverage here without changing what the Cut can play. */
 export function captureAnimaticRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string):
-  { ok: true; range: AnimaticRange } | Refusal {
+  { ok: true; range: AnimaticRange } | (Refusal & { pictureGaps?: PictureGap[] }) {
   const state = production.timeline;
   if (production.spine || state?.status !== "ready") return refuse("Lay out this scene on the film timeline first.");
   const timeline = state.timeline;
@@ -114,6 +115,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   }
   const pictures = new Map(preview.basePictures?.map(layer => [layer.clipId, layer]));
   const slots: Slot[] = [];
+  const pictureGaps: PictureGap[] = [];
   const owned = new Set(stretch.clipIds);
   let next = startFrame;
   for (const clip of orderedTrackClips(base)) {
@@ -124,12 +126,23 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
       return refuse("Take timing needs consecutive shot clips from this scene on Picture.");
     }
     const picture = pictures.get(clip.id);
-    if (!picture?.path) return refuse(`Shot ${shot.number} needs a drawing or footage on Picture.`);
-    const source = resolve(picture.path, production.selections[shot.id]?.startFrameArtifactId);
-    if (!source) return refuse(`Check the picture source for shot ${shot.number}.`);
-    slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
-      startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
+    const selection = production.selections[shot.id];
+    const source = picture?.path && resolve(picture.path, selection?.startFrameArtifactId);
+    if (picture?.path && source) {
+      slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
+        startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
+    } else {
+      const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
+        : picture?.path ? "Check the selected picture source." : "Choose a drawing or footage for this shot.";
+      pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair });
+    }
     next = end;
+  }
+  // Report every incomplete slot in one pass. Keep the gaps on the Cut clock
+  // so a director can seek to each without contracting the sound underneath.
+  if (pictureGaps.length) {
+    const first = pictureGaps[0]!;
+    return { ok: false, reason: `Shot ${first.number} needs a picture. ${first.repair}`, pictureGaps };
   }
   if (!slots.length || next !== endFrame || new Set(slots.map(slot => slot.shotId)).size !== shots.length) {
     return refuse("Place every shot in this scene on Picture first.");

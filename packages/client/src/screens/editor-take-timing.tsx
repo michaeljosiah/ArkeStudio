@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import {
-  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, productionFrameRate, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
@@ -36,7 +37,15 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor} />} />
-        : <p role="status">{capture.reason}</p>)}
+        : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>
+          <li key={gap.startFrame}>
+            <Button size="sm" variant="ghost" onClick={() => onSeek(gap.startFrame / productionFrameRate(production.meta))}>
+              Go to shot {gap.number}
+            </Button>{" "}
+            Cut frames {gap.startFrame}–{gap.endFrame - 1} ·{" "}
+            {gap.repair}{" "}
+            <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
+          </li>)}</ul> : <p role="status">{capture.reason}</p>)}
     </div>
   );
 }

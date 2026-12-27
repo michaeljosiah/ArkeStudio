@@ -503,6 +503,38 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, false);
   });
 
+  it("reports every missing scene picture without shortening the sound under a three-second gap (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    value.meta.frameRate = 24;
+    const timeline = seedStoryPictureTimeline(value);
+    timeline.tracks.push({ id: "tr_room", kind: "ambience", name: "Room", order: 1, muted: false, clips: [{
+      id: "cl_room", startFrame: 0, durationFrames: 120, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: BELLS, label: "Bells" },
+    }] });
+    value.timeline = { status: "ready", timeline };
+    const media = [board, { ...board, id: BELLS, kind: "audio" as const, file: "bells.wav",
+      mediaInfo: { hasAudio: true, durationSec: 5 } }];
+    const capture = () => captureAnimaticRange(value, media, page.id);
+    const preview = () => ok(buildAnimaticPreview({ production: value, timeline: value.timeline!, artifacts: media,
+      scope: { kind: "production" }, preset: "review-cut" })).plan;
+    const before = preview();
+    const missing = capture();
+    assert.ok(!missing.ok);
+    assert.deepEqual(missing.pictureGaps?.map(gap => [gap.shotId, gap.startFrame, gap.endFrame]),
+      [["sh_1", 0, 72], ["sh_2", 72, 120]]);
+    value.selections.sh_1 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.selections.sh_2 = { trimInSec: 0, acceptedTakeId: TAKE_A, startFrameArtifactId: PLATE };
+    const broken = capture();
+    assert.ok(!broken.ok && broken.pictureGaps?.length === 1);
+    assert.match(broken.pictureGaps[0]!.repair, /accepted take/);
+    value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    assert.equal(ok(capture()).range.slots.length, 2);
+    assert.equal(before.totalSec, 5);
+    assert.equal(audioAtSec(before, 2)[0]?.clipId, "cl_room");
+    assert.deepEqual(preview().audio, before.audio);
+  });
+
   it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {
     const value = production();
     value.selections.sh_1!.startFrameArtifactId = PLATE;
