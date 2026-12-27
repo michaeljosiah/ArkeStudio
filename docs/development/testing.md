@@ -174,6 +174,31 @@ Provider references include the [price estimate](https://docs.topview.ai/referen
 [uploads](https://docs.topview.ai/reference/upload-api-usage) and
 [Omni Reference](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage).
 
+### Dialogue across a picture cut
+
+Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
+with H.264 and AAC support. In PowerShell, use
+
+```powershell
+$env:ARKE_TEST_FFMPEG = 'ffmpeg'
+node --import tsx --test --test-name-pattern="holds the first voice" packages/contracts/test/delivery-scopes.test.ts
+```
+
+On macOS or Linux, prefix the Node command with `ARKE_TEST_FFMPEG=ffmpeg`.
+Without that variable the two tests check only the plans. With it they also make
+and decode two 9.5-second review MP4s in temporary folders. All media is generated
+locally. Four grey cards stand in for the wide, reaction, letter box and reply.
+Two tones stand in for Mira and Niko, with a higher tone for the box click.
+The fixture retains the original audio IDs `ade`, `click` and `ife`.
+
+Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
+to 66 must leave the question on frames 12–107, the click on 144 and the reply
+on 162–221. The test checks the picture and sound inside every frame, including
+the pauses. It exercises the export graph with silent local takes and requires
+no account or network. It cannot establish lip sync or performance quality.
+
+### Cut picture stacking
+
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run
 `node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
 installed. It samples the actual monitor and decoded MP4 through a transparent still, a

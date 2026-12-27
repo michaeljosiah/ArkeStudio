@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { buildFfmpegArgs, type RenderPlan } from "../src/index.js";
+
+// SPEC-069 §3.1, #3853. Four grey cards and three distinct tones stand in for the supper scene.
+export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: number,
+  cues: readonly (readonly [string, number, number])[]) {
+  const world = mkdtempSync(join(tmpdir(), "arke-supper-"));
+  const run = (...args: string[]) => execFileSync(ffmpeg, ["-v", "error", ...args], {
+    cwd: world, windowsHide: true, maxBuffer: 2_000_000, timeout: 60_000,
+  });
+  const grey = [32, 96, 160, 224];
+  const tones = [480, 1440, 960];
+  try {
+    assert.equal(plan.items.length, grey.length);
+    for (const [i, item] of plan.items.entries()) {
+      assert.ok(item.type === "clip");
+      const color = grey[i]!.toString(16).repeat(3);
+      assert.match(item.path, /^productions\/bell-watch\/takes\/tk_\w+\/clip\.mp4$/);
+      mkdirSync(join(world, dirname(item.path)), { recursive: true });
+      run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, item.path);
+    }
+    mkdirSync(join(world, "artifacts"));
+    for (const [i, [name, start, end]] of cues.entries()) {
+      run("-f", "lavfi", "-i", `sine=frequency=${tones[i]}:sample_rate=48000`, "-t", String((end - start) / 24), `artifacts/${name}.wav`);
+    }
+    const file = join(world, "supper.mp4");
+    run(...buildFfmpegArgs(plan, world, file, "", []));
+    const frames = run("-i", file, "-vf", "crop=16:16,scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1");
+    const pcm = run("-i", file, "-ac", "1", "-ar", "48000", "-f", "s16le", "pipe:1");
+    assert.equal(frames.length, 228);
+    assert.ok(pcm.length >= frames.length * 4000);
+    for (const [frame, pixel] of frames.entries()) {
+      const card = frame < cut ? 0 : frame < 120 ? 1 : frame < 156 ? 2 : 3;
+      assert.ok(Math.abs(pixel - grey[card]!) < 24, `picture at frame ${frame} was ${pixel}`);
+      // Ignore the edges of each 2,000-sample frame to tolerate AAC ringing at cuts.
+      const cue = cues.findIndex(([, start, end]) => start <= frame && frame < end);
+      let peak = 0, cycles = 0;
+      for (let i = frame * 2000 + 250; i < frame * 2000 + 1750; i++) {
+        const sample = pcm.readInt16LE(i * 2);
+        peak = Math.max(peak, Math.abs(sample));
+        if (sample > 0 && pcm.readInt16LE(i * 2 - 2) <= 0) cycles++;
+      }
+      const detail = `frame ${frame}, peak ${peak}, cycles ${cycles}`;
+      if (cue < 0) assert.ok(peak < 200, detail);
+      else {
+        assert.ok(peak > 1500 && peak < 6000, detail);
+        assert.ok(Math.abs(cycles - tones[cue]! / 32) <= 1, detail);
+      }
+    }
+  } finally {
+    rmSync(world, { recursive: true, force: true });
+  }
+}
