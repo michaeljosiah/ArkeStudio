@@ -38,7 +38,7 @@ export class OwnCards {
 
   /** The thread has something new on it: a card that waited for another may be able to go now. */
   async settle(conversationId: ConversationId): Promise<void> {
-    for (const actionId of [...this.waiting.get(conversationId) ?? []]) await this.apply(conversationId, actionId);
+    for (const actionId of this.waiting.get(conversationId) ?? []) await this.apply(conversationId, actionId);
   }
 
   private async apply(conversationId: ConversationId, actionId: string): Promise<void> {
