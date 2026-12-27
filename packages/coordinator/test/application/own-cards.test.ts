@@ -37,7 +37,7 @@ async function harness() {
   };
   const retire: ConversationActionAuthorityAdapter = {
     actionKind: "world-chat-sheet-retire",
-    prepare: async () => ({ authority: { kind: findArkeAction("world-chat-sheet-retire")!.authority as "world-store", id: sheet.id }, authorityRevision: 1,
+    prepare: async () => ({ authority: { kind: (findArkeAction("world-chat-sheet-retire") as { authority: "world-store" }).authority, id: sheet.id }, authorityRevision: 1,
       shown: { title: "Retire", consequence: "Takes it out of use", affectedTargets: [target], ripples: [], permissionReason: "destructive-change",
         body: { family: "destructive", removed: [sheet.name], retained: [], dependentChanges: [], blockers: [], undoAvailable: true } } }),
     validate: async () => ({ ok: true }),
