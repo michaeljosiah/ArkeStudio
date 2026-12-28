@@ -136,7 +136,8 @@ this job.
 
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
-An uncertain transcript alone won’t suggest a retake. The new directions
+If all the sound checks finish and hear no words, you can request the missing
+lines. Incomplete or uncertain checks alone won’t suggest a retake. The new directions
 describe the problem and give the timing of any passage marked for repair.
 Your local transcript and review notes stay out of the prompt. The Cut
 keeps the approved voice while you decide.

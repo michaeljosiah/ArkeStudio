@@ -157,8 +157,10 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
-For dialogue retakes, the native `topview-dialogue` case repeats a question
-instead of the answer. Inspect a fresh request and verify the original audio
+For dialogue retakes, the native `topview-dialogue` case checks the difference
+between one unfinished check and two completed checks that found no words.
+Only the latter should offer a retake for missing lines. Next, repeat the
+question instead of the answer. Inspect a fresh request and verify the original audio
 inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,

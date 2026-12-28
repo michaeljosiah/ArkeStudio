@@ -91,8 +91,9 @@ export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewRe
   const { picture, dialogue, fps } = review;
   if (!picture) return [];
   const lines: string[] = pictureExclusions(picture.samples);
+  // Completed checks can hear no words at all. Incomplete checks set unavailable.
   if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
-    dialogue.heard.length && dialogue.heard.every(word => word.probability >= .5)) {
+    dialogue.heard.every(word => word.probability >= .5)) {
     if (dialogue.differences.some(word => word.kind === "missing")) lines.push("Do not skip any words in the approved lines.");
     if (dialogue.differences.some(word => word.kind === "extra")) lines.push("Do not repeat or add words or speak the stage directions.");
   }
