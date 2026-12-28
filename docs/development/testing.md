@@ -157,7 +157,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
-For picture comparison run contracts `delivery-scopes` and client `cut-scenes`.
+For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
+Give two speakers the same words. Rewrite one line and insert an action.
+Check that the untouched line stays out of the comparison. Reorder the
+speakers and test a duplicate block ID. Change an approved action to
+dialogue without a reading and seek to the linked shot at Cut frame 516.
+The saved approval must survive and the seek must send no command.
+
 Move a boundary by six frames and check both intervals and the film seek.
 Check a changed image at the same path, a trim, a split and an older
 snapshot. An earlier scene moving the whole range should show no picture

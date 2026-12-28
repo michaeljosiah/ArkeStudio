@@ -774,6 +774,10 @@ with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
 The reminder uses Cut frames and links to the opening shot. These notes
 stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
+`animaticScriptChanges` pairs saved screenplay blocks by ID and compares
+the order of the surviving blocks. The inspector follows their current
+citations to the Cut even when a new reading is missing. A duplicate
+block ID makes the comparison unavailable.
 `animaticPictureChanges` matches clip and shot IDs across the last approval
 and saved scene. It compares source identity, recorded digest, trims and
 scene-relative frames for display. `animaticSoundChanges` pairs audible

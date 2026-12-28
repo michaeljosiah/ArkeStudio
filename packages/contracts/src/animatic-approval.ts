@@ -4,7 +4,8 @@ import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { performanceWords } from "./performance-words.js";
-import { orderedShots } from "./scene-flow.js";
+import { ScriptBlockSchema, type ScriptBlock } from "./scene.js";
+import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
 import { animaticLayers, type AnimaticRange } from "./take-timing.js";
 import { MixSettingsSchema } from "./timeline.js";
@@ -232,6 +233,42 @@ export function matchesAnimatic(record: Pick<AnimaticApproval, "snapshot">, snap
 
 // A prior approval can come from an older world. Compare only the fields
 // we can identify on both sides. Never use this summary to grant approval.
+const scriptReview = z.object({
+  productionId: z.string(), sceneId: z.string(),
+  script: z.object({ blocks: z.array(ScriptBlockSchema) }).nullable(),
+});
+
+/** SPEC-023 R-13. Pair even identical speeches by block. An insertion or
+ * removal shifts line numbers without reordering the surviving lines. */
+export function animaticScriptChanges(record: Pick<AnimaticApproval, "snapshot" | "productionId">, scene: SceneRecord) {
+  let old;
+  try { old = scriptReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== scene.id || old.productionId !== record.productionId) return null;
+  const index = (blocks: ScriptBlock[]) => new Map(blocks.map((block, i) => [block.id, { ...block, number: i + 1 }]));
+  const prior = old.script?.blocks ?? [];
+  const current = scene.script?.blocks ?? [];
+  const approved = index(prior);
+  const now = index(current);
+  if (approved.size !== prior.length || now.size !== current.length) return null;
+  const shared = prior.filter(block => now.has(block.id));
+  const moved = new Set(current.filter(block => approved.has(block.id))
+    .filter((block, i) => block.id !== shared[i]?.id).map(block => block.id));
+  return [...new Set([...now.keys(), ...approved.keys()])].flatMap(id => {
+    const before = approved.get(id);
+    const after = now.get(id);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(before ? "Removed" : "Added");
+    else {
+      if (before.kind !== after.kind) reasons.push("Line type");
+      if (before.speaker !== after.speaker) reasons.push("Speaker");
+      if (before.text !== after.text) reasons.push("Words");
+      if (moved.has(id)) reasons.push("Order");
+    }
+    return reasons.length ? [{ id, before, after, reasons }] : [];
+  });
+}
+
 const pictureReview = z.object({
   sceneId: z.string(), productionId: z.string(), startFrame: z.number().int(),
   plan: z.object({ frameRate: z.number().positive() }),

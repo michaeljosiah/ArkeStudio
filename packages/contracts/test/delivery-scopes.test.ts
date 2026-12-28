@@ -19,6 +19,7 @@ import {
   stageSourceFingerprintInput,
   matchesAnimatic,
   animaticPictureChanges,
+  animaticScriptChanges,
   animaticSoundChanges,
   directTake,
   happyWanEstimate,
@@ -863,6 +864,27 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(rooms, /room image/);
     kit.mainPhoto = { file: "original.jpg", source: "legacy" };
     assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+  });
+
+  it("pairs identical speeches by block and separates a rewrite from a move or an insertion (#3818, #3823)", () => {
+    const page = scene("sc_a", 1, []);
+    const one = { id: "blk_one", kind: "dialogue" as const, speaker: "mira", text: "Yes." };
+    const two = { ...one, id: "blk_two", speaker: "niko" };
+    const note = { id: "blk_note", kind: "action" as const, text: "A letter falls." };
+    const prior = { productionId: "saltlight", sceneId: page.id, script: { blocks: [one, two] } };
+    const saved = { productionId: prior.productionId, snapshot: JSON.stringify(prior) };
+    const compare = (blocks: NonNullable<Scene["script"]>["blocks"]) =>
+      animaticScriptChanges(saved, { ...page, script: { blocks } })?.map(item => [item.id, item.reasons]);
+    assert.deepEqual(compare([one, two]), []);
+    assert.deepEqual(compare([note, one, { ...two, text: "No." }]), [["blk_note", ["Added"]], ["blk_two", ["Words"]]]);
+    assert.deepEqual(compare([two]), [["blk_one", ["Removed"]]]);
+    assert.deepEqual(compare([two, { ...one, speaker: "niko" }]), [["blk_two", ["Order"]], ["blk_one", ["Speaker", "Order"]]]);
+    assert.deepEqual(animaticScriptChanges(saved, page)?.map(item => item.reasons), [["Removed"], ["Removed"]]);
+    assert.equal(compare([one, one]), undefined, "ambiguous new blocks");
+    for (const value of [{}, { ...prior, sceneId: "sc_b" }, { ...prior, productionId: "other" },
+      { ...prior, script: { blocks: [one, one] } }]) {
+      assert.equal(animaticScriptChanges({ ...saved, snapshot: JSON.stringify(value) }, page), null);
+    }
   });
 
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
