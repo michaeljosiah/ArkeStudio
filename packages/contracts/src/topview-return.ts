@@ -184,7 +184,8 @@ export function returnPictureHold(production: ProductionBundle, take: Take): str
   const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
   const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
-  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
   return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
 }
 

@@ -126,6 +126,42 @@ it("checks only flagged frames used in the export, including a reversed insert (
   assert.equal(held(40), null, "another range needs no review of this insert");
 });
 
+it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
+  const { production, world, first, take } = returnedPass(false);
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  const base = state.timeline.tracks.find(track => track.id === "tr_picture")!;
+  base.clips = [{ id: "cl_short", startFrame: 0, durationFrames: 12, sourceInFrames: 0, audio: "mute",
+    source: { kind: "take", takeId: first.id, label: "Short segment" } }];
+  const held = (frame: number) => {
+    const result = buildRenderPlan({ production, artifacts: world.artifacts, timeline: state, preset: "master",
+      scope: { kind: "range", startFrame: frame, endFrame: frame + 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    return filmDeliveryRefusal(production, result.plan);
+  };
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(3), null, "a flash starting at the out-point is excluded");
+  first.segment!.outSec = 4 / 24;
+  assert.match(held(10)!, /Cut frame 10.*source frame 3/, "the last displayed frame is still held");
+  base.clips[0]!.reverse = true;
+  assert.match(held(0)!, /Cut frame 0.*source frame 3/);
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(8), null);
+  delete base.clips[0]!.reverse;
+  first.segment!.outSec = .5;
+  const strip = take.params.topviewPicture as { samples: { at: number; endSec?: number }[] };
+  Object.assign(strip.samples[1]!, { at: .12, endSec: .16 });
+  assert.equal(held(2), null, "the preceding Cut frame is clear");
+  assert.match(held(3)!, /Cut frame 3.*source frame 2/, "at 125 ms the 120 ms native frame is visible");
+  assert.equal(held(4), null);
+  first.segment!.inSec = .125;
+  assert.match(returnPictureHold(production, first)!, /frame 2/, "the segment opens inside the same flash");
+  strip.samples[1]!.endSec = .124;
+  assert.equal(returnPictureHold(production, first), null);
+  first.segment!.inSec = 0;
+  assert.equal(held(3), null, "a shorter native frame has already ended");
+});
+
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
   const { production, world, take, decision } = returnedPass();
   const page = production.scenes.find(scene => scene.id === "sc_04")!;

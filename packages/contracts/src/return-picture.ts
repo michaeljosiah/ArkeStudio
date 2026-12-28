@@ -82,10 +82,13 @@ export const ReturnPictureSchema = z.object({
   height: z.number().int().positive().max(128),
   samples: z.array(z.object({
     at: z.number().finite().nonnegative(), finding: finding.optional(),
+    // The next native presentation timestamp. Earlier strips retained only the onset.
+    endSec: z.number().finite().positive().optional(),
   }).strict()).min(2).max(512),
 }).strict().refine(({ durationSec, samples }) =>
   samples.length >= 2 && samples[0]!.at <= .05 && durationSec - samples.at(-1)!.at <= .125 &&
-  samples.every(({ at }, i) => at < durationSec && (!i ||
+  samples.every(({ at, endSec }, i) => at < durationSec &&
+    (endSec === undefined || (endSec > at && endSec <= (samples[i + 1]?.at ?? durationSec))) && (!i ||
     (at > samples[i - 1]!.at && at - samples[i - 1]!.at <= .375))));
 export type ReturnPicture = z.infer<typeof ReturnPictureSchema>;
 
@@ -109,11 +112,11 @@ export function returnPicture(source: Pick<Take, "id" | "mediaHash" | "params">,
     item.sourceHash === source.mediaHash && item.approvalId === approval?.approvalId && item.approvalDigest === approval.approvalDigest);
   return { width, height, sourceHash: parsed.data.sourceHash, durationSec,
     path: `productions/${productionId}/takes/${source.id}/${RETURN_STRIP_FILE}`,
-    samples: samples.map(({ at, finding }, index) => {
+    samples: samples.map(({ at, finding, endSec }, index) => {
       const records = finding ? history.filter(item => item.at === at && item.finding === finding) : [];
       const last = records.at(-1)?.decision;
       const window = findingWindow(at, durationSec);
       const excepted = last?.kind === "allow" && last.startSec === window.startSec && last.endSec === window.endSec;
-      return { at, index, frame: Math.floor(at * fps + 1e-6), finding, records, excepted };
+      return { at, endSec, index, frame: Math.floor(at * fps + 1e-6), finding, records, excepted };
     }) };
 }

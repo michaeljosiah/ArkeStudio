@@ -269,6 +269,9 @@ presets stop before encoding. Use the Cut frame to find the edit and the
 source frame in **Take diagnostics** to see the change. Check the approved
 edit before allowing a new exception. You can also trim out the flagged
 frame or use another take. An export outside that footage stays available.
+If the shot holds on a flagged last frame, shortening the source to
+exclude that frame also clears the hold. Use the source time in seconds
+when the recording and the Cut have different frame rates.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the

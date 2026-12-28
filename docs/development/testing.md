@@ -178,6 +178,11 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
+With native media tools enabled, run coordinator `media/agent-media-tools`
+and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
+The 24 fps half-second export holds it on frames 9 through 11 when the
+segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
+
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
 and try the older take from both the Cut and Takes. Check that neither
