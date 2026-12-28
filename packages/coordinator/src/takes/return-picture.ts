@@ -70,7 +70,8 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
   const indices = [...selected].sort((a, b) => a - b);
   const parsed = ReturnPictureSchema.safeParse({
     format: 1, sourceHash, durationSec, width, height,
-    samples: indices.map(i => ({ at: times[i], finding: findings.get(i) })),
+    samples: indices.map(i => ({ at: times[i], finding: findings.get(i),
+      ...(findings.has(i) ? { endSec: times[i + 1] ?? durationSec } : {}) })),
   });
   if (!parsed.success) return null;
   const sheet = solidImage(RETURN_STRIP_COLUMNS * width, Math.ceil(indices.length / RETURN_STRIP_COLUMNS) * height, [0, 0, 0, 255]);
