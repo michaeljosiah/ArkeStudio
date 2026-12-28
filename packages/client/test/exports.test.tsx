@@ -363,6 +363,17 @@ describe("export audio status (#908)", () => {
     const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,
       clipId: "one", performanceId, masterHash: HASH, sceneStart: 12, sourceIn: 12, sourceEnd: 60 };
     take.mediaHash = HASH;
+    p.animaticApprovals![0]!.media.push({ path: read.path, hash: HASH, file: HASH.slice(7) + ".wav" });
+    assert.match(check([read])!, /Maren.*needs review.*Cut frame 12/);
+    const unchecked = await mountSheet(state);
+    try {
+      await chooseResolution(unchecked, "review");
+      assert.equal(primary(unchecked).disabled, false);
+      assert.match(warnings(unchecked).join(" "), /needs review.*Cut frame 12/);
+      await chooseResolution(unchecked, "master");
+      assert.equal(primary(unchecked).disabled, true);
+      assert.match(sheet(unchecked).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+    } finally { await unmount(unchecked); }
     const mark = (decision: ReturnSyncReview["decision"]) => {
       const rows = p.returnSyncReviews ??= [];
       rows.push({ format: 1, ts: AT, by: "user", productionId, requestId: ulid(),
@@ -414,9 +425,10 @@ describe("export audio status (#908)", () => {
       { sceneStart: 13 }, { sourceIn: 13 }, { sourceEnd: 59 }]) {
       const copy = structuredClone(p);
       for (const row of copy.returnSyncReviews!) Object.assign(row.interval, change);
-      assert.equal(filmDialogueRefusal(copy, plan), null, "another passage cannot hold this one");
+      assert.match(filmDialogueRefusal(copy, plan)!, /needs review/, "another passage cannot decide this one");
     }
     delete p.returnSyncReviews;
+    pin(.5); // Older snapshots without a retained master still get the mix check.
     assert.match(check([{ ...read, startSec: read.startSec + 1 / 24 }])!, /Cut frame 12/);
     assert.match(check([{ ...read, sourceInSec: 1 / 48000 }])!, /Cut frame 12/);
     const head = { ...read, endSec: 1.5 };

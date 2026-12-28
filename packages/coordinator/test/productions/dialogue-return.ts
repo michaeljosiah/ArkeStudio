@@ -198,7 +198,12 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal(calls(), 4);
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: dialogue.id, muted: false }] });
-  assert.equal((await deliver(13, first.takeEnd))?.status, "done", "a range can begin inside the recording");
+  const unchecked = await deliver(13, first.takeEnd);
+  assert.equal(unchecked?.status, "failed");
+  assert.match(unchecked?.error ?? "", /needs review at Cut frame 13/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.match(events.findLast(event => event.type === "export.progress")?.error ?? "", /needs review at Cut frame 12/);
+  assert.equal(calls(), 4, "restoring the recording cannot stand in for watching the return");
   for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   await coordinator["changeLog"].drain();
 }

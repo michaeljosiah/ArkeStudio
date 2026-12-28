@@ -210,6 +210,11 @@ At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
 
+Restore Dialogue before making a sync decision. A master starting inside
+the first line should stop at frame 13. Production Chat should stop at
+frame 12 for the full Cut. Neither should call the encoder. Check the
+same warning on a playable review copy and keep the other episode clear.
+
 Reopen the two-voice fixture after marking the first passage for repair
 and the second deliberately off-screen. With both muted segments on
 Picture, export just frame 13. The encoder count must stay at zero.

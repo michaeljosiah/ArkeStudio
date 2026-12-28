@@ -325,12 +325,16 @@ Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
 
-If **Export film** names a sync repair or a reopened review, go to the
-Cut frame it shows. Check that return with the approved recording. The
-latest decision on that passage follows the footage when you reopen
-the film. You can still make a review copy or export a different range.
-Resolve the review before delivering the affected frames. An export
-without a warning is no guarantee that the mouths match.
+If **Export film** says **Sync needs review**, go to the Cut frame it
+shows. Open the return and choose **Watch with master** for that passage.
+Save your decision on the host computer. Restoring the voice alone
+doesn’t confirm that it fits the picture.
+
+A passage awaiting its first decision, a repair or a reopened review
+can still go in a review copy. Resolve it before delivering those frames.
+You can deliver a different range independently. Earlier projects may
+lack the retained recording for this comparison. Check the finished
+picture and sound even when there’s no warning.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
