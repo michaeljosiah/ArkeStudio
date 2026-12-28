@@ -419,6 +419,25 @@ describe("export audio status (#908)", () => {
     mark({ kind: "reopen" });
     mark({ kind: "offscreen" });
     assert.equal(check([read]), null);
+    // A cutaway hides the mouth. It cannot stand in for the approved words.
+    const covered = structuredClone(timeline);
+    covered.tracks.push({ id: "tr_hands", kind: "picture", name: "Hands", order: 4, muted: false, clips: [
+      { id: "cl_hands", startFrame: 12, durationFrames: 48, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: TRACK, label: "Hands" } },
+    ] });
+    const behindStill = (muted: boolean) => {
+      covered.tracks.find(track => track.id === "tr_read")!.muted = muted;
+      const timeline = { status: "ready" as const, timeline: covered };
+      const production = { ...p, timeline };
+      const result = buildRenderPlan({ production, timeline, preset: "master", scope: { kind: "range", startFrame: 12, endFrame: 60 },
+        artifacts: [{ id: TRACK, kind: "image", file: "hands.jpg", production: productionId,
+          mediaInfo: { width: 1920, height: 1080, hasAudio: false } }] });
+      assert.ok(result.ok);
+      assert.ok(result.plan.overlays.some(item => item.still && item.startSec === 0 && item.endSec === 2));
+      return filmDialogueRefusal(production, result.plan);
+    };
+    assert.equal(behindStill(false), null);
+    assert.match(behindStill(true)!, /Restore Maren.*Cut frame 12/);
     mark({ kind: "reopen" });
     for (const change of [{ approvalId: ulid() }, { sourceId: "tk_other" }, { sourceHash: "sha256:" + "3".repeat(64) },
       { masterHash: "sha256:" + "4".repeat(64) }, { clipId: "another-shot" }, { performanceId: "another-line" },

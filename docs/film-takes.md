@@ -330,6 +330,12 @@ shows. Open the return and choose **Watch with master** for that passage.
 Save your decision on the host computer. Restoring the voice alone
 doesn’t confirm that it fits the picture.
 
+For a cutaway to the listener’s hands, play the edit and check the
+whole line. If the speaker stays out of view, choose **Deliberately
+off-screen** after watching the passage with the master. Keep Dialogue
+audible through the cutaway. A still can hide a mouth while the audience
+still needs to hear the words.
+
 A passage awaiting its first decision, a repair or a reopened review
 can still go in a review copy. Resolve it before delivering those frames.
 You can deliver a different range independently. Earlier projects may
