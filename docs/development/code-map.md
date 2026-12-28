@@ -862,6 +862,9 @@ shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+`dialogueLabels` in `editor-audio.tsx` supplies the lane, Inspector and Take
+Score timing with speaker and line labels for matching placed recordings.
+It leaves custom names, stored clip labels and approval digests intact.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
