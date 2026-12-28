@@ -1850,6 +1850,12 @@ coordinator `setup/local-setup` and `setup/local-ai-readiness`, client `launch-l
 `downloads`, plus `setup/onboarding`, `setup/onboarding-wire`, `world/import-world`,
 desktop `workspace-location` and client `onboarding`.
 
+The empty local library in `screens/shell.tsx` uses `screens/first-world.tsx` for turn 304b
+(SPEC-016 R-30). An inline name uses the existing `create-world` form handoff and its reserved
+world ID. Reconnect loads that draft and waits for matching confirmation. Add story details
+passes the name into the full creator without sending it. See client `test/first-world.test.tsx`
+and the coordinator's `test/setup/onboarding-wire.test.ts` for offline recovery.
+
 ## Studio operational session boundary
 
 Studio assistant session boundary (SPEC-061 R-21–R-23): contracts `roster.ts` declares
