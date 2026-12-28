@@ -12,6 +12,7 @@ import {
   hasOwnFrame,
   orderedShots,
   productionShape,
+  sceneStretches,
   type ArtifactSidecar,
   type PackedBoard,
   type ProductionBundle,
@@ -29,6 +30,7 @@ import { onMediaReady, syncMediaElement, useTransport } from "../../lib/playback
 import { ShotLightbox, shotFramePath } from "./lightbox.js";
 import { useWorkspaceSelection } from "./selection.js";
 import { useTableReadPlan } from "./table-read.js";
+import { SavedScenePreview } from "./saved-scene-preview.js";
 import { useStore } from "../../lib/store.js";
 
 interface PreviewSpan {
@@ -151,6 +153,13 @@ export function ScenePreview({
     [production, scene, artifacts, boards, fingerprints],
   );
   const totalSec = spans.at(-1)?.endSec ?? 0;
+  const [watchCut, setWatchCut] = useState(false);
+  const saved = useMemo(() => {
+    const shape = productionShape(production.meta);
+    return (shape.kind === "film" || shape.isEpisodic) && !production.spine && production.timeline?.status === "ready"
+      ? sceneStretches(production, production.timeline.timeline).get(scene.id) : undefined;
+  }, [production, scene.id]);
+  useEffect(() => { if (!saved || !worldSlug) setWatchCut(false); }, [saved, worldSlug]);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
 
@@ -461,7 +470,15 @@ export function ScenePreview({
           </div>
         )}
       </div>
-      <p className="fy-swpreview__script">{current?.shot.description ?? ""}</p>
+      <div className="fy-swpreview__notes">
+        <p className="fy-swpreview__script">{current?.shot.description ?? ""}</p>
+        {saved && worldSlug && <button type="button" className="fy-swpreview__lines-play"
+          onClick={() => { setPlaying(false); setWatchCut(true); }}>Watch saved Cut</button>}
+      </div>
+      {watchCut && saved && worldSlug && production.timeline?.status === "ready" &&
+        <SavedScenePreview key={production.timeline.timeline.revision} production={production}
+          timeline={production.timeline.timeline} artifacts={artifacts} range={saved}
+          slug={worldSlug} worldId={worldId} close={() => setWatchCut(false)} />}
       <ShotLightbox
         worldId={worldId}
         scene={scene}

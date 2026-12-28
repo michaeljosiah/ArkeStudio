@@ -55,6 +55,18 @@ for the second beat. Link the reaction shot to the action it shows.
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
 
+## Watch the edited scene from Preview
+
+Once the scene is on the saved Cut, open the scene’s **Preview** tab and
+choose **Watch saved Cut**. This plays the shots in edit order with the
+Cut’s drawings, footage and sound. A hold or a moved reaction can make
+the timing different from the strip in Preview.
+
+Choose a shot or drag the frame slider to hear a line across a cut.
+The first frame of this scene is zero. The Cut frame beside it tells you
+where you are in the film. **Loop scene** repeats only this scene.
+**Close** returns to your strip. Watching here makes no approval.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.

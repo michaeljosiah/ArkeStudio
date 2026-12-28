@@ -157,6 +157,12 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
+`cut-preview` and `plan-audio`. Start the scene after another scene and move
+a reaction six frames earlier. Check both clocks, seek within a word,
+pause, resume, jump between speakers and loop. Close and check the
+original strip and Play lines controls. Reopen the saved film and repeat.
+
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
 Check that the untouched line stays out of the comparison. Reorder the
