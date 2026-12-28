@@ -924,8 +924,10 @@ shows the delivered dimensions and production clock (issue #1252). Coverage incl
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
-`film-delivery.ts` compares the scoped render plan's active pass audio
-with the performances whose hashes match the sent guides. A review cut
+`filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render
+plan’s active pass audio with performances matching the sent guide hashes.
+`animatic-approval.ts` maps each overlap to a seekable interval on the Cut.
+The coordinator rechecks it before saving the scene. A review cut
 can play the overlap. The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { performanceWords } from "./performance-words.js";
@@ -127,6 +128,9 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
   }
   for (const cue of range.plan.unmeasuredAudio ?? []) soundIssue(cue, `Measure “${cue.label}” or mute it before approval.`);
+  for (const overlap of filmDialogueOverlaps(production, range.plan)) {
+    soundIssue(overlap, "Take audio plays over its approved recording. Mute the take or its separate audio clip. Keep the selected reading on Dialogue.");
+  }
   if (range.plan.effectRender?.issues.length) issues.push({ startFrame, endFrame, reason: "Resolve the pending picture effects before approval." });
   if (issues.length) {
     issues.sort((a, b) => a.startFrame - b.startFrame);

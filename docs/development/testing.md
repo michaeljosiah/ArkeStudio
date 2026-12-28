@@ -184,6 +184,12 @@ blocks a decision. After reopening, each shot has its own decision and a
 damaged history cannot uncover an older exception. The test supplies the
 review choices. It cannot establish whether a person’s mouth matches a voice.
 
+In that native test, place the returned segment on a separate audio track.
+The scene check must identify Cut frames 12 through 59 and the coordinator
+must refuse approval. Keep the saved version. Check the same overlap from
+Production Chat and Export film. A range ending at frame 12 exclusive can
+still export. Undo the extra clip and check the scene again.
+
 Repeat with two identical lines on one shot. In `library.test.tsx`, locate
 the first and place the second after it. In `dialogue-timing.test.ts`, check
 adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
