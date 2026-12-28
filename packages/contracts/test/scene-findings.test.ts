@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { openingFinding, sceneFindings } from "../src/scene-findings.js";
+import { openingFinding, sceneFindings, turnFindings } from "../src/scene-findings.js";
+import { sha256Hex } from "../src/sha256.js";
 import type { ProductionBundle } from "../src/client-state.js";
 import type { Scene, Shot } from "../src/scene.js";
 
@@ -24,6 +25,38 @@ function scene(shots: Shot[], defaults?: Scene["defaults"]): Scene {
     ...(defaults ? { defaults } : {}),
   } as Scene;
 }
+
+describe("a declared turn in the Score (#3818)", () => {
+  const production = { meta: { format: "video", kind: "series" } as ProductionBundle["meta"] };
+  const blocks = ["blk_first", "blk_second", "blk_third"].map(id => ({ id, kind: "action" as const, text: "A knock." }));
+  const [first, second, third] = blocks.map(({ id, text }) => ({ blockId: id, textDigest: `sha256:${sha256Hex(text)}` as const }));
+  const shared = shot({ id: "sh_1", number: 1, covers: [first!, second!] });
+  const reaction = shot({ id: "sh_2", number: 2, covers: [second!, third!] });
+  const page: Scene = { ...scene([shared, reaction]), script: { blocks },
+    score: { beats: [{ id: "bt_knock", from: "blk_second", turn: "She knows", tempo: "held" }] } };
+
+  it("looks for fresh coverage confined to the turn and present in the range under review", () => {
+    assert.deepEqual(turnFindings(production, page), []);
+    const notes = turnFindings(production, page, { shotIds: new Set([shared.id]) });
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]?.beat, 2);
+    assert.equal(notes[0]?.shotId, shared.id);
+    assert.match(notes[0]!.message, /Beat 2.*She knows.*shot of its own/);
+    assert.equal(turnFindings(production, page, { shotIds: new Set() })[0]?.shotId, undefined);
+    assert.deepEqual(turnFindings({ meta: { ...production.meta, kind: "stills" } }, page), []);
+    assert.deepEqual(turnFindings(production, { ...page, shots: [], score: { beats: [
+      { id: "bt_knock", from: "blk_second", turn: " ", tempo: "held" },
+    ] } }), []);
+  });
+
+  it("does not count a stale, ambiguous or missing citation alongside a fresh one", () => {
+    for (const covers of [
+      [second!, { ...third!, textDigest: `sha256:${sha256Hex("Silence.")}` as const }],
+      [second!, third!, third!],
+      [second!, { ...third!, blockId: "blk_gone" }],
+    ]) assert.equal(turnFindings(production, { ...page, shots: [{ ...reaction, covers }] }).length, 1);
+  });
+});
 
 describe("an establishing view at the opening (#3818)", () => {
   const page = { ...scene([

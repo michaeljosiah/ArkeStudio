@@ -141,6 +141,10 @@ describe("the Score tab", () => {
     assert.equal(beats[0]!.querySelector(".fy-score__feel")?.textContent, "held breath");
     assert.equal(beats[1]!.querySelector(".fy-score__turn") === null, true, "a beat says only what it records");
     assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 2 beats · 2 set-ups");
+    assert.doesNotMatch(beats[0]!.textContent!, /shot of its own/);
+    await click(all(m, ".fy-score button").find(item => item.textContent === "Shot coverage")!);
+    assert.match(beats[0]!.textContent!, /Beat 1.*dread → doubt.*shot of its own/);
+    assert.doesNotMatch(beats[1]!.textContent!, /shot of its own/);
   });
 
   it("offers the opening shot only while reviewing coverage (#3818)", async () => {

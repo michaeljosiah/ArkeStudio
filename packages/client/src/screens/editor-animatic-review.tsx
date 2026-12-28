@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  openingFinding,
+  openingFinding, turnFindings,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
   animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
@@ -57,9 +57,13 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
   const record = history.find(item => item.requestId === selected);
-  const opening = useMemo(() => {
+  const { opening, turns } = useMemo(() => {
     const scene = production.scenes.find(item => item.id === sceneId);
-    return scene && range?.slots[0] ? openingFinding(production, scene, range.slots[0].shotId) : null;
+    if (!scene || !range?.slots[0]) return { opening: null, turns: [] };
+    return {
+      opening: openingFinding(production, scene, range.slots[0].shotId),
+      turns: turnFindings(production, scene, { shotIds: new Set(range.slots.map(slot => slot.shotId)) }),
+    };
   }, [production, range, sceneId]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
@@ -80,6 +84,16 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       <Button size="sm" variant="ghost" onClick={() => onSeek(range.startFrame / range.plan.frameRate)}>Go to opening</Button>{" "}
       <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(opening.about)}`}>Open first shot</Link>
     </p>}
+    {range && turns.map(note => {
+      const slot = range.slots.find(item => item.shotId === note.shotId);
+      return <p key={note.beat}>
+        Suggestion · {note.message}{" "}
+        {slot && <Button size="sm" variant="ghost" onClick={() => onSeek(slot.startFrame / range.plan.frameRate)}>
+          Go to shot {slot.number}
+        </Button>}{" "}
+        <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score&beat=${note.beat}`}>Direct beat {note.beat}</Link>
+      </p>;
+    })}
     {range && joins.length > 0 && <ul aria-label="Continuity across cuts">
       {joins.map(({ before, after, moved }) => <li key={after.clipId}>
         <strong>Check continuity · Shots {before.number} and {after.number}</strong>

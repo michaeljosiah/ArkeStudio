@@ -727,8 +727,11 @@ replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
 `scene-findings.ts`. It compares written headings within an episode or
 in standalone scene order. Read checks the first shot in the flow and
-Animatic supplies the opening slot on the Cut. Suggestions stay out of
-the approval snapshot and generation checks.
+Animatic supplies the opening slot on the Cut. `turnFindings` checks
+explicit Score turns against `scoreCoverage`. Every citation on a dedicated
+shot must be fresh and within that beat. Animatic restricts the check to
+shots in the current range. Suggestions stay out of the approval snapshot
+and generation checks.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
