@@ -8,10 +8,16 @@ function change(delta: number) {
   return n + (n === 1 ? " frame" : " frames") + (delta < 0 ? " earlier" : " later");
 }
 
-export function gapChange(guide: number, words: number) {
+function gapChange(guide: number, words: number) {
   const delta = words - guide;
   const n = Math.abs(delta);
   return delta === 0 ? "same length" : n + (n === 1 ? " frame" : " frames") + (delta < 0 ? " shorter" : " longer");
+}
+
+export function pauseComparison(master: number, words: number) {
+  const count = (n: number) => n + (n === 1 ? " frame" : " frames");
+  return "Master pause " + count(master) + " · " + (words < 0 ? "Return overlaps by " + count(-words)
+    : "Return pause " + count(words) + " · " + gapChange(master, words));
 }
 
 /** Compare the proposed footage to the drawing at the same approved
@@ -35,13 +41,15 @@ export const ReturnConformPreview = memo(function ReturnConformPreview({ proposa
           <Button size="sm" variant="outline" onClick={() => compare(proposal, slot.sceneStart)}>Proposed cut · {slot.sceneStart}</Button>
         </div>)}
         {lines === null ? <p>Picture comparison only. Dialogue timing is unverified.</p> : lines.length > 0 && <>
-          <p>Compare the approved guides with the returned words. Guides can include silence. No pause or cue has moved.</p>
-          {lines.map(({ speaker, guideFrame, wordFrame, delta, gap }, index) =>
+          <p>{lines[0]!.masterFrame !== undefined ? "Compare the measured words in the master and return."
+            : "Compare the approved guides with the returned words. Guides can include silence."} No pause or cue has moved.</p>
+          {lines.map(({ speaker, guideFrame, masterFrame, wordFrame, delta, gap }, index) =>
             <div key={index}>
               <Button size="sm" variant="ghost" onClick={() => compare(proposal, wordFrame)}>{speaker} · first word {wordFrame}</Button>
-              {" "}Guide {guideFrame} · {change(delta)}
-              {gap && <p>Guide gap {gap.guide} frames · {gap.words < 0 ? "Words overlap by " + -gap.words + " frames"
-                : "Word gap " + gap.words + " frames · " + gapChange(gap.guide, gap.words)}</p>}
+              {" "}{masterFrame !== undefined ? "Master " + masterFrame : "Guide " + guideFrame} · {change(delta)}
+              {gap && (gap.master !== undefined ? <p>{pauseComparison(gap.master, gap.words)}</p>
+                : <p>Guide gap {gap.guide} frames · {gap.words < 0 ? "Words overlap by " + -gap.words + " frames"
+                  : "Word gap " + gap.words + " frames · " + gapChange(gap.guide, gap.words)}</p>)}
             </div>)}
         </>}
         <Button size="sm" disabled={playing} onClick={() => play(proposal)}>Play proposed cuts</Button>{" "}

@@ -817,6 +817,10 @@ ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
 Otherwise the monitor labels the guide gap separately, since a guide can
 contain silence. No preview writes a trim, moves a pause or changes the mix.
+Single-shot slips and neighbouring cuts share `returnTiming`. Compare every
+line with its measured first word when possible. With no measurements,
+retain the guide comparison. A mix of reference types cannot suggest a slip.
+Changing the offset invalidates the old first-word preview.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
