@@ -204,10 +204,22 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   await writeFile(recordings[0]!.path, recordings[0]!.bytes);
   await permit.revalidate();
+  const opening = { ...inspection, requestId: ulid(), clipIds: inspection.clipIds.slice(0, 1) };
+  const untouched = await inspectTakeScore(fixture.store, opening);
+  if (!untouched.ok) throw new Error(untouched.reason);
   const page = production().scenes.find(item => item.id === sceneId)!;
   await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
     baseVersion: page.version, command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
-  await assert.rejects(permit.revalidate(), /changed|approved animatic/);
+  await assert.rejects(permit.revalidate(), /request or references changed/);
+  await fixture.reopen();
+  assert.deepEqual(await inspectTakeScore(fixture.store, opening), untouched, "the other shot keeps its exact request");
+  const revised = await inspectTakeScore(fixture.store, inspection);
+  if (!revised.ok) throw new Error(revised.reason);
+  assert.equal(revised.request.approvalId, approvalId);
+  assert.notEqual(revised.digest, plan.digest);
+  assert.match(revised.request.prompt, /Pan left\./);
+  assert.doesNotMatch(revised.request.prompt, /Hold the reflection/);
+  assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
   assert.equal(prices, 2);
   assert.equal(jobs.length, 1);

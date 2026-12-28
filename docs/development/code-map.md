@@ -917,6 +917,15 @@ after continuous playback or reopen an exception. Coordinator
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
 
+Contracts `returnPictureHold` checks the original strip over the selected
+segment. The Cut and Takes show the same reason as coordinator
+`takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
+board batches and chat edits. Timeline Redo rechecks the finding when
+restoring a switch. Undo preserves the previous choice.
+The same check compares the Take Score’s approval ID and digest with the
+latest approval for its scene. `currentPassSegments` resolves a recut within
+the original pass and shot. Older footage remains in the comparison history.
+
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
@@ -952,7 +961,11 @@ monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
-keeping the saved snapshot intact. `animaticLayers` in `take-timing.ts` limits
+keeping the saved snapshot intact. Compare the screenplay and played material
+independently of the scene version. A fresh approval still checks the captured
+version and exact digest. Rebuilding a Take Score still compares the full
+request, including the prompts for its selected shots.
+`animaticLayers` in `take-timing.ts` limits
 picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's

@@ -161,6 +161,36 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
   return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
 }
 
+/** SPEC-069 R-33, R-68. Check the original strip even when selecting a
+ * manually cut segment. An independent part can still be used. */
+export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
+  if (source?.provider !== "topview") return null;
+  if (source.params.topviewDecision === undefined && source.params.topviewPicture === undefined) return null;
+  const request = TopviewDecisionSchema.safeParse(source.params.topviewDecision).data?.request;
+  if (!request || request.productionId !== production.meta.id) return "Check the original Take Score before using this footage.";
+  // A late result remains available to compare. It cannot take over a
+  // newer scene approval or restore a segment the director recut.
+  const current = latestAnimatic(production, request.sceneId);
+  if (!current || current.requestId !== request.approvalId || current.digest !== request.approvalDigest) {
+    return "This take needs its original scene approval. Compare it with the latest animatic.";
+  }
+  if (take.segment) {
+    const segments = currentPassSegments(production.takes, source.id).get(take.coversShots[0]!);
+    if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
+  }
+  if (source.params.topviewPicture === undefined) return null;
+  const measurement = production.takeMediaInfo[source.id];
+  const picture = measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
+    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
+    : null;
+  if (!picture) return "The original take or its picture check changed. Review the source file.";
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+}
+
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
 export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
