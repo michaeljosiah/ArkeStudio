@@ -742,7 +742,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
   let cursorSec = 0;
   for (const entry of cut.entries) {
     const startSec = cursorSec;
-    cursorSec += entry.durationSec;
+    cursorSec = frameEdge(cursorSec + entry.durationSec, frameRate);
     // A muted base track contributes no picture (R-6): its time stays, black, so nothing above
     // it moves and the film keeps its length.
     if (entry.hole === true || base?.muted === true) {
@@ -759,12 +759,12 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
       if (base !== null) basePictures.push(pictureLayer(clip, base, `artifacts/${artifact.file}`, STILL_KINDS.has(artifact.kind), inSec, artifact.mediaInfo?.durationSec, artifact.mediaInfo));
       if (STILL_KINDS.has(artifact.kind)) {
         items.push({ type: "black", durationSec: entry.durationSec });
-        stillOverlays.push({ path: `artifacts/${artifact.file}`, startSec, endSec: startSec + entry.durationSec, still: true });
+        stillOverlays.push({ path: `artifacts/${artifact.file}`, startSec, endSec: cursorSec, still: true });
         continue;
       }
       if (artifact.kind !== "video") return { ok: false, reason: `${clip.source.label} is ${artifact.kind} and has no picture` };
       if (baseAudible && !silentPicture(clip) && artifact.mediaInfo === undefined) {
-        unmeasuredAudio.push({ clipId: clip.id, label: clip.source.label, startSec, endSec: startSec + entry.durationSec, source: { kind: "artifact", artifactId } });
+        unmeasuredAudio.push({ clipId: clip.id, label: clip.source.label, startSec, endSec: cursorSec, source: { kind: "artifact", artifactId } });
       }
       items.push({
         type: "clip",
@@ -777,7 +777,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
         baseSound.push({
           path: `artifacts/${artifact.file}`,
           startSec,
-          endSec: startSec + entry.durationSec,
+          endSec: cursorSec,
           gainDb: clip.gainDb ?? 0,
           role: "picture",
           sourceInSec: inSec,
@@ -796,7 +796,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
       if (take === undefined || pass?.media === undefined) return { ok: false, reason: `${clip.source.label} cites a take with no media` };
       const inSec = (segment?.inSec ?? 0) + (clip.source.offsetSec ?? 0) + clipSourceInSec(clip, frameRate);
       if (baseAudible && !silentPicture(clip) && pass.kind === "clip" && production.takeMediaInfo[pass.id] === undefined) {
-        unmeasuredAudio.push(...segmentSoundWindow({ clipId: clip.id, label: clip.source.label, startSec, endSec: startSec + entry.durationSec, source: { kind: "take" as const, takeId: pass.id } }, inSec, segment?.outSec));
+        unmeasuredAudio.push(...segmentSoundWindow({ clipId: clip.id, label: clip.source.label, startSec, endSec: cursorSec, source: { kind: "take" as const, takeId: pass.id } }, inSec, segment?.outSec));
       }
       const path = `productions/${production.meta.id}/takes/${pass.id}/${pass.media}`;
       if (base !== null) basePictures.push(pictureLayer(clip, base, path, false, inSec, segment?.outSec ?? production.takeMediaInfo[pass.id]?.mediaInfo.durationSec, production.takeMediaInfo[pass.id]?.mediaInfo));
@@ -809,7 +809,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
         label: entry.label,
       });
       if (baseAudible && !silentPicture(clip) && production.takeMediaInfo[pass.id]?.mediaInfo.hasAudio === true) {
-        baseSound.push(...segmentSound({ path, startSec, endSec: startSec + entry.durationSec, gainDb: clip.gainDb ?? 0, role: "picture", sourceInSec: inSec, clipId: clip.id }, segment?.outSec));
+        baseSound.push(...segmentSound({ path, startSec, endSec: cursorSec, gainDb: clip.gainDb ?? 0, role: "picture", sourceInSec: inSec, clipId: clip.id }, segment?.outSec));
       }
       continue;
     }
@@ -835,13 +835,13 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
       const accepted = takeId === null ? undefined : production.takes.find((candidate) => candidate.id === takeId);
       const measuredId = accepted?.segment !== undefined ? accepted.segment.passTakeId : takeId;
       if (clip !== undefined && !silentPicture(clip) && baseAudible && measuredId !== null && production.takeMediaInfo[measuredId] === undefined && accepted?.kind === "clip") {
-        unmeasuredAudio.push(...segmentSoundWindow({ clipId: clip.id, label: clip.source.label, startSec, endSec: startSec + entry.durationSec, source: { kind: "take" as const, takeId: measuredId } }, entry.media.inSec ?? 0, entry.media.outSec));
+        unmeasuredAudio.push(...segmentSoundWindow({ clipId: clip.id, label: clip.source.label, startSec, endSec: cursorSec, source: { kind: "take" as const, takeId: measuredId } }, entry.media.inSec ?? 0, entry.media.outSec));
       }
       if (clip !== undefined && !silentPicture(clip) && baseAudible && measuredId !== null && production.takeMediaInfo[measuredId]?.mediaInfo.hasAudio === true) {
         baseSound.push(...segmentSound({
           path: entry.media.path,
           startSec,
-          endSec: startSec + entry.durationSec,
+          endSec: cursorSec,
           gainDb: clip.gainDb ?? 0,
           role: "picture",
           sourceInSec: entry.media.inSec ?? 0,
@@ -857,14 +857,14 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
       if (!text.ok) return text;
       basePictures.push(text.layer);
       items.push({ type: "black", durationSec: entry.durationSec });
-      stillOverlays.push({ path: text.path, startSec, endSec: startSec + entry.durationSec, still: true });
+      stillOverlays.push({ path: text.path, startSec, endSec: cursorSec, still: true });
       continue;
     }
     const drawing = clip?.source.kind === "shot" ? frames?.get(clip.source.shotId) : undefined;
     if (drawing && clip && base) {
       basePictures.push(pictureLayer(clip, base, drawing, true, 0));
       items.push({ type: "black", durationSec: entry.durationSec });
-      stillOverlays.push({ path: drawing, startSec, endSec: startSec + entry.durationSec, still: true });
+      stillOverlays.push({ path: drawing, startSec, endSec: cursorSec, still: true });
       continue;
     }
     const slateLabel = `${entry.label} · ${entry.durationSec.toFixed(1)}s`;
@@ -882,14 +882,15 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
    * conformed to the picture's end, not answered with black. Only a film with no picture at all
    * runs as long as what was placed on it, exactly as a media-only production always did.
    */
-  const pictureEnd = Math.max(cut.totalSec, ...overlays.map((overlay) => overlay.endSec), 0);
+  const baseEnd = frameEdge(cut.totalSec, frameRate);
+  const pictureEnd = Math.max(baseEnd, ...overlays.map((overlay) => overlay.endSec), 0);
   const totalSec = pictureEnd > 0 ? pictureEnd : Math.max(...placedSound.map((clip) => clip.endSec), 0);
   if (record.migratedCut !== true) unmeasuredAudio.push(...unmeasuredLegacySound(production.cut.overlays, artifacts, totalSec));
   const audio = placedSound
     .filter((clip) => clip.startSec < totalSec)
     .map((clip) => (clip.endSec > totalSec ? { ...clip, endSec: totalSec } : clip));
-  if (totalSec > cut.totalSec && items.length > 0) {
-    items.push({ type: "black", durationSec: totalSec - cut.totalSec });
+  if (totalSec > baseEnd && items.length > 0) {
+    items.push({ type: "black", durationSec: totalSec - baseEnd });
   }
   if (items.length === 0 && totalSec > 0) items.push({ type: "black", durationSec: totalSec });
   const subtitles = subtitlesFromTimeline(record, subtitleChoice, frameRate, totalSec);
@@ -1006,6 +1007,14 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
  */
 const WINDOW_RESIDUE_SEC = 1e-6;
 
+// A seek uses frame / fps. Adding clip lengths or subtracting an episode origin
+// can put the very same edge just after that instant, leaving the old shot or
+// voice active. Remove only sub-nanosecond residue, well below one audio sample.
+function frameEdge(sec: number, fps: FrameRate): number {
+  const exact = Math.round(sec * fps) / fps;
+  return Math.abs(exact - sec) < 1e-9 ? exact : sec;
+}
+
 /**
  * The plan windowed to `[startSec, endSec)` on the production clock (SPEC-038 R-3, R-33): every
  * item, overlay, sound, speech region and cue that intersects the window, cut at its edges and
@@ -1017,7 +1026,7 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
   let at = 0;
   for (const item of plan.items) {
     const itemStart = at;
-    const itemEnd = at + item.durationSec;
+    const itemEnd = frameEdge(at + item.durationSec, plan.frameRate);
     at = itemEnd;
     const from = Math.max(itemStart, startSec);
     const to = Math.min(itemEnd, endSec);
@@ -1038,7 +1047,9 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
   const clipRange = <T extends { startSec: number; endSec: number }>(entry: T): T | null => {
     const from = Math.max(entry.startSec, startSec);
     const to = Math.min(entry.endSec, endSec);
-    return to - from < WINDOW_RESIDUE_SEC ? null : { ...entry, startSec: from - startSec < WINDOW_RESIDUE_SEC ? 0 : from - startSec, endSec: to - startSec };
+    return to - from < WINDOW_RESIDUE_SEC ? null : { ...entry,
+      startSec: from - startSec < WINDOW_RESIDUE_SEC ? 0 : frameEdge(from - startSec, plan.frameRate),
+      endSec: frameEdge(to - startSec, plan.frameRate) };
   };
   // What was cut from the head of a source, where anything was.
   const headOf = (entry: { startSec: number }) => startSec - entry.startSec < WINDOW_RESIDUE_SEC ? 0 : startSec - entry.startSec;
@@ -1093,7 +1104,7 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
     ...(plan.effectRender === undefined ? {} : { effectRender: { ...plan.effectRender,
       startFrame: plan.effectRender.startFrame + secondsToFrames(startSec, plan.frameRate),
       endFrame: plan.effectRender.startFrame + secondsToFrames(endSec, plan.frameRate) } }),
-    totalSec: endSec - startSec,
+    totalSec: frameEdge(endSec - startSec, plan.frameRate),
     range: { startSec, endSec },
     scope,
   };
@@ -1131,8 +1142,9 @@ function overlayPicture(overlay: ExportOverlay, layer: number, sec: number): Vis
 function baseAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
   let at = 0;
   for (const item of plan.items) {
-    if (sec < at + item.durationSec) return itemPicture(item, sec - at);
-    at += item.durationSec;
+    const end = frameEdge(at + item.durationSec, plan.frameRate);
+    if (sec < end) return itemPicture(item, sec - at);
+    at = end;
   }
   return null;
 }
@@ -1167,8 +1179,8 @@ export function* pictureWindows(plan: ExportPlan) {
   let ordered: number[] = [], itemIndex = 0, itemStart = 0, item = plan.items[0];
   for (let i = 0; i + 1 < edges.length; i++) {
     const startSec = edges[i]!, endSec = edges[i + 1]!;
-    while (item && startSec >= itemStart + item.durationSec) {
-      itemStart += item.durationSec;
+    while (item && startSec >= frameEdge(itemStart + item.durationSec, plan.frameRate)) {
+      itemStart = frameEdge(itemStart + item.durationSec, plan.frameRate);
       item = plan.items[++itemIndex];
     }
     const changed = changes.get(startSec);
@@ -1199,7 +1211,7 @@ export function pictureEdges(plan: ExportPlan): number[] {
   const edges = new Set<number>([0, plan.totalSec]);
   let at = 0;
   for (const item of plan.items) {
-    at += item.durationSec;
+    at = frameEdge(at + item.durationSec, plan.frameRate);
     edges.add(at);
   }
   for (const overlay of plan.overlays) {
