@@ -190,8 +190,12 @@ for an unfilmed shot without a drawing. Check the **Blockout** label in
 **Animatic** from the scene and episode. Seek into the shot and listen for
 the existing mix. Turn the switch off and check the export gap. Move a
 camera key and confirm that the old movie disappears. Restore it and check
-that selecting a drawing takes precedence. A blockout cannot supply the
-composition image in the current Take Score.
+that selecting a drawing takes precedence. Select the clip and use **Animatic
+picture → Blockout**. Check that only this clip changes. **Edit Stage** should
+open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
+approval before and after the change. Coordinator `animatic-approval` covers
+stale choices, a missing movie, retained pictures and history after reopening.
+A blockout cannot supply the composition image in the current Take Score.
 
 #### Find dialogue that prevents approval
 

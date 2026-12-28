@@ -89,6 +89,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("shot"),
       shotId: ShotIdSchema,
+      /** SPEC-069 R-69. Only the chosen Stage movie can override this shot’s drawing in rehearsal. */
+      animaticBlockoutId: ArtifactIdSchema.optional(),
       /** Kept only so a later story deletion remains a labelled gap instead of blocking the edited cut. */
       sceneNumber: z.number().int().min(1),
       shotNumber: z.number().int().min(1),
@@ -624,6 +626,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
+  z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout"]),
+    drawingId: z.string().min(1), blockoutId: ArtifactIdSchema }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
   z.object({ kind: z.literal("move-to-order"), clipId: TimelineClipIdSchema, index: WholeFrameSchema }).strict(),
   z.object({ kind: z.literal("move-to-frame"), clipId: TimelineClipIdSchema, startFrame: WholeFrameSchema }).strict(),
@@ -809,6 +813,8 @@ export function describeTimelineCommand(command: TimelineCommand): string {
       return `Place ${placedLabel(command.clip.source)} on ${command.trackId}`;
     case "set-performance-source":
       return `Change performance playback for ${command.clipId}`;
+    case "choose-animatic-picture":
+      return `Rehearse ${command.clipId} with the ${command.picture}`;
     case "set-clip-gain":
       return `Set ${command.clipId} to ${command.gainDb} dB`;
     case "detach-audio":
@@ -1250,7 +1256,7 @@ function endOfBase(timeline: Pick<ProductionTimeline, "tracks">): { frame: numbe
 export interface SceneAssembly {
   // An assembly places shots and beds; it never changes words, so a request can carry what it makes (SPEC-065 R-25 is a person's command in slice 2).
   // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50), or anchor a sound (SPEC-043 R-23).
-  commands: Exclude<TimelineClipCommand, { kind: "detach-audio" } | { kind: "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
+  commands: Exclude<TimelineClipCommand, { kind: "choose-animatic-picture" | "detach-audio" | "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
   /** What the assembly does, in the lines the banner and the Arke pane say (SPEC-039 R-34). */
   notes: string[];
   placed: string[];
@@ -2400,6 +2406,16 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
         ? { ...placed, role: placed.role ?? placementAudioRole(track) } : placed);
       touch(working, track.id, clip.id, null);
       replaceTrackClips(working, track.id, [...track.clips, clip]);
+      return;
+    }
+    case "choose-animatic-picture": {
+      const { track, clip, ordered } = findClip(working, command.clipId);
+      if (track.kind !== "picture" || clip.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture");
+      const { animaticBlockoutId: _previous, ...source } = clip.source;
+      touch(working, track.id, clip.id, clip);
+      replaceTrackClips(working, track.id, ordered.map(candidate => candidate.id === clip.id
+        ? { ...clip, source: command.picture === "blockout" ? { ...source, animaticBlockoutId: command.blockoutId } : source }
+        : candidate));
       return;
     }
     case "set-performance-source": {
