@@ -159,6 +159,47 @@ it("exports only the open scene at its saved Cut frames, with the selected size 
   assert.equal(message.timelineRevision, saved.timeline.revision);
 });
 
+for (const own of [false, true]) {
+  it("scene export checks temporary sound only inside its frames · " + (own ? "inside" : "outside"), async () => {
+    await mount("/cut?scene=" + (own ? "sc_04" : "sc_03"), state => {
+      const saved = state.world!.productions[0]!.timeline;
+      assert.ok(saved?.status === "ready");
+      saved.timeline.tracks.find(track => track.kind === "dialogue")!.temporary = true;
+    });
+    await openExportSheet();
+    await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.endsWith(" · master"))!);
+    const scene = find('[aria-label="Export open scene"]');
+    assert.ok(find(".fy-exsheet__foot [data-primary]").hasAttribute("disabled"));
+    if (own) {
+      assert.match(scene.textContent!, /Temporary track.*Dialogue.*Cut frame 480/);
+      assert.equal(scene.querySelector("button"), null);
+      await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.includes("review"))!);
+      assert.match(find('[aria-label="Export open scene"]').textContent!, /Cut frame 480.*Export scene/);
+    } else {
+      assert.doesNotMatch(scene.textContent!, /Temporary track/);
+      await click(scene.querySelector("button")!);
+      const message = sent.find(item => item.kind === "export-cut")!;
+      assert.deepEqual(message.range, { startFrame: 0, endFrame: 420 });
+    }
+  });
+}
+
+it("scene export checks the delivered slate even when Animatic plays a drawing (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    rehearsalPictures(state);
+    const production = state.world!.productions[0]!;
+    const saved = production.timeline;
+    assert.ok(saved?.status === "ready");
+    production.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: production.meta.id, sceneId: "sc_04",
+      revision: saved.timeline.revision, sceneVersion: 1, approvedAt: new Date().toISOString(),
+      digest: sha256Hex("{}"), snapshot: "{}", media: [] }];
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export draft · slate at frame 420");
+  assert.equal(sent.some(item => item.kind === "export-cut"), false);
+});
+
 for (const address of ["/cut", "/cut?episode=ep_two", "/cut?scene=sc_05"]) {
   it("does not offer an open scene export at " + address, async () => {
     await mount(address, season);

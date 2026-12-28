@@ -412,6 +412,19 @@ Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
 
+## Export just the scene
+
+On desktop, open the scene from the Cut title. Turn off **Animatic** and
+choose **Watch scene** to check the footage and sound. Open **Export film**
+and pick a resolution. Under the scene title, check the first and last Cut
+frames and choose **Export scene**. The button at the bottom still exports
+the entire film.
+
+The scene runs from its first Picture clip through its last. Everything
+between them plays, including inserts. The file cuts sound and subtitles
+at those edges. To keep a longer tail, include it in the picture timing
+or export the film. A scene that hasn’t been placed has no range to export.
+
 ## When a drawing plays in Animatic but the export shows a slate
 
 Approving the animatic keeps your timing and the pictures you reviewed.
