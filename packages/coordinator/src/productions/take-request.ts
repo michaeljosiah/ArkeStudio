@@ -75,7 +75,8 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         }
       }
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
-        `${happyWanReference(item)} ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
+        `${happyWanReference(item)} ${item.bindings.map(binding =>
+          binding.role + " for " + binding.subject + " (" + (binding.playsIn?.join(", ") ?? binding.shotId) + ")").join(", ")}`);
       // Rebuild the exclusions from this world's measured source on every
       // inspection, quote and dispatch. No client-authored prompt fragment.
       const { retakeFor } = inspection;

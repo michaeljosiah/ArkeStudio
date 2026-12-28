@@ -781,6 +781,12 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+For a crossing line, the guide binding keeps the performance’s original
+`shotId` for rights checks. Optional `playsIn` lists the distinct shots
+under the cue in take order. The coordinator uses those IDs in the prompt
+and the live and sent scores show both roles. Same-shot bindings stay
+unchanged. The provider body still contains only the prompt and normal
+request fields with the ordered file handles.
 For video, a saved video or legacy unscoped override supplies the shot
 body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips

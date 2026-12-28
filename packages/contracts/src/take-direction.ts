@@ -133,8 +133,10 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
       startFrame: Math.round(item.startSec * fps), endFrame: Math.round(item.endSec * fps),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
-    bindings.push({ role: "guide", subject: who, shotId, path: item.path });
     const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
+    const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
+    bindings.push({ role: "guide", subject: who, shotId, path: item.path,
+      ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
     const playing = line.staves;
     const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
     const automatic = speaking.filter(piece => !promptOverrides.some(entry => entry.clipId === piece.clipId));

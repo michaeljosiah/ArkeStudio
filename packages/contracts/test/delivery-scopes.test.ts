@@ -957,6 +957,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
       startFrame: 12, endFrame: 108, wholeReading: true,
       guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 4, startSample: 0, endSample: 192000 } }]);
     assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
+    assert.equal(draft.bindings[1]!.shotId, "sh_1", "the recording still belongs to the original line");
+    assert.deepEqual(draft.bindings[1]!.playsIn, ["sh_2"]);
+    assert.deepEqual(whole.bindings.find(item => item.role === "guide")!.playsIn, ["sh_1", "sh_2"]);
+    const opening = directTake(world, value, range, [range.slots[0]!.clipId], 720);
+    assert.ok(!("playsIn" in opening.bindings.at(-1)!), "keep a same-shot request unchanged");
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
