@@ -148,7 +148,10 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
-        : picture?.path ? "Check the selected picture source." : "Choose a drawing or footage for this shot.";
+        : picture?.path ? "Check the selected picture source."
+        : shot.staging?.playblast && selection?.startFrameArtifactId === undefined
+          ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
+          : "Choose a drawing or footage for this shot.";
       pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair });
     }
     next = end;

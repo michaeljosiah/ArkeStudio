@@ -38,7 +38,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
       else bindings.push({ role, subject, shotId, path });
     };
-    add("composition", "shot " + shot.number, piece.still ? piece.path : null);
+    if (!piece.still && piece.path.startsWith("artifacts/")) {
+      problems.add(`Shot ${shot.number} uses a Stage blockout. Choose a drawing and approve the scene again for this image route.`);
+    } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
     if (shot.view && !view?.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
     for (const id of shotPlaces(scene, shot, world.sheets)) {

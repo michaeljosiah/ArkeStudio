@@ -719,8 +719,10 @@ exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
 temporary copy so the practice profile opens on the drawings.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
-`render-plan.ts` to hold selected drawings over unfilmed shots. `editor-timeline.tsx`
-uses the same base pictures by clip ID for dashed drawing thumbnails. It keeps the saved
+`render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
+shot, `stagePicture` checks the Stage pin, source fingerprint and measured movie.
+Only an unchanged shot window can play that movie. `editor-timeline.tsx`
+uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
