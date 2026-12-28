@@ -121,7 +121,7 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
 
 /** The pass can also be heard by placing a filed segment on an audio track.
  * Exercise the actual export command without paying for or encoding anything. */
-function deliveryProbe(store: WorldStore) {
+export function deliveryProbe(store: WorldStore) {
   const productionId = "saltlight";
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
   const timeline = () => {

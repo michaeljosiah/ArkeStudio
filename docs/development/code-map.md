@@ -738,6 +738,8 @@ each clip’s drawing and eligible movie for playback, `editor-inspector.tsx`
 and the coordinator’s timeline write gate. The human editor command
 `choose-animatic-picture` stores the chosen movie ID on that clip’s shot
 source or clears it for Drawing. A new movie needs a new choice.
+If the drawing was cleared, a null `drawingId` can only replace a previous
+explicit choice. A missing or stale movie still exposes the Stage link.
 `editor-timeline.tsx`
 uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
@@ -748,6 +750,8 @@ In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+Its shot list follows the current Picture slots. A link to Takes targets the
+accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
@@ -926,6 +930,16 @@ restoring a switch. Undo preserves the previous choice.
 The same check compares the Take Score’s approval ID and digest with the
 latest approval for its scene. `currentPassSegments` resolves a recut within
 the original pass and shot. Older footage remains in the comparison history.
+
+`filmReturnWarning` in contracts `film-delivery.ts` checks the measured
+strip again against the source frames used for delivery. New findings
+retain the next native timestamp as the exclusive end. Older strips use
+the probed rate or the request rate to estimate one source frame. The
+check follows playback direction, speed and a held segment end. The export
+sheet, coordinator and Production Chat share `filmDeliveryRefusal`.
+`reopenFinding` in the return review lets the director withdraw an
+exception for the current approval after placement changes the Cut.
+Allowing an exception still requires a matching scene.
 
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
