@@ -6,6 +6,7 @@ import {
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import { sha256 } from "../world/text-files.js";
+import { hashMediaFile } from "../media/media-file-hash.js";
 
 type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
 
@@ -59,6 +60,13 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (!review?.picture || review.retake?.record.requestId !== approved.requestId ||
           review.slots.length !== clipIds.length || review.slots.some((slot, i) => slot.clipId !== clipIds[i])) {
           throw new Error("Reopen the measured return for this approved group before preparing a retake.");
+        }
+        // A read-only inspection does not rescan the world. Recheck the
+        // footage behind the findings, even though it is never uploaded.
+        const hash = review.sourcePath && await containedWorldFilePath(store.dir, review.sourcePath)
+          .then(file => hashMediaFile(file, store.closingSignal)).catch(() => null);
+        if (!hash || "sha256:" + hash !== review.picture.sourceHash) {
+          throw new Error("The return file is unavailable or changed. Restore the original file and review the take again.");
         }
         exclusions.push(...pictureExclusions(review.picture.samples));
         if (!exclusions.length) throw new Error("This return has no picture findings to exclude.");

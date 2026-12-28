@@ -819,7 +819,9 @@ checks playback locally. Only the reviewer can judge the picture.
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
-them to a new request digest, price check and explicit approval.
+them to a new request digest, price check and explicit approval. In
+`productions/take-request.ts`, each retake inspection streams the source file
+through `hashMediaFile` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
