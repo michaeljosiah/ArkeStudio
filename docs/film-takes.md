@@ -177,6 +177,11 @@ On a phone, turn on **Animatic**, move the playhead into the scene and
 clear any clip selection. Tap **Details** to pause and open that scene’s
 **Take Score timing**. The timeline still shows the whole film.
 
+Each shot names the picture on the Cut. Drawings and Stage blockouts are
+provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
+selected footage, including the exact segment of a longer return. Watch
+it before delivery. Choosing a take does not record a viewing.
+
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
