@@ -899,6 +899,10 @@ checks the filed evidence and timing, then rebuilds the range with its
 original drawings. Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
+
+The layer renderer reports image and video load errors in the affected viewer.
+Changing files or decoding the source clears that layer’s warning without moving the
+playhead. The shared transport and mix continue across the failed picture.
 `editor-library.tsx` lists each covered dialogue block under its selected
 shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.
