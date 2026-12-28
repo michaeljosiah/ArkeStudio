@@ -196,6 +196,8 @@ it("approves only a watched scene revision and inspects an approved group withou
     const page = production.scenes.find(item => item.id === "sc_04")!;
     if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
     page.shots = page.shots.filter(shot => shot.number >= 12);
+    page.inherits = { timeOfDay: "Night" };
+    for (const shot of page.shots) shot.framing = { size: "Close-up" };
     delete page.script;
     for (const shot of page.shots) delete shot.audio;
     for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
@@ -210,6 +212,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
   assert.equal(button("Build Take Score"), undefined);
+  assert.match(find(".fy-taketiming__review").textContent!, /wider view to establish the time of day/);
+  assert.ok(find(".fy-taketiming__review a").getAttribute("href")?.endsWith("shot=" + capture.range.slots[0]!.shotId));
+  const beforeOpening = sent.length;
+  await click(button("Go to opening"));
+  assert.equal(sent.length, beforeOpening, "a suggestion only navigates");
   sent = [];
   assert.equal(button("Approve animatic").hasAttribute("disabled"), false);
   await act(async () => {

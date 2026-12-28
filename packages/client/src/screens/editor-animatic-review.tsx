@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
+  openingFinding,
   animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
@@ -55,6 +56,10 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
   };
   const current = decision?.ok && latest && matchesAnimatic(latest, decision.snapshot);
   const record = history.find(item => item.requestId === selected);
+  const opening = useMemo(() => {
+    const scene = production.scenes.find(item => item.id === sceneId);
+    return scene && range?.slots[0] ? openingFinding(production, scene, range.slots[0].shotId) : null;
+  }, [production, range, sceneId]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
     {decision && !decision.ok && range && (decision.issues.length
@@ -68,6 +73,11 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>
       : <p>{decision.reason}</p>)}
+    {opening && range && <p>
+      Suggestion · {opening.message}{" "}
+      <Button size="sm" variant="ghost" onClick={() => onSeek(range.startFrame / range.plan.frameRate)}>Go to opening</Button>{" "}
+      <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(opening.about)}`}>Open first shot</Link>
+    </p>}
     {decision?.ok && decision.wordExceptions.map(id => {
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;

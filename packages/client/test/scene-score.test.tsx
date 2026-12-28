@@ -134,6 +134,21 @@ describe("the Score tab", () => {
     assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 2 beats · 2 set-ups");
   });
 
+  it("offers the opening shot only while reviewing coverage (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.shots[0]!.framing = { size: "Close-up" };
+    const m = await mount(state);
+    const button = (label: string) => all(m, ".fy-score button").find(item => item.textContent === label);
+    assert.equal(button("Open first shot") === undefined, true);
+    await click(button("Shot coverage")!);
+    assert.match(q(m, ".fy-score")!.textContent!, /Try a wider view to establish the place and time/);
+    await click(button("Open first shot")!);
+    assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"));
+  });
+
   it("opens a shot's page from the picture beside its line", async () => {
     const m = await mount(withScript());
     await click(all(m, ".fy-score__line")[3]!.querySelector("button.fy-score__still") as HTMLElement);

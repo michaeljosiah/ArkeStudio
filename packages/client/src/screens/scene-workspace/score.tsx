@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
   characterLabels,
+  openingFinding,
   planCast,
   sceneScore,
   sceneUnderLook,
@@ -104,6 +105,7 @@ export function SceneScoreRead({
   const [showCoverage, setShowCoverage] = useState(false);
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
+  const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
   const picture = (shotId: string): string | null => {
     const path = shotPicturePath(production, artifacts, shotId);
     return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
@@ -170,6 +172,10 @@ export function SceneScoreRead({
       {canReview ? (
         <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
       ) : null}
+      {opening && <p className="fy-score__act">
+        Suggestion · {opening.message}{" "}
+        <Button size="sm" variant="ghost" onClick={() => onOpenShot(opening.about)}>Open first shot</Button>
+      </p>}
       {score.beats.map((beat, index) => (
         <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
           <header className="fy-score__beathead">

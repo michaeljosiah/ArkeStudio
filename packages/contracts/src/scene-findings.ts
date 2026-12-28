@@ -1,5 +1,7 @@
-import { effectiveFraming, type Shot } from "./scene.js";
-import { orderedShots, type SceneRecord } from "./scene-flow.js";
+import { effectiveFraming, sortScenes, type Shot } from "./scene.js";
+import { linearizeSceneFlow, orderedShots, type SceneRecord } from "./scene-flow.js";
+import { sceneUnderLook } from "./production-look.js";
+import { productionShape } from "./production-shape.js";
 import type { ProductionBundle } from "./client-state.js";
 
 /**
@@ -16,7 +18,7 @@ import type { ProductionBundle } from "./client-state.js";
  * scene cannot be generated. They are suggestions, and the strip that shows them says so.
  */
 
-export type SceneFindingKind = "empty-shot" | "stale-coverage" | "repeated-framing" | "no-shots";
+export type SceneFindingKind = "empty-shot" | "stale-coverage" | "repeated-framing" | "no-shots" | "establishing-view";
 
 export interface SceneFinding {
   kind: SceneFindingKind;
@@ -36,6 +38,42 @@ function isEmpty(shot: Shot): boolean {
 /** How a shot is named in a sentence: its number where it has one, its id otherwise. */
 function name(shot: Shot): string {
   return shot.number !== undefined ? `Shot ${shot.number}` : shot.id;
+}
+
+/** SPEC-069 R-64. Compare the written headings in this episode. The Cut can open
+ * on a different shot. Only a known tight size warrants a suggestion here. */
+export function openingFinding(
+  production: Pick<ProductionBundle, "meta" | "episodes" | "scenes">,
+  scene: SceneRecord,
+  openingShotId?: string,
+): (SceneFinding & { about: string }) | null {
+  const shape = productionShape(production.meta);
+  if (shape.medium !== "video" || shape.dispatchCapability !== "video" || shape.isBranching || !scene.inherits) return null;
+  const owners = production.episodes.filter(episode => episode.scenes.includes(scene.id));
+  if (production.episodes.length && owners.length !== 1) return null;
+  const order = owners[0]?.scenes ?? sortScenes(production.scenes).map(item => item.id);
+  const index = order.indexOf(scene.id);
+  if (index < 0 || index !== order.lastIndexOf(scene.id)) return null;
+  const before = index > 0 ? production.scenes.find(item => item.id === order[index - 1])?.inherits : undefined;
+  const place = scene.inherits.location;
+  const time = scene.inherits.timeOfDay?.trim().toLowerCase();
+  const previousTime = before?.timeOfDay?.trim().toLowerCase();
+  const where = place && (index === 0 || (before?.location && before.location !== place));
+  const when = time && (index === 0 || (previousTime && previousTime !== time));
+  if (!where && !when) return null;
+
+  const flow = linearizeSceneFlow(scene);
+  if (flow.kind === "invalid") return null;
+  const shot = openingShotId === undefined ? flow.shots[0]?.shot : flow.shots.find(item => item.shot.id === openingShotId)?.shot;
+  if (!shot) return null;
+  const size = effectiveFraming(sceneUnderLook(scene, production.meta.look), shot).size?.trim().toLowerCase();
+  if (!size || !["medium", "medium close-up", "close-up", "extreme close-up", "over the shoulder"].includes(size)) return null;
+  const subject = where && when ? "place and time" : where ? "place" : "time of day";
+  return {
+    kind: "establishing-view", about: shot.id,
+    message: `${name(shot)} opens the scene (${size}). Try a wider view to establish the ${subject}.`,
+    evidence: [shot.id, size, ...(where && place ? [place] : []), ...(when && time ? [time] : [])],
+  };
 }
 
 export function sceneFindings(
