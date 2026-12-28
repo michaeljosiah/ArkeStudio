@@ -37,6 +37,20 @@ it("lets a reviewed line cross picture cuts within a scene without authorizing a
   assert.equal(calculateDialogueTiming(first, 1, 4, intent).ok, false);
   assert.match(dialogueTimingProblems([read.timing], slots, 7).join(" "), /exceeds the production/);
 });
+it("accepts a read ending exactly at a final scene frame but rejects one extra sample (#3820)", () => {
+  const first = { ...slot, startSec: 0, endSec: 2, source: "timeline-clip" as const, sceneId: "sc_gate" };
+  const reaction = { ...first, shotId: "sh_b", startSec: 2, endSec: 98 / 24 };
+  const intent = DialogueTimingIntentSchema.parse({ overflow: { mode: "across-cuts" } });
+  const read = calculateDialogueTiming(first, 97 / 24, 1 / 24, intent);
+  const long = calculateDialogueTiming(first, 97 / 24 + 1 / 48000, 1 / 24, intent);
+  assert.ok(read.ok && long.ok);
+  assert.deepEqual(dialogueTimingProblems([read.timing], [first, reaction], reaction.endSec), []);
+  assert.match(dialogueTimingProblems([long.timing], [first, reaction], reaction.endSec).join(" "), /continuous Picture/);
+  const next = { ...reaction, shotId: "sh_c", startSec: reaction.endSec, endSec: 7, sceneId: "sc_next" };
+  const reply = calculateDialogueTiming(next, 1, 0);
+  assert.ok(reply.ok);
+  assert.deepEqual(dialogueTimingProblems([read.timing, reply.timing], [first, reaction, next], next.endSec), []);
+});
 it("legacy sources remain readable while multiple source representations refuse",()=>{
   const old=AudioEntrySchema.parse({takeId:"tk_01ARZ3NDEKTSV4RRFFQ69G5FAV",offsetSec:0});
   assert.deepEqual(audioSourceOf(old),{kind:"take",takeId:old.takeId});assert.equal(old.source,undefined);

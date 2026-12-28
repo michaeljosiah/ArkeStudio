@@ -34,7 +34,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
         return { why: "A voice take for this shot is already on the Cut. Review it before adding another read." };
       }
-      if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing)) {
+      if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing, production.takes)) {
         return { why: "Dialogue already plays here. Review the overlap in the Cut." };
       }
     }

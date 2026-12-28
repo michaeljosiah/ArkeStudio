@@ -427,6 +427,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     later.muted = false;
     later.clips[0]!.startFrame = 108;
     assert.ok(buildRenderPlan(input).ok);
+    // The clip extends under the question, but its filed sound ends exactly at frame 12.
+    const excerpt = { ...take(TAKE_A.slice(0, -1) + "9", "sh_1"),
+      segment: { passTakeId: returned.id, inSec: 1, outSec: 2 } };
+    value.takes.push(excerpt);
+    later.clips[0] = { id: "cl_excerpt", startFrame: 0, durationFrames: 48, sourceInFrames: 6,
+      source: { kind: "take", label: "Prior exchange", takeId: excerpt.id, offsetSec: 0.25 } };
+    for (const result of [buildAnimaticPreview(input), buildRenderPlan(input)]) {
+      const audio = ok(result).plan.audio.find(item => item.clipId === "cl_excerpt");
+      assert.equal(audio?.endSec, 12 / 24);
+    }
+    excerpt.segment.outSec += 1 / 48000;
+    const overlap = buildRenderPlan(input);
+    assert.ok(!overlap.ok);
+    assert.match(overlap.reason, /Dialogue already plays/);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });
