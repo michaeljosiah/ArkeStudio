@@ -3,7 +3,8 @@ import { describe, it, beforeEach } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { audioLevelAt, DEFAULT_MIX, type RenderPlan } from "@arke-studio/contracts";
+import { audioLevelAt, DEFAULT_MIX, returnSoundRange, ulid, type AnimaticApproval, type RenderPlan } from "@arke-studio/contracts";
+import { approvedReturnSound, ReturnApprovedSound } from "../src/components/return-approved-sound.js";
 
 /**
  * The monitor mix plays the plan without restarting it.
@@ -18,6 +19,7 @@ const dom = parseHTML("<!doctype html><html><body></body></html>");
 
 /** Every `<audio>` the hook makes, and what was done to it. */
 interface FakeAudio {
+  error?: { code: number };
   src: string;
   preload: string;
   crossOrigin: string | null;
@@ -184,6 +186,50 @@ describe("the monitor mix survives a re-render", () => {
     frames = [];
     timeRef.current = 0;
     contexts.length = 0;
+  });
+
+  it("plays only the retained mix on the muted return clock and resumes a trimmed line after buffering (#3828)", async () => {
+    const plan = bedPlan();
+    plan.audio[0]!.role = "dialogue";
+    plan.audio[0]!.sourceInSec = .25;
+    const file = "a".repeat(64) + ".wav", hash = "sha256:" + "a".repeat(64);
+    const record: AnimaticApproval = { requestId: ulid(), productionId: "film", sceneId: "sc_one", sceneVersion: 1,
+      revision: 1, format: 1, approvedAt: new Date().toISOString(), digest: hash, snapshot: JSON.stringify({ plan }),
+      media: [{ file, hash, path: plan.audio[0]!.path }] };
+    const slots = [{ takeStart: 0, takeEnd: 48, sceneStart: 0 }, { takeStart: 48, takeEnd: 96, sceneStart: 120 },
+      { takeStart: 96, takeEnd: 144, sceneStart: 168 }];
+    assert.equal(returnSoundRange(slots, 0, 150)?.sourceEnd, 48);
+    assert.equal(returnSoundRange(slots, 144, 150), null);
+    const range = returnSoundRange(slots, 60, 150);
+    assert.deepEqual(range, { sourceIn: 48, sourceEnd: 144, sceneStart: 120 });
+    assert.equal(returnSoundRange(slots, 60, 139)?.sourceEnd, 139);
+    assert.equal(approvedReturnSound({ ...record, media: [] }, 24, range), null);
+    assert.equal(approvedReturnSound(record, 25, range), null);
+    const sound = approvedReturnSound(record, 24, range);
+    assert.ok(sound);
+    assert.equal(sound.mix.audio[0]!.endSec, 4);
+    const video = { current: { currentTime: 60 / 24 } as HTMLVideoElement };
+    let errors = 0;
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    const render = (running: boolean) => act(async () => root.render(
+      <ReturnApprovedSound sound={sound} video={video} slug="test" running={running} onMediaError={() => errors++} />));
+    try {
+      await render(true);
+      await act(async () => runFrame(20));
+      assert.equal(made.length, 1);
+      assert.ok(made[0]!.src.includes("/productions/film/animatics/" + file));
+      assert.equal(made[0]!.currentTime, 5.75);
+      await render(false);
+      assert.ok(made[0]!.paused);
+      video.current.currentTime = 61 / 24;
+      await render(true);
+      await act(async () => runFrame(100));
+      assert.ok(Math.abs(made[0]!.currentTime - (5.75 + 1 / 24)) < 1e-7);
+      made[0]!.error = { code: 4 };
+      await act(async () => runFrame(120));
+      assert.equal(errors, 1);
+    } finally { await act(async () => root.unmount()); }
+    assert.ok(made[0]!.paused);
   });
 
   it("warms approaching voices on the frame clock and seeks straight to a faded dialogue/ducked ambience overlap", async () => {

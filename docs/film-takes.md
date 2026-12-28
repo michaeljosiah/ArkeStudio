@@ -105,6 +105,18 @@ generation, both candidates remain available in the shot’s takes. Review
 the new acting, dialogue and timing before using it. If the approval is
 outdated or no higher size is available, the shortcut is absent.
 
+## Compare a returned take with the approved mix
+
+In **Take diagnostics**, choose the first frame to watch. **Play with approved
+sound** mutes the return and plays the mix saved with its animatic. You can
+also try this after choosing a different start in **Preview slot**. The mix
+keeps the approved timing while you move the picture.
+
+Playback continues through adjoining shots. It stops before a skipped part
+of the scene or the extra footage at the end. Pause and choose **Listen to
+return** to hear the file’s own audio, if it has any. Comparing the two
+leaves the Cut and approval unchanged.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the
