@@ -748,6 +748,8 @@ In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+Its shot list follows the current Picture slots. A link to Takes targets the
+accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.

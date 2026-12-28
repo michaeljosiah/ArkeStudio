@@ -276,6 +276,9 @@ drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.
+Check the provisional drawing and blockout labels. **Edit Stage** should
+open that shot. Replace one picture with a segment of a longer take and
+check **Watch in Takes** selects that segment without changing the Cut.
 With a combined recording on Dialogue and no linked spoken lines, check the
 reported interval. **Go to scene frame** seeks to that point in the film.
 For a line without a chosen reading, **Open shot** should select the shot in
