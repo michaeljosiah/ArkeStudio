@@ -14,6 +14,9 @@ import {
   sceneInsertionFrame,
   sceneStretches,
   seedEmptyPictureTimeline,
+  seedFirstPictureTimeline,
+  storyOrderDrift,
+  storyTimelineFingerprint,
   undoTimelineHistory,
   type ProductionBundle,
   type ProductionTimeline,
@@ -203,8 +206,27 @@ describe("a scene laid out between its neighbours", () => {
     const next = assemble(bundle, first, "sc_three");
     assert.deepEqual(episodeTimelineRange(bundle, next, "ep_one"), range);
     assert.equal(episodeTimelineRange(bundle, next, "ep_two").ok, true);
+    assert.deepEqual(storyOrderDrift(bundle, next), { reordered: false, missing: [], repeated: [] });
     assert.deepEqual(cues(next), [["Wait.", 0, 100], ["Home.", 200, 250]]);
     assert.deepEqual(picture(undoTimelineHistory(next)), picture(first));
+  });
+
+  it("reports a real episode reorder without moving an older film or its sound anchors (#3834)", () => {
+    const bundle = production();
+    bundle.cut.audio = [{ kind: "score", label: "Opening", entries: [{ artifactId: "ar_01J8G0000000000000000000R1", offsetSec: 0 }] }];
+    const initial = seedFirstPictureTimeline(bundle);
+    assert.equal(picture(initial).length, 5);
+    bundle.episodes = [{ id: "ep_one", version: 1, order: 1, title: "First", scenes: ["sc_one", "sc_two"] }];
+    const before = storyTimelineFingerprint(bundle);
+    bundle.episodes[0]!.title = "Departure";
+    assert.equal(storyTimelineFingerprint(bundle), before);
+    assert.equal(storyOrderDrift(bundle, initial).reordered, false);
+    bundle.episodes[0]!.scenes.reverse();
+    assert.notEqual(storyTimelineFingerprint(bundle), before);
+    assert.equal(storyOrderDrift(bundle, initial).reordered, true);
+    assert.deepEqual(seedFirstPictureTimeline(bundle), initial);
+    const current = assemble(bundle, assemble(bundle, seedEmptyPictureTimeline(bundle), "sc_three"), "sc_two");
+    assert.deepEqual(storyOrderDrift(bundle, current), { reordered: false, missing: ["sh_1", "sh_2"], repeated: [] });
   });
 
   it("uses the next episode as an anchor and leaves unassigned scenes after the episodes", () => {

@@ -712,6 +712,11 @@ versions, sticky human decisions, review grants, source revalidation and atomic 
 `world-chat/transition-proposals.ts` exposes preparation to Arke while refusing generic Accept.
 
 The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline.ts`.
+Its episode order also drives `storyOrderDrift` and `storyTimelineFingerprint`.
+The latter feeds chat timeline reads and the coordinator's final Lay out check
+in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
+original picture order in `seedFirstPictureTimeline`.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
@@ -756,7 +761,9 @@ Take Score and provider request.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
-Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
+Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
+then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 `castCompositionMatches` finds composition and cast roles on an identical image

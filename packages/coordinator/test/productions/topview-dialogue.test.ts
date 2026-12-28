@@ -1,11 +1,11 @@
 import { it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  animaticDecision, captureAnimaticRange, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps,
-  TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
+  TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
@@ -14,7 +14,7 @@ import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
 import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
-import { assembleTimelineScene } from "../../src/productions/timeline.js";
+import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -27,7 +27,28 @@ import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
-async function dialogue(t: TestContext, { unchecked = false, sameShot = false } = {}) {
+async function unfinishedSeries(root: string, sceneId: string) {
+  const meta = join(root, "production.json");
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, "utf8")), kind: "series", frameRate: 24 }));
+  await mkdir(join(root, "episodes"));
+  for (let number = 20; number <= 28; number++) {
+    const slug = "waiting-" + number;
+    await writeFile(join(root, "scenes", number + "-" + slug + ".json"), JSON.stringify({
+      id: "sc_" + number, number, slug, title: "Waiting", status: "accepted", version: 1,
+      shots: [{ id: "sh_" + (number + 20), number: number + 20, title: "Empty room", description: "A room.", durationSec: 1 }],
+    }));
+  }
+  const episodes = [["sc_02"], ["sc_20", "sc_21", "sc_22", "sc_23", sceneId], ["sc_06"],
+    ["sc_24"], ["sc_25"], ["sc_26"], ["sc_27"], ["sc_28"]];
+  for (const [i, scenes] of episodes.entries()) {
+    const order = i + 1;
+    await writeFile(join(root, "episodes", "episode-" + order + ".json"), JSON.stringify({
+      id: "ep_" + order, version: 1, order, title: "Episode " + order, scenes,
+    }));
+  }
+}
+
+async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -67,11 +88,16 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
   await writeFile(join(kit, "coat.png"), encodePng(solidImage(64, 36, [42, 50, 80, 255])));
   await writeFile(join(kit, "kit.json"), JSON.stringify({ sheetId: "maren-kest", tiles: [], anchor: "face.png",
     bodyReference: "coat", looks: [{ id: "coat", kind: "costume", file: "coat.png", prompt: "A coat", acceptedAt: "2026-08-01T00:00:00Z" }] }));
+  if (series) await unfinishedSeries(root, sceneId);
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
   const base = { worldId: store.worldId, productionId };
-  await assembleTimelineScene(store, productionId, sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()) });
+  for (const id of series ? production().scenes.map(scene => scene.id) : [sceneId]) {
+    const saved = production().timeline;
+    await assembleTimelineScene(store, productionId, id, { baseRevision: saved?.status === "ready" ? saved.timeline.revision : null,
+      sourceFingerprint: storyTimelineFingerprint(production()) });
+  }
   const recordings: { path: string; bytes: Uint8Array; id: string }[] = [];
   for (const [i, block] of blocks.entries()) {
     // Tones and a transcriber double exercise timing and identity, never voice quality.
@@ -106,6 +132,60 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
   return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
     async reopen() { await store.close(); store = await WorldStore.open(dir); } };
 }
+
+it("keeps Episode 2 scene 5 independent across eight episodes when the earlier edit moves (#3830)", async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { base, sceneId, cut, production, recordings } = fixture;
+  const saved = production().timeline;
+  assert.ok(saved?.status === "ready");
+  assert.equal(production().episodes.length, 8);
+  const episode = episodeTimelineRange(production(), saved.timeline, "ep_2");
+  if (!episode.ok) throw new Error(episode.reason);
+  assert.equal(cut.range.startFrame, episode.startFrame + 4 * 24);
+  assert.equal(cut.range.endFrame, episode.endFrame);
+  assert.equal(captureAnimaticRange(production(), fixture.store.getBundle().artifacts, "sc_23").ok, false);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const plan = await inspectTakeScore(fixture.store, inspection);
+  if (!plan.ok) throw new Error(plan.reason);
+  const jobs: EnqueueInput[] = [];
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 5000000 };
+    }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
+  const check = { ...inspection, kind: "quote-topview", digest: plan.digest, reviewedRightsAndLikenesses: true,
+    guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
+  const result = await service.run(check);
+  if (result.kind !== "quote") throw new Error(JSON.stringify(result));
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "commands", baseRevision: saved.timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "ripple", atFrame: episode.startFrame, deltaFrames: 7 }] });
+  await fixture.reopen();
+  const moved = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!moved.ok) throw new Error(moved.reason);
+  assert.equal(moved.range.startFrame, cut.range.startFrame + 7);
+  assert.deepEqual(await inspectTakeScore(fixture.store, inspection), plan);
+  assert.equal(jobs.length, 0);
+  const approve = { ...base, kind: "approve-topview-take", requestId: ulid(), digest: plan.digest, quoteId: result.quote.id,
+    guideBasis: check.guideBasis, budgetMicros: topviewBudget(plan.request, result.quote), payableMicros: result.quote.payableMicros,
+    microUsdPerCredit: 50000, reviewedRightsAndLikenesses: true, allowCastAsComposition: true,
+    allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+  assert.equal((await service.run(approve)).kind, "queued");
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request, plan.request);
+  assert.equal(prices, 2, "approval rechecks the price");
+  await writeFile(recordings[0]!.path, recordings[1]!.bytes);
+  assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
+  assert.equal(prices, 2);
+  assert.equal(jobs.length, 1);
+});
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {
   const { store, production, recordings, base } = await dialogue(t, { sameShot: true });

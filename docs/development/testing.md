@@ -172,6 +172,12 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+In the eight-episode case, place scenes out of order with drawings missing
+elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+the episode and reopen. The Cut should move both voices and pictures together.
+The complete request and digest must match. Only explicit approval may queue
+the job. Replacing a recording must still stop pricing.
+
 With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
 also files a six-second MP4 from the provider double. Check that the native
 subtest ran. It reopens the world, checks the saved Take Score and cost, finds
@@ -197,7 +203,20 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+For room references run the contracts tests `delivery-scopes`, `shot-views`
+and `view-references`. Check both sides of the room, a replaced angle,
+a change of location and the scene plate. The establishing view should
+work before compilation. A labelled sheet alone cannot supply a room
+picture for a video request.
+
 #### Seek within an episode
+
+Put a higher-numbered teaser before the credits in an episode. Use **Lay out**
+and check that the whole Cut shows no order warning. Reorder the episode
+while a placement is pending. Both **Lay out** and a single-scene chat
+proposal must stop before the old ripple. Preview again and check the new
+neighbours. Run the contracts `cut-scenes`, coordinator `editor-import` and
+`production whole cut from chat` cases in `world-chat/actions.test.ts`.
 
 On desktop, open an episode that starts partway through the Cut. With
 **Animatic** on and no clip selected, open **Find a scene in this episode**.

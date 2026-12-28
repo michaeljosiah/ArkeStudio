@@ -19,6 +19,12 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+**Lay out** follows the episode list, even when a higher-numbered scene
+comes before a lower-numbered one. Unassigned scenes follow the episodes.
+Changing that list leaves the saved Cut in place. If the order changes
+while you’re reviewing a placement, check the new neighbours in the Cut
+or ask Arke for a fresh preview before you approve.
+
 ## Check the dialogue
 
 On **Dialogue**, find a reading by the speaker and the opening words.
@@ -60,6 +66,7 @@ can still use the reading and judge the pause by ear.
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
+   If the inspector shows a clip, press **Escape** to return to the scene.
    Open **Take Score timing**, review the scene and approve the animatic.
 2. Choose a group under **Suggested takes** or tick individual shots.
    In the Topview HappyWan preview, **Draft · 480p** builds
@@ -94,6 +101,12 @@ If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
 ### Before checking a live price
+
+Check which side of the room each shot shows. A shot’s chosen view takes
+priority over the scene plate. With neither selected, Studio uses the
+establishing view or the location’s main photo. You can use an accepted
+view without building a location sheet. If a chosen angle has been
+replaced, choose the view again on the shot and rebuild the Take Score.
 
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
@@ -216,6 +229,11 @@ Lengthening the previous scene can move an approved scene later in the
 episode. A fade that moves with the same picture keeps its timing within
 the scene. If a crossfade brings in a neighbouring picture, that picture
 also belongs to the approval. Changing it calls for another review.
+
+When the whole scene moves together, the Take Score keeps the timing you
+approved. Its shot buttons jump to the new positions on the Cut. A price
+you just checked can still expire. Arke rechecks the files and price when
+you approve generation.
 
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval

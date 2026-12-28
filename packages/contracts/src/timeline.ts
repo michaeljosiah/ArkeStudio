@@ -887,6 +887,18 @@ export function formatFrames(frames: number, frameRate: FrameRate): string {
 
 export const PICTURE_TRACK_ID: TimelineTrackId = "tr_picture";
 
+// The series picker and Lay out follow the episode lists. Leave the older
+// cut.json seed on its original clock so existing sound keeps its anchors.
+function cutSceneOrder(production: Pick<ProductionBundle, "scenes" | "episodes">) {
+  const scenes = sortScenes(production.scenes);
+  if (!production.episodes.length) return scenes;
+  const order = new Map<string, number>();
+  for (const episode of [...production.episodes].sort((a, b) => a.order - b.order)) {
+    for (const id of episode.scenes) if (!order.has(id)) order.set(id, order.size);
+  }
+  return scenes.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+}
+
 function orderedStoryShots(production: ProductionBundle) {
   return sortScenes(production.scenes).flatMap((scene) =>
     orderedShots(scene).map((shot) => ({ sceneNumber: scene.number, shot })),
@@ -906,13 +918,14 @@ function sourceFingerprint(value: string, clock: "story" | "spine" = "story"): s
   return `${clock}-picture-v1:${hash.toString(16).padStart(16, "0")}`;
 }
 
-/** Exactly the source fields that determine the first Picture assembly, in their effective order. */
+/** Cover both the original Picture seed and the order used to insert a scene. */
 export function storyTimelineFingerprint(production: ProductionBundle): string {
   const frameRate = productionFrameRate(production.meta);
   return sourceFingerprint(
     JSON.stringify([
       frameRate,
       orderedStoryShots(production).map(({ shot }) => [shot.id, shotDurationFrames(shot.durationSec, frameRate)]),
+      ...(production.episodes.length ? [cutSceneOrder(production).map(scene => scene.id)] : []),
     ]),
   );
 }
@@ -1225,11 +1238,7 @@ export function isAssemblyEntry(entry: TimelineHistoryEntry): entry is TimelineC
  */
 export function sceneInsertionFrame(production: Pick<ProductionBundle, "scenes" | "takes" | "episodes">, timeline: Pick<ProductionTimeline, "tracks">, sceneId: string): { frame: number; ripple: boolean } {
   const stretches = sceneStretches(production, timeline);
-  // Match the Cut picker (SPEC-039 R-59). A teaser can precede lower-numbered credits.
-  // Append unassigned scenes once, in production order, without renumbering the story.
-  const order = new Set([...production.episodes].sort((a, b) => a.order - b.order).flatMap((episode) => episode.scenes));
-  for (const scene of sortScenes(production.scenes)) order.add(scene.id);
-  const ids = [...order];
+  const ids = cutSceneOrder(production).map(scene => scene.id);
   const index = ids.indexOf(sceneId);
   const before = ids.slice(0, Math.max(0, index)).reverse().find((id) => stretches.has(id));
   if (before !== undefined) return { frame: stretches.get(before)!.endFrame, ripple: true };
@@ -3205,7 +3214,7 @@ export interface StoryOrderDrift {
 }
 
 export function storyOrderDrift(production: ProductionBundle, timeline: ProductionTimeline): StoryOrderDrift {
-  const story = orderedStoryShots(production).map(({ shot }) => shot.id);
+  const story = cutSceneOrder(production).flatMap(scene => orderedShots(scene).map(shot => shot.id));
   const base = basePictureTrack(timeline);
   const played = base === null ? [] : orderedTrackClips(base).flatMap((clip) => (clip.source.kind === "shot" ? [clip.source.shotId] : []));
   const counts = new Map<string, number>();
