@@ -844,9 +844,14 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
-`editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
+`editor-library.tsx` lists each covered dialogue block under its selected
+shot, falling back to the first covering shot. `editor-selected-read.tsx`
+reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
+In `productions/topview.ts`, guide rights follow each cue's performance ID even
+when identical bytes share an input file.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

@@ -522,15 +522,38 @@ export function ArtifactPanel({
   // Every spoken line in the story (the Audio screen's dialogue rows): read or not, with the way
   // to read it, and a place on Dialogue once it is. Under `All` only the lines of shots in the
   // Library show; the audio filter shows them all, as the Audio address did.
-  const lineItems: LibraryItem[] = (production?.scenes ?? []).flatMap((scene) =>
-    orderedShots(scene)
-      .filter((shot) => (shot.audio?.kind === "vo" || shot.audio?.kind === "dialogue") && (shot.audio.line?.trim() ?? "") !== "")
-      .map((shot) => {
+  const lineItems: LibraryItem[] = (production?.scenes ?? []).flatMap((scene) => {
+    const shots = orderedShots(scene);
+    const spoken = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim()) ?? [];
+    // A block can span several shots. Follow its selection, falling back
+    // to the first covering shot just as the table read does.
+    const owners = new Map(spoken.map(block => {
+      const covered = shots.filter(shot => shot.covers?.some(cover => cover.blockId === block.id));
+      const chosen = covered.filter(shot => production?.performanceReview.selections[
+        performanceLineKey({ sceneId: scene.id, shotId: shot.id, blockId: block.id })
+      ]?.performanceId);
+      return [block.id, chosen.length ? chosen : covered.slice(0, 1)];
+    }));
+    return shots
+      .map(shot => {
+        const { audio } = shot;
+        const covered = spoken.filter(block => shot.covers?.some(cover => cover.blockId === block.id));
+        if (covered.length) {
+          return covered.filter(block => owners.get(block.id)?.includes(shot)).map(block => ({
+            shot, blockId: block.id, text: block.text, speaker: block.speaker,
+            number: covered.length > 1 ? covered.indexOf(block) + 1 : undefined,
+            legacy: covered.length === 1 && audio?.line === block.text && audio.speaker === block.speaker,
+          }));
+        }
+        return (audio?.kind === "vo" || audio?.kind === "dialogue") && audio.line?.trim()
+          ? [{ shot, blockId: undefined, text: audio.line, speaker: audio.speaker, number: undefined, legacy: true }] : [];
+      }).flat()
+      .map(({ shot, blockId, text, speaker, number, legacy }) => {
         // The newest read that can play: a fresh `Again` still running does not take the last good one away.
-        const voice = production ? [...takesForShot(production, shot.id)].reverse().filter((take) => take.kind === "voice") : [];
+        const voice = production && legacy ? [...takesForShot(production, shot.id)].reverse().filter((take) => take.kind === "voice") : [];
         const read = voice.find((take) => take.completedAt !== undefined && take.media !== undefined) ?? null;
         const reading = voice.some((take) => take.completedAt === undefined);
-        const authored = resolvePerformanceLine(scene, shot.id);
+        const authored = resolvePerformanceLine(scene, shot.id, blockId);
         const selection = authored.ok ? production?.performanceReview.selections[performanceLineKey({ sceneId: scene.id, shotId: shot.id, blockId: authored.blockId })] : undefined;
         const saved = (production?.performances ?? []).filter(record => record.target.productionId === production?.meta.id
           && record.target.sceneId === scene.id && record.target.shotId === shot.id
@@ -550,10 +573,10 @@ export function ArtifactPanel({
         const placement = performance && selection?.performanceId === performance.id && decision === "accept" &&
           hash !== undefined && !earlier && !uses.length && onAddLine && !remote && worldId ? performance : undefined;
         return {
-          key: `line:${shot.id}`,
-          name: `“${shot.audio!.line!.trim()}”`,
+          key: blockId ? `line:${shot.id}:${blockId}` : `line:${shot.id}`,
+          name: `“${text.trim()}”`,
           // The speaker is a sheet's slug: its name when the world has the sheet.
-          sub: `SH ${shot.number} · ${sheets.find((sheet) => sheet.id === shot.audio?.speaker)?.name ?? shot.audio?.speaker ?? shot.audio?.kind ?? "line"}`,
+          sub: `SH ${shot.number}${number ? ` · Line ${number}` : ""} · ${sheets.find(sheet => sheet.id === speaker)?.name ?? speaker ?? shot.audio?.kind ?? "line"}`,
           subTone: "muted" as const,
           thumb: <Mic size={12} />,
           lane: "Dialogue",
@@ -565,13 +588,13 @@ export function ArtifactPanel({
           add: !hasPerformance && read !== null && read.completedAt !== undefined && onAddLine !== null ? () => onAddLine(read, shot, scene.number) : null,
           drag: null,
           durationFrames: null,
-          search: `${scene.number} ${scene.title} ${shot.number} ${shot.title} ${shot.id} ${shot.audio?.speaker ?? ""} ${shot.audio?.line ?? ""} line`,
+          search: `${scene.number} ${scene.title} ${shot.number} ${shot.title} ${shot.id} ${speaker ?? ""} ${text} line`,
           kind: "line" as const,
           scenes: [scene.id],
-          line: { shotId: shot.id, status, ...(hasPerformance ? { sceneId: scene.id } : {}), ...(placement ? { placement } : {}) },
+          line: { shotId: shot.id, status, ...(hasPerformance || !legacy ? { sceneId: scene.id } : {}), ...(placement ? { placement } : {}) },
         };
-      }),
-  );
+      });
+  });
   const passes = (item: LibraryItem): boolean => {
     if (sceneScope !== "all" && !item.scenes.includes(sceneScope)) return false;
     if (item.kind === "line" && filter !== "audio" && !inLibrary.has(`shot:${item.line!.shotId}`)) return false;

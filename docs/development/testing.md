@@ -162,6 +162,13 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+Repeat with two identical lines on one shot. In `library.test.tsx`, locate
+the first and place the second after it. In `dialogue-timing.test.ts`, check
+adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
+move one line without disturbing the other. Reopen the approved scene and
+check for two timed cues and one guide. Changing either original file must
+stop pricing before any permission is recorded.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With

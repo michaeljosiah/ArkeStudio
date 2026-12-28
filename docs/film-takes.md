@@ -28,6 +28,13 @@ single track for the whole conversation, keep it for rehearsal. For a Take
 Score, link the spoken lines to their shots, select their readings and place
 each once on Dialogue. Mute the rehearsal mix before comparing them.
 
+For two lines in one shot, open **Cut → Library → Audio**. Use **Line 1**
+and **Line 2** to tell repeated words apart. Choose **Review placement** for
+each selected read. Set **Lead-in** from the start of the shot, including
+the time the first speaker needs to finish. Choose **Place selected read**.
+If the voices would overlap, adjust the lead-in or review the overlap in
+the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
+
 Before approval, Studio compares each recording with its line, in order.
 If there’s no transcript, choose **Check words locally**. This uses local
 speech recognition and leaves the screenplay and the edit alone.
