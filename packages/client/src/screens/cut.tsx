@@ -98,7 +98,7 @@ import {
   pictureClipViews,
   type EditorTool,
 } from "./editor-timeline.js";
-import { TypedTrackRows, type TrackDrop } from "./editor-audio.js";
+import { dialogueLabels, TypedTrackRows, type TrackDrop } from "./editor-audio.js";
 import { fileKindsFromTransfer, snapCandidates, type DroppedKind } from "../lib/clip-gesture.js";
 import { SubtitleTrackRow, subtitleTracksOf } from "./editor-subtitles.js";
 import { EditorRequestCards } from "./editor-requests.js";
@@ -919,7 +919,9 @@ function CutEditorScreen() {
   // The titles selected, as the lanes draw them, for the Inspector's look on several (rule 14).
   const shownTexts = activeSelection?.kind === "texts" ? shownClips.filter(({ clip }) => selectedTextIds.has(clip.id)) : [];
   const textSelected = activeSelection?.kind === "texts" || selectedAny?.clip.source.kind === "text";
-  const selectedLabel = selectedEffect ? effectPresetDefinition(selectedEffect.preset).label : selectedAny?.clip.source.label ?? "";
+  const readLabels = useMemo(() => dialogueLabels(editableTimeline, production, world?.sheets), [editableTimeline, production, world?.sheets]);
+  const selectedRead = selectedAny && readLabels.get(selectedAny.clip.id);
+  const selectedLabel = selectedEffect ? effectPresetDefinition(selectedEffect.preset).label : selectedRead ?? selectedAny?.clip.source.label ?? "";
   const selectedPictureIndex = selectedPictureClip
     ? orderedPictureClips.findIndex((clip) => clip.id === selectedPictureClip.id)
     : -1;
@@ -1723,7 +1725,7 @@ function CutEditorScreen() {
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
-    production={production} artifacts={worldArtifacts} onSeek={seconds => transport.seek(seconds)} />;
+    production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
     title="Preview storyboard pictures in unfilmed shots with the Cut’s sound. Export stays unchanged."
     onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
@@ -2231,6 +2233,7 @@ function CutEditorScreen() {
                     />
                     <TypedTrackRows
                       production={production ?? undefined}
+                      readLabels={readLabels}
                       artifacts={world?.artifacts ?? []}
                       slug={slug}
                       nameOf={nameOf}
@@ -2443,6 +2446,7 @@ function CutEditorScreen() {
               artifacts={world?.artifacts ?? []}
               selection={activeSelection}
               selectedClip={shownSelected?.clip ?? null}
+              selectedRead={selectedRead}
               selectedTrack={shownSelected?.track ?? null}
               nameOf={nameOf}
               onScrub={scrubTo}

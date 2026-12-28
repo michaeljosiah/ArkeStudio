@@ -9,6 +9,7 @@ import {
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
+import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
@@ -40,6 +41,13 @@ export function fileDialogue(store: WorldStore, job: Job, entry: LedgerEntry) {
   }, entry.actualSource);
 }
 
+function inspectRetake(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const { record, resolution, sourceId } = review.retake!;
+  return inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+    productionId: record.productionId, sceneId: record.sceneId, approvalId: record.requestId,
+    clipIds: review.slots.map(slot => slot.clipId), resolution, retakeFor: sourceId });
+}
+
 /** Read the actual samples handed to speech recognition. The timing and
  * tones are measured. Only the words come from a recognizer double. */
 export async function checkDialogue(store: WorldStore, filed: Take[], lines: string[]) {
@@ -64,19 +72,36 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
         }
         return { text, seconds: samples.length / rate,
           engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" },
-          words: text.split(" ").map((word, i) => ({ text: word, startSec: .5 + i * .25, endSec: .75 + i * .25, probability: .95 })) };
+          words: text.split(" ").filter(Boolean).map((word, i) => ({ text: word, startSec: .5 + i * .25, endSec: .75 + i * .25, probability: .95 })) };
       },
     }, store.closingSignal);
     assert.equal(result, "checked");
     assert.ok(Math.abs(crossings[0]! - .5) < .01 && Math.abs(crossings.at(-1)! - 2.5) < .01);
     assert.ok(Math.abs(crossings.length - 96000 / (2 * Math.PI * (9 + index))) < 3, "correct guide exactly once");
   };
-  await checked(0, lines[0]!);
+  await checked(0, "");
   assert.ok(review().dialogue.unavailable, "one checked shot cannot qualify the pass");
+  assert.equal((await inspectRetake(store, review())).ok, false);
+  await checked(1, "");
+  assert.equal(review().dialogue.unavailable, undefined);
+  assert.deepEqual(review().dialogue.heard, []);
+  const original = review().remake!.request;
+  const omitted = await inspectRetake(store, review());
+  if (!omitted.ok) throw new Error(omitted.reason);
+  assert.equal(omitted.request.prompt, original.prompt + "\nDo not skip any words in the approved lines.");
+  await checked(0, lines[0]!);
   await checked(1, lines[0]!);
   assert.ok(review().dialogue.differences.some(word => word.kind === "missing"));
   assert.ok(review().dialogue.differences.some(word => word.kind === "extra"));
+  const retake = await inspectRetake(store, review());
+  if (!retake.ok) throw new Error(retake.reason);
+  assert.equal(retake.request.retakeFor, pass.id);
+  assert.equal(retake.request.prompt, [original.prompt, "Do not skip any words in the approved lines.",
+    "Do not repeat or add words or speak the stage directions."].join("\n"));
+  assert.deepEqual(retake.request.inputAudios, original.inputAudios);
+  assert.equal(retake.request.sound, "mute-return-keep-master");
   await checked(1, lines[1]!);
+  assert.equal((await inspectRetake(store, review())).ok, false, "the corrected transcript clears the old retake");
   const { dialogue, fps } = review();
   assert.equal(dialogue.unavailable, undefined);
   assert.deepEqual(dialogue.differences, []);
@@ -142,9 +167,15 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     const pass = production.takes.find(item => item.id === interval.sourceId)!;
     const current = topviewReturnReview(production, pass, first.shotId, saved.getBundle().artifacts)!;
     assert.deepEqual(returnSyncIntervals(current, production.returnSyncReviews).map(item => item.latest?.decision.kind), ["repair", "offscreen"]);
+    const retake = await inspectRetake(saved, current);
+    if (!retake.ok) throw new Error(retake.reason);
+    assert.equal(retake.request.prompt, current.remake!.request.prompt +
+      "\n[0.500–2.500s] Keep visible mouth movements in time with the dialogue guide.");
     await writeFile(path, raw + "{");
     await assert.rejects(reviewReturnSync(saved, { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId }), /Incomplete/);
     assert.equal(await readFile(path, "utf8"), raw + "{");
     await writeFile(path, raw);
+    await reviewReturnSync(saved, { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId });
+    assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
   } finally { await saved.close(); }
 }

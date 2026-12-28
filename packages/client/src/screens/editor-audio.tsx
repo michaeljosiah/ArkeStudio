@@ -19,6 +19,7 @@ import {
   type FrameRate,
   type MixSettings,
   type ProductionTimeline,
+  type Sheet,
   type SourceLengthFrames,
   type TimelineClip,
   type TimelineClipCommand,
@@ -114,8 +115,26 @@ export interface TrackDrop {
   frame: number;
 }
 
-function clipLabel(clip: TimelineClip): string {
-  return clip.source.label;
+/** Name the recording on the Cut, even if a writer has since changed the line.
+ * Leave custom clip names and the labels in the saved plan alone. */
+export function dialogueLabels(timeline: ProductionTimeline | null, production: ProductionBundle | null | undefined,
+  sheets: readonly Sheet[] = []) {
+  const labels = new Map<string, string>();
+  if (!timeline || !production?.performances.length) return labels;
+  const reads = new Map(production.performances.map(read => [read.id, read]));
+  const names = new Map(sheets.map(sheet => [sheet.id, sheet.name]));
+  for (const track of timeline.tracks) for (const { id, source } of track.clips) {
+    if (source.kind !== "performance" || source.label !== "Performance " + source.performanceId) continue;
+    const read = reads.get(source.performanceId);
+    if (!read || read.provenance.outputHash !== source.sourceHash || read.target.shotId !== source.shotId ||
+      read.target.productionId !== production.meta.id) continue;
+    const speaker = names.get(read.target.speakerSheetId) ?? read.target.speakerSheetId;
+    const words = read.kind === "generated-tts" ? read.authoredText
+      : read.transcript?.status === "compared" && read.transcript.audioHash === source.sourceHash ? read.transcript.observedText : "";
+    const line = words.trim().replace(/\s+/g, " ");
+    labels.set(id, speaker + " · " + (line.length > 90 ? line.slice(0, 89) + "…" : line || "Recording"));
+  }
+  return labels;
 }
 
 /** Track rows in the target's lane order: overlay picture, then audio in saved order. */
@@ -128,6 +147,7 @@ export function typedTracksOf(timeline: ProductionTimeline): TimelineTrack[] {
 
 export function TypedTrackRows({
   production,
+  readLabels,
   artifacts,
   slug,
   timeline,
@@ -153,6 +173,7 @@ export function TypedTrackRows({
   reviewMarks,
 }: {
   production?: ProductionBundle;
+  readLabels?: ReadonlyMap<string, string>;
   artifacts?: readonly ArtifactSidecar[];
   slug?: string;
   timeline: ProductionTimeline;
@@ -210,6 +231,7 @@ export function TypedTrackRows({
   const percent = (frames: number): string => `${(frames / span) * 100}%`;
   const artifactOf = (clip: TimelineClip): ArtifactSidecar | null =>
     clip.source.kind === "artifact" ? (artifacts?.find((candidate) => clip.source.kind === "artifact" && candidate.id === clip.source.artifactId) ?? null) : null;
+  const clipLabel = (clip: TimelineClip) => readLabels?.get(clip.id) ?? clip.source.label;
   const shownName = (clip: TimelineClip): string => {
     const artifact = artifactOf(clip);
     return artifact !== null && nameOf !== undefined ? nameOf(artifact) : clipLabel(clip);
