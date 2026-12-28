@@ -845,9 +845,12 @@ approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
 the interval and the previous decision before saving to the production’s
 `return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
-leave placement, retakes, billing and delivery approval unchanged.
+leave placement, billing and delivery approval unchanged.
 
-A retake opens the existing Take Score panel. Only the
+A retake opens the existing Take Score panel. In `return-sync.ts`,
+`retakeExclusions` combines unresolved picture findings, word differences
+and the intervals currently marked for repair. It uses fixed directions
+and job times so transcripts and reviewer notes stay local. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
 them to a new request digest, price check and explicit approval. In

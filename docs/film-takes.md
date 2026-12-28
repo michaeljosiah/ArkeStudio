@@ -126,13 +126,20 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
-## Review a picture change before a retake
+## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+You can also prepare a retake when the checked dialogue misses, repeats
+or adds words, or when you marked a passage **Needs repair**. Listen first.
+An uncertain transcript alone won’t suggest a retake. The new directions
+describe the problem and give the timing of any passage marked for repair.
+Your local transcript and review notes stay out of the prompt. The Cut
+keeps the approved voice while you decide.
 
 If Studio reports that the return file changed or is missing, restore the
 original footage and check it again. A different video under the same
