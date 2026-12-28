@@ -816,6 +816,10 @@ and `set-clip-audio`. Normal **Use** still sends just the switch. Both the
 inspector and compact sheet use the same picker. For a selected return,
 `components/return-restoration.tsx` shows the prior selections, any timing
 changes and the previous own sound setting before the director restores them.
+Contracts `return-picture-edit.ts` translates a measured proposal into
+ordinary Cut commands. Shorten before moving and lengthen last to keep
+neighbours clear. The planner needs matching filed segments and rejects
+unavailable tail frames. It has no write authority.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
@@ -836,7 +840,9 @@ checks playback locally. Only the reviewer can judge the picture.
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
-them to a new request digest, price check and explicit approval.
+them to a new request digest, price check and explicit approval. In
+`productions/take-request.ts`, each retake inspection streams the source file
+through `hashContainedProductionMedia` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
@@ -855,13 +861,18 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
-`editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
+`editor-library.tsx` lists each covered dialogue block under its selected
+shot, falling back to the first covering shot. `editor-selected-read.tsx`
+reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
 For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
 contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
 scene. The saved `across-cuts` intent leaves the original recording on one clip.
 The default remains `forbid`. Overlapping speech still requires mutual approval.
+Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
+In `productions/topview.ts`, guide rights follow each cue's performance ID even
+when identical bytes share an input file.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

@@ -2,6 +2,8 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnWindows, topviewFrame,
+  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, seedEmptyPictureTimeline, undoTimelineHistory,
+  type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -17,6 +19,76 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+function savedPicture(slots: ReturnSlot[]) {
+  const timeline = seedEmptyPictureTimeline({ meta: { frameRate: 24 } as ProductionBundle["meta"] });
+  const clips = slots.map((item, i): TimelineClip => {
+    item.clipId = "cl_" + item.shotId;
+    return { id: `cl_${item.shotId}`, startFrame: 731 + item.sceneStart, durationFrames: item.takeEnd - item.takeStart,
+      sourceInFrames: 0, source: { kind: "shot", shotId: item.shotId, sceneNumber: 5, shotNumber: i + 1, label: "Drawing" } };
+  });
+  return applyTimelineCommands(timeline, clips.map(clip => ({ kind: "place", trackId: "tr_picture", clip })));
+}
+
+it("keeps outer frames and clip identities through one Undo and Redo (#3827)", () => {
+  for (const [a, b, c] of [[15, 37, 80], [66, 120, 155], [24, 118, 126], [66, 81, 164]] as const) {
+    const slots = [slot("1", 0, 48, 10, 0, a), slot("2", 48, 96, 58, a, b),
+      slot("3", 96, 144, 106, b, c), slot("4", 144, 192, 154, c, 192)];
+    const timeline = savedPicture(slots);
+    const before = structuredClone(timeline);
+    const [plan] = returnConforms(returnWindows(slots, scan(192, a, b, c), 24, 8).windows);
+    assert.ok(plan);
+    const edits = returnPictureEdits(timeline, slots, plan);
+    assert.ok(edits);
+    const changed = applyTimelineCommands(timeline, edits);
+    const edges = [0, a, b, c, 192];
+    const original = before.tracks[0]!.clips;
+    assert.deepEqual(changed.tracks[0]!.clips, original.map((clip, i) =>
+      ({ ...clip, audio: "mute", startFrame: 741 + edges[i]!, durationFrames: edges[i + 1]! - edges[i]! })));
+    assert.equal(changed.history.undo.length, before.history.undo.length + 1);
+    const undone = undoTimelineHistory(changed);
+    assert.deepEqual(undone.tracks, before.tracks);
+    assert.deepEqual(redoTimelineHistory(undone).tracks, changed.tracks);
+    assert.deepEqual(timeline, before);
+  }
+});
+
+it("keeps the reaction outside a conform and refuses an unfiled tail, manual trim or changed picture", () => {
+  const slots = [slot("1", 0, 48, 0, 0, 24), slot("2", 48, 96, 120, 24, 96), slot("3", 96, 144, 168)];
+  const timeline = savedPicture(slots);
+  const [plan] = returnConforms(returnWindows(slots, scan(144, 24, 96), 24, 6).windows,
+    compareReturnWords([guide(124)], [word(100)]));
+  assert.ok(plan);
+  const edits = returnPictureEdits(timeline, slots, plan);
+  assert.ok(edits);
+  const changed = applyTimelineCommands(timeline, edits);
+  assert.deepEqual(changed.tracks[0]!.clips[0], timeline.tracks[0]!.clips[0]);
+  assert.equal(changed.tracks[0]!.clips[2]!.startFrame, 731 + 192);
+  const clip = timeline.tracks[0]!.clips[1]!;
+  clip.sourceInFrames = 1;
+  assert.equal(returnPictureEdits(timeline, slots, plan), null);
+  clip.sourceInFrames = 0;
+  slots[2]!.filed!.outSec = 119 / 24;
+  assert.equal(returnPictureEdits(timeline, slots, plan), null);
+  slots[2]!.filed!.outSec = 144 / 24;
+  clip.durationFrames -= 1;
+  assert.equal(returnPictureEdits(timeline, slots, plan), null);
+});
+
+it("slips inside a filed segment only when the shifted group has all its frames", () => {
+  const slots = [slot("1", 0, 48, 0), slot("2", 48, 96, 48, 48, 120)];
+  const timeline = savedPicture(slots);
+  const [plan] = returnConforms(returnWindows(slots, scan(120, 48), 24, 5).windows,
+    compareReturnWords([guide(12)], [word(36)]));
+  assert.ok(plan);
+  const edits = returnPictureEdits(timeline, slots, plan);
+  assert.ok(edits);
+  const track = applyTimelineCommands(timeline, edits).tracks[0]!;
+  assert.deepEqual(track.clips.map(clip => [clip.startFrame, clip.durationFrames, clip.sourceInFrames]),
+    [[731, 24, 24], [755, 72, 0]]);
+  slots[1]!.filed!.outSec = 4;
+  assert.equal(returnPictureEdits(timeline, slots, plan), null, "the file has a tail but the segment does not own it");
+});
 
 it("moves only the interior cut for short picture and shows the residual first-word and gap changes", () => {
   const pair = [slot("1", 0, 48, 100, 0, 24), slot("2", 48, 96, 148, 24, 96)];

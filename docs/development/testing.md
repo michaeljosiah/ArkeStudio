@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For retakes, `animatic-approval.test.ts` replaces the source with a same-size
+file after the quote. Inspection, approval and a new price check must stop
+before any additional provider call. Take the file offline, check that no
+exception was recorded, then restore it and reopen the finding.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.
@@ -168,6 +173,13 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+
+Repeat with two identical lines on one shot. In `library.test.tsx`, locate
+the first and place the second after it. In `dialogue-timing.test.ts`, check
+adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
+move one line without disturbing the other. Reopen the approved scene and
+check for two timed cues and one guide. Changing either original file must
+stop pricing before any permission is recorded.
 
 #### Seek within an episode
 
@@ -265,6 +277,19 @@ the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
 
+To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+an FFmpeg executable with H.264 and AAC support. From the root run
+`node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
+Without the variable only the plan checks run.
+
+The four-second fixture uses grey cards with white trim handles. Frame 72
+is a single-frame insert with an effect. Different tones mark the two voices
+on the Dialogue tracks and on the takes. They overlap on frames 48–59.
+Both valid exports must retain room tone and the music track through frame
+95. A third export deliberately plays both sets of voices and must fail at
+frame 12. The test decodes both channels. It checks the mix after a sound
+choice, independent of speech recognition and provider sync.
+
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
 
@@ -275,7 +300,7 @@ node --import tsx --test --test-name-pattern="holds the first voice" packages/co
 
 On macOS or Linux, prefix the Node command with `ARKE_TEST_FFMPEG=ffmpeg`.
 Without that variable the two tests check only the plans. With it they also make
-and decode two 9.5-second review MP4s in temporary folders. All media is generated
+and decode four 9.5-second review MP4s in temporary folders. All media is generated
 locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
@@ -293,8 +318,12 @@ to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
 the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
 checks it would play with the picture, then mutes the clip's own sound for
-export. The dialogue stays in place and the pause stays quiet. This requires
-no account or network. It cannot establish lip sync or performance quality.
+export. The dialogue stays in place and the pause stays quiet.
+Each version also runs with two segments from a single movie whose
+actual cut is six frames earlier or later. The movie's own continuous tone must
+stay muted. Check that Undo restores the exact original tracks. These checks
+exercise the Cut commands and export graph offline. They cannot establish lip
+sync or performance quality.
 
 ### The Letter with local voices
 
