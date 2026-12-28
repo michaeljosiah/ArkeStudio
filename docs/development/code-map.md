@@ -783,6 +783,10 @@ model routing. Coordinator `productions/topview.ts` owns expiring quotes, permis
 and single-use queue grants. Before fetching a price it checks the director's
 rights declaration and uses `audio/reference-inputs.ts` to verify guides without
 writing upload rights. A different permission basis requires a fresh quote.
+Inspection includes a guide’s measured boundary silence in the request
+digest. The rights confirmation names the affected files. Only a matching
+review can acknowledge `boundary-silence` at the audio gate. The provider
+body contains neither the measurements nor that acknowledgement.
 On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and

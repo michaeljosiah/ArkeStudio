@@ -48,7 +48,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
   }
 }
 
-async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false } = {}) {
+async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -101,7 +101,8 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   const recordings: { path: string; bytes: Uint8Array; id: string }[] = [];
   for (const [i, block] of blocks.entries()) {
     // Tones and a transcriber double exercise timing and identity, never voice quality.
-    const bytes = wav(Array.from({ length: 96000 }, (_, n) => Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000)));
+    const bytes = wav(Array.from({ length: 96000 }, (_, n) =>
+      pause && i === 1 && n >= 36000 ? 0 : Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000)));
     const absolutePath = join(dir, block.id + ".webm");
     await writeFile(absolutePath, bytes);
     const spool = { async claim() { return { absolutePath, contentType: "audio/webm", sizeBytes: bytes.length }; }, async discard() {} };
@@ -134,7 +135,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
 }
 
 it("keeps Episode 2 scene 5 independent across eight episodes when the earlier edit moves (#3830)", async t => {
-  const fixture = await dialogue(t, { series: true });
+  const fixture = await dialogue(t, { series: true, pause: true });
   const { base, sceneId, cut, production, recordings } = fixture;
   const saved = production().timeline;
   assert.ok(saved?.status === "ready");
@@ -162,9 +163,15 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
       return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 5000000 };
     }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
   const check = { ...inspection, kind: "quote-topview", digest: plan.digest, reviewedRightsAndLikenesses: true,
-    guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
+    guideBasis: "authorized", allowCastAsComposition: true, acceptsGuideSilence: true } satisfies ClientMessage;
+  assert.deepEqual(plan.request.inputAudios.map(item => item.boundarySilence?.trailingSec), [undefined, 1.25]);
+  const before = await readAudioRights(fixture.store);
+  const missing = await service.run({ ...check, acceptsGuideSilence: undefined });
+  assert.ok(missing.kind === "refused" && /silence/.test(missing.reason), JSON.stringify(missing));
+  assert.equal(prices, 0);
   const result = await service.run(check);
   if (result.kind !== "quote") throw new Error(JSON.stringify(result));
+  assert.deepEqual(await readAudioRights(fixture.store), before);
   await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "commands", baseRevision: saved.timeline.revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "ripple", atFrame: episode.startFrame, deltaFrames: 7 }] });
   await fixture.reopen();
@@ -175,11 +182,15 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal(jobs.length, 0);
   const approve = { ...base, kind: "approve-topview-take", requestId: ulid(), digest: plan.digest, quoteId: result.quote.id,
     guideBasis: check.guideBasis, budgetMicros: topviewBudget(plan.request, result.quote), payableMicros: result.quote.payableMicros,
-    microUsdPerCredit: 50000, reviewedRightsAndLikenesses: true, allowCastAsComposition: true,
+    microUsdPerCredit: 50000, reviewedRightsAndLikenesses: true, allowCastAsComposition: true, acceptsGuideSilence: true,
     allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
   assert.equal((await service.run(approve)).kind, "queued");
   assert.equal(jobs.length, 1);
   assert.deepEqual(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request, plan.request);
+  const permit = await service.prepare({ ...jobs[0]!, id: ulid() } as Job);
+  await permit.revalidate();
+  assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
+  assert.doesNotMatch(JSON.stringify(happyWanBody(plan.request, () => "handle")), /boundarySilence|acceptsGuideSilence/);
   assert.equal(prices, 2, "approval rechecks the price");
   await writeFile(recordings[0]!.path, recordings[1]!.bytes);
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
@@ -415,6 +426,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     reviewedRightsAndLikenesses: true, guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
   const before = await readAudioRights(store);
   const missing = await service.run({ ...check, allowCastAsComposition: undefined });
+  assert.equal((await service.run({ ...check, acceptsGuideSilence: true })).kind, "refused");
   assert.ok(missing.kind === "refused" && /composition/.test(missing.reason));
   assert.equal(prices, 0);
   assert.equal(TopviewCheckSchema.safeParse({ ...check, reviewedRightsAndLikenesses: false }).success, false);
@@ -432,6 +444,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   };
   assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
+  assert.equal((await service.run({ ...await approve(), acceptsGuideSilence: true })).kind, "refused");
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
   assert.equal(submissions, 0);

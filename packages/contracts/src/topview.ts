@@ -8,6 +8,7 @@ const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSch
 const rights = {
   reviewedRightsAndLikenesses: z.literal(true),
   allowCastAsComposition: z.literal(true).optional(),
+  acceptsGuideSilence: z.literal(true).optional(),
   guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
 };
 export const TopviewCheckSchema = InspectTakeSchema.extend({

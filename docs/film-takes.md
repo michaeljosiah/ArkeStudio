@@ -136,6 +136,12 @@ Check each complete recording, even if the take uses only an excerpt.
 Each guide must have one speaker and no music. A guide can influence the
 performance. Exact speech timing remains unverified.
 
+If a guide starts or ends with a second or more of silence, Studio shows
+the length of the pause beside its player. Listen for the first and last
+words. If the pause belongs there, keep it when you confirm permission.
+Otherwise, choose a different reading and review the changed scene.
+Studio sends the complete recording only after you approve the price.
+
 The price check sends settings and reads the API balance. Your media stays
 local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
