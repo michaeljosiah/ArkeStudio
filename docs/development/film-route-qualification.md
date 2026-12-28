@@ -24,6 +24,7 @@ Run from the repository root with the locked dependencies installed.
 
 ```sh
 node --import tsx --test packages/providers/test/topview.test.ts packages/providers/test/manifest.test.ts
+node --import tsx --test packages/contracts/test/delivery-scopes.test.ts
 node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts packages/coordinator/test/productions/animatic-approval.test.ts
 ```
 
@@ -32,7 +33,17 @@ The [Take Score compiler](../../packages/contracts/src/take-request.ts) and
 Studio preview. It requests one 480p, 720p or 1080p output lasting 2–45 whole
 seconds. It accepts up to 50 images and 10 guides of 2–45 seconds each, at
 most 45 seconds of guide audio in total. This path accepts no reference video.
-These are Studio’s checks. Record the actual provider result separately.
+On 28 December 2026 the [Omni Reference guide](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
+also listed video references in HappyWan `auto` mode. That option changes
+the published rate. Studio uses the [estimate endpoint](https://docs.topview.ai/reference/estimate-task-credits)
+with `hasReferenceVideo` set to `false`. A camera reference needs separate
+qualification, permissions, pricing and tests before the route can offer it.
+
+Test all six explicit [film ratios](../film-takes.md#before-checking-a-live-price).
+Verify that a saved 5:4 request, a video in a voice slot, a mismatched role
+and a file bound as both picture and sound make zero mock HTTP calls,
+including balance and estimate. These checks concern request shape and
+file extensions. Record the actual provider result separately.
 
 The doubles cover ordered uploads, stale inputs, changed prices, expired
 approval, insufficient funds, duplicate submission and recovery. A lost

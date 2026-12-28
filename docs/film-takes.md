@@ -117,6 +117,12 @@ route. Choosing shots never submits a job.
 
 ### Before checking a live price
 
+Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
+9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
+WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+If an input is unsupported, replace it or choose a different route. Studio
+leaves your framing and source files alone.
+
 Check which side of the room each shot shows. A shot’s chosen view takes
 priority over the scene plate. With neither selected, Studio uses the
 establishing view or the location’s main photo. You can use an accepted
