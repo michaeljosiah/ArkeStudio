@@ -191,6 +191,15 @@ scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
 
+#### Keep a drawing available for the next take
+
+From `packages/coordinator`, run
+`node --import tsx --test test/productions/animatic-approval.test.ts`.
+After a silent return replaces a drawing, reopen the Cut and compare the
+entire inspected request with the first one. The playback path should now
+point to the take. The composition input should still point to the retained
+drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
+
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.

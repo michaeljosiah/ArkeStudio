@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
+  animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
   type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -25,18 +25,18 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
   const approval = latestAnimatic(production, sceneId);
-  const current = useMemo(() => {
-    if (!approval || !capture?.ok) return null;
-    const decision = animaticDecision(production, capture.range);
-    return decision.ok && matchesAnimatic(approval, decision.snapshot) ? approval : null;
-  }, [approval, capture, production]);
+  const decision = useMemo(() => capture?.ok ? animaticDecision(production, capture.range) : null, [production, capture]);
+  const current = useMemo(() => approval && capture?.ok && decision
+    ? approvedTakeRange(production, artifacts, capture.range, approval, decision) : null,
+    [approval, artifacts, capture, decision, production]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
-      {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null} />}
+      {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+        decision={decision} current={current} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
-            request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
+            request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>

@@ -380,6 +380,69 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /private provider detail/);
     assert.equal(calls, 3);
     await queue.resolveHeld(uncertain.jobId, "discard");
+
+    await sub.test("keeps the approved drawing for the next request after an exact return replaces it (#3823)", async () => {
+      const job = structuredClone(terminals[0]!);
+      job.id = "jb_" + ulid();
+      const folder = "productions/saltlight/incoming/clean";
+      await mkdir(join(dir, folder), { recursive: true });
+      job.landedFiles = [folder + "/take.mp4"];
+      await writeFile(join(dir, job.landedFiles[0]!), "clean silent return");
+      const [clean] = await recordTakesFromJob(store, job, null, {
+        mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: false }) },
+        boardCuts: async () => ({ durationSec: 4, cuts: [] }),
+        pictureTools: { ...pictureTools, grayFrames: async () => {
+          const strip = await pictureTools.grayFrames();
+          for (const frame of strip.frames) frame.fill(20);
+          return strip;
+        } },
+      });
+      assert.ok(clean);
+      const shotId = "sh_12";
+      const revision = () => {
+        const state = production().timeline;
+        if (state?.status !== "ready") throw new Error("Missing saved Cut");
+        return state.timeline.revision;
+      };
+      const use = (takeId: string) => applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: revision(),
+        sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", shotId, takeId }] });
+      const undo = () => applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: revision() });
+      await use(arrived[0]!.id);
+      assert.equal((await inspectTakeScore(store, inspection)).ok, false, "a flash and an extra cut need review");
+      await undo();
+      await use(clean.id);
+      await store.close();
+      store = await WorldStore.open(dir);
+      const played = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+      assert.ok(played.ok && played.range.slots[0]?.sourceId === clean.id);
+      const again = await inspectTakeScore(store, inspection);
+      assert.deepEqual(again, plan, "only the pinned drawing can go in the next request");
+      assert.deepEqual(topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)?.remake?.request, plan.request);
+      await approveAnimatic(store, await request());
+      assert.deepEqual(production().animaticApprovals, [saved]);
+      assert.equal(production().selections[shotId]?.acceptedTakeId, clean.id);
+      const modified = structuredClone(production());
+      if (modified.timeline?.status !== "ready") throw new Error("Missing saved Cut");
+      const matching = () => topviewReturnReview(modified, clean, shotId, store.getBundle().artifacts)?.remake;
+      const mix = modified.timeline.timeline.mix;
+      mix.speechFirst = !mix.speechFirst;
+      assert.equal(matching(), null, "a changed mix still needs approval");
+      mix.speechFirst = !mix.speechFirst;
+      assert.ok(matching());
+      delete modified.selections[shotId]!.startFrameArtifactId;
+      assert.equal(matching(), null, "a removed drawing cannot be inferred from the old snapshot");
+      const path = join(dir, played.range.slots[0]!.path);
+      await writeFile(path, "changed return");
+      const changed = await inspectTakeScore(store, inspection);
+      assert.ok(!changed.ok && /return changed/.test(changed.reason));
+      await writeFile(path, "clean silent return");
+      await setTrim(store, production(), { shotId, trimInSec: .125 });
+      assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+      await setTrim(store, production(), { shotId, trimInSec: 0 });
+      await undo();
+      assert.deepEqual(await inspectTakeScore(store, inspection), plan);
+      assert.equal(calls, 3);
+    });
   });
   await store.close();
   store = await WorldStore.open(dir);

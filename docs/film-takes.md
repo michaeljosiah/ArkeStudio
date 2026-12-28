@@ -153,6 +153,19 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+## Plan the next take after placing footage
+
+Open **Animatic → Take Score timing** again. When a measured Topview
+return fits the approved shot exactly, the Cut plays the footage and
+**Build Take Score** still uses the approved drawing. Keep the return
+silent or muted so the approved mix plays once. Check the composition
+image before requesting a new price.
+
+If Studio reports a change, compare the Cut with the previous approval.
+Check the source file, shot boundaries, sound and any picture findings.
+A trim or a different reading needs review. You can still play the saved
+version while deciding whether to keep the edit.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the

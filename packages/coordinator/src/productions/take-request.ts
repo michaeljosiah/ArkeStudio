@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, matchesAnimatic, retainedMediaPath, takeInputs,
+  approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
   pictureExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -22,10 +22,14 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
       const capture = captureAnimaticRange(production, world.artifacts, sceneId);
       if (!capture.ok) throw new Error(capture.reason);
-      const { range } = capture;
-      const decision = animaticDecision(production, range);
-      if (!decision.ok || approved.digest !== sha256(approved.snapshot) || !matchesAnimatic(approved, decision.snapshot)) {
+      const current = approvedTakeRange(production, world.artifacts, capture.range, approved);
+      if (!current || approved.digest !== sha256(approved.snapshot)) {
         throw new Error("The scene changed. Compare it with the approved animatic first.");
+      }
+      const { range, replacements } = current;
+      for (const [path, hash] of replacements) {
+        const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
+        if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
       const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
