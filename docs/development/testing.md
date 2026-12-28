@@ -175,6 +175,15 @@ and try the older take from both the Cut and Takes. Check that neither
 action changes the selection, reviews, charges or timeline. With a manual
 recut, only the unique current segment is eligible.
 
+For dialogue retakes, the native `topview-dialogue` case checks the difference
+between one unfinished check and two completed checks that found no words.
+Only the latter should offer a retake for missing lines. Next, repeat the
+question instead of the answer. Inspect a fresh request and verify the original audio
+inputs. Correct the transcript and require the old retake to fail. Reopen a
+saved repair beside an off-screen decision. Only the repair should add a
+timed direction. The client `topview-return` test also checks uncertain words,
+no flash and no transcript in the inspection message.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.
@@ -184,6 +193,12 @@ approves the scene and reopens it. Doubles supply the transcripts and provider.
 Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
+
+In the eight-episode case, place scenes out of order with drawings missing
+elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+the episode and reopen. The Cut should move both voices and pictures together.
+The complete request and digest must match. Only explicit approval may queue
+the job. Replacing a recording must still stop pricing.
 
 With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
 also files a six-second MP4 from the provider double. Check that the native
@@ -210,7 +225,20 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+For room references run the contracts tests `delivery-scopes`, `shot-views`
+and `view-references`. Check both sides of the room, a replaced angle,
+a change of location and the scene plate. The establishing view should
+work before compilation. A labelled sheet alone cannot supply a room
+picture for a video request.
+
 #### Seek within an episode
+
+Put a higher-numbered teaser before the credits in an episode. Use **Lay out**
+and check that the whole Cut shows no order warning. Reorder the episode
+while a placement is pending. Both **Lay out** and a single-scene chat
+proposal must stop before the old ripple. Preview again and check the new
+neighbours. Run the contracts `cut-scenes`, coordinator `editor-import` and
+`production whole cut from chat` cases in `world-chat/actions.test.ts`.
 
 On desktop, open an episode that starts partway through the Cut. With
 **Animatic** on and no clip selected, open **Find a scene in this episode**.
@@ -219,6 +247,15 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+
+For Stage playback, run `delivery-scopes` and `staging` in contracts,
+`stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
+for an unfilmed shot without a drawing. Check the **Blockout** label in
+**Animatic** from the scene and episode. Seek into the shot and listen for
+the existing mix. Turn the switch off and check the export gap. Move a
+camera key and confirm that the old movie disappears. Restore it and check
+that selecting a drawing takes precedence. A blockout cannot supply the
+composition image in the current Take Score.
 
 #### Keep a drawing available for the next take
 

@@ -5930,6 +5930,7 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-pictclip:active { cursor: grabbing; }
 .fy-pictclip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; z-index: 3; }
 .fy-pictclip.fy-cutseg--gap { display: flex; align-items: center; justify-content: center; }
+.fy-pictclip:is([data-source="drawing"], [data-source="blockout"]) .fy-cutseg__tag { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; }
 .fy-pictclip__gap { font: 400 9px var(--font-mono); padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-pictclip__grip { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; touch-action: none; z-index: 2; }
 .fy-pictclip__grip--start { left: 0; }

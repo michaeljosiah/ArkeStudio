@@ -712,14 +712,22 @@ versions, sticky human decisions, review grants, source revalidation and atomic 
 `world-chat/transition-proposals.ts` exposes preparation to Arke while refusing generic Accept.
 
 The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline.ts`.
+Its episode order also drives `storyOrderDrift` and `storyTimelineFingerprint`.
+The latter feeds chat timeline reads and the coordinator's final Lay out check
+in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
+original picture order in `seedFirstPictureTimeline`.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
 exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
 temporary copy so the practice profile opens on the drawings.
 
-The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
-`render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
+The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
+`render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
+shot, `stagePicture` checks the Stage pin, source fingerprint and measured movie.
+Only an unchanged shot window can play that movie. `editor-timeline.tsx`
+uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
@@ -752,7 +760,9 @@ The animatic snapshot names any exception it used.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
-Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
+Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
+then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 `castCompositionMatches` finds composition and cast roles on an identical image
@@ -862,9 +872,12 @@ approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
 the interval and the previous decision before saving to the production’s
 `return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
-leave placement, retakes, billing and delivery approval unchanged.
+leave placement, billing and delivery approval unchanged.
 
-A retake opens the existing Take Score panel. Only the
+A retake opens the existing Take Score panel. In `return-sync.ts`,
+`retakeExclusions` combines unresolved picture findings, word differences
+and the intervals currently marked for repair. It uses fixed directions
+and job times so transcripts and reviewer notes stay local. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
 them to a new request digest, price check and explicit approval. In
@@ -1037,6 +1050,9 @@ world's write gate: `measureTimelineSound` for a person's command, and
 `measureEditorRequestSound` ahead of a turn's validation in `world-chat/run.ts`, so Arke's card
 shows what Accept will apply. Compatibility floors 153 to 155 are read from the raw record in
 `productions/timeline-record.ts`. The Inspector's rows are in client `screens/editor-audio.tsx`.
+Its `dialogueLabels` function supplies the lane, Inspector and Take Score
+timing with speaker and line labels for matching placed recordings. It
+leaves custom names, stored clip labels and approval digests intact.
 Two things under it: a delayed sound's chain counts its timestamps again from its samples
 (`asetpts=N/SR/TB` in `cut.ts`), without which a clip cut from partway into a take's own file
 played at the film's start; and `takes/export.ts` `graphInFile` hands a long filter graph to
