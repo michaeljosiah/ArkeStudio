@@ -53,6 +53,20 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
     requiredMinimumSec, slotDurationSec, deltaSec: slotDurationSec-requiredMinimumSec,
     audioOverflowSec: Math.max(0,speechEndSec-slot.endSec), unusedSlotSec: Math.max(0,slot.endSec-speechEndSec), intent } };
 }
+/** The lane, mixed playback and any effects bound to the clip share one physical source. */
+export function performanceSound(production: ProductionBundle, source: Extract<TimelineClip["source"], { kind: "performance" }>,
+  read: PerformanceRecord) {
+  const root = "productions/" + production.meta.id;
+  const choice = source.takeSound;
+  if (!choice) return { path: root + "/performances/" + read.id + "/" + read.file, offsetSec: 0, hash: source.sourceHash };
+  const pass = production.takes.find(item => item.id === choice.takeId);
+  const measured = production.takeMediaInfo[choice.takeId];
+  if (!pass?.media || pass.segment || pass.provider !== "topview" || pass.mediaHash !== choice.sourceHash ||
+    measured?.sourceHash !== choice.sourceHash || !measured.mediaInfo.hasAudio || !read.provenance.outputTechnical.durationSec ||
+    choice.offsetSec + read.provenance.outputTechnical.durationSec > measured.mediaInfo.durationSec + 1e-6) return null;
+  return { path: root + "/takes/" + pass.id + "/" + pass.media, offsetSec: choice.offsetSec, hash: choice.sourceHash };
+}
+
 /** Export and readiness must agree when picture or dialogue edits invalidate a placement. */
 export function performanceClipTiming(clip: TimelineClip, performances: readonly PerformanceRecord[], slots: readonly DialogueSlot[], frameRate: FrameRate):
   { ok: true; timing: DialogueTiming; performance: PerformanceRecord } | { ok: false; reason: string } {

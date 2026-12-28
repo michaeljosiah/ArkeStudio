@@ -2,9 +2,10 @@ import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
 import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
-  type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
+  type RenderPlan, type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
+import { hashContainedProductionMedia } from "../world/reference-files.js";
 import { audioWorldPath } from "./storage.js";
 import { readAudioBytes } from "./media-tools.js";
 import { audioHash } from "./qc.js";
@@ -107,13 +108,26 @@ export function placedPerformanceTimings(production: ProductionBundle): Dialogue
 }
 
 /** Revalidate immutable local bytes immediately before the existing export runner reads them. */
-export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle, signal: AbortSignal = store.closingSignal): Promise<void> {
+export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle, signal: AbortSignal = store.closingSignal,
+  plan?: RenderPlan): Promise<void> {
   signal.throwIfAborted();
   if (production.timeline?.status !== "ready") return;
+  const audible = plan && new Set(plan.audio.map(item => item.clipId));
+  const checked = new Set<string>();
   const seen=new Set<string>();
   for (const track of production.timeline.timeline.tracks) for (const clip of track.clips) {
     signal.throwIfAborted();
-    if (clip.source.kind !== "performance" || seen.has(clip.source.performanceId)) continue;
+    if (clip.source.kind !== "performance") continue;
+    const choice = clip.source.takeSound;
+    if (choice && (!audible || audible.has(clip.id)) && !checked.has(choice.takeId)) {
+      const pass = production.takes.find(item => item.id === choice.takeId);
+      const path = pass?.media && `productions/${production.meta.id}/takes/${pass.id}/${pass.media}`;
+      if (!path || !await hashContainedProductionMedia(store.dir, path, choice.sourceHash, signal).catch(() => null)) {
+        throw new Error("Restore the original take audio or switch back to the master recordings.");
+      }
+      checked.add(choice.takeId);
+    }
+    if (seen.has(clip.source.performanceId)) continue;
     const source=clip.source; seen.add(source.performanceId);
     const performance=await readPerformance(store,production.meta.id,source.performanceId);
     const bytes=await readAudioBytes(await audioWorldPath(store.dir,`productions/${production.meta.id}/performances/${performance.id}/${performance.file}`),signal);

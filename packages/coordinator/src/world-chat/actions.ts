@@ -4487,7 +4487,7 @@ async function sharedResourceProjection(
             ...(payload.action.subtitles ? { subtitles: payload.action.subtitles } : {}),
           });
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
-      if (projected?.ok) approvalBlockedReason ??= filmDialogueRefusal(production, projected.plan) ?? undefined;
+      if (projected?.ok) approvalBlockedReason ??= filmDialogueRefusal(production, projected.plan, bundle.artifacts) ?? undefined;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
       // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-77): from

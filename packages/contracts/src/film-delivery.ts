@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { ProductionBundle } from "./client-state.js";
+import type { ArtifactSidecar } from "./artifact.js";
+import { verifiedVoiceClips } from "./return-voices.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
 import { pictureSourceSec } from "./editor-clip-speed.js";
@@ -117,7 +119,7 @@ const approvedSound = z.object({
   })) }),
 });
 
-export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
+export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
   const overlap = filmDialogueConflict(production, plan);
   if (overlap || production.timeline?.status !== "ready") return overlap;
   const root = "productions/" + production.meta.id;
@@ -125,6 +127,10 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
   if (!passes.size) return null;
   const timeline = production.timeline.timeline;
+  // R-34–35. Recheck the exact original order, approved picture and word
+  // edges. A bare audio clip from the same movie cannot stand in for a line.
+  const checked = verifiedVoiceClips(production, artifacts, plan);
+  if (!checked) return "Check the take’s dialogue and picture again or restore the master recordings in Take diagnostics.";
   const scenes = sceneStretches(production, timeline);
   const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
   for (const picture of pictureWindows(plan)) {
@@ -167,6 +173,10 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
         const from = Math.max(picture.startSec, start, origin + line.startSec);
         const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
+        if (checked.get(line.clipId) === pass.id) {
+          const supplied = plan.audio.filter(item => item.clipId === line.clipId);
+          if (firstMissing(supplied, picture.path, piece.takeStart / request.frameRate - start, from, end) === null) continue;
+        }
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {
           const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
@@ -207,6 +217,6 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   return null;
 }
 
-export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan);
+export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
+  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan, artifacts);
 }

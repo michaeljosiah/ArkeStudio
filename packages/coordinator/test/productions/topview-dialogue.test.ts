@@ -372,7 +372,8 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await fixture.reopen();
   const { store } = fixture;
   const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
-    approvalId: latestAnimatic(production(), sceneId)!.requestId, clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+    sound: "checked-return-or-master", approvalId: latestAnimatic(production(), sceneId)!.requestId,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
   const plan = await inspectTakeScore(store, inspection);
   if (!plan.ok) throw new Error(plan.reason);
   const { request, digest } = plan;
@@ -524,7 +525,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     await store.close();
     const reopened = await WorldStore.open(dir);
     try {
-      const actual = await checkDialogue(reopened, filed, blocks.map(block => block.text));
+      const { useVoices, ...actual } = await checkDialogue(reopened, filed, blocks.map(block => block.text));
       assert.deepEqual(actual.remake?.request, request);
       assert.equal(actual.cost.actualMicroUsd, 150000);
       const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
@@ -539,6 +540,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.equal(returnLineGaps(actual.slots, different)[0]?.masterFrames, undefined);
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      await useVoices();
       await checkDeliverySound(reopened, actual);
       await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }

@@ -1,4 +1,4 @@
-import { performanceClipTiming, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
+import { performanceClipTiming, performanceSound, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import { activeShotFrame } from "./shot-frame.js";
@@ -541,9 +541,11 @@ function audioFromTimeline(
         if (!calculated.ok) return calculated;
         const { timing, performance } = calculated;
         // Frame windows draw the editor, but the immutable audio plays its exact physical range.
-        startSec=timing.speechStartSec; endSec=timing.speechEndSec; physicalInSec=timing.sourceInSec;
+        const voice = performanceSound(production, clip.source, performance);
+        if (!voice) return { ok: false, reason: "Restore the checked take or switch back to the master recording." };
+        startSec=timing.speechStartSec; endSec=timing.speechEndSec; physicalInSec=timing.sourceInSec + voice.offsetSec;
         timings.push(timing);
-        path = `productions/${production.meta.id}/performances/${performance.id}/${performance.file}`;
+        path = voice.path;
       } else if (clip.source.kind === "text") {
         // The record refuses this already (R-2); the backstop names it as text, not as a shot.
         return { ok: false, reason: `${clip.source.label} on ${track.name} is text; text lives on a Picture track` };

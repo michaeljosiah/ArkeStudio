@@ -157,6 +157,7 @@ export * from "./return-dialogue.js";
 export * from "./return-mapping.js";
 export * from "./return-conform.js";
 export * from "./return-picture-edit.js";
+export * from "./return-voices.js";
 export * from "./return-restoration.js";
 export * from "./return-picture.js";
 export * from "./return-sync.js";

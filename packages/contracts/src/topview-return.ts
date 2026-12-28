@@ -5,6 +5,7 @@ import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
+import { masterComparison } from "./return-voices.js";
 import { returnWindows, type ReturnSlot } from "./return-mapping.js";
 import { returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
@@ -110,8 +111,18 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
-  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)) {
-  if (!decision.ok) return null;
+  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)):
+  { range: AnimaticRange; replacements: Map<string, string> } | null {
+  if (!decision.ok) {
+    const original = masterComparison(production, artifacts, range);
+    if (!original) return null;
+    const captured = captureAnimaticRange(original, artifacts, range.sceneId);
+    if (!captured.ok) return null;
+    production = original;
+    range = captured.range;
+    decision = animaticDecision(original, range);
+    if (!decision.ok) return null;
+  }
   const replacements = new Map<string, string>();
   if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements };
   const selections = { ...production.selections };

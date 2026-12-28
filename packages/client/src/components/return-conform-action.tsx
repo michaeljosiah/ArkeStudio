@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { returnPictureChange, ulid, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { returnPictureChange, returnVoiceChange, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { Button } from "./ui.js";
 
-/** Active only after the director compares or plays a proposed cut.
- * No spend, sound replacement or delivery approval is part of this edit. */
-export function ReturnConformAction({ world, review, groupId, disabled }: {
-  world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
-}) {
-  const worldId = world.meta.worldId, productionId = review.retake?.record.productionId;
-  const production = world.productions.find(item => item.meta.id === productionId);
-  const change = groupId && production && returnPictureChange(production, review, groupId);
+function useConform(worldId: string, productionId: string | undefined) {
   const connected = useConnection() === "open";
   const pending = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,18 +22,49 @@ export function ReturnConformAction({ world, review, groupId, disabled }: {
     setBusy(false);
     setNotice("Reconnect and check the Cut before continuing.");
   }, [connected]);
-  function apply() {
-    if (!change || !productionId || disabled || !connected || pending.current || isRemoteSession()) return;
+  function apply(sourceId: string, expectedDigest: string, groupId: string, sound?: "take" | "master") {
+    if (!productionId || !connected || pending.current || isRemoteSession()) return;
     const requestId = ulid();
     pending.current = requestId;
     setNotice("");
     setBusy(true);
-    const { sourceId, expectedDigest, groupId } = change;
-    if (send({ kind: "apply-return-conform", requestId, worldId, productionId, sourceId, expectedDigest, groupId })) return;
+    if (send({ kind: "apply-return-conform", requestId, worldId, productionId, sourceId, expectedDigest, groupId, ...(sound ? { sound } : {}) })) return;
     pending.current = null;
     setBusy(false);
-    setNotice("Reconnect to Studio to use the proposed cuts.");
+    setNotice("Reconnect to Studio to update the Cut.");
   }
+  return { busy, notice, connected, apply };
+}
+
+export function ReturnVoiceAction({ world, production, sourceId }: {
+  world: WorldBundle; production: ProductionBundle; sourceId: string;
+}) {
+  const { busy, notice, connected, apply } = useConform(world.meta.worldId, production.meta.id);
+  const change = returnVoiceChange(production, world.artifacts, sourceId);
+  if (isRemoteSession()) return null;
+  return <section aria-label="Dialogue on the Cut">
+    {notice && <p role="status">{notice}</p>}
+    {busy ? <p role="status">Updating the Cut…</p> : !change ?
+      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p> : <>
+      <p>{change.sound === "take"
+        ? "The words and measured line edges match. Listen for the right speakers and any stray sound. Replace only those voices on the Cut. Keep the recordings on file."
+        : "The Cut plays the take during dialogue. Restore the original recordings without changing the picture."}</p>
+      <Button size="sm" disabled={!connected} onClick={() => apply(sourceId, change.expectedDigest, "dialogue", change.sound)}>
+        {change.sound === "take" ? "Use checked take dialogue" : "Restore master dialogue"}
+      </Button>
+    </>}
+  </section>;
+}
+
+/** Active only after the director compares or plays a proposed cut.
+ * No spend, sound replacement or delivery approval is part of this edit. */
+export function ReturnConformAction({ world, review, groupId, disabled }: {
+  world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
+}) {
+  const productionId = review.retake?.record.productionId;
+  const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId);
+  const production = world.productions.find(item => item.meta.id === productionId);
+  const change = groupId && production && returnPictureChange(production, review, groupId);
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}
@@ -48,7 +72,8 @@ export function ReturnConformAction({ world, review, groupId, disabled }: {
       <p>Preview only. Check the filed segments, picture findings and current edit in Studio.</p> : <>
       <p>Replace the drawings in scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
         Keep the approved sound. The return stays muted. Undo restores the drawings and timing together.</p>
-      <Button size="sm" disabled={disabled || !connected} onClick={apply}>Use proposed cuts muted</Button>
+      <Button size="sm" disabled={disabled || !connected}
+        onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>Use proposed cuts muted</Button>
     </>}
   </section>;
 }

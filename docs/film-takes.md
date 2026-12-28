@@ -356,6 +356,30 @@ word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
 
+### Use the take’s own dialogue
+
+If you requested spoken dialogue, check the words in each returned shot.
+Listen to the whole take for the right speakers, off-screen lines, extra
+voices and background noise. A transcript cannot tell you who spoke.
+
+Place the complete returned picture at the approved cuts. Leave **Own
+sound** muted. In **Take diagnostics**, choose **Use checked take dialogue**.
+The Cut plays the movie only during the approved readings. The same
+Dialogue clips keep their level, fades and timing. No full soundtrack
+plays underneath. Check the pause and both sides of each picture cut.
+
+The switch needs complete, separate recordings on frame boundaries, a
+current approval and matching first and last spoken frames for every line.
+It stays unavailable for a slip, a changed pause, incomplete checks, or
+an unresolved picture finding. A gate or loudness correction measured on
+the original recording also needs attention. Keep the master in these
+cases and review sync below.
+
+**Undo** reverses the switch for the whole take. To keep later edits,
+choose **Restore master dialogue** in Take diagnostics. The original files
+and selections stay in place. A new Take Score still uses the recordings
+you approved. Neither switch sends files or orders a generation.
+
 ### Review a voice against the muted picture
 
 In **Review sync with the master**, choose **Go to frame** to inspect a

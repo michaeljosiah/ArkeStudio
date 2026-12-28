@@ -8571,7 +8571,9 @@ export class Coordinator {
         await applyReturnConform(store, msg);
         await this.refreshWorldSnapshot(worldId);
         this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
-          status: "applied", reason: "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
+          status: "applied", reason: msg.sound === "take" ? "The Cut now plays the checked dialogue. Undo restores the master recordings."
+            : msg.sound === "master" ? "The Cut now plays the master recordings."
+            : "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
       } catch (error) {
         this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });
@@ -11639,7 +11641,6 @@ export class Coordinator {
            * edited picture rather than replacing it. A refusal is the plan's own words.
            */
           if (timeline?.status === "ready") {
-            await validatePlacedPerformanceBytes(store, production);
             const projected = buildRenderPlan({
               production,
               artifacts: store.getBundle().artifacts,
@@ -11656,7 +11657,8 @@ export class Coordinator {
               return;
             }
             const plan = projected.plan;
-            const dialogue = filmDialogueRefusal(production, plan);
+            await validatePlacedPerformanceBytes(store, production, store.closingSignal, plan);
+            const dialogue = filmDialogueRefusal(production, plan, store.getBundle().artifacts);
             if (dialogue) { emitProgress(attemptId, "failed", 0, null, dialogue); return; }
             if (plan.items.length === 0) {
               emitProgress(attemptId, "failed", 0, null, "nothing to export: the timeline holds no picture in this range");

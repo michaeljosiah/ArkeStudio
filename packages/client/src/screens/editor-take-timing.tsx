@@ -34,7 +34,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
       {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
-        decision={decision} current={current} />}
+        decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}

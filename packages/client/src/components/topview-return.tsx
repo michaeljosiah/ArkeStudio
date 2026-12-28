@@ -8,7 +8,7 @@ import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
 import { pauseComparison, ReturnConformPreview } from "./return-conform-preview.js";
-import { ReturnConformAction } from "./return-conform-action.js";
+import { ReturnConformAction, ReturnVoiceAction } from "./return-conform-action.js";
 import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
@@ -410,6 +410,8 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
     <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
+    {world && review.decision.request.sound === "checked-return-or-master" &&
+      <ReturnVoiceAction key={take.id} world={world} production={production} sourceId={take.segment?.passTakeId ?? take.id} />}
     {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}
       urlFor={path => mediaUrl(world.meta.slug, path)} />}
     {world && <ReturnRestoration key={[world.meta.worldId, production.meta.id, take.id, shotId].join("/")}

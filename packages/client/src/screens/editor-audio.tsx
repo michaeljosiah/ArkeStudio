@@ -132,7 +132,7 @@ export function dialogueLabels(timeline: ProductionTimeline | null, production: 
     const words = read.kind === "generated-tts" ? read.authoredText
       : read.transcript?.status === "compared" && read.transcript.audioHash === source.sourceHash ? read.transcript.observedText : "";
     const line = words.trim().replace(/\s+/g, " ");
-    labels.set(id, speaker + " · " + (line.length > 90 ? line.slice(0, 89) + "…" : line || "Recording"));
+    labels.set(id, speaker + (source.takeSound ? " · Take dialogue · " : " · ") + (line.length > 90 ? line.slice(0, 89) + "…" : line || "Recording"));
   }
   return labels;
 }
