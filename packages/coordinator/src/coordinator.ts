@@ -18041,10 +18041,11 @@ export class Coordinator {
           await checkPerformanceWords(store, msg, local ? {
             ...await voice.transcriptionIdentity(store.closingSignal) ?? { id: "voxa-whisper", version: "runtime-unreported" },
             transcribe: (audio, type, signal) => voice.transcribe(audio, type, signal),
+            transcribeWords: (audio, signal) => voice.transcribeWords(audio, signal),
           } : undefined);
           await this.refreshWorldSnapshot(worldId);
           this.emit({ type: "performance.result", at: this.nowIso(), worldId, requestId, productionId, status: "reviewed",
-            reason: msg.exception ? "Word exception recorded." : "Words checked locally." });
+            reason: msg.exception ? "Word exception recorded." : msg.measureTiming ? "Speech measured locally." : "Words checked locally." });
         } catch (error) {
           this.emit({ type: "performance.result", at: this.nowIso(), worldId, requestId, productionId, status: "refused",
             reason: describeCoordinatorError(error) });

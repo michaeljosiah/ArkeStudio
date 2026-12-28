@@ -14,6 +14,27 @@ inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
 beginning.
 
+In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
+The dashed edge means the shot still needs footage for export. Turn off
+**Animatic** to see the gaps.
+
+To rehearse a camera move, open the shot in **Stage** and choose **Export
+playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
+its original length and speed. The blockout plays silently under the Cut’s
+sound when the shot has no drawing.
+
+If the shot has both pictures, select its Picture clip. Under **Animatic
+picture**, choose **Blockout** to watch the move or **Drawing** to return
+to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
+your choice for that clip. **Undo** and **Redo** work after reopening.
+After changing the camera, staging, lens or aspect, export a new playblast
+and choose it again. Until then the Cut shows the drawing when available.
+
+Review the scene again after changing its picture. The previous approval
+keeps the picture you saw. For the current image route, choose **Drawing**
+and approve the revised scene before building its Take Score. A missing
+accepted take still needs repair.
+
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
@@ -57,9 +78,16 @@ aloud, choose another reading. If the transcriber misheard a name, explain
 what you heard in **Reason for exception** and choose **Keep with exception**.
 The reason stays with this reading. You still approve the scene separately.
 
+To compare pauses later, open **Measure dialogue pauses** in the animatic
+review. Choose **Measure speech locally** for each matching WAV reading.
+Studio checks where the first word starts and the last word ends. You can
+do this before or after approval. If the local recogniser is unsure, you
+can still use the reading and judge the pause by ear.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
+   If the inspector shows a clip, press **Escape** to return to the scene.
    Open **Take Score timing**, review the scene and approve the animatic.
 2. Choose a group under **Suggested takes** or tick individual shots.
    In the Topview HappyWan preview, **Draft · 480p** builds
@@ -95,6 +123,18 @@ route. Choosing shots never submits a job.
 
 ### Before checking a live price
 
+Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
+9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
+WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+If an input is unsupported, replace it or choose a different route. Studio
+leaves your framing and source files alone.
+
+Check which side of the room each shot shows. A shot’s chosen view takes
+priority over the scene plate. With neither selected, Studio uses the
+establishing view or the location’s main photo. You can use an accepted
+view without building a location sheet. If a chosen angle has been
+replaced, choose the view again on the shot and rebuild the Take Score.
+
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
@@ -107,6 +147,12 @@ voice guides, choose the permission that covers **all** the recordings.
 Check each complete recording, even if the take uses only an excerpt.
 Each guide must have one speaker and no music. A guide can influence the
 performance. Exact speech timing remains unverified.
+
+If a guide starts or ends with a second or more of silence, Studio shows
+the length of the pause beside its player. Listen for the first and last
+words. If the pause belongs there, keep it when you confirm permission.
+Otherwise, choose a different reading and review the changed scene.
+Studio sends the complete recording only after you approve the price.
 
 The price check sends settings and reads the API balance. Your media stays
 local until you approve the job. Changing the voice permission clears the
@@ -143,13 +189,21 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
-## Review a picture change before a retake
+## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+You can also prepare a retake when the checked dialogue misses, repeats
+or adds words, or when you marked a passage **Needs repair**. Listen first.
+If all the sound checks finish and hear no words, you can request the missing
+lines. Incomplete or uncertain checks alone won’t suggest a retake. The new directions
+describe the problem and give the timing of any passage marked for repair.
+Your local transcript and review notes stay out of the prompt. The Cut
+keeps the approved voice while you decide.
 
 If Studio reports that the return file changed or is missing, restore the
 original footage and check it again. A different video under the same
@@ -185,6 +239,21 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+Under **Between lines**, compare **Master pause** with **Return pause**.
+For example, a gap of 20 frames between files can be a 30-frame pause
+between words. A return with 26 frames of silence is four frames shorter.
+Choose **Next line** to jump to the start of the reply. If you see **Guide
+gap**, Studio could only compare the file edges with the returned words.
+Listen for silence inside the recordings. Neither comparison moves a cut
+or confirms lip sync.
+
+If a reply starts late, try **Compare first word with master** in **Slot
+preview**. Studio uses the first spoken frame, so five frames of silence at
+the start of a guide do not shift an on-time performance. If no master has
+word timing, **Compare first word at cue** uses the start of the guide.
+Measure the remaining lines if only some have timing. If the lines need
+different offsets, one trim cannot align them all.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
@@ -202,6 +271,14 @@ Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
 
+## When a picture won’t load
+
+**Picture unavailable** means Studio couldn’t open a picture in the Cut
+or the saved version you’re comparing. Sound and timing continue. Pause
+and check the named shot, even if you can see another layer above it.
+Restore the missing file from a good copy and reopen the scene. For a
+saved approval, restore its retained copy from the project backup.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the
@@ -209,15 +286,21 @@ episode. A fade that moves with the same picture keeps its timing within
 the scene. If a crossfade brings in a neighbouring picture, that picture
 also belongs to the approval. Changing it calls for another review.
 
+When the whole scene moves together, the Take Score keeps the timing you
+approved. Its shot buttons jump to the new positions on the Cut. A price
+you just checked can still expire. Arke rechecks the files and price when
+you approve generation.
+
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
 
 ## When dialogue is missing or plays twice
 
-**Export film** warns when a take and its approved recording both play
-even though the Take Score says to mute the return. Go to the Cut frame
-in the warning. Select the picture and set **Own sound** to **Muted**.
+If the Take Score says to mute the return, playing it over its approved
+recording stops scene approval. Choose **Go to scene frame** in the
+animatic checks to hear the overlap. **Export film** also gives you the
+Cut frame. Select the picture and set **Own sound** to **Muted**.
 If you placed the return separately on an audio track, check that track
 too. Leave the original Dialogue recording audible.
 

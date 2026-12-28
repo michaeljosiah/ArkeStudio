@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AudioTranscriptComparisonSchema } from "./audio.js";
+import { AcousticWordsSchema, MEASURED_WORD_TIMING_ENGINE } from "./audiobook-word-timing.js";
 import { IsoDateTimeSchema, UlidSchema } from "./ids.js";
 import { PerformanceIdSchema, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
@@ -10,8 +11,12 @@ import { matchedHeard, spokenWords } from "./spoken-words.js";
 export const PerformanceWordCheckSchema = z.object({
   requestId: UlidSchema, ts: IsoDateTimeSchema, performanceId: PerformanceIdSchema,
   comparison: AudioTranscriptComparisonSchema.refine(value => value.status === "compared"),
+  speech: z.object({
+    startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive(),
+    engine: AcousticWordsSchema.shape.engine,
+  }).strict().refine(span => span.endSec > span.startSec && span.engine.id === MEASURED_WORD_TIMING_ENGINE).optional(),
   reason: z.string().trim().min(1).max(1000).optional(),
-}).strict();
+}).strict().refine(item => !item.reason || !item.speech);
 export type PerformanceWordCheck = z.infer<typeof PerformanceWordCheckSchema>;
 
 /** SPEC-069 R-65. Use the same spelling and in-order matching as returned sound.
@@ -30,7 +35,7 @@ export function performanceWords(read: PerformanceRecord, text: string, history:
     return { status: "unavailable" as const };
   }
   if (expected.length === observed.length && expected.every((word, i) => word === observed[i])) {
-    return { status: "match" as const };
+    return { status: "match" as const, comparison, speech: check?.speech };
   }
   if (check?.reason) return { status: "exception" as const, check };
   const matches = matchedHeard(expected, observed);

@@ -142,13 +142,16 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     }
     const picture = pictures.get(clip.id);
     const selection = production.selections[shot.id];
-    const source = picture?.path && resolve(picture.path, selection?.startFrameArtifactId);
+    const source = picture?.path && resolve(picture.path, picture.still ? selection?.startFrameArtifactId : shot.staging?.playblast?.artifactId);
     if (picture?.path && source) {
       slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
-        : picture?.path ? "Check the selected picture source." : "Choose a drawing or footage for this shot.";
+        : picture?.path ? "Check the selected picture source."
+        : shot.staging?.playblast && selection?.startFrameArtifactId === undefined
+          ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
+          : "Choose a drawing or footage for this shot.";
       pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair });
     }
     next = end;
