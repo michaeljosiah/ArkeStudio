@@ -348,6 +348,12 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
 
 it("previews a manual source interval at the approved scene slot and restores the plan without making an edit", async () => {
   const { world, review, production, scan, probe } = returnedPass(false);
+  const approval = production.animaticApprovals![0]!;
+  const file = "b".repeat(64) + ".wav";
+  const path = "artifacts/reading.wav";
+  approval.media.push({ file, hash: "sha256:" + "b".repeat(64), path });
+  approval.snapshot = JSON.stringify({ plan: { frameRate: 24, totalSec: 10, items: [], overlays: [], subtitles: null, speech: [],
+    audio: [{ path, startSec: 0, endSec: 10, sourceInSec: 0, role: "dialogue", gainDb: 0 }] } });
   const before = structuredClone(production);
   const current = review();
   assert.equal(current.mapping, null, "a return without a current scene match offers no mapping");
@@ -373,6 +379,13 @@ it("previews a manual source interval at the approved scene slot and restores th
     await click("Use later frame");
     assert.match(container.textContent!, /Manual source frames 51–133/);
     assert.match(container.textContent!, /Source frame 51 · sh_13 · Scene frame 120 · Slot preview/);
+    await click("Play with approved sound");
+    assert.equal(video.currentTime, 51 / 24);
+    assert.equal(video.muted, true);
+    assert.match(container.textContent!, /Approved mix · Return muted · Through source frame 133/);
+    await click("Pause return");
+    assert.ok(paused);
+    assert.doesNotMatch(container.textContent!, /Approved mix/);
     await click("Next frame");
     assert.match(container.textContent!, /Scene frame 121 · Slot preview/);
     await click("Show last frame");
@@ -397,6 +410,19 @@ it("previews a manual source interval at the approved scene slot and restores th
     ]);
     const audible = { ...current, dialogue, info: { ...current.info!, hasAudio: true } };
     await act(async () => root.render(<ReturnMonitor world={world} review={audible} />));
+    await click("sh_12 · 0");
+    await click("Play with approved sound");
+    assert.ok(video.muted);
+    assert.match(container.textContent!, /Through source frame 49/);
+    await act(async () => { video.currentTime = 50 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+    assert.ok(paused);
+    assert.equal(video.currentTime, 49 / 24);
+    await click("Listen to return");
+    assert.equal(video.muted, false);
+    assert.doesNotMatch(container.textContent!, /Approved mix/);
+    await click("Pause return");
+    assert.equal(video.muted, true);
+    await click("sh_13 · 50");
     assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
     await click("Compare first word at cue");
     assert.equal(video.currentTime, 55 / 24);
