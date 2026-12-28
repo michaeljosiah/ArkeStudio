@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import {
   creditText, findingWindow, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
   returnSyncIntervals, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
@@ -408,6 +409,11 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
       {review.budgetMicros !== undefined && <> · Budget {creditText(review.budgetMicros)} credits</>}
       {review.cost.actualMicroUsd === null ? " · Charge unconfirmed" : " · Recorded cost $" + (review.cost.actualMicroUsd / 1e6).toFixed(6)}</p>
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+    {world && review.changedScene && review.dialogue.cues.length > 0 && production.scenes.some(scene => scene.id === review.changedScene) &&
+      <p>Sync review needs the approved edit.{" "}
+        <Link to={`/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${encodeURIComponent(review.changedScene)}`}>Compare this scene in the Cut</Link>.
+        {" "}Open Animatic → Take Score timing. To review the original passage, restore the approved scene, including its timing and sound.
+      </p>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
     <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
     {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}

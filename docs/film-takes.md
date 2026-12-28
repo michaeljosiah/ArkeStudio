@@ -294,6 +294,44 @@ in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
 
+### Before approving an edited scene
+
+Open **Screenplay changes since approval** in **Take Score timing**.
+Compare the old and new words, speaker and position of each changed
+action or line. The shot buttons take you to the current pictures linked
+to it, even if you still need to record a new reading. Choose **Check
+coverage in Score** to check those links. A removed line has only its
+approved wording.
+
+Open **Picture changes since approval** in **Take Score timing**. Compare
+the approved and current scene frames for each changed clip. Moving a cut
+changes both neighbours. **Go to Cut frame** lands on the current clip in
+the film. A removed clip has only its approved position.
+
+For a changed picture, check the filename and short file fingerprint.
+If a drawing was overwritten under the same name, the fingerprint can
+still tell the versions apart. Use **Compare a previous approval…** to
+watch the retained version.
+
+Open **Sound changes since approval** to compare recordings, trims, levels
+and timing. A latch moved six frames earlier should start at scene frame
+66 if it used to start at 72. **Go to Cut frame** takes you there, even
+when earlier scenes have changed length. A muted clip leaves the audible
+mix and appears as **Removed**. Its file stays in the project.
+
+Look below the clips for changes to the scene mix, such as **Speech first**
+switching off. Listen to the earlier approval and the current edit around
+the cut before approving the new version.
+
+If the animatic changed while a Topview take was running, check **Topview
+work for this scene** in **Take Score timing**. Each job lists its shots
+and where they are now on the Cut. The original order keeps the timing
+you approved. A shot removed from the edit may have no current range.
+
+**Approve animatic** never cancels an earlier order. If you see **Check
+outcome and charge**, open **Activity** and check the Topview account
+before ordering again. A cancellation can leave the charge unresolved.
+
 ### If you lose the connection
 
 If you were checking a price, reconnect and check the price and balance
@@ -523,6 +561,15 @@ can still go in a review copy. Resolve it before delivering those frames.
 You can deliver a different range independently. Earlier projects may
 lack the retained recording for this comparison. Check the finished
 picture and sound even when there’s no warning.
+
+If you changed the edit before reviewing sync, **Watch with master**
+may be unavailable. In **Take diagnostics**, choose **Compare this
+scene in the Cut**. On a phone, move the playhead into that scene.
+Turn on **Animatic**, open **Take Score timing** and compare the edit
+with the approval. To review the original passage, restore the approved
+scene first. For example, undo a recent reaction trim if you want to
+reverse it. If you prefer the new edit, keep it and make a review copy
+while you decide. A watch of the old passage cannot approve a new edit.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
