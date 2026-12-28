@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import {
   openingFinding,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
-  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
@@ -32,6 +32,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
   const latest = history.at(-1);
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
+  const joins = useMemo(() => range ? animaticContinuity(production, range) : [], [production, range]);
   const [busy, setBusy] = useState(false);
   const pending = useRef<string | null>(null);
   useEffect(() => onEvent("animatic.result", result => {
@@ -79,6 +80,18 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       <Button size="sm" variant="ghost" onClick={() => onSeek(range.startFrame / range.plan.frameRate)}>Go to opening</Button>{" "}
       <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(opening.about)}`}>Open first shot</Link>
     </p>}
+    {range && joins.length > 0 && <ul aria-label="Continuity across cuts">
+      {joins.map(({ before, after, moved }) => <li key={after.clipId}>
+        <strong>Check continuity · Shots {before.number} and {after.number}</strong>
+        <p>Cut frames {before.endFrame - 1}–{after.startFrame}</p>
+        {moved.map(move => <p key={move.sheet}>@{move.sheet} · {move.ends} → {move.opens}</p>)}
+        <p>Match the opening to the previous ending or mark a jump in time or place.</p>
+        <Button size="sm" variant="ghost" onClick={() => onSeek(after.startFrame / range.plan.frameRate)}>
+          Go to frame {after.startFrame}
+        </Button>{" "}
+        <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${after.shotId}`}>Edit shot {after.number}</Link>
+      </li>)}
+    </ul>}
     {decision?.ok && decision.wordExceptions.map(id => {
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;

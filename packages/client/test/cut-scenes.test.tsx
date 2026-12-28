@@ -9,7 +9,7 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSc
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
-import { happyWanEstimate, TakeRequestSchema } from "@arke-studio/contracts";
+import { happyWanEstimate, takeRequestChanges, TakeRequestSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
@@ -188,6 +188,32 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+it("shows a continuity change on the film clock with a seek and a link to the opening shot (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    page.shots[0]!.whereabouts = { ends: "@letter in the box" };
+    page.shots[1]!.whereabouts = { opens: "@letter in her hand" };
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = find('[aria-label="Continuity across cuts"] li');
+  assert.match(note.textContent!, /515–516.*@letter · in the box → in her hand/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /sc_04\/shots\/sh_13$/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.equal(all(".fy-taketiming button").find(item => item.textContent === "Approve animatic")?.hasAttribute("disabled"), false);
+  assert.deepEqual(sent, []);
+});
+
 it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -265,6 +291,7 @@ it("approves only a watched scene revision and inspects an approved group withou
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
     durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
+    promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
       { name: "Image1", digest, bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
@@ -275,6 +302,10 @@ it("approves only a watched scene revision and inspects an approved group withou
         boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
+  const legacy = structuredClone(request);
+  delete legacy.promptOverrides;
+  assert.deepEqual(takeRequestChanges(legacy, request), ["Manual prompts or their cited sheets changed"]);
   assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
     `/w/${command.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12`);
   await click(button("Go to shot 12"));

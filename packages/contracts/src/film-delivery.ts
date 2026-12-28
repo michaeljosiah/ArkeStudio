@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { ProductionBundle } from "./client-state.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
+import { pictureSourceSec } from "./editor-clip-speed.js";
+import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { basePictureTrack, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -68,6 +70,140 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
 }
 
+// Splitting a line is harmless if both sides still play the same samples.
+function firstMissing(audio: RenderPlan["audio"], path: string | undefined, offset: number, start: number, end: number) {
+  const parts = audio.filter(item => item.path === path && Math.abs(item.sourceInSec - item.startSec - offset) < 1e-7);
+  let at = start;
+  for (const part of parts.sort((a, b) => a.startSec - b.startSec)) {
+    if (part.startSec > at + 1e-9) break;
+    at = Math.max(at, part.endSec);
+  }
+  return at < end - 1e-9 ? at : null;
+}
+
+// R-34. A muted return contributes no audio item. Include both the base
+// picture and inserts. Composited layers retain production-clock frames.
+function pictureWindows(plan: RenderPlan) {
+  if (plan.effectRender) {
+    const { startFrame, endFrame, pictureLayers } = plan.effectRender;
+    return pictureLayers.flatMap(layer => {
+      if (!layer.path || layer.still || layer.opacity === 0) return [];
+      const startSec = (Math.max(startFrame, layer.startFrame) - startFrame) / plan.frameRate;
+      const endSec = (Math.min(endFrame, layer.endFrame) - startFrame) / plan.frameRate;
+      const sourceAt = (frame: number) => pictureSourceSec(layer, startFrame + frame, plan.frameRate);
+      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt }] : [];
+    }).sort((a, b) => a.startSec - b.startSec);
+  }
+  // Plain clips and inserts have already been trimmed to this export.
+  const source = (start: number, offset = 0) => (frame: number) => offset + frame / plan.frameRate - start;
+  let at = 0;
+  const base = plan.items.flatMap(item => {
+    const startSec = at;
+    at += item.durationSec;
+    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec) }] : [];
+  });
+  const inserts = plan.overlays.filter(item => !item.still).map(item =>
+    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec) }));
+  return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
+}
+
+const approvedSound = z.object({
+  startFrame: z.number().int(),
+  slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
+  cues: z.record(z.string(), z.object({ sourceId: z.string().optional() })),
+  plan: z.object({ audio: z.array(z.object({
+    role: z.string(), clipId: z.string().optional(), startSec: z.number().finite(),
+    endSec: z.number().finite(), sourceInSec: z.number().finite(),
+  })) }),
+});
+
+export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
+  const overlap = filmDialogueConflict(production, plan);
+  if (overlap || production.timeline?.status !== "ready") return overlap;
+  const root = "productions/" + production.meta.id;
+  const passes = new Map(production.takes.flatMap(take => take.provider === "topview" && !take.segment && take.media
+    ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
+  if (!passes.size) return null;
+  const timeline = production.timeline.timeline;
+  const scenes = sceneStretches(production, timeline);
+  const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
+  for (const picture of pictureWindows(plan)) {
+    const pass = passes.get(picture.path);
+    if (!pass) continue;
+    const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
+    if (!saved.success) continue;
+    const { request } = saved.data;
+    const scene = scenes.get(request.sceneId);
+    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    // Do not reinstate an older reading over a later director decision.
+    const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
+    if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
+    let approved;
+    try { approved = approvedSound.parse(JSON.parse(latest.snapshot)); }
+    catch { continue; }
+    // A non-ripple deletion can leave a gap before the first remaining
+    // shot. Follow the first surviving approved clip through the edit. If
+    // only an insert remains, keep the approved position on the film clock.
+    const remaining = new Set<string>(scene?.clipIds);
+    const anchor = approved.slots.find(slot => remaining.has(slot.clipId));
+    const sceneStart = anchor
+      ? positions.get(anchor.clipId)! / plan.frameRate - (anchor.startFrame - approved.startFrame) / request.frameRate
+      : scene ? scene.startFrame / plan.frameRate : approved.startFrame / request.frameRate;
+    const origin = sceneStart - plan.range.startSec;
+    // Take cues round to picture frames. The approved mix retains the
+    // exact voice start and source trim, including a subframe lead-in.
+    for (const line of approved.plan.audio) {
+      if (!line.clipId || line.role !== "dialogue") continue;
+      const id = approved.cues[line.clipId]?.sourceId;
+      const cue = request.dialogueCues?.find(item => item.performanceId === id);
+      const name = cue?.guide?.name;
+      if (!cue || !name) continue;
+      const input = request.inputAudios.find(item => item.name === name);
+      const read = production.performances.find(item => item.id === id && item.provenance.outputHash === input?.digest);
+      const path = read && root + "/performances/" + read.id + "/" + read.file;
+      // A take may skip intervening shots. A picture slip never moves the master.
+      for (const piece of request.pieces) {
+        const start = origin + piece.sceneStart / request.frameRate;
+        const from = Math.max(picture.startSec, start, origin + line.startSec);
+        const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
+        if (from >= end - 1e-9) continue;
+        const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
+        if (at !== null) {
+          const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
+          return "Restore " + cue.speaker + "’s approved recording at Cut frame " + frame +
+            ". Check the Dialogue track, timing and source trim or choose a review cut.";
+        }
+        // A range can begin mid-word. Look up the director's decision on the
+        // whole passage, then point to the first frame inside this export.
+        if (!production.returnSyncReviews?.length || !pass.mediaHash) continue;
+        const frames = returnSpeechFrames({ sceneStart: piece.sceneStart, plannedIn: piece.takeStart,
+          duration: piece.takeEnd - piece.takeStart }, line, request.frameRate);
+        if (!frames) continue;
+        const decision = production.returnSyncReviews.findLast(({ interval: item }) =>
+          item.sourceId === pass.id && item.sourceHash === pass.mediaHash &&
+          item.approvalId === latest.requestId && item.approvalDigest === latest.digest &&
+          item.performanceId === id && item.masterHash === input?.digest && item.clipId === piece.clipId &&
+          item.sceneStart === frames.sceneStart && item.sourceIn === frames.sourceIn && item.sourceEnd === frames.sourceEnd
+        )?.decision.kind;
+        if (decision === "repair" || decision === "reopen") {
+          // The same pass can supply a cutaway, even in reverse. Only hold
+          // samples of the unresolved footage under this line.
+          const limit = Math.ceil(end * plan.frameRate - 1e-6);
+          for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
+            const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
+            if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
+            const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+            const reason = decision === "repair" ? "needs repair" : "review reopened";
+            return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
+              ". Check the return with the master or choose a review cut.";
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueConflict(production, plan);
+  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan);
 }
