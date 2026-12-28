@@ -1,6 +1,7 @@
 import { TopviewApprovalSchema, TopviewCheckSchema } from "./topview.js";
 import { InspectTakeSchema } from "./take-request.js";
 import { ReviewFindingSchema } from "./return-picture.js";
+import { ReviewReturnSyncSchema } from "./return-sync.js";
 import { VoiceConversationCommandSchema, VoiceConversationResponseSchema, type VoiceConversationResponse } from "./voice-conversation.js";
 import { PromptTargetSchema, PromptInspectSourceSchema } from "./prompt-tools.js";
 import { ProductionLookInputSchema } from "./production-look.js";
@@ -1926,6 +1927,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   TopviewApprovalSchema,
   InspectTakeSchema,
   ReviewFindingSchema,
+  ReviewReturnSyncSchema,
   z.object({ kind: z.literal("restore-topview-return"), worldId: UlidSchema, productionId: SlugSchema,
     requestId: UlidSchema, takeId: TakeIdSchema, shotId: ShotIdSchema,
     baseRevision: z.number().int().nonnegative(), timelineHash: FullSha256Schema }).strict(),

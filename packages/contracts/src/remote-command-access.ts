@@ -118,6 +118,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "approve-animatic": "studio",
   "check-performance-words": "studio",
   "review-return-finding": "studio",
+  "review-return-sync": "studio",
   "restore-topview-return": "studio",
   "review-performance": "studio", "purge-performance": "studio", "keep-performance-recording": "studio",
   "resume-character-voice-sample": "studio", "prepare-character-voice-sample": "studio", "accept-character-voice-sample": "studio",

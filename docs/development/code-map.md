@@ -835,6 +835,14 @@ after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
+
+For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
+approved Dialogue at each verified picture boundary. Coordinator
+`productions/return-sync.ts` checks the source and retained master bytes,
+the interval and the previous decision before saving to the production’s
+`return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
+leave placement, retakes, billing and delivery approval unchanged.
+
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
