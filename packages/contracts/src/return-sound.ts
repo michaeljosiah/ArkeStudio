@@ -1,6 +1,6 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { windowPlan, type RenderPlan } from "./render-plan.js";
-import { returnSoundRange, returnTiming } from "./return-mapping.js";
+import { previewReturnSlot, returnSoundRange, returnTiming } from "./return-mapping.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -38,6 +38,15 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   if (!range || range.sourceIn !== 0 || range.sourceEnd !== request.durationFrames) return null;
   const timing = returnTiming(dialogue, 0, range.sourceEnd);
   if (!timing?.lines.length || timing.lines.length !== dialogue.cues.length) return null;
+  // Try the same slip for the entire movie only when both edges of
+  // every measured line and all the scanned picture cuts agree. Keep
+  // the original audition when that would move a pause or lose a frame.
+  const shift = timing.shift ?? 0;
+  const windows = review.mapping?.windows;
+  const slip = shift > 0 && range.sourceEnd + shift <= sourceFrames &&
+    timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift) &&
+    windows?.length === slots.length && windows.every(slot => previewReturnSlot(slot, slot.plannedIn + shift))
+    ? shift : 0;
   const sound = approvedReturnSound(record, fps, range);
   if (!sound) return null;
   const { cues } = JSON.parse(record.snapshot) as AnimaticRange;
@@ -54,9 +63,9 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
       !record.media.some(item => item.path === voice.path && item.hash === input.digest) ||
       voice.loopSec || voice.sourceInSec || voice.startSec < (voices[i - 1]?.endSec ?? 0) ||
       Math.round(voice.startSec * fps) !== cue.startFrame || Math.round(voice.endSec * fps) !== cue.endFrame ||
-      line.firstWordFrame < voice.startSec * fps - 1e-6 || line.lastWordEnd > voice.endSec * fps + 1e-6) return null;
+      line.firstWordFrame - slip < voice.startSec * fps - 1e-6 || line.lastWordEnd - slip > voice.endSec * fps + 1e-6) return null;
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
-    ? { ...item, path: sourcePath, sourceInSec: item.startSec } : item);
-  return { ...sound, returnPath: sourcePath, mix: { ...sound.mix, audio } };
+    ? { ...item, path: sourcePath, sourceInSec: item.startSec + slip / fps } : item);
+  return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath, mix: { ...sound.mix, audio } };
 }

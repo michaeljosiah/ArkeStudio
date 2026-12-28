@@ -414,9 +414,14 @@ The `topview-return` regression repeats the parent render on Play.
 For **Try return dialogue in mix**, check `topview-return` and `plan-audio`.
 A crossing line plays once and room tone keeps its offset. A skipped shot,
 incomplete or repeated words, an uncertain transcript, a duplicate guide
-on another track or a changed guide must withhold the comparison. In the
-native `topview-dialogue` fixture, decode both dialogue windows with FFmpeg
-and check the two distinct tones and the quiet interval between them.
+on another track or a changed guide must withhold the comparison.
+Move the scanned cut and the spoken interval four frames later. The
+preview starts at source frame 4 with scene frame 24. Pausing returns
+to scene frame 28. Remove one required handle frame, change the cut or
+move just the end of a line and check that the slip is no longer offered.
+In the native `topview-dialogue` fixture, decode both dialogue windows
+with FFmpeg and check the two distinct tones and the quiet interval
+between them.
 
 #### Apply a proposed picture cut
 

@@ -316,10 +316,17 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
-For a continuous take, choose **Try return dialogue in mix** to hear it
-from the start. During each complete line, the movie’s sound replaces
-the master voice in this preview. Listen for other sounds in the movie
+For a continuous take, choose **Try return dialogue in mix**. During
+each complete line, the movie’s sound replaces the master voice in
+this preview. Listen for other sounds in the movie
 that compete with the room tone, music or effects in your edit.
+
+If the button says **Start at source frame 4**, the preview skips four
+frames of the movie. Its picture and sound move together. Room tone,
+music and effects keep their place in the scene. Studio offers this
+start only if every line begins and ends the same number of frames late
+against the measured master and all the shots still fit their slots.
+Pause to return to the original comparison.
 
 This comparison needs a current Take Score, matching guide files and
 all the expected words inside their dialogue intervals. If the button
