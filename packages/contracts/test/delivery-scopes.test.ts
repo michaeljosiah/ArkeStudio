@@ -720,6 +720,44 @@ describe("one timeline, three delivery scopes (#682)", () => {
       { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
   });
 
+  it("directs a shared action once across angles and includes it when taking only the reverse (#3818, #3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const text = "The latch rises slowly.";
+    page.script = { blocks: [{ id: "blk_latch", kind: "action", text }, { id: "blk_bell", kind: "action", text: "The bell swings." }] };
+    const cover = { blockId: "blk_latch", textDigest: "sha256:" + sha256Hex(text) };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) {
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.covers = [{ ...cover }];
+    }
+    page.shots[0]!.covers!.push({ blockId: "blk_bell", textDigest: "sha256:" + sha256Hex("The bell swings.") });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(slot => slot.clipId);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const take = (selection: string[]) => directTake(world, value, range, selection, 720).direction;
+    const reverse = ids.slice(1);
+    assert.match(take(reverse), /Shot 2[\s\S]*The latch rises slowly\./);
+    assert.doesNotMatch(take(reverse), /bell|Continue|Shot 1/);
+    assert.equal(take(ids).split(text).length, 2);
+    assert.match(take(ids), /Action 1\. The latch rises slowly\.[\s\S]*The bell swings\.[\s\S]*Shot 2[\s\S]*Continue action 1 from shot 1/);
+    const swapped = { ...range, slots: range.slots.map((slot, index) => ({
+      ...range.slots[1 - index]!, startFrame: slot.startFrame, endFrame: slot.endFrame,
+    })) };
+    const reordered = directTake(world, value, swapped, ids.toReversed(), 720);
+    assert.match(reordered.direction, /Shot 2[\s\S]*The latch rises slowly\.[\s\S]*Shot 1[\s\S]*Continue action 1 from shot 2/);
+    page.shots[0]!.promptOverride = { capability: "video", text: "Keep the hand still.", sheetVersions: {} };
+    const mixed = take(ids);
+    assert.match(mixed, /Keep the hand still\.[\s\S]*Shot 2[\s\S]*The latch rises slowly\./);
+    assert.doesNotMatch(mixed, /Continue action|The bell swings/);
+    delete page.shots[0]!.promptOverride;
+    page.shots[0]!.covers![0]!.textDigest = "sha256:00000000";
+    assert.throws(() => take(ids), /shot 1.*Shot coverage/);
+    assert.equal(take(reverse).includes(text), true, "another shot's stale link does not block this angle");
+    page.shots[1]!.covers!.push(cover);
+    assert.throws(() => take(reverse), /ambiguous.*shot 2/i);
+  });
+
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
     page.inherits = { location: "gate" };
@@ -840,6 +878,29 @@ describe("one timeline, three delivery scopes (#682)", () => {
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("preserves the watched edit across a prompt change but still checks the screenplay and stale reads (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.script = { blocks: [{ id: "blk_gate", kind: "action", text: "The gate opens." }] };
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const capture = () => ok(captureAnimaticRange(value, [board], page.id)).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const current = () => ok(animaticDecision(value, capture())).snapshot;
+    page.shots[0]!.promptOverride = { capability: "video", text: "Slow push.", sheetVersions: {} };
+    page.version++;
+    assert.equal(animaticDecision(value, before).ok, false, "a stale capture cannot be approved");
+    const revised = current();
+    assert.notEqual(record.snapshot, revised, "each saved decision retains its scene version");
+    assert.equal(matchesAnimatic(record, revised), true);
+    const description = page.shots[0]!.description;
+    page.shots[0]!.description += " She enters.";
+    assert.equal(matchesAnimatic(record, current()), false);
+    page.shots[0]!.description = description;
+    page.script.blocks[0]!.text = "The gate closes.";
+    assert.equal(matchesAnimatic(record, current()), false);
   });
 
   it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {

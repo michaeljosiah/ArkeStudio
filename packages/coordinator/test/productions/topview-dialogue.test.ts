@@ -49,7 +49,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
   }
 }
 
-async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false } = {}) {
+async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false, sharedAction = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -66,6 +66,11 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: 3,
     ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
+  if (sharedAction) {
+    const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
+    scene.script = { blocks: [action, ...blocks] };
+    for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
+  }
   if (series) scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
   if (sameShot) {
     scene.shots[0].durationSec = 6;
@@ -204,10 +209,22 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   await writeFile(recordings[0]!.path, recordings[0]!.bytes);
   await permit.revalidate();
+  const opening = { ...inspection, requestId: ulid(), clipIds: inspection.clipIds.slice(0, 1) };
+  const untouched = await inspectTakeScore(fixture.store, opening);
+  if (!untouched.ok) throw new Error(untouched.reason);
   const page = production().scenes.find(item => item.id === sceneId)!;
   await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
     baseVersion: page.version, command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
-  await assert.rejects(permit.revalidate(), /changed|approved animatic/);
+  await assert.rejects(permit.revalidate(), /request or references changed/);
+  await fixture.reopen();
+  assert.deepEqual(await inspectTakeScore(fixture.store, opening), untouched, "the other shot keeps its exact request");
+  const revised = await inspectTakeScore(fixture.store, inspection);
+  if (!revised.ok) throw new Error(revised.reason);
+  assert.equal(revised.request.approvalId, approvalId);
+  assert.notEqual(revised.digest, plan.digest);
+  assert.match(revised.request.prompt, /Pan left\./);
+  assert.doesNotMatch(revised.request.prompt, /Hold the reflection/);
+  assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
   assert.equal(prices, 2);
   assert.equal(jobs.length, 1);
@@ -333,7 +350,7 @@ it("checks a missing transcript locally and keeps a misheard name only by review
 });
 
 it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
-  const fixture = await dialogue(t);
+  const fixture = await dialogue(t, { sharedAction: true });
   const { production, base, sceneId, cut, dir, recordings, blocks } = fixture;
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
@@ -346,6 +363,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   const plan = await inspectTakeScore(store, inspection);
   if (!plan.ok) throw new Error(plan.reason);
   const { request, digest } = plan;
+  assert.match(request.prompt, /Shot 12[\s\S]*Action 1\. A flare descends\.[\s\S]*Shot 13[\s\S]*Continue action 1 from shot 12/);
   assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
     blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
   assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));

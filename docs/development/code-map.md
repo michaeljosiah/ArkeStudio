@@ -791,6 +791,10 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+It maps script actions to selected clips in Cut order using `scoreCoverage`.
+The first selected clip without a manual prompt gets the words. Other
+automatically directed angles refer to the same action.
+Dialogue timing still comes from the selected recordings on the Cut.
 For video, a saved video or legacy unscoped override supplies the shot
 body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
@@ -907,6 +911,15 @@ after continuous playback or reopen an exception. Coordinator
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
 
+Contracts `returnPictureHold` checks the original strip over the selected
+segment. The Cut and Takes show the same reason as coordinator
+`takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
+board batches and chat edits. Timeline Redo rechecks the finding when
+restoring a switch. Undo preserves the previous choice.
+The same check compares the Take Score’s approval ID and digest with the
+latest approval for its scene. `currentPassSegments` resolves a recut within
+the original pass and shot. Older footage remains in the comparison history.
+
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
@@ -942,7 +955,11 @@ monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
-keeping the saved snapshot intact. `animaticLayers` in `take-timing.ts` limits
+keeping the saved snapshot intact. Compare the screenplay and played material
+independently of the scene version. A fresh approval still checks the captured
+version and exact digest. Rebuilding a Take Score still compares the full
+request, including the prompts for its selected shots.
+`animaticLayers` in `take-timing.ts` limits
 picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
