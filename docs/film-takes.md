@@ -229,6 +229,13 @@ gap**, Studio could only compare the file edges with the returned words.
 Listen for silence inside the recordings. Neither comparison moves a cut
 or confirms lip sync.
 
+If a reply starts late, try **Compare first word with master** in **Slot
+preview**. Studio uses the first spoken frame, so five frames of silence at
+the start of a guide do not shift an on-time performance. If no master has
+word timing, **Compare first word at cue** uses the start of the guide.
+Measure the remaining lines if only some have timing. If the lines need
+different offsets, one trim cannot align them all.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
