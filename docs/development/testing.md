@@ -184,6 +184,15 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
 
+#### Compare a muted return with the approved mix
+
+In `packages/client` run
+`node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+Start inside a retained line, pause for buffering, then resume one frame later.
+Try a manual in-point with a silent file. At a gap in the scene, check the last
+included source frame. On a return with sound, pause and listen to the file
+alone. Check that no edit or review command was sent.
+
 #### Optional Topview check outside CI
 
 1. In Settings → Providers → Topview, enter the account owner's UID and API key
