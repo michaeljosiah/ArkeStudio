@@ -82,6 +82,20 @@ clear the mark. That leaves the sound, timing and scene approval intact.
 Undo restores the previous setting. A range where the track doesn’t
 play can still be delivered.
 
+## Check continuity at a cut
+
+Turn on **Animatic**, clear the clip selection and open **Take Score timing**.
+If one shot ends with the letter in the box and the next opens with it in
+someone’s hand, **Check continuity** shows both notes. Use **Go to frame**
+to see the opening frame, then **Edit shot** to check the **opens** note.
+Match the previous shot’s **ends** note or mark the jump in time or place
+if it’s intentional.
+
+Use the same `@name` for each person or prop on both sides of a cut.
+Studio compares the notes in Picture order. It skips uninterrupted footage
+and deliberate jumps. A wording change can trigger a reminder even if the
+pictures match. You can leave the reminder in place and approve the scene.
+
 ## Check the dialogue
 
 On **Dialogue**, find a reading by the speaker and the opening words.

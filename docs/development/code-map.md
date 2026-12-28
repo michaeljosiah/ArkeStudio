@@ -756,6 +756,10 @@ frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
+`animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
+with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
+The reminder uses Cut frames and links to the opening shot. These notes
+stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. The inspector seeks to those

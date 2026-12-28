@@ -276,6 +276,12 @@ a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
 picture for a video request.
 
+For continuity at a picture cut, run contracts `delivery-scopes` and
+`before-shot` and client `cut-scenes`. Reverse two shots and compare the
+named person and prop notes. Skip an intentional jump and a continuous
+source. Trim one source frame and check the warning returns. From an
+episode, verify the seek uses the film frame and opens the right shot.
+
 #### Seek within an episode
 
 Put a higher-numbered teaser before the credits in an episode. Use **Lay out**
