@@ -5,7 +5,7 @@ import type { RenderPlan } from "./render-plan.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { basePictureTrack, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -75,8 +75,17 @@ function firstMissing(audio: RenderPlan["audio"], path: string | undefined, offs
 }
 
 // R-34. A muted return contributes no audio item. Include both the base
-// picture and inserts, already windowed to the requested delivery range.
+// picture and inserts. Composited layers retain production-clock frames.
 function pictureWindows(plan: RenderPlan) {
+  if (plan.effectRender) {
+    const { startFrame, endFrame, pictureLayers } = plan.effectRender;
+    return pictureLayers.flatMap(layer => {
+      if (!layer.path || layer.still || layer.opacity === 0) return [];
+      const startSec = (Math.max(startFrame, layer.startFrame) - startFrame) / plan.frameRate;
+      const endSec = (Math.min(endFrame, layer.endFrame) - startFrame) / plan.frameRate;
+      return startSec < endSec ? [{ path: layer.path, startSec, endSec }] : [];
+    }).sort((a, b) => a.startSec - b.startSec);
+  }
   let at = 0;
   const base = plan.items.flatMap(item => {
     const startSec = at;
@@ -87,6 +96,8 @@ function pictureWindows(plan: RenderPlan) {
 }
 
 const approvedSound = z.object({
+  startFrame: z.number().int(),
+  slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
   cues: z.record(z.string(), z.object({ sourceId: z.string().optional() })),
   plan: z.object({ audio: z.array(z.object({
     role: z.string(), clipId: z.string().optional(), startSec: z.number().finite(),
@@ -101,7 +112,9 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   const passes = new Map(production.takes.flatMap(take => take.provider === "topview" && !take.segment && take.media
     ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
   if (!passes.size) return null;
-  const scenes = sceneStretches(production, production.timeline.timeline);
+  const timeline = production.timeline.timeline;
+  const scenes = sceneStretches(production, timeline);
+  const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
   for (const picture of pictureWindows(plan)) {
     const pass = passes.get(picture.path);
     if (!pass) continue;
@@ -116,7 +129,13 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     let approved;
     try { approved = approvedSound.parse(JSON.parse(latest.snapshot)); }
     catch { continue; }
-    const origin = scene.startFrame / plan.frameRate - plan.range.startSec;
+    // A non-ripple deletion can leave a gap before the first remaining
+    // shot. Follow the first surviving approved clip through the edit.
+    const remaining = new Set<string>(scene.clipIds);
+    const anchor = approved.slots.find(slot => remaining.has(slot.clipId));
+    const startFrame = anchor ? positions.get(anchor.clipId)! : scene.startFrame;
+    const offset = anchor ? (anchor.startFrame - approved.startFrame) / request.frameRate : 0;
+    const origin = startFrame / plan.frameRate - offset - plan.range.startSec;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {

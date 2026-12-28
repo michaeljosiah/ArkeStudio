@@ -325,7 +325,8 @@ describe("export audio status (#908)", () => {
       const path = `productions/${productionId}/performances/${performanceId}/read.wav`;
       p.animaticApprovals = [{ format: 1, requestId: approvalId, productionId, sceneId, sceneVersion: 2,
         revision: timeline.revision, approvedAt: AT, digest: HASH, media: [],
-        snapshot: JSON.stringify({ plan: { audio: [{ clipId: "cl_read", path, role: "dialogue", startSec,
+        snapshot: JSON.stringify({ startFrame: 0, slots: [{ clipId: timeline.tracks[0]!.clips[0]!.id, startFrame: 0 }],
+          plan: { audio: [{ clipId: "cl_read", path, role: "dialogue", startSec,
           endSec: startSec + 2, sourceInSec: 0 }] }, cues: { cl_read: { sourceId: performanceId } } }) }];
     };
     pin(.5);
@@ -396,6 +397,33 @@ describe("export audio status (#908)", () => {
     assert.ok(!upper.plan.items.some(item => item.type === "clip" && item.path.includes(CLIP)));
     assert.match(filmDialogueRefusal(insert, upper.plan)!, /Cut frame 24/);
     assert.equal(filmDialogueRefusal(insert, { ...upper.plan, audio: [read] }), null);
+    const layer = insert.timeline.timeline.tracks.find(track => track.id === "tr_insert")!.clips[0]!;
+    for (const opacity of [0, .5]) {
+      layer.visual = { opacity };
+      const window = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
+        scope: { kind: "range", startFrame: 27, endFrame: 30 }, preset: "master" });
+      assert.ok(window.ok && window.plan.effectRender);
+      if (opacity === 0) assert.equal(filmDialogueRefusal(insert, window.plan), null, "an invisible insert needs no voice");
+      else assert.match(filmDialogueRefusal(insert, window.plan)!, /Cut frame 27/);
+    }
+    // Removing an opening shot without ripple leaves the next shot and its recording in place.
+    const cut = structuredClone(p);
+    if (cut.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+    for (const track of cut.timeline.timeline.tracks) for (const clip of track.clips) clip.startFrame += 72;
+    const record = cut.animaticApprovals![0]!;
+    const previous = JSON.parse(record.snapshot);
+    previous.slots = [{ clipId: "cl_opening", startFrame: 0 }, { ...previous.slots[0], startFrame: 72 }];
+    previous.plan.audio[0].startSec += 3;
+    previous.plan.audio[0].endSec += 3;
+    record.snapshot = JSON.stringify(previous);
+    const saved = TopviewDecisionSchema.parse(cut.takes.find(item => item.id === CLIP)!.params.topviewDecision);
+    Object.assign(saved.request.pieces[0]!, { clipId: previous.slots[1].clipId, startFrame: 72, endFrame: 168, sceneStart: 72 });
+    cut.takes.find(item => item.id === CLIP)!.params.topviewDecision = saved;
+    const afterRemoval = buildRenderPlan({ production: cut, artifacts: state.world!.artifacts, timeline: cut.timeline,
+      scope: { kind: "range", startFrame: 72, endFrame: 168 }, preset: "master" });
+    assert.ok(afterRemoval.ok);
+    assert.equal(filmDialogueRefusal(cut, afterRemoval.plan), null);
+    assert.match(filmDialogueRefusal(cut, { ...afterRemoval.plan, audio: [] })!, /Cut frame 84/);
     const dialogue = timeline.tracks.find(track => track.id === "tr_read")!;
     dialogue.muted = true;
     const silent = await mountSheet(state);

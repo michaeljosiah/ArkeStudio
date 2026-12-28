@@ -226,7 +226,8 @@ frame it names. Check for a muted Dialogue track, another track playing
 solo, a moved line or a changed source trim. Restore the approved recording
 at its original timing. A split is fine if the two pieces play the same
 samples without a gap. Keep the returned picture muted. This also applies
-to a returned shot used as an insert on an upper Picture track.
+to a visible insert on an upper Picture track. An insert at zero opacity
+doesn’t need its voice restored.
 
 A **review** copy lets you hear the problem. For either master preset or
 the vertical excerpt, resolve it first. Each episode or range is checked

@@ -928,8 +928,10 @@ For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 with the performances whose hashes match the sent guides. For visible
 returned footage, `filmDialogueWarning` also checks the master recording
 against the exact scene-local audio window in the matching approval.
-Use the current scene start and scope the expected samples to the delivery
-range and the visible base clip or upper Picture insert. The rounded frame
+Follow the first surviving approved Picture clip to retain the voice’s
+position across earlier edits and non-ripple deletions. For composited
+picture, intersect the actual layer with the delivery range and skip
+zero opacity. For plain picture, use clips and inserts. The rounded frame
 in the Take Score cannot recover a subframe recording start.
 An older score without source offsets or a superseded approval cannot
 prescribe the current recording. Review copies warn without blocking.
