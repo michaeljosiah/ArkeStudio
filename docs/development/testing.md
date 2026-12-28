@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+In `providers/test/topview.test.ts`, withdraw permission while the first or
+second upload URL is in flight, then during the last price check. Expect zero,
+one and two files respectively and no task submission in any case. Also check
+expiry and changed bytes while waiting for the first URL.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no

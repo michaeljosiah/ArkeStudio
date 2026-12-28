@@ -777,7 +777,9 @@ After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
 before upload. The client checks the wallet and then the estimate before upload and
-again immediately before the task POST. Contracts `topviewBudget` takes the higher
+again before the task POST. After receiving each upload URL and after the last price
+check, it calls the coordinator's local `revalidate` again. A refusal here stops
+the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
 of the published API total and the live estimate for approval, wallet checks and the
 ledger estimate (SPEC-069 R-29, R-67). Keep both amounts. A changed live estimate
 invalidates approval even when the budget would stay the same. Settlement uses the
