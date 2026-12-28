@@ -2221,6 +2221,14 @@ shutdown in this process. This prevents a late old rename from overwriting a suc
 it is not a cross-process/multiple-active-host lock. Private state is not replayed on reconnect
 until the owner explicitly watches again, and no user/model operation is automatically resent.
 
+## First save in the world overview
+
+After a confirmed first save, `screens/world.tsx` mounts `screens/first-world-actions.tsx`
+for the matching open world (turn 304c, SPEC-016 R-30). It consumes the navigation state
+once. The prompt and production picker share `components/illustrated-choice.tsx` and
+packaged art in `public/doors`. Character creation, the editable Bible and the production
+picker remain the destination screens. See client `test/first-world-actions.test.tsx`.
+
 ## World Chat, proposals and conversations
 
 Shared conversation media evidence: contracts `src/agent-media.ts` owns source/interval,
