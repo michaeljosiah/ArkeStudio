@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { WorldPickerScreen } from "../src/screens/shell.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { dialogRoot } from "./dialog-root.js";
@@ -57,6 +57,26 @@ it("leads with the world last opened, and takes it out of the phone's grid", () 
   assert.ok(!/style="[^"]*transform/.test(html), "the lean is a variable, not an inline transform a phone cannot undo");
 });
 
+it("opens the chosen world from a native button independent of Archive", async () => {
+  __setStateForTest({ ...FIXTURE_STATE, worlds: WORLDS });
+  function Route() { return <output>{useLocation().pathname}</output>; }
+  for (const [selector, name, id] of [[".fy-home-drift", "Copper Saints", "w-old"], [".fy-homefeature", "The Undersong", "w-new"]]) {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<MemoryRouter initialEntries={["/worlds"]}><WorldPickerScreen /><Route /></MemoryRouter>));
+      const open = container.querySelector<HTMLButtonElement>(`${selector} button[aria-label="Open ${name}"]`)!;
+      assert.equal(open.type, "button");
+      assert.ok(!open.closest('[role="button"]') && !open.querySelector("button"));
+      await act(async () => open.click());
+      assert.equal(container.querySelector("output")?.textContent, `/w/${id}`);
+      assert.equal(sent.filter(m => m.kind === "archive-world").length, 0);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+});
+
 it("confirms archiving in a sheet on a phone, and in the card elsewhere", async () => {
   __setStateForTest({ ...FIXTURE_STATE, worlds: WORLDS });
   for (const width of ["phone", "desktop"] as const) {
@@ -82,6 +102,7 @@ it("confirms archiving in a sheet on a phone, and in the card elsewhere", async 
         assert.ok(sent.some((m) => m.kind === "archive-world" && m.worldId === "w-old"));
       } else {
         assert.ok(container.querySelector(".fy-worldcard__confirm"), "the card's own confirm, as shipped");
+        assert.ok(!container.querySelector('[aria-label="Open Copper Saints"]'), "no tab stop under the confirm");
         assert.ok(!dialogRoot(container).querySelector(".fy-archivesheet"));
       }
     } finally {

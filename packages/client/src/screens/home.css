@@ -17,6 +17,20 @@
 
 /* The lean, as a variable a phone can zero. */
 .fy-worldcard { transform: rotate(var(--lean, 0deg)); }
+.fy-worldcard__open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+}
+.fy-worldcard__open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
 
 /* First run as shipped: the fixed fan with its flanks. The page is a column so the narrower
    widths can centre it; at the desktop it simply starts at the top as it always has. */
@@ -132,6 +146,7 @@
   }
   .fy-home-feature .fy-home-label + .fy-homefeature { margin-bottom: 22px; }
   .fy-homefeature {
+    position: relative;
     display: block;
     overflow: hidden;
     border: 1px solid var(--border);
@@ -141,7 +156,6 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
-  .fy-homefeature:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
   .fy-homefeature__art { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--muted); }
   .fy-homefeature .fy-worldcard__chars { display: inline; }
   .fy-homefeature__art .fy-portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; }
