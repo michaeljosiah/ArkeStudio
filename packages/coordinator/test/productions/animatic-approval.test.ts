@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, remakeDifference, retainedMediaPath,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
@@ -142,13 +142,16 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.match(remakeDifference(draft.request, { ...hd.request, inputImages: [] })!, /references/);
   assert.match(remakeDifference(draft.request, { ...hd.request, durationFrames: 95 })!, /settings/);
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
-    let price = 1600000, balance = 5000000, calls = 0, now = Date.now();
+    let price = 1600000, balance = 5000000, calls = 0, prices = 0, now = Date.now();
     let issue: Error | undefined;
     const key = "account:test-credential";
     const ledger: LedgerEntry[] = [], arrived: Take[] = [], terminals: Job[] = [];
     const journalPath = join(dir, "jobs.jsonl");
     const host = { store: () => store, key: async () => key,
-      pricing: () => async () => ({ account: sha256("account"), payableMicros: price, listMicros: price, balanceMicros: balance }),
+      pricing: () => async () => {
+        prices++;
+        return { account: sha256("account"), payableMicros: price, listMicros: price, balanceMicros: balance };
+      },
       enqueue: (input: import("../../src/queue/dispatcher.js").EnqueueInput): Promise<Job> => queue.enqueue(input) };
     const service = new TopviewTakes(host, () => now);
     const pictureTools = {
@@ -247,7 +250,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.notEqual(retake.digest, plan.digest);
     assert.doesNotMatch(plan.request.prompt, /Avoid sudden flashes/);
     assert.equal((await service.run({ ...check, retakeFor })).kind, "refused", "no reuse of the old digest");
-    assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "quote");
+    const retakePrice = await service.run({ ...check, retakeFor, digest: retake.digest });
+    assert.ok(retakePrice.kind === "quote");
     assert.equal(calls, 1, "a retake draft and fake quote cannot submit anything");
     assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor: "tk_" + ulid() })).ok, false);
     assert.ok(!returned.issues.some(item => item.includes("current scene")));
@@ -265,6 +269,30 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await assert.rejects(reviewReturnFinding(store, { ...allow, sourceHash: sha256("changed") }), /changed/);
       await assert.rejects(reviewReturnFinding(store, { ...allow, approvalId: ulid() }), /changed/);
       await assert.rejects(reviewReturnFinding(store, { ...allow, decision: { ...allow.decision, endSec: at } }), /Watch/);
+      const file = join(dir, returned.sourcePath!);
+      const original = await readFile(file);
+      const changed = Buffer.from(original);
+      changed[changed.length - 1] = changed.at(-1)! ^ 1;
+      const quoted = prices;
+      try {
+        await writeFile(file, changed);
+        const staleScore = await inspectTakeScore(store, { ...inspection, retakeFor });
+        assert.ok(!staleScore.ok && /return file/i.test(staleScore.reason), "no new exclusions from replaced footage");
+        const staleApproval = await service.run({ ...authorized, requestId: ulid(), quoteId: retakePrice.quote.id, digest: retake.digest });
+        assert.ok(staleApproval.kind === "refused" && /return file/i.test(staleApproval.reason));
+        const stalePrice = await service.run({ ...check, retakeFor, digest: retake.digest });
+        assert.equal(stalePrice.kind, "refused");
+        assert.equal(prices, quoted, "stop before the pricing call");
+      } finally { await writeFile(file, original); }
+      await rename(file, file + ".offline");
+      try {
+        assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "refused");
+        await assert.rejects(reviewReturnFinding(store, allow), /source or approved scene changed/i);
+        assert.deepEqual(production().findingReviews, before.findingReviews);
+        assert.equal(prices, quoted);
+        assert.equal(ledger.length, 1);
+      } finally { await rename(file + ".offline", file); }
+      assert.equal(calls, 1);
       await reviewReturnFinding(store, allow);
       await reviewReturnFinding(store, allow);
       const current = () => topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!

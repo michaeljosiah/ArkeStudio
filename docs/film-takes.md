@@ -42,7 +42,8 @@ The reason stays with this reading. You still approve the scene separately.
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
    Open **Take Score timing**, review the scene and approve the animatic.
-2. Select the shots. In the Topview HappyWan preview, **Draft · 480p** builds
+2. Choose a group under **Suggested takes** or tick individual shots.
+   In the Topview HappyWan preview, **Draft · 480p** builds
    a local estimate at the lowest available size. You can also choose a
    resolution and use **Build Take Score**. Neither action uploads files.
 3. Compare the take, scene and Cut frame numbers. **Go to shot** and
@@ -53,6 +54,22 @@ The reason stays with this reading. You still approve the scene separately.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
+
+### Choose a group
+
+On a phone, turn on **Animatic**, move the playhead into the scene and
+clear any clip selection. Tap **Details** to pause and open that scene’s
+**Take Score timing**. The timeline still shows the whole film.
+
+**Suggested takes** groups two or three neighbouring shots where possible.
+It tries to keep each reading together and considers camera set-ups and the
+whole seconds HappyWan would charge for. Check the tail trim and listen at
+each boundary. The media checks run when you build the score.
+
+You can pick one shot, a longer group or shots that repeat the same set-up
+later in the scene. Changing the selection clears the previous request.
+If one shot alone exceeds 45 seconds, split it on the Cut or use another
+route. Choosing shots never submits a job.
 
 ### Before checking a live price
 
@@ -86,6 +103,18 @@ the live price. It costs nothing.
 in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
+
+## Review a picture change before a retake
+
+In **Take diagnostics** on the host, choose **Watch change**. If the change
+belongs in the shot, watch the full interval, explain why and choose
+**Allow exception**. For a fault, choose **Prepare retake** and check the
+exclusions in the new Take Score. Pricing and approval are separate for
+this job.
+
+If Studio reports that the return file changed or is missing, restore the
+original footage and check it again. A different video under the same
+filename cannot supply the earlier findings.
 
 ## Remake a take
 

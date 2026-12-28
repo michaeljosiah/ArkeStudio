@@ -728,6 +728,9 @@ In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+On a phone, Details uses the scene under the playhead on the whole film timeline.
+`suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
+set-ups and the same whole-second duration calculation as the Take Score.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
@@ -839,7 +842,9 @@ checks playback locally. Only the reviewer can judge the picture.
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
-them to a new request digest, price check and explicit approval.
+them to a new request digest, price check and explicit approval. In
+`productions/take-request.ts`, each retake inspection streams the source file
+through `hashContainedProductionMedia` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
