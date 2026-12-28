@@ -113,6 +113,11 @@ clear the mark. That leaves the sound, timing and scene approval intact.
 Undo restores the previous setting. A range where the track doesn’t
 play can still be delivered.
 
+If you share this world, update Arke Studio on each computer before
+marking a track temporary or saving an edit request that changes the
+mark. Older versions can’t open the world afterwards, even if you
+clear the mark, because Undo can still restore it.
+
 ## Check continuity at a cut
 
 Turn on **Animatic**, clear the clip selection and open **Take Score timing**.
