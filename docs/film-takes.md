@@ -21,6 +21,12 @@ from the Cut title or the scene strip.
 
 ## Check the dialogue
 
+On **Dialogue**, find a reading by the speaker and the opening words.
+Select it to see the recording ID in **Inspector → Source**. For a generated
+reading the label follows the words used to make it. If you rewrite the
+scene, you can still tell which version is on the Cut. A recorded voice
+uses its own transcript when available. Listen before relying on the text.
+
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
 **Open shot** takes you to a line that needs a reading. If you brought in a

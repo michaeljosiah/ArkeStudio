@@ -1023,6 +1023,9 @@ world's write gate: `measureTimelineSound` for a person's command, and
 `measureEditorRequestSound` ahead of a turn's validation in `world-chat/run.ts`, so Arke's card
 shows what Accept will apply. Compatibility floors 153 to 155 are read from the raw record in
 `productions/timeline-record.ts`. The Inspector's rows are in client `screens/editor-audio.tsx`.
+Its `dialogueLabels` function supplies the lane, Inspector and Take Score
+timing with speaker and line labels for matching placed recordings. It
+leaves custom names, stored clip labels and approval digests intact.
 Two things under it: a delayed sound's chain counts its timestamps again from its samples
 (`asetpts=N/SR/TB` in `cut.ts`), without which a clip cut from partway into a take's own file
 played at the film's start; and `takes/export.ts` `graphInFile` hands a long filter graph to
