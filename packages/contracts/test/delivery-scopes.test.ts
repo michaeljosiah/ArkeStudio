@@ -12,6 +12,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  sceneFootageIssue,
   animaticContinuity,
   animaticDecision,
   sha256Hex,
@@ -344,6 +345,46 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticContinuity(value, { ...range, slots: movie }).length, 1);
   });
 
+  it("checks every frame of working footage against both the filed segment and the measured movie (#3828)", () => {
+    const value = production();
+    const fourth = take("tk_01J8E0000000000000000000T4", "sh_4");
+    value.takes.push(fourth);
+    value.selections.sh_4 = { acceptedTakeId: fourth.id, trimInSec: 0 };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const check = () => sceneFootageIssue(value, ok(captureAnimaticRange(value, [], "sc_b")).range);
+    const info = value.takeMediaInfo[TAKE_C]!;
+    assert.match(check()!.reason, /verified video/);
+    info.mediaInfo.hasVideo = true;
+    assert.equal(check()?.measure, fourth.id);
+    value.takeMediaInfo[fourth.id] = structuredClone(info);
+    assert.equal(check(), null, "another episode’s slate is outside this range");
+    const pass = value.takes.find(item => item.id === TAKE_C)!;
+    pass.mediaHash = "sha256:" + "a".repeat(64);
+    assert.match(check()!.reason, /original video/);
+    pass.mediaHash = info.sourceHash.slice(0, 15);
+    const segment = { ...fourth, media: undefined, segment: { passTakeId: TAKE_C, inSec: 4, outSec: 6 } };
+    value.takes[value.takes.indexOf(fourth)] = segment;
+    assert.equal(check(), null, "an exact end and a matching legacy hash are valid");
+    segment.segment.outSec -= 1 / 25;
+    assert.equal(check()?.frame, 237, "another frame of the pass is outside the filed piece");
+    segment.segment.outSec = 6;
+    info.mediaInfo.durationSec = 6 - 1 / 25;
+    assert.equal(check()?.frame, 237, "a segment cannot run past its file");
+    info.mediaInfo.durationSec = 6;
+    value.selections.sh_4!.trimInSec = 1 / 25;
+    assert.equal(check()?.frame, 237);
+    const clip = basePictureTrack(timeline)!.clips.at(-1)!;
+    value.selections.sh_4!.trimInSec = 0;
+    clip.sourceInFrames = 1;
+    assert.equal(check()?.frame, 237);
+    clip.sourceInFrames = 0;
+    clip.speed = 2;
+    assert.equal(check()?.frame, 213);
+    clip.reverse = true;
+    assert.equal(check()?.frame, 188, "the held tail plays first in reverse");
+  });
+
   it("rehearses a current Stage blockout on the shot clock without filling a delivery gap (#3822)", () => {
     const value = production({ selections: {}, takes: [] });
     value.meta.aspect = "16:9";
@@ -364,6 +405,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const capture = () => captureAnimaticRange(value, input.artifacts, page.id);
     const range = ok(capture()).range;
     assert.deepEqual(range.slots.map(s => [s.sourceId, s.still]), [[BELLS, false], [PLATE, true]]);
+    assert.match(sceneFootageIssue(value, range)!.reason, /Stage blockout/);
+    assert.match(sceneFootageIssue(value, { ...range, slots: range.slots.slice(1) })!.reason, /provisional drawing/);
     assert.ok(animaticDecision(value, range).ok);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     assert.throws(() => directTake(world, value, range, [range.slots[0]!.clipId], 720), /Stage blockout.*drawing/);
