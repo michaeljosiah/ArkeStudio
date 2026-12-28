@@ -913,6 +913,10 @@ the existing write gate. Each performance source can keep an optional
 `takeSound` with the movie ID, hash and in-point. `performanceSound`
 resolves it for the mix and effects. The original performance still owns
 timing and selection. A new score resolves the approved guides.
+For a late single shot, only the complete slip in `returnDialogueAudition`
+can move the picture in point. `takeSound.slip` records the affected clip
+and frame count. The comparison removes that change only while the same
+shot still uses that source frame. A later manual trim needs review.
 `verifiedVoiceClips` checks only the substitutions heard in the plan.
 They stand in for master sync review only at the expected sample offsets.
 

@@ -251,6 +251,12 @@ stop and restoring the original voices must remain possible. The client
 `topview-return.test.tsx` checks that restoration sends no replacement
 clips and never retries on reconnect.
 
+The same test models a single-shot return on a copy. Move its words
+one second late. The preview and Cut should start at source frame 24.
+Check the voice and picture together, one Undo and restoration. A cut
+in the spare tail or a different final word offset must stop the move.
+Trim the picture manually and verify restoration leaves the trim alone.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
