@@ -23,6 +23,10 @@ Wait for two **Verified** messages. Open the printed practice folder and play
 second earlier. Listen for the same two voices and one click at the same times.
 You can stop here without a sign-in, upload or purchase.
 
+If Studio’s local English Whisper model is installed, add `--check-words`
+to the command to see what it heard in each exported line. Listen to the film
+if the transcript differs. A recognizer can mishear a name or miss a reply.
+
 To try the edit, keep this terminal open. Set the root to the **new practice
 folder** printed above, replacing the example suffix. Use a fresh terminal if
 another project is open. Leave the usual Studio folder alone.

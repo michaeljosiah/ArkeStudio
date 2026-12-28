@@ -19,6 +19,25 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+## Check the dialogue
+
+In **Animatic → Take Score timing**, a sound that prevents approval shows
+its Cut frames. Choose **Go to scene frame** to listen from that point.
+**Open shot** takes you to a line that needs a reading. If you brought in a
+single track for the whole conversation, keep it for rehearsal. For a Take
+Score, link the spoken lines to their shots, select their readings and place
+each once on Dialogue. Mute the rehearsal mix before comparing them.
+
+Before approval, Studio compares each recording with its line, in order.
+If there’s no transcript, choose **Check words locally**. This uses local
+speech recognition and leaves the screenplay and the edit alone.
+
+When words differ, listen from **Go to scene frame** and compare the script
+with the transcript. For a skipped word, a repeated line or a direction read
+aloud, choose another reading. If the transcriber misheard a name, explain
+what you heard in **Reason for exception** and choose **Keep with exception**.
+The reason stays with this reading. You still approve the scene separately.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
@@ -86,6 +105,18 @@ generation, both candidates remain available in the shot’s takes. Review
 the new acting, dialogue and timing before using it. If the approval is
 outdated or no higher size is available, the shortcut is absent.
 
+## Compare a returned take with the approved mix
+
+In **Take diagnostics**, choose the first frame to watch. **Play with approved
+sound** mutes the return and plays the mix saved with its animatic. You can
+also try this after choosing a different start in **Preview slot**. The mix
+keeps the approved timing while you move the picture.
+
+Playback continues through adjoining shots. It stops before a skipped part
+of the scene or the extra footage at the end. Pause and choose **Listen to
+return** to hear the file’s own audio, if it has any. Comparing the two
+leaves the Cut and approval unchanged.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the
@@ -96,3 +127,17 @@ also belongs to the approval. Changing it calls for another review.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## When a mouth misses the line
+
+Listen to the master with the returned picture muted. Watch at normal speed,
+then step through the first and last visible words. Check the pause and who
+answers. A matching voice can still be late.
+
+For a small offset, try trimming the picture within its spare frames. If that
+cuts into another line, try a reaction or hands insert while the speaker
+continues off screen. Keep the original reading. Review any repair or new
+take and its cost before committing to it.
+
+The [route evidence](development/film-route-qualification.md) explains which
+speech tests are still open and how to compare the two sound sources.
