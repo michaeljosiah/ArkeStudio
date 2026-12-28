@@ -213,6 +213,8 @@ it("refuses unsupported saved inputs before balance, pricing or the first upload
     (score: typeof request) => { score.inputAudios[0]!.durationSec = 1.99; },
     (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.path = "local/blockout.mp4"; },
     (score: typeof request) => { score.inputImages[0]!.bindings[0]!.role = "guide"; },
+    (score: typeof request) => { score.inputImages[0]!.bindings[0]!.playsIn = ["sh_12"]; },
+    (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.playsIn = ["sh_13"]; },
     (score: typeof request) => { score.inputAudios[0]!.name = "Video1"; },
     (score: typeof request) => { score.inputAudios[0]!.digest = score.inputImages[0]!.digest; },
   ]) {

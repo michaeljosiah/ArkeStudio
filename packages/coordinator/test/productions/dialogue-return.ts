@@ -170,6 +170,8 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.ok(change?.checked, "both timed lines match the masters");
   const message = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id, groupId: "dialogue",
     sound: change.sound, requestId: ulid(), expectedDigest: change.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...message, sourceInFrame: 0 }), /picture slot separately/);
+  assert.deepEqual(timeline().tracks, before);
   const movie = join(store.dir, change.checked.sourcePath), saved = await readFile(movie);
   await writeFile(movie, "changed");
   await assert.rejects(applyReturnConform(store, message), /changed/);
