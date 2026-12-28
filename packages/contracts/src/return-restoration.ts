@@ -1,10 +1,35 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
+import type { Take } from "./take.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { basePictureTrack, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, type TimelineClip, type TimelineCommand } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
+
+/** A deliberate Cut switch, not an automatic pass or a claim about the
+ * recording. A shot selection applies everywhere, so offer a one-clip mute
+ * only for a unique matching slot. Never edit an existing sound lane. */
+export function mutedReturnSwitch(production: ProductionBundle, take: Take, shotId: string): TimelineCommand[] | null {
+  const state = production.timeline;
+  if (state?.status !== "ready" || take.provider !== "topview" || take.kind !== "clip" ||
+    take.coversShots.length !== 1 || take.coversShots[0] !== shotId || production.selections[shotId]?.acceptedTakeId === take.id) return null;
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  if (!source || source.segment || source.provider !== "topview" || source.jobId !== take.jobId || source.kind !== "clip") return null;
+  const parsed = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
+  if (!parsed.success) return null;
+  const { request } = parsed.data;
+  const pieces = request.pieces.filter(piece => piece.shotId === shotId);
+  const piece = pieces[0];
+  const base = basePictureTrack(state.timeline);
+  const clips = base?.clips.filter(clip => clip.source.kind === "shot" && clip.source.shotId === shotId);
+  const clip = clips?.[0];
+  if (!piece || pieces.length !== 1 || !clip || clips.length !== 1 || clip.id !== piece.clipId ||
+    clip.durationFrames !== piece.takeEnd - piece.takeStart || clip.audio === "mute" ||
+    request.productionId !== production.meta.id || request.frameRate !== state.timeline.frameRate ||
+    request.sound !== "mute-return-keep-master") return null;
+  return [{ kind: "switch-take", shotId, takeId: take.id }, { kind: "set-clip-audio", clipId: clip.id, audio: "mute" }];
+}
 
 function timing(clip: TimelineClip) {
   const { startFrame, durationFrames, sourceInFrames } = clip;
@@ -78,13 +103,14 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
 
   const changes = [];
   for (const { before, after, trackId } of entry.clips) {
-    if (trackId !== base.id || !before || !after || before.source.kind !== "shot" ||
-      !switched.has(before.source.shotId) || !same({ ...before, ...timing(after) }, after)) return null;
+    if (trackId !== base.id || !before || !after || before.source.kind !== "shot" || !switched.has(before.source.shotId)) return null;
+    const restoreSound = request.sound === "mute-return-keep-master" && before.audio !== "mute" && after.audio === "mute";
+    if (!same({ ...before, ...timing(after), ...(restoreSound ? { audio: "mute" } : {}) }, after)) return null;
     const id = before.source.shotId;
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);
     if (!piece || before.durationFrames !== piece.takeEnd - piece.takeStart ||
       !same(base.clips.find(clip => clip.id === after.id), after)) return null;
-    changes.push({ shotId: id, from: timing(after), to: timing(before) });
+    changes.push({ shotId: id, from: timing(after), to: timing(before), restoreSound });
   }
   if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
   return { baseRevision: timeline.revision, timelineHash: state.hash, changes,

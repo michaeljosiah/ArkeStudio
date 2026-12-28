@@ -10,7 +10,8 @@ import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.j
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
-import { applyTimelineCommands, returnRestoration, undoTimelineHistory } from "@arke-studio/contracts";
+import { applyTimelineCommands, buildRenderPlan, mutedReturnSwitch, returnRestoration, undoTimelineHistory, type TimelineCommand } from "@arke-studio/contracts";
+import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -90,6 +91,57 @@ function switchedPass() {
   production.timeline = { status: "ready", hash, timeline };
   return { ...pass, before, timeline, hash, prior };
 }
+
+it("can switch a return segment with its own sound muted and keep every existing cue (#3828)", async () => {
+  const { production, world, first, before, take } = switchedPass();
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected saved Cut");
+  state.timeline = before;
+  delete production.selections.sh_12;
+  const shotId = "sh_12";
+  const clip = before.tracks.flatMap(track => track.clips).find(c => c.id === "cl_12")!;
+  const commands = mutedReturnSwitch(production, first, shotId);
+  assert.deepEqual(commands, [
+    { kind: "switch-take", shotId, takeId: first.id },
+    { kind: "set-clip-audio", clipId: clip.id, audio: "mute" },
+  ]);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: TimelineCommand[][] = [];
+  const show = (disabled: boolean) => act(async () => root.render(
+    <TakePicker production={production} shotId={shotId} disabled={disabled} onSwitch={batch => sent.push(batch)} />));
+  try {
+    const button = () => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Use muted")!;
+    await show(true);
+    assert.ok(button().disabled);
+    await show(false);
+    await act(async () => { button().click(); });
+    assert.deepEqual(sent, [commands]);
+  } finally { await act(async () => root.unmount()); }
+
+  const plan = () => {
+    const result = buildRenderPlan({ production, timeline: state, artifacts: world.artifacts, scope: { kind: "production" }, preset: "review-cut" });
+    if (!result.ok) throw new Error(result.reason);
+    return result.plan;
+  };
+  const previous = plan().audio;
+  const after = production.selections[shotId] = { acceptedTakeId: first.id, trimInSec: 0 };
+  assert.ok(plan().audio.some(item => item.role === "picture" && item.path.includes(take.id)));
+  state.timeline = applyTimelineCommands(before, commands!.filter(c => c.kind !== "switch-take"), {
+    selections: [{ shotId, before: null, after }],
+  });
+  assert.deepEqual(plan().audio, previous);
+  assert.ok(plan().items.some(item => item.type === "clip" && item.path.includes(take.id)));
+  assert.ok(returnRestoration(production, first.id, shotId)?.changes[0]?.restoreSound);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before.tracks);
+  delete production.selections[shotId];
+  assert.equal(mutedReturnSwitch(production, first, shotId), null, "already muted");
+  state.timeline = before;
+  clip.durationFrames--;
+  assert.equal(mutedReturnSwitch(production, first, shotId), null, "different approved slot");
+});
 
 it("isolates one return and its internal cut from other selections, trims, mixes and edits", () => {
   const { production, first, segment, timeline, before, prior } = switchedPass();

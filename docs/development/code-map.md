@@ -778,8 +778,12 @@ shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
 approved drawing at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
-For a selected return, `components/return-restoration.tsx` shows the prior
-selections and any timing changes before the director restores them.
+For a matching Topview return, the Cut's `TakePicker` calls `mutedReturnSwitch`
+in contracts `return-restoration.ts` to offer a single batch of `switch-take`
+and `set-clip-audio`. Normal **Use** still sends just the switch. Both the
+inspector and compact sheet use the same picker. For a selected return,
+`components/return-restoration.tsx` shows the prior selections, any timing
+changes and the previous own sound setting before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).

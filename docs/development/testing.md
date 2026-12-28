@@ -211,7 +211,9 @@ The fixture retains the original audio IDs `ade`, `click` and `ife`.
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. It exercises the export graph with silent local takes and requires
+the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+checks it would play with the picture, then mutes the clip's own sound for
+export. The dialogue stays in place and the pause stays quiet. This requires
 no account or network. It cannot establish lip sync or performance quality.
 
 ### Cut picture stacking

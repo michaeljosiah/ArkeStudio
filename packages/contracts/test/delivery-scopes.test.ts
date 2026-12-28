@@ -371,13 +371,18 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
-    // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
+    // Finish the same Cut with local footage. Preview drawings never count as delivery media.
     value.takes = shots.map((shot, i) => take(TAKE_A.slice(0, -1) + (i + 1), shot.id));
     for (const item of value.takes) {
       value.selections[item.coversShots[0]!]!.acceptedTakeId = item.id;
       value.takeMediaInfo[item.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 3, hasAudio: false } };
     }
-    const delivery = ok(buildRenderPlan(input)).plan;
+    const returned = value.takes[1]!;
+    value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = true;
+    assert.ok(ok(buildRenderPlan(input)).plan.audio.some(item => item.role === "picture" && item.clipId === ids[1]));
+    const reactionClip = timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === ids[1])!;
+    const muted = applyTimelineCommands(timeline, [{ kind: "set-clip-audio", clipId: reactionClip.id, audio: "mute" }]);
+    const delivery = ok(buildRenderPlan({ ...input, timeline: { ...input.timeline, timeline: muted } })).plan;
     assert.deepEqual(delivery.audio, preview.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);

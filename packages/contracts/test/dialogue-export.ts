@@ -21,7 +21,10 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       const color = grey[i]!.toString(16).repeat(3);
       assert.match(item.path, /^productions\/bell-watch\/takes\/tk_\w+\/clip\.mp4$/);
       mkdirSync(join(world, dirname(item.path)), { recursive: true });
-      run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, item.path);
+      // A guide-only return can still contain speech. This unwanted tone
+      // would play both over the question and through the held pause.
+      const ownSound = i === 1 ? ["-f", "lavfi", "-i", "sine=frequency=2880:sample_rate=48000:duration=3"] : [];
+      run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, ...ownSound, item.path);
     }
     mkdirSync(join(world, "artifacts"));
     for (const [i, [name, start, end]] of cues.entries()) {

@@ -10,6 +10,7 @@ import {
   detachAudioCommands,
   type ArtifactSidecar,
   formatFrames,
+  mutedReturnSwitch,
   orderedShots,
   orderedTrackClips,
   rippledEdit,
@@ -21,6 +22,7 @@ import {
   type TimelineClip,
   type TimelineClipCommand,
   type TimelineClipId,
+  type TimelineCommand,
 } from "@arke-studio/contracts";
 import { Portrait } from "../components/portrait.js";
 import { cx } from "../components/ui.js";
@@ -789,7 +791,7 @@ export function TakePicker({
   production: ProductionBundle;
   shotId: string;
   disabled: boolean;
-  onSwitch: (takeId: string) => void;
+  onSwitch: (commands: TimelineCommand[], label: string) => void;
 }) {
   const current = production.selections[shotId]?.acceptedTakeId ?? null;
   const reviewable = reviewableTakesForShot(production, shotId);
@@ -811,9 +813,10 @@ export function TakePicker({
       {candidates.map((take) => {
         const inUse = take.id === current;
         const decision = decisionFor(take.id);
+        const muted = mutedReturnSwitch(production, take, shotId);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (
-          <div key={take.id} className={cx("fy-takepick__row", inUse && "fy-takepick__row--current")}>
+          <div key={take.id} className={cx("fy-takepick__row", inUse && "fy-takepick__row--current")} style={muted ? { flexWrap: "wrap" } : undefined}>
             <span className="fy-takepick__id" title={take.id}>{takeIndex >= 0 ? `Take ${takeIndex + 1}` : "Take unavailable"}</span>
             <span className="fy-mono">
               {take.model}
@@ -821,12 +824,15 @@ export function TakePicker({
               {inUse ? " · in the cut" : ""}
             </span>
             <span className="fy-h1row__push" />
+            {muted && <button type="button" className="fy-takepick__use" disabled={disabled}
+              title="Mute this clip’s own sound and leave all sound tracks in place"
+              onClick={() => onSwitch(muted, "Use muted take")}>Use muted</button>}
             <button
               type="button"
               className="fy-takepick__use"
               disabled={disabled || inUse}
               aria-pressed={inUse}
-              onClick={() => onSwitch(take.id)}
+              onClick={() => onSwitch([{ kind: "switch-take", shotId, takeId: take.id }], "Switch take")}
             >
               {inUse ? "In use" : "Use"}
             </button>

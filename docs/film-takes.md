@@ -19,6 +19,20 @@ Bench take when you want to enlarge the frames you already have.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
+5. Listen to the master on the Cut. Check the returned picture in Take
+   diagnostics, especially where a visible speaker starts or stops. A voice
+   guide doesn’t guarantee matching speech. If the mouths don’t match, try
+   a cutaway or another take.
+6. Select the shot on **Picture**. In **Takes**, **Use muted** switches the
+   picture and mutes its own sound in one edit. This leaves the dialogue,
+   music and effects in place. Check **MUTE** on the clip and listen through
+   the cut. **Undo** restores the previous picture and sound setting.
+
+**Use muted** appears for a Topview return with one matching shot slot and
+duration. If the clip is already muted, **Use** keeps it muted. For other
+clips, **Use** keeps the current sound setting. Check **Own sound** in the
+inspector before playing the picture with separate dialogue. The setting
+stays on the clip when you switch takes again.
 
 ## Remake a take
 
