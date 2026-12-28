@@ -172,6 +172,17 @@ scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
 
+#### Find dialogue that prevents approval
+
+Open **Animatic → Take Score timing** for a scene after the opening scene.
+With a combined recording on Dialogue and no linked spoken lines, check the
+reported interval. **Go to scene frame** seeks to that point in the film.
+For a line without a chosen reading, **Open shot** should select the shot in
+Storyboard. No action should move a clip, create an approval or start a job.
+Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
+The contracts delivery scope fixture also checks both occurrences of a repeated
+reading and an unmeasured source that extends one sample into the next frame.
+
 #### Find a missing picture
 
 In a copied film, leave two shots without pictures in a scene after the opening

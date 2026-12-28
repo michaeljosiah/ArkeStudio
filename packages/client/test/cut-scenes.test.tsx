@@ -334,6 +334,41 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(generate.hasAttribute("disabled"));
 });
 
+it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const tracks = production.timeline.timeline.tracks;
+    for (const clip of tracks.find(track => track.id === "tr_dialogue")!.clips) clip.role = "dialogue";
+    for (const clip of tracks.find(track => track.id === "tr_ambience")!.clips) clip.role = "ambience";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = find('[aria-label="Animatic checks"]');
+  assert.ok(list, find(".fy-taketiming").textContent!);
+  assert.match(list.textContent!, /Go to scene frame 60.*Cut frames 480–539.*Maren.*no spoken lines/);
+  assert.equal(list.querySelectorAll("li").length, 3, "room tone is allowed");
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  await click(list.querySelector("button")!);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture");
+  page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: "Listen." };
+  await act(async () => { __setStateForTest(next); });
+  const check = find('[aria-label="Animatic checks"] li');
+  assert.match(check.textContent!, /420–515.*Choose one master reading/);
+  assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(next.world!.productions[0]!.timeline, before);
+});
+
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;
