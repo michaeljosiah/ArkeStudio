@@ -51,6 +51,12 @@ aloud, choose another reading. If the transcriber misheard a name, explain
 what you heard in **Reason for exception** and choose **Keep with exception**.
 The reason stays with this reading. You still approve the scene separately.
 
+To compare pauses later, open **Measure dialogue pauses** in the animatic
+review. Choose **Measure speech locally** for each matching WAV reading.
+Studio checks where the first word starts and the last word ends. You can
+do this before or after approval. If the local recogniser is unsure, you
+can still use the reading and judge the pause by ear.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
@@ -178,6 +184,14 @@ Playback continues through adjoining shots. It stops before a skipped part
 of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
+
+Under **Between lines**, compare **Master pause** with **Return pause**.
+For example, a gap of 20 frames between files can be a 30-frame pause
+between words. A return with 26 frames of silence is four frames shorter.
+Choose **Next line** to jump to the start of the reply. If you see **Guide
+gap**, Studio could only compare the file edges with the returned words.
+Listen for silence inside the recordings. Neither comparison moves a cut
+or confirms lip sync.
 
 ### Move a cut between two drawings
 

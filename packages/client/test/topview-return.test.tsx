@@ -424,6 +424,11 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.equal(video.muted, true);
     await click("sh_13 · 50");
     assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
+    dialogue.cues[0]!.master = { firstWordFrame: 61, lastWordEnd: 65 };
+    dialogue.cues[1]!.master = { firstWordFrame: 95, lastWordEnd: 99 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible }} />));
+    assert.match(container.textContent!, /Master pause 30 frames · Return pause 26 frames · 4 frames shorter/);
+    assert.match(container.textContent!, /Master starts at 61/);
     await click("Compare first word at cue");
     assert.equal(video.currentTime, 55 / 24);
     assert.match(container.textContent!, /First word source frames 55–137/);

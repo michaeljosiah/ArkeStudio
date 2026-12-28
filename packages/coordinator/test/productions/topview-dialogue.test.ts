@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps,
   TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
@@ -249,6 +250,33 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     [["composition", "sh_13"], ["face", "sh_12"]]);
   assert.match(request.prompt, /speaks off screen/);
 
+  await t.test("measures only the matching masters without changing the approved Score (#3827)", async () => {
+    for (const [i, recording] of recordings.entries()) {
+      const text = blocks[i]!.text;
+      const measure = { ...base, kind: "check-performance-words", requestId: ulid(), measureTiming: true,
+        performanceId: recording.id, expectedHash: sha256(recording.bytes), expectedTextHash: sha256(text) } satisfies ClientMessage;
+      let calls = 0;
+      const local = { id: "test", version: "1", async transcribe() { throw new Error("No new transcript"); },
+        async transcribeWords(bytes: Uint8Array) {
+          assert.equal(sha256(bytes), measure.expectedHash);
+          calls++;
+          return { text, seconds: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "test" },
+            words: text.split(" ").map((token, n) => ({ text: token, startSec: .25 + n * .25,
+              endSec: .5 + n * .25, probability: calls === 1 ? .3 : .95 })) };
+        } };
+      await assert.rejects(checkPerformanceWords(store, measure, local), /confidently/);
+      assert.equal(production().performanceWordChecks?.length ?? 0, i);
+      await checkPerformanceWords(store, measure, local);
+      await checkPerformanceWords(store, measure, local);
+      assert.equal(calls, 2);
+      await assert.rejects(checkPerformanceWords(store, { ...measure, requestId: ulid() }, local), /unmeasured/);
+    }
+    const measured = animaticDecision(production(), cut.range);
+    assert.ok(measured.ok && measured.readings.length === 2 && measured.readings.every(item => item.measured));
+    assert.equal(measured.snapshot, decision.snapshot);
+    assert.deepEqual(await inspectTakeScore(store, inspection), plan);
+  });
+
   let prices = 0, submissions = 0;
   let withdraw = false;
   const terminals: Job[] = [];
@@ -350,6 +378,15 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.deepEqual(actual.remake?.request, request);
       assert.equal(actual.cost.actualMicroUsd, 150000);
       const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
+      assert.deepEqual(returnLineGaps(actual.slots, actual.dialogue), [
+        { cue: 1, guideFrames: actual.fps, wordFrames: actual.fps * 1.5, masterFrames: actual.fps * 1.5 },
+      ]);
+      const changed = structuredClone(request);
+      changed.inputAudios[0]!.digest = changed.inputAudios[1]!.digest;
+      const different = returnDialogue(current, filed[0]!, changed, actual.slots);
+      assert.equal(different.cues[0]?.master, undefined);
+      assert.ok(different.cues[1]?.master);
+      assert.equal(returnLineGaps(actual.slots, different)[0]?.masterFrames, undefined);
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
       await checkSyncReviews(reopened, actual);

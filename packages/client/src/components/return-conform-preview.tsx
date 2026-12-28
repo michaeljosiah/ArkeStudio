@@ -8,7 +8,7 @@ function change(delta: number) {
   return n + (n === 1 ? " frame" : " frames") + (delta < 0 ? " earlier" : " later");
 }
 
-function gapChange(guide: number, words: number) {
+export function gapChange(guide: number, words: number) {
   const delta = words - guide;
   const n = Math.abs(delta);
   return delta === 0 ? "same length" : n + (n === 1 ? " frame" : " frames") + (delta < 0 ? " shorter" : " longer");

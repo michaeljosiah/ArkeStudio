@@ -7,7 +7,7 @@ import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
-import { ReturnConformPreview } from "./return-conform-preview.js";
+import { gapChange, ReturnConformPreview } from "./return-conform-preview.js";
 import { ReturnConformAction } from "./return-conform-action.js";
 import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
@@ -32,19 +32,23 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
     {!unavailable && <p>{differences.length ? "Check the highlighted words." : heard.some(word => word.probability < .5)
       ? "Review the uncertain words in the local transcript." : heard.length
       ? "The transcript follows the approved words in order." : "No words expected or detected in the checked sound."}</p>}
-    {cues.map(({ speaker, text, startFrame, endFrame, firstWordFrame, lastWordEnd, wholeReading }, i) =>
+    {cues.map(({ speaker, text, startFrame, endFrame, firstWordFrame, lastWordEnd, wholeReading, master }, i) =>
       <p key={i}>{jump(startFrame, "Cue")} {speaker} · {text} {!wholeReading && "(excerpt)"}
         {guideFrame >= startFrame && guideFrame < endFrame && <strong> · In cue</strong>}
         {firstWordFrame !== undefined && <> {jump(firstWordFrame, "First word")}
-          {firstWordFrame !== startFrame && <> · {count(Math.abs(firstWordFrame - startFrame))} {firstWordFrame < startFrame ? "before" : "after"} cue start</>}</>}
+          {master ? <> · Master starts at {master.firstWordFrame}</>
+            : firstWordFrame !== startFrame && <> · {count(Math.abs(firstWordFrame - startFrame))} {firstWordFrame < startFrame ? "before" : "after"} cue start</>}</>}
         {lastWordEnd !== undefined && lastWordEnd > endFrame && <> · Speech runs {count(lastWordEnd - endFrame)} past the cue</>}
       </p>)}
     {gaps.length > 0 && <>
       <strong>Between lines</strong>
       <p>Compare gaps between guides with gaps between spoken words. Guides can include silence.</p>
-      {gaps.map(({ cue, guideFrames, wordFrames }) => <p key={cue}>
+      {gaps.map(({ cue, guideFrames, wordFrames, masterFrames }) => <p key={cue}>
         {jump(cues[cue]!.firstWordFrame!, "Next line")} {cues[cue]!.speaker}
-        {" · Guide gap "}{count(guideFrames)}{" · Words "}{wordFrames < 0 ? "overlap by " : "apart by "}{count(Math.abs(wordFrames))}
+        {masterFrames === undefined
+          ? <> · Guide gap {count(guideFrames)} · Words {wordFrames < 0 ? "overlap by " : "apart by "}{count(Math.abs(wordFrames))}</>
+          : <> · Master pause {count(masterFrames)} · {wordFrames < 0 ? "Return overlaps by " + count(-wordFrames)
+            : "Return pause " + count(wordFrames) + " · " + gapChange(masterFrames, wordFrames)}</>}
       </p>)}
     </>}
     {heard.length > 0 && <>

@@ -228,6 +228,10 @@ it("keeps word gaps separate from guide margins and never measures across an omi
   const a = slot("1", 0, 32, 0);
   const b = slot("2", 32, 96, 32);
   assert.deepEqual(returnLineGaps([a, b], lines), [{ cue: 1, guideFrames: 22, wordFrames: 36 }]);
+  lines.cues[0]!.master = { firstWordFrame: 13, lastWordEnd: 22 };
+  assert.equal(returnLineGaps([a, b], lines)[0]!.masterFrames, undefined);
+  lines.cues[1]!.master = { firstWordFrame: 52, lastWordEnd: 57 };
+  assert.deepEqual(returnLineGaps([a, b], lines), [{ cue: 1, guideFrames: 22, wordFrames: 36, masterFrames: 30 }]);
   assert.deepEqual(returnLineGaps([a, { ...b, sceneStart: 56 }], lines), []);
   lines.heard[0]!.probability = .3;
   assert.deepEqual(returnLineGaps([a, b], lines), []);
