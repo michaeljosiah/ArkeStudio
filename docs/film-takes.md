@@ -26,6 +26,12 @@ Leave uncertain links unchanged. The action picker cannot assign a reading.
 If two script blocks share the same ID, you can inspect
 the shot but can’t confirm the link here.
 
+When two shots cover the same action, check the prompt under **Take Score**.
+The first selected angle without a manual prompt describes the action.
+Later automatic angles continue it. A manual prompt keeps your own words.
+If you take the reverse alone, it gets the full action. After confirming
+a changed link, review the scene again before rebuilding the take.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.

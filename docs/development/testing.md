@@ -189,6 +189,12 @@ saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
 
+For a shared action, `delivery-scopes.test.ts` takes both angles, the reverse
+alone and the angles in a changed order. Check the first selected shot gets
+the full action and further views continue it. A stale or duplicate link on
+a selected action needs repair. The two-voice `topview-dialogue.test.ts` case
+checks the approved prompt through the provider double.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.
