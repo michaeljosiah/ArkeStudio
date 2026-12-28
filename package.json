@@ -30,6 +30,7 @@
     "start": "npm run start --workspace @arke-studio/desktop"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "0.1.100",
     "dts-bundle-generator": "^9.5.1",
     "esbuild": "^0.25.12",
     "oxlint": "^0.15.0",

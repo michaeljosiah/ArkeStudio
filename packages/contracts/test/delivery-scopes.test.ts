@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkDialogueExport } from "./dialogue-export.js";
+import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
@@ -310,9 +311,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
 
   // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
   // This proves the reference clock only. It says nothing about a provider's sync.
-  for (const cut of [72, 66]) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
-    const lengths = [cut, 120 - cut, 36, 72];
-    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / 24 }));
+  for (const cut of [72, 66] as const) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
+    const { lengths, cues, fps } = supperScene(cut);
+    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / fps }));
     const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
     value.meta.frameRate = 24;
     const drawings = shots.map((shot, i) => {
@@ -320,7 +321,6 @@ describe("one timeline, three delivery scopes (#682)", () => {
       value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
       return { ...board, id, file: `board-${i}.png` };
     });
-    const cues = [["ade", 12, 108], ["click", 144, 145], ["ife", 162, 222]] as const;
     const sources = cues.map(([name, start, end], i) => ({ ...board, id: PLATE.slice(0, -1) + (i + 5),
       file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true, audioSampleRateHz: 48000 } }));
     const timeline = seedStoryPictureTimeline(value);

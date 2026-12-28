@@ -383,6 +383,9 @@ provider actually reports what it charged.
 
 </div>
 
+[Make your first dialogue scene](docs/make-your-first-dialogue-scene.md) with two local
+voices and four shots. Move a reaction cut without moving the words, then check the film.
+
 Trying a scene at low resolution? [Compare a draft, a remake and an upscale](docs/film-takes.md)
 in the optional Topview workflow.
 
