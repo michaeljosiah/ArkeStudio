@@ -199,6 +199,13 @@ their original prompt. If a remake reports a change, review a new score.
 
 #### Seek within an episode
 
+Put a higher-numbered teaser before the credits in an episode. Use **Lay out**
+and check that the whole Cut shows no order warning. Reorder the episode
+while a placement is pending. Both **Lay out** and a single-scene chat
+proposal must stop before the old ripple. Preview again and check the new
+neighbours. Run the contracts `cut-scenes`, coordinator `editor-import` and
+`production whole cut from chat` cases in `world-chat/actions.test.ts`.
+
 On desktop, open an episode that starts partway through the Cut. With
 **Animatic** on and no clip selected, open **Find a scene in this episode**.
 Choose a later scene with the keyboard. Check the first picture and sound

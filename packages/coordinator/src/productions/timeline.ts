@@ -177,7 +177,12 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
   return applyTimelineCommand(store, productionId, { kind: "commands", commands: assembly.commands, ...fence,
-    label: assemblyLabel(scene.title, again), notes: assembly.notes });
+    label: assemblyLabel(scene.title, again), notes: assembly.notes }, async current => {
+    // An episode reorder changes the proposed ripple without editing the Cut.
+    if (current.spine || storyTimelineFingerprint(current) !== fence.sourceFingerprint) {
+      throw new TimelineCommandRefused("The story order changed. Check the scene’s neighbours before laying it out again.");
+    }
+  });
 }
 
 /**

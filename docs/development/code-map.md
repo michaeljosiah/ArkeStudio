@@ -712,6 +712,11 @@ versions, sticky human decisions, review grants, source revalidation and atomic 
 `world-chat/transition-proposals.ts` exposes preparation to Arke while refusing generic Accept.
 
 The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline.ts`.
+Its episode order also drives `storyOrderDrift` and `storyTimelineFingerprint`.
+The latter feeds chat timeline reads and the coordinator's final Lay out check
+in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
+original picture order in `seedFirstPictureTimeline`.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
