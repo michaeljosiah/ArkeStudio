@@ -715,6 +715,9 @@ The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
+`frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
+spans from `pictureWindows` when a scene or episode starts late in the film.
+It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each

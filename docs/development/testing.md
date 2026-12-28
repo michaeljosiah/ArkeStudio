@@ -186,6 +186,13 @@ Provider references include the [price estimate](https://docs.topview.ai/referen
 
 ### Dialogue across a picture cut
 
+To compare exact scene and episode seeks, run
+`node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`
+from the repository root. The fixture starts well into a 24 fps series. It checks
+the first and last frame of each shot in the preview and the playback spans,
+including a drawing between clips. A sound cue ends on the same frame in
+both scopes. Moving its end one sample later must keep that sample audible.
+
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
 
