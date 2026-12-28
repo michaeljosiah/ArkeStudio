@@ -68,6 +68,11 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   const approval = latestAnimatic(production, sceneId);
   const gap = sceneFootageIssue(production, range);
   if (gap) return refuse(`Shot ${gap.number} · ${gap.reason}`);
+  // The saved animatic cannot pin a reaction manifest. Do not accept a
+  // viewing of the base effect while its sound-driven version is pending.
+  if (range.plan.effectRender?.issues.some(issue => issue.kind === "analysis-required")) {
+    return refuse("Audio-reactive effects need a separate playback check. Final scene review is unavailable for this range.");
+  }
   const current = approval && approvedTakeRange(production, artifacts, range, approval);
   if (!current) return refuse("Compare this edit with the approved animatic before final review.");
   const decision = animaticDecision(production, current.range);
@@ -79,6 +84,7 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   if (!result.ok) return result;
   const { plan } = result;
   if (plan.effectRender) plan.effectRender = animaticLayers(plan.effectRender);
+  if (plan.effectRender?.issues.length) return refuse("Resolve the picture effects before final review.");
   if (plan.items.some(item => item.type !== "clip")) return refuse("Check the missing footage on Picture.");
   const refusal = filmDeliveryRefusal(production, plan);
   if (refusal) return refuse(refusal);

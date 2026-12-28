@@ -58,7 +58,9 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
         {final && !final.ok && <p>{final.reason}</p>}
         {final?.ok && !final.reviewed && <Button size="sm" disabled={review.disabled || !review.slug}
           onClick={() => { review.pauseCut(); setWatch(final.digest); }}>Watch final scene</Button>}
-        {watching && review.slug && <FinalScenePlayer key={final.digest} range={capture.range} review={final}
+        {watching && review.slug && production.timeline?.status === "ready" && <FinalScenePlayer key={final.digest}
+          range={capture.range} review={final}
+          analysisContext={{ worldId: review.worldId, production, artifacts, timeline: production.timeline.timeline }}
           worldId={review.worldId} slug={review.slug} urlFor={review.urlFor} close={() => setWatch(null)} />}
         {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
           source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}

@@ -452,6 +452,10 @@ When footage covers every shot and the approved scene is current, choose
 hear, the faces you see and the pauses between lines. Listen through the
 last frame. You can pause and resume.
 
+This review covers picture and sound. Check the subtitles for your
+chosen export separately. A scene with an audio-reactive effect can’t
+use this review yet. A preview of the base effect can miss the reaction.
+
 If playback misses picture or sound, close the review, check the source
 and play again. If the timing feels wrong, close the review and go back
 to the Cut or Take diagnostics. When the whole scene looks and sounds

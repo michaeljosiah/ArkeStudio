@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ulid, type AnimaticRange, type finalSceneForReview } from "@arke-studio/contracts";
+import { cueAtSec, ulid, type AnimaticRange, type finalSceneForReview } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
 import { planSpans } from "../lib/plan-playback.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
+import type { EffectAnalysisContext } from "./editor-effect-analysis.js";
 import { CutPreview } from "./editor-preview.js";
 import { CutDialog } from "./editor-responsive.js";
 import { useCutTransport } from "./editor-transport.js";
@@ -13,6 +14,7 @@ type Props = {
   range: AnimaticRange;
   review: Extract<ReturnType<typeof finalSceneForReview>, { ok: true }>;
   worldId: string;
+  analysisContext: EffectAnalysisContext;
   slug: string;
   urlFor: (path: string) => string | null;
   close: () => void;
@@ -35,9 +37,10 @@ function viewing(start: number, end: number) {
 
 /** One run of the saved range. Closing the sheet or changing its digest
  * starts the next viewing with fresh decoders and no previous evidence. */
-export function FinalScenePlayer({ range, review, worldId, slug, urlFor, close }: Props) {
+export function FinalScenePlayer({ range, review, worldId, slug, urlFor, close, analysisContext }: Props) {
   // Identical snapshots from unrelated activity must not reset the monitor.
   const [plan] = useState(review.plan);
+  const cueAt = useCallback((at: number) => cueAtSec(plan, at), [plan]);
   const transport = useCutTransport(plan.totalSec);
   const { timeRef, discontinuityRef, playing, setPlaying } = transport;
   const [error, fail] = useState("");
@@ -86,8 +89,11 @@ export function FinalScenePlayer({ range, review, worldId, slug, urlFor, close }
   return <CutDialog open title="Final scene review" onClose={close} width={760}>
     <div className="fy-exsheet" onErrorCapture={() => fail("Picture unavailable. Check the source and play again.")}>
       <CutPreview slug={slug} plan={plan} transport={transport} totalSec={plan.totalSec} spans={spans}
+        analysisContext={analysisContext} cueAt={cueAt} cueStyle={plan.subtitles?.style ?? null}
         hidePlay restartToken={0} onPicture={onPicture} />
       <p>Cut frames {range.startFrame}–{range.endFrame - 1} · {plan.frameRate} fps</p>
+      {!plan.subtitles && analysisContext.timeline.tracks.some(track => track.kind === "subtitle" && track.cues?.length) &&
+        <p>This review covers picture and sound. Check subtitles separately for the chosen export.</p>}
       <p role="status">{error || (complete ? "Confirm only if you saw the whole scene and the sound was right."
         : ended ? "Some picture or sound didn’t play through. Close and watch again."
         : "Watch the scene through the last frame. Check the cuts, dialogue and pauses.")}</p>

@@ -940,6 +940,15 @@ describe("one timeline, three delivery scopes (#682)", () => {
     timeline.revision++;
     assert.equal(ok(review()).reviewed, true);
     assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
+      startFrame: 0, durationFrames: capture().startFrame });
+    effect.reaction.enabled = true;
+    timeline.tracks.push({ id: "tr_fx", kind: "effect", name: "Dust", order: 4, muted: false, clips: [], effects: [effect] });
+    assert.ok(ok(review()).reviewed, "a reaction ending at the scene is outside the review");
+    effect.durationFrames++;
+    const blocked = review();
+    assert.ok(!blocked.ok && /Audio-reactive/.test(blocked.reason), "a base effect cannot stand in for a reaction");
+    timeline.tracks.pop();
     clips[2]!.fade = { inFrames: 13 };
     assert.equal(review().ok, false);
     clips[2]!.fade = { inFrames: 12 };
