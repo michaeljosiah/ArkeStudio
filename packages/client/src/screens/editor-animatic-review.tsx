@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
+  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -29,6 +29,7 @@ type ReviewProps = {
 export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
+  const temporary = range && temporaryAudio(production, range.plan);
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,6 +58,12 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
+    {range && temporary && temporary.length > 0 && <details>
+      <summary>Temporary sound · {temporary.length} {temporary.length === 1 ? "clip" : "clips"}</summary>
+      <p>These tracks play in the animatic. Replace or mute them, or clear Temporary track before delivery.</p>
+      {temporary.map(({ name, startFrame }, i) => <Button key={i} size="sm" variant="ghost"
+        onClick={() => onSeek(startFrame / range.plan.frameRate)}>{name} · Go to Cut frame {startFrame}</Button>)}
+    </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>

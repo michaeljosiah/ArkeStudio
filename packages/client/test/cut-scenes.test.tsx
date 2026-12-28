@@ -188,7 +188,7 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
-it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+async function mountQuietScene() {
   await mount("/cut?scene=sc_04", state => {
     season(state);
     const production = state.world!.productions[0]!;
@@ -206,6 +206,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   const decision = animaticDecision(production, capture.range);
   if (!decision.ok) throw new Error(decision.reason);
   const digest = await animaticDigest(decision.snapshot);
+  return { production, capture, decision, digest };
+}
+
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+  const { production, capture, decision, digest } = await mountQuietScene();
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
@@ -369,6 +374,33 @@ it("approves only a watched scene revision and inspects an approved group withou
   await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [job] } }));
   assert.ok(find(".fy-taketiming").textContent!.includes(job.id));
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
+});
+
+it("allows explicitly temporary music in the approved animatic and locates it on the Cut (#3823, #3828)", async () => {
+  await mountQuietScene();
+  const next = structuredClone(mounted!);
+  const film = next.world!.productions[0]!;
+  if (film.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+  const track = film.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+  track.name = "Guide music";
+  track.muted = false;
+  for (const clip of track.clips) clip.role = "music";
+  track.temporary = true;
+  const clip = track.clips.find(item => item.startFrame === 480)!;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound.*Guide music.*Approve animatic/);
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Guide music · Go to Cut frame 480")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:00");
+  assert.equal(sent.length, 0);
+  await click(find(`[data-clip="${clip.id}"]`));
+  const toggle = props(find('[aria-label="Temporary track"]')) as { checked: boolean; onChange(event: unknown): void };
+  assert.equal(toggle.checked, true);
+  await act(async () => toggle.onChange({ target: { checked: false } }));
+  assert.deepEqual(sent.find(message => message.kind === "timeline-command")?.commands,
+    [{ kind: "set-track", trackId: track.id, temporary: false }]);
 });
 
 it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {

@@ -152,6 +152,14 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For temporary sound run contracts `timeline-audio.test.ts`, client
+`cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
+`topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
+and a range touching either edge. The animatic must play the same mix.
+Check a one-frame delivery and a Production Chat export. Both should
+name the first affected frame and leave the encoder idle. A review copy
+and an unaffected episode remain available.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check

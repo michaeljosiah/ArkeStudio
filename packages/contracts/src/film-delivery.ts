@@ -68,6 +68,26 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
 }
 
+// R-20, R-36. Follow the actual mix after mute, solo and range trimming.
+// A track label is editorial metadata. It does not alter the approved sound.
+export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
+  if (production.timeline?.status !== "ready") return [];
+  const tracks = new Map<string, string>();
+  for (const track of production.timeline.timeline.tracks) {
+    if (track.temporary) for (const clip of track.clips) tracks.set(clip.id, track.name);
+  }
+  if (!tracks.size) return [];
+  return plan.audio.flatMap(cue => {
+    const name = cue.clipId && tracks.get(cue.clipId);
+    return name ? [{ name, startFrame: Math.floor((plan.range.startSec + cue.startSec) * plan.frameRate + 1e-6) }] : [];
+  }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
+export function temporarySoundWarning(production: ProductionBundle, plan: RenderPlan) {
+  const first = temporaryAudio(production, plan)[0];
+  return first ? `Temporary track “${first.name}” plays at Cut frame ${first.startFrame}. Replace or mute it, or clear Temporary track in the sound clip’s settings.` : null;
+}
+
 export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueConflict(production, plan);
+  return plan.preset === "review-cut" ? null : filmDialogueConflict(production, plan) ?? temporarySoundWarning(production, plan);
 }

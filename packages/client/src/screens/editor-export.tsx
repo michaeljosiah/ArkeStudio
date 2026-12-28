@@ -11,6 +11,7 @@ import {
   filmDeliveryOptions,
   filmDialogueConflict,
   filmDialogueRefusal,
+  temporarySoundWarning,
   productionShape,
   type ProductionBundle,
   type RenderPlan,
@@ -44,6 +45,10 @@ import { storyShotCount } from "./production-story.js";
  * are the timeline's mix, so choosing one is a timeline command, not a private export setting.
  */
 function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): string | null {
+  if (plan.preset === "review-cut") {
+    const warning = temporarySoundWarning(production, plan);
+    if (warning) return warning;
+  }
   if (plan.unmeasuredAudio?.length) return plan.audio.length === 0
     ? "No sound — video audio not measured"
     : "Some video sound is unavailable — measurement missing";

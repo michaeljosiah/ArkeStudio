@@ -68,6 +68,7 @@ export function CutInspector({
   artifacts,
   selection,
   selectedClip,
+  animaticAudio,
   animaticChoice,
   selectedRead,
   selectedTrack,
@@ -103,6 +104,7 @@ export function CutInspector({
   /** The selected clip on any timeline track, when the selection is one. */
   selectedClip: TimelineClip | null;
   animaticChoice?: AnimaticPictureChoice | undefined;
+  animaticAudio?: boolean;
   selectedRead?: string | null;
   selectedTrack: TimelineTrack | null;
   savedPictureOrder: boolean;
@@ -214,7 +216,8 @@ export function CutInspector({
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && <ClipAnchor clip={selectedClip} track={selectedTrack} timeline={timeline} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && (
-          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame} />
+          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame}
+            showTemporary={!!animaticAudio || !!selectedTrack.temporary} />
         )}
         <p className="fy-cutinspect__note">
           {selectedTrack.kind === "dialogue"
