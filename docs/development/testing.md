@@ -2825,6 +2825,9 @@ node --import tsx --test test/media/export-sound-format-native.test.ts test/medi
 The fixture places impulses at the first and last samples of a cue, starting at frame 0 or
 frame 1 at 24 fps. Both channels must preserve both samples through one limiter and through
 the second limiter on a raised master. The analysis test compares PCM with that same mix.
+For a trimmed AAC movie, compare the first 4,800 samples on each channel with
+a continuous decode. Include trims before and after a delayed audio stream
+begins, plus a reply 3.5 seconds into the movie.
 
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,
