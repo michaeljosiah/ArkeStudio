@@ -9,6 +9,7 @@ import { reviewReturnFinding } from "../../src/productions/return-finding.js";
 import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
 import { acceptTake, setTrim } from "../../src/takes/review.js";
+import { clearShotFrame } from "../../src/takes/boundary.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -20,6 +21,7 @@ import { until } from "../wait.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { makeTempWorld } from "../world/helpers.js";
+import { deliveryProbe } from "./dialogue-return.js";
 import { SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { assembleScene } from "./assemble.js";
 
@@ -86,6 +88,44 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
   assert.equal(production().animaticApprovals?.length, 2);
   assert.equal(production().selections.sh_12?.startFrameArtifactId, drawingId);
+
+  // Re-export the move after clearing the drawing. Neither action chooses a substitute.
+  assert.deepEqual(await clearShotFrame(store, "saltlight", shot.id), { ok: true, cleared: true });
+  assert.equal(production().selections.sh_12?.startFrameArtifactId, null);
+  assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
+  const replacement = "ar_01J8G0000000000000000000ZW";
+  shot.staging!.playblast!.artifactId = replacement;
+  const info = JSON.parse(await readFile(path + ".json", "utf8"));
+  const replacementBytes = Buffer.from("new Stage movie");
+  await writeFile(join(dir, "artifacts", "gate-new.mp4"), replacementBytes);
+  await store.commit({ kind: "stage-playblast", source: "test", files: [
+    { path: "productions/saltlight/scenes/04-the-verse-rises.json", action: "replace",
+      baseHash: sha256(await readFile(sceneFile)), content: JSON.stringify(scene) },
+    { path: "artifacts/gate-new.mp4.json", action: "create", baseHash: null, content: JSON.stringify({
+      ...info, id: replacement, file: "gate-new.mp4", hash: sha256(replacementBytes), supersedes: blockoutId }) },
+  ] });
+  const baseRevision = timeline.revision + 3;
+  const stale = { ...choice(replacement), baseRevision };
+  const replace = { ...stale, commands: [{ ...stale.commands[0], drawingId: null }] } as const;
+  const capture = () => captureAnimaticRange(production(), store.getBundle().artifacts, scene.id);
+  const gap = capture();
+  assert.ok(!gap.ok && gap.pictureGaps?.[0]?.repair.includes("Use new blockout"));
+  await assert.rejects(applyTimelineCommand(store, "saltlight", replace), /Animatic inspector/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", stale), /rehearsal pictures changed/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...replace,
+    commands: [{ ...replace.commands[0], picture: "drawing" }] }), /replacement blockout/);
+  await applyHumanTimelineCommand(store, "saltlight", replace);
+  const third = review(replacement);
+  assert.notEqual(third.expectedDigest, second.expectedDigest);
+  await store.close();
+  store = await WorldStore.open(dir);
+  assert.equal(review(replacement).expectedDigest, third.expectedDigest);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: baseRevision + 1 });
+  assert.equal(capture().ok, false);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: baseRevision + 2 });
+  assert.equal(review(replacement).expectedDigest, third.expectedDigest);
+  assert.equal(production().animaticApprovals?.length, 2);
+  assert.deepEqual(await readFile(join(dir, retainedMediaPath(saved, "artifacts/gate.mp4")!)), bytes);
 });
 
 it("keeps the previous scene's picture only when its crossfade reaches this approval (#3823)", async t => {
@@ -490,8 +530,20 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await reviewReturnFinding(store, allow);
       await use(held);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false, "the extra cut still needs review");
-      await undo();
+      const probe = deliveryProbe(store);
+      const placed = revision();
+      const flash = plan.request.pieces[0]!.startFrame + 7;
+      assert.ok(flash > 7, "the shot starts after the opening scene");
+      assert.equal((await probe.deliver(flash, flash + 1))?.status, "done", "a watched exception covers this frame");
       await reviewReturnFinding(store, { ...allow, requestId: ulid(), previousId: allow.requestId, decision: { kind: "reopen" } });
+      const blocked = await probe.deliver(flash, flash + 1);
+      assert.equal(blocked?.status, "failed");
+      assert.match(blocked?.error ?? "", new RegExp("Cut frame " + flash + ".*Take diagnostics.*source frame 7"));
+      assert.equal(probe.calls(), 1, "reopening the finding holds this frame before encoding");
+      assert.equal((await probe.deliver(flash + 1, flash + 2))?.status, "done", "the next frame remains available");
+      assert.equal(revision(), placed);
+      await probe.coordinator["changeLog"].drain();
+      await undo();
       await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: revision() }), /picture at frame 7/);
       assert.deepEqual(production().selections, before.selections);
       await use(clean.id);

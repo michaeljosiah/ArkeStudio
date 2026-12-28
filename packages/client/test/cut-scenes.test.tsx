@@ -560,6 +560,12 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
     if (!("shots" in scene)) throw new Error("Expected shot fixture");
     // The layout fixture includes two shots of the preceding scene on this page.
     scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    const pass = production.takes.find(take => take.id === "cut-take-13")!;
+    pass.provider = "topview";
+    pass.coversShots = ["sh_12", "sh_13"];
+    production.takes.push({ ...pass, id: "selected-segment", coversShots: ["sh_13"], media: undefined,
+      segment: { passTakeId: pass.id, inSec: 0, outSec: 6 } });
+    production.selections.sh_13!.acceptedTakeId = "selected-segment";
   });
   const before = structuredClone(mounted!.world!.productions[0]!.timeline);
   sent = [];
@@ -570,6 +576,10 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.match(panel.textContent!, /240 frames · 10.000 s/);
   assert.match(panel.textContent!, /Take 96–239/);
   assert.match(panel.textContent!, /Maren · “Listen.” from 0.000 s/);
+  const links = all('[aria-label="Shots in this take"] a');
+  assert.match(links[0]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_12&take=cut-take-12$/);
+  assert.match(links[1]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_13&take=selected-segment$/);
+  assert.match(panel.textContent!, /Topview return/);
   await act(async () => { find(".fy-taketiming input").click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
@@ -608,6 +618,26 @@ function rehearsalPictures(state: ClientState) {
   return { board, movie };
 }
 
+it("names the working pictures in Take Score timing and opens the matching Stage (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    rehearsalPictures(state);
+    const scene = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const group = '[aria-label="Shots in this take"]';
+  const labels = all(group + " label");
+  assert.match(labels[0]!.textContent!, /Drawing · Provisional/);
+  assert.match(labels[1]!.textContent!, /Stage blockout · Provisional/);
+  assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
+    ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(sent, []);
+});
+
 it("changes one rehearsal picture in the inspector and opens the correct Stage (#3822)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const { board } = rehearsalPictures(state);
@@ -632,6 +662,49 @@ it("changes one rehearsal picture in the inspector and opens the correct Stage (
   assert.equal(option("Blockout").getAttribute("aria-pressed"), "true");
   assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
   assert.equal(find('[data-clip="cl_12"]').getAttribute("data-source"), "drawing");
+  assert.equal(sent.length, 1);
+});
+
+it("opens Stage and explicitly replaces a chosen blockout without a drawing (#3822)", async () => {
+  const group = '[aria-label="Animatic picture"]';
+  await mount("/cut?episode=ep_two", state => {
+    rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
+    const saved = state.world!.productions[0]!.timeline;
+    if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+    const clip = saved.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_13")!;
+    if (clip.source.kind !== "shot") assert.fail("Expected a shot");
+    clip.source.animaticBlockoutId = "ar_01J8G0000000000000000000ZW";
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_13"]'));
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(all(group + " button").map(item => item.textContent), ["Use new blockout"]);
+  assert.equal(sent.length, 0);
+  await click(find(group + " button"));
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_13", picture: "blockout",
+    drawingId: null, blockoutId: "ar_01J8G0000000000000000000ZX" }]);
+  assert.ok(ClientMessageSchema.safeParse(command).success);
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+  saved.timeline = applyTimelineCommands(saved.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
+  const changed = structuredClone(next);
+  const scene = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots.find(item => item.id === "sh_13")!.staging!.version++;
+  await act(async () => { __setStateForTest(changed); });
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group).textContent!, /Check the shot length/);
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
   assert.equal(sent.length, 1);
 });
 

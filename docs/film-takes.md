@@ -55,6 +55,8 @@ to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
 your choice for that clip. **Undo** and **Redo** work after reopening.
 After changing the camera, staging, lens or aspect, export a new playblast
 and choose it again. Until then the Cut shows the drawing when available.
+If the drawing is gone, select the clip and choose **Use new blockout**.
+The gap stays visible until you choose the replacement.
 
 Review the scene again after changing its picture. The previous approval
 keeps the picture you saw. For the current image route, choose **Drawing**
@@ -177,6 +179,11 @@ On a phone, turn on **Animatic**, move the playhead into the scene and
 clear any clip selection. Tap **Details** to pause and open that scene’s
 **Take Score timing**. The timeline still shows the whole film.
 
+Each shot names the picture on the Cut. Drawings and Stage blockouts are
+provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
+selected footage, including the exact segment of a longer return. Watch
+it before delivery. Choosing a take does not record a viewing.
+
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
@@ -255,6 +262,20 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+## Check what you sent
+
+On a returned Topview take, open **Sent Take Score** in **Take
+diagnostics** or **Generate**. Each shot from the same job shows the
+whole order. Compare the original prompt, timed lines and references
+with the approved Cut frames. These positions stay fixed if you later
+move the scene. Sheet versions beside a manual prompt are the ones
+shown when you reviewed it. The quote and budget describe the order.
+Check Activity for the recorded cost.
+
+If the saved request is missing or no longer matches its approval,
+Studio marks it unavailable. Opening this record costs nothing and
+cannot submit another job.
+
 ## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
@@ -266,8 +287,18 @@ this job.
 An unresolved picture change stops you from using that part of the take.
 The Cut shows the frame to check. If the return covers several shots, you
 can still use a separate segment that contains no flagged frames. **Reopen
-finding** keeps the current edit in place. If you undo a placement, check
-the reopened finding before you try **Redo**.
+finding** keeps the current edit in place. You can withdraw an exception
+after placing the shot while its scene approval is current. If you undo
+a placement, check the reopened finding before you try **Redo**.
+
+If the export uses a flagged frame, **Review cut** warns you. Other
+presets stop before encoding. Use the Cut frame to find the edit and the
+source frame in **Take diagnostics** to see the change. Check the approved
+edit before allowing a new exception. You can also trim out the flagged
+frame or use another take. An export outside that footage stays available.
+If the shot holds on a flagged last frame, shortening the source to
+exclude that frame also clears the hold. Use the source time in seconds
+when the recording and the Cut have different frame rates.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the
@@ -437,12 +468,22 @@ Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
 
-If **Export film** names a sync repair or a reopened review, go to the
-Cut frame it shows. Check that return with the approved recording. The
-latest decision on that passage follows the footage when you reopen
-the film. You can still make a review copy or export a different range.
-Resolve the review before delivering the affected frames. An export
-without a warning is no guarantee that the mouths match.
+If **Export film** says **Sync needs review**, go to the Cut frame it
+shows. Open the return and choose **Watch with master** for that passage.
+Save your decision on the host computer. Restoring the voice alone
+doesn’t confirm that it fits the picture.
+
+For a cutaway to the listener’s hands, play the edit and check the
+whole line. If the speaker stays out of view, choose **Deliberately
+off-screen** after watching the passage with the master. Keep Dialogue
+audible through the cutaway. A still can hide a mouth while the audience
+still needs to hear the words.
+
+A passage awaiting its first decision, a repair or a reopened review
+can still go in a review copy. Resolve it before delivering those frames.
+You can deliver a different range independently. Earlier projects may
+lack the retained recording for this comparison. Check the finished
+picture and sound even when there’s no warning.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
