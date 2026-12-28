@@ -1,0 +1,180 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  animaticDecision, captureAnimaticRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job,
+} from "@arke-studio/contracts";
+import { ProviderRequestRejectedError } from "@arke-studio/providers";
+import { createAudioMediaTools } from "../../src/audio/media-tools.js";
+import { keepPerformanceRecording } from "../../src/audio/performances.js";
+import { reviewPerformance } from "../../src/audio/performance-review.js";
+import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
+import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
+import { assembleTimelineScene } from "../../src/productions/timeline.js";
+import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { inspectTakeScore } from "../../src/productions/take-request.js";
+import { TopviewTakes } from "../../src/productions/topview.js";
+import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
+import { WorldStore } from "../../src/world/store.js";
+import { sha256 } from "../../src/world/text-files.js";
+import { wav } from "../audio/helpers.js";
+import { until } from "../wait.js";
+import { makeTempWorld } from "../world/helpers.js";
+
+it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
+  const dir = await makeTempWorld();
+  const productionId = "saltlight", sceneId = "sc_04";
+  const root = join(dir, "productions", productionId);
+  const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
+  const scene = JSON.parse(await readFile(sceneFile, "utf8"));
+  const blocks = [
+    { id: "blk_ask", kind: "dialogue", speaker: "maren-kest", text: "Can you see the light?" },
+    { id: "blk_reply", kind: "dialogue", speaker: "bray-half-hitch", text: "Only in the water." },
+  ];
+  delete scene.inherits;
+  scene.script = { blocks };
+  scene.shots = blocks.map((block, i) => ({ id: "sh_" + (12 + i), number: 12 + i, title: block.id,
+    description: i ? "A reflection on the water." : "A light in a window.", durationSec: 3,
+    covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
+  await writeFile(sceneFile, JSON.stringify(scene));
+  const selections: Record<string, unknown> = {};
+  for (const shot of scene.shots) {
+    const id = "ar_" + ulid(), file = shot.id + ".png";
+    const image = encodePng(solidImage(64, 36, [shot.number * 10, 50, 20, 255]));
+    await writeFile(join(dir, "artifacts", file), image);
+    await writeFile(join(dir, "artifacts", file + ".json"), JSON.stringify({ id, file, kind: "image", hash: sha256(image),
+      origin: { by: "user" }, links: [], created: "2026-08-01T00:00:00Z" }));
+    selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
+  }
+  await writeFile(join(root, "selections.json"), JSON.stringify(selections));
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const base = { worldId: store.worldId, productionId };
+  await assembleTimelineScene(store, productionId, sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()) });
+  const recordings: { path: string; bytes: Uint8Array; id: string }[] = [];
+  for (const [i, block] of blocks.entries()) {
+    // Tones and a transcriber double exercise timing and identity, never voice quality.
+    const bytes = wav(Array.from({ length: 96000 }, (_, n) => Math.round(Math.sin(n / (9 + i)) * 3000)));
+    const absolutePath = join(dir, block.id + ".webm");
+    await writeFile(absolutePath, bytes);
+    const spool = { async claim() { return { absolutePath, contentType: "audio/webm", sizeBytes: bytes.length }; }, async discard() {} };
+    const tools = createAudioMediaTools({ async run(tool, args) {
+      let stdout = "";
+      if (tool === "ffprobe") stdout = JSON.stringify({ format: { duration: "2", format_name: "wav" }, streams: [{
+        codec_type: "audio", codec_name: "pcm_s16le", sample_fmt: "s16", sample_rate: "48000", channels: 1, bits_per_sample: 16 }] });
+      else if (args[0] === "-version") stdout = "ffmpeg version test\n";
+      else await writeFile(args.at(-1)!, bytes);
+      return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
+    } });
+    const read = await keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId, shotId: scene.shots[i].id, blockId: block.id, expectedSceneVersion: scene.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, async () => block.text);
+    recordings.push({ path: join(root, "performances", read.id, read.file), bytes, id: read.id });
+    const before = production().performanceReview;
+    await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
+      performanceId: read.id, expectedSelectionHash: before.selectionHash, expectedReviewHash: before.reviewHash });
+    const current = production();
+    if (current.timeline?.status !== "ready") throw new Error("No saved Cut");
+    await placeSelectedPerformance(store, { ...base, kind: "place-selected-performance", requestId: ulid(), performanceId: read.id,
+      expectedTimelineRevision: current.timeline.timeline.revision, expectedTimelineHash: current.timeline.hash!,
+      expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: .5,
+      timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+  }
+  const cut = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: ulid(), sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await store.close();
+  store = await WorldStore.open(dir);
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
+    approvalId: latestAnimatic(production(), sceneId)!.requestId, clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const plan = await inspectTakeScore(store, inspection);
+  if (!plan.ok) throw new Error(plan.reason);
+  const { request, digest } = plan;
+  assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
+    blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
+  assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));
+  assert.match(request.prompt, /speaks off screen/);
+
+  let prices = 0, submissions = 0;
+  let withdraw = false;
+  const terminals: Job[] = [];
+  const key = async () => "account:test";
+  const service = new TopviewTakes({ store: () => store, key,
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 5000000 };
+    },
+    enqueue: (input: EnqueueInput): Promise<Job> => queue.enqueue(input) });
+  const queue = new JobQueue({ journalPath: join(dir, "jobs.jsonl"), getKey: key,
+    clients: { topview: {
+      declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
+      async submit(_, req) {
+        const permit = req.topview!;
+        assert.deepEqual(permit.decision.request, request);
+        for (const recording of recordings) assert.deepEqual(permit.bytes.get(sha256(recording.bytes)), recording.bytes);
+        const body = happyWanBody(request, hash => "handle-" + hash);
+        assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
+        if (withdraw) {
+          const id = "performance-reference/" + permit.decision.quote.id + "/1";
+          await appendAudioRights(store, { schemaVersion: 1, action: "withdraw", acknowledgementId: id,
+            audioHash: request.inputAudios[1]!.digest, at: store.now() });
+        }
+        try { await permit.revalidate(); }
+        catch (error) { throw new ProviderRequestRejectedError((error as Error).message); }
+        submissions++;
+        return { remoteId: "task", acceptedAt: new Date().toISOString() };
+      },
+      async poll() { return { state: "succeeded", costCreditMicros: 3000000 }; },
+      async fetchArtifacts() { return [{ name: "take.mp4", contentType: "video/mp4",
+        data: Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)])) }]; },
+      async cancel() { throw new Error("Unavailable"); },
+    } },
+    admit: async input => service.admits(input) ? { ok: true } : { ok: false, reason: "No approval" },
+    prepareTopview: job => service.prepare(job), emit: () => {}, onProviderFault: () => {},
+    ledger: { readJobIds: async () => new Set(), has: async () => false, append: async () => {} },
+    landInWorld: async (_, action) => { await action(dir); return true; },
+    onTerminal: async job => { terminals.push(job); }, pollIntervalMs: 5, baseIntervalMs: 1,
+  });
+  await queue.start();
+  t.after(() => queue.dispose());
+  const check = { ...inspection, kind: "quote-topview", digest,
+    reviewedRightsAndLikenesses: true, guideBasis: "authorized" } satisfies ClientMessage;
+  const before = await readAudioRights(store);
+  assert.equal(TopviewCheckSchema.safeParse({ ...check, reviewedRightsAndLikenesses: false }).success, false);
+  assert.equal((await service.run({ ...check, guideBasis: undefined })).kind, "refused");
+  await writeFile(recordings[1]!.path, recordings[0]!.bytes);
+  assert.equal((await service.run(check)).kind, "refused");
+  await writeFile(recordings[1]!.path, recordings[1]!.bytes);
+  assert.equal(prices, 0, "both guides must pass before any pricing call");
+  const approve = async () => {
+    const result = await service.run({ ...check, requestId: ulid() });
+    if (result.kind !== "quote") throw new Error(JSON.stringify(result));
+    return { ...base, kind: "approve-topview-take", requestId: ulid(), digest, quoteId: result.quote.id, guideBasis: check.guideBasis,
+      budgetMicros: topviewBudget(request, result.quote), payableMicros: result.quote.payableMicros, microUsdPerCredit: 50000,
+      reviewedRightsAndLikenesses: true, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+  };
+  assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
+  const approval = await approve();
+  assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
+  assert.equal(submissions, 0);
+  const outcomes = await Promise.all([service.run(approval), service.run(approval)]);
+  assert.deepEqual(outcomes.map(result => result.kind), ["queued", "refused"], JSON.stringify(outcomes));
+  await until(() => terminals.length > 0, "dialogue take");
+  assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Expected a filed dialogue take");
+  assert.equal(submissions, 1);
+  const grants = (await readAudioRights(store)).slice(before.length);
+  assert.deepEqual(grants.map(row => row.audioHash), request.inputAudios.map(input => input.digest));
+  withdraw = true;
+  assert.equal((await service.run(await approve())).kind, "queued");
+  await until(() => terminals.length === 2, "withdrawn guide");
+  assert.equal(terminals[1]!.status, "failed");
+  assert.match(terminals[1]!.error!, /audio-rights-required|withdrawn/);
+  assert.equal(submissions, 1, "withdrawal of the second guide before the task POST stops the whole job");
+});

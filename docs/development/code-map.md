@@ -735,7 +735,10 @@ showing the quote controls. Only resolution and the local estimate may differ.
 For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts
 `topview.ts`. The separate `takeRoutes` manifest entry keeps Topview out of automatic
 model routing. Coordinator `productions/topview.ts` owns expiring quotes, permission checks
-and single-use queue grants. After the submitting journal entry, `queue/dispatcher.ts`
+and single-use queue grants. Before fetching a price it checks the director's
+rights declaration and uses `audio/reference-inputs.ts` to verify guides without
+writing upload rights. A different permission basis requires a fresh quote.
+After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
 before upload. The client checks the wallet and then the estimate before upload and
