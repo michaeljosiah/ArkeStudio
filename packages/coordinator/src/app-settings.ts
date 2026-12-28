@@ -122,7 +122,8 @@ export class AppSettingsFile {
       const settings: AppSettings = { ...current, onboarding, agents,
         harness: onboarding.writing === "none" ? current.harness : { ...current.harness, engine: onboarding.harness } };
       if (acceptedEndpoint && onboarding.writing === "local" && onboarding.modelId && onboarding.harness === "opencode") {
-        settings.onboardingWriter = { id: randomUUID(), modelId: onboarding.modelId, endpoint: acceptedEndpoint, checking: false };
+        settings.onboardingWriter = { id: randomUUID(), modelId: onboarding.modelId,
+          endpoint: current.ollama.engineUrl === null ? null : acceptedEndpoint, checking: false };
       } else if (onboarding.writing !== "local" || onboarding.harness !== "opencode" ||
         onboarding.modelId !== current.onboardingWriter?.modelId || onboarding.step !== "done") {
         delete settings.onboardingWriter;

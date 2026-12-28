@@ -268,7 +268,9 @@ const AppSettingsObjectSchema = z
     onboarding: OnboardingPlanSchema.nullable().optional(),
     /** SPEC-016 R-30. Host-issued consent for one local check, separate from editable progress. */
     onboardingWriter: z.object({
-      id: z.string().min(1), modelId: z.string().min(1), endpoint: z.string().min(1), checking: z.boolean(),
+      id: z.string().min(1), modelId: z.string().min(1), checking: z.boolean(),
+      /** Null identifies this profile's managed service. Its loopback port is allocated on each launch. */
+      endpoint: z.string().min(1).nullable(),
     }).strict().optional(),
     /**
      * Whether the studio may go online when asked to research (2026-08-22, widened 2026-08-23).

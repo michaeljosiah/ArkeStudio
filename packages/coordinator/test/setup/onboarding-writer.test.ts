@@ -19,7 +19,7 @@ async function fixture() {
   const stop = new AbortController();
   const work: Promise<void>[] = [];
   const calls: string[] = [];
-  const hooks = { check: async (_signal: AbortSignal) => {}, selected: reference, released: 0 };
+  const hooks = { check: async (_signal: AbortSignal) => {}, validate: async () => {}, selected: reference, released: 0 };
   app.onboarding = { plan: done, workspace: null, localModel: null };
   app.harness = { engine: "opencode", launchEngine: "opencode", claudePath: null, codexPath: null, harnesses: [] };
   app.health.harness = { status: "healthy" };
@@ -38,7 +38,7 @@ async function fixture() {
     settings: new AppSettingsFile(path), signal: stop.signal, current: () => app, endpoint: () => app.ollama?.url ?? null,
     acquire: async () => () => { hooks.released++; },
     check: async (model, signal) => { calls.push(model); await hooks.check(signal); },
-    validate: async id => { assert.equal(id, reference); return hooks.selected; },
+    validate: async id => { assert.equal(id, reference); await hooks.validate(); return hooks.selected; },
     publish: observation => { app.onboarding!.localModel = observation; },
     track: task => work.push(task),
   });
@@ -74,6 +74,44 @@ it("checks an accepted local install once after leaving setup and delayed discov
   assert.deepEqual(saved.agents, { "story-writer": { model: reference, brief: "Keep this" } });
   assert.equal(f.app.onboarding?.localModel?.ready, true);
   await f.restore(); await f.drain(); assert.equal(f.calls.length, 1);
+});
+
+it("binds a managed acceptance to its new loopback port after restart (#3966)", async () => {
+  const f = await fixture();
+  await f.settings.setOnboarding(done, undefined, endpoint);
+  f.app.ollama!.url = "http://127.0.0.1:52701";
+  await f.restore(); await f.drain();
+  assert.deepEqual(f.calls, ["local:4b"]);
+  assert.equal(f.app.onboarding?.localModel?.endpoint, f.app.ollama!.url);
+  assert.equal((await f.settings.load()).agents["story-writer"]?.model, reference);
+});
+
+it("keeps an external acceptance bound to the exact original service (#3966)", async () => {
+  const f = await fixture();
+  await f.settings.setOllama({ engineUrl: endpoint });
+  await f.settings.setOnboarding(done, undefined, endpoint);
+  f.app.ollama!.source = "user-url";
+  f.app.ollama!.url = "http://127.0.0.1:52701";
+  await f.restore(); await f.drain();
+  assert.deepEqual(f.calls, []);
+  f.app.ollama!.url = endpoint;
+  f.writer.observe(); await f.drain();
+  assert.deepEqual(f.calls, ["local:4b"]);
+});
+
+it("joins a catalogue refresh after the probe while keeping a single claim (#3966)", async () => {
+  const f = await fixture();
+  await f.settings.setOnboarding(done, undefined, endpoint);
+  f.hooks.check = async () => { f.app.harnessModelStatus = { status: "loading" }; };
+  f.hooks.validate = async () => {
+    assert.equal(f.app.harnessModelStatus.status, "loading");
+    f.app.harnessModelStatus = { status: "ready" };
+    f.writer.observe();
+  };
+  await f.restore(); await f.drain();
+  assert.deepEqual(f.calls, ["local:4b"]);
+  assert.equal(f.app.onboarding?.localModel?.ready, true);
+  assert.equal((await f.settings.load()).agents["story-writer"]?.model, reference);
 });
 
 it("a draft, old completed plan or skipped download cannot trigger a local probe (#3966)", async () => {

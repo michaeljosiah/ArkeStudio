@@ -36,38 +36,47 @@ export class OnboardingWriter {
     this.observe();
   }
 
-  private candidate(request: Request) {
+  private target(request: Request) {
     const app = this.host.current();
     const plan = app.onboarding?.plan;
+    const endpoint = app.ollama?.url;
     if (this.host.signal.aborted || this.request?.id !== request.id || !plan ||
       !["progress", "done"].includes(plan.step) || plan.writing !== "local" || plan.harness !== "opencode" ||
-      plan.modelId !== request.modelId || app.ollama?.state !== "ready" || app.ollama.url !== request.endpoint ||
-      normalizeOllamaUrl(request.endpoint) !== request.endpoint || this.host.endpoint() !== request.endpoint ||
+      plan.modelId !== request.modelId || app.ollama?.state !== "ready" || !endpoint ||
+      (request.endpoint === null ? app.ollama.source !== "managed" : app.ollama.source !== "user-url" || endpoint !== request.endpoint) ||
+      normalizeOllamaUrl(endpoint) !== endpoint || this.host.endpoint() !== endpoint ||
       app.health.harness.status !== "healthy" || !writerFilesPresent(app, plan)) return;
     const entry = app.manifest?.models.find(m => m.provider === "ollama" && m.capability === "llm" &&
       m.id === request.modelId && !m.unverified);
     if (!entry || app.models.disabled.includes(entry.id)) return;
-    return onboardingWritingModels(app, plan).find(m => m.id === (entry.providerModelId ?? entry.id));
+    return { app, plan, endpoint, model: entry.providerModelId ?? entry.id };
   }
 
   /** Re-evaluate on file, service and harness discovery events, including after a restart. */
   observe(): void {
     const request = this.request;
     if (!request || request.checking || this.running) return;
-    const model = this.candidate(request);
+    const target = this.target(request);
+    if (!target) return;
+    const model = onboardingWritingModels(target.app, target.plan).find(m => m.id === target.model);
     if (!model) return;
     this.running = true;
-    this.host.track(this.run(request, model.id, harnessModelReference(model)).finally(() => {
+    this.host.track(this.run(request, target.endpoint, model.id, harnessModelReference(model)).finally(() => {
       this.running = false;
       if (this.request?.id !== request.id) this.observe();
     }));
   }
 
-  private async run(request: Request, model: string, reference: string): Promise<void> {
+  private async run(request: Request, endpoint: string, model: string, reference: string): Promise<void> {
     const host = this.host;
-    const current = () => this.candidate(request)?.id === model;
+    // Discovery may be refreshing. validate() joins its pending read before resolving the exact
+    // reference. Pin the live endpoint for this attempt, even when the service is managed.
+    const current = () => {
+      const target = this.target(request);
+      return target?.model === model && target.endpoint === endpoint;
+    };
     const report = (ready: boolean, detail: string, settings?: AppSettings) => {
-      if (current()) host.publish({ modelId: request.modelId, endpoint: request.endpoint, ready, detail }, settings);
+      if (current()) host.publish({ modelId: request.modelId, endpoint, ready, detail }, settings);
     };
     let claimed = false;
     try {

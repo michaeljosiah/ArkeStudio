@@ -1786,6 +1786,13 @@ and original-intent checks; no identity, approval or original-owner requirement 
 
 ## Local engines and setup
 
+For turns 304d–e (SPEC-016 R-30), coordinator `setup/onboarding-writer.ts` observes accepted
+local writing requests across navigation and restart. `app-settings.ts` serializes acceptance,
+the one-time claim and the final writer choice. Setup, Ollama and harness discovery notify
+the observer. The GPU lease and coordinator shutdown signal bound the check. The client
+explicitly accepts verification of an already installed local writer at review.
+See `test/setup/onboarding-writer.test.ts` and `test/ollama-engine.test.ts` in the coordinator.
+
 Managed local engines: coordinator `local-ai/ollama.ts` owns portable Ollama and explicit URL
 overrides; `setup/catalogue.ts` / `setup/local-setup.ts` own pinned archives and architecture/
 version receipts. `harness/v2-launch.ts` writes only the selected Ollama endpoint into the
@@ -1849,13 +1856,6 @@ can be skipped while active native owners retain Pause/Stop. Tests: contracts `l
 coordinator `setup/local-setup` and `setup/local-ai-readiness`, client `launch-lifecycle`/
 `downloads`, plus `setup/onboarding`, `setup/onboarding-wire`, `world/import-world`,
 desktop `workspace-location` and client `onboarding`.
-
-For turns 304d–e (SPEC-016 R-30), coordinator `setup/onboarding-writer.ts` observes accepted
-local writing requests across navigation and restart. `app-settings.ts` serializes acceptance,
-the one-time claim and the final writer choice. Setup, Ollama and harness discovery notify
-the observer. The GPU lease and coordinator shutdown signal bound the check. The client
-explicitly accepts verification of an already installed local writer at review.
-See `test/setup/onboarding-writer.test.ts` and `test/ollama-engine.test.ts` in the coordinator.
 
 ## Studio operational session boundary
 
