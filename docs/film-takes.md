@@ -1,5 +1,7 @@
 # Draft, remake or upscale?
 
+To practise without a provider, [make a dialogue scene with local footage](make-your-first-dialogue-scene.md).
+
 Use a **draft** to try the acting and timing. Choose **Make final** when you want
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.

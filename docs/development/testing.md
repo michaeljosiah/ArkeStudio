@@ -222,6 +222,31 @@ on 162–221. The test checks the picture and sound inside every frame, includin
 the pauses. It exercises the export graph with silent local takes and requires
 no account or network. It cannot establish lip sync or performance quality.
 
+### The Letter with local voices
+
+Follow [Make your first dialogue scene](../make-your-first-dialogue-scene.md) on Windows
+after `npm ci`. Run `node --import tsx scripts/film-supper/rehearse.mts` from the root.
+Keep optional platform dependencies enabled for Canvas. The exercise reads
+`speech/python/python.exe`, `espeak-ng/espeak-ng.exe` and `ffmpeg/{ffmpeg,ffprobe}.exe`
+under the installed Studio resources folder in the user's local Programs directory.
+It uses the existing `~/ArkeStudio/models/kokoro-82m` model. Override those two
+directories with `ARKE_SUPPER_RESOURCES` and `ARKE_SUPPER_MODEL`. Individual media
+tools can be set with `ARKE_TEST_FFMPEG` and `ARKE_TEST_FFPROBE`. Set the matching
+`ARKE_FFMPEG` and `ARKE_FFPROBE` for the development coordinator.
+
+Each run creates a new ignored `.dev/supper-*` profile. The script draws original
+silhouettes, synthesizes the two scripted lines locally, pads short recordings with
+silence and generates the latch click. It refuses to cut a long word short. No
+existing world, provider or credentials are needed. Do not commit the output.
+
+In a temporary copy the coordinator switches the wide shot to footage, reopens,
+undoes, reopens and compares the drawings, selections and sound. It saves all four
+switches and the two trims as Cut edits. Both exports must match the source pictures
+at all 228 frames and the source PCM at the expected offsets in both channels.
+The check rejects a copy with the question repeated over the reply. This tests
+known local waveforms, including the pause. Selected performance approval, retained
+comparison and live provider verification remain separate checks in #3853 and #3816.
+
 ### Cut picture stacking
 
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run
