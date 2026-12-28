@@ -217,7 +217,9 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   const restored = await deliver(0, 12);
   assert.equal(restored?.status, "done");
   assert.equal(restored.filmDelivery?.draftSlateFrame, undefined);
-  assert.doesNotMatch(restored.output!, /-draft-/);
+  assert.equal(restored.filmDelivery?.draftReviewFrame, 0);
+  assert.match(restored.output!, /-draft-master-/, "placement alone is not a final review");
+  assert.equal((await readCompletedExports(store)).find(row => row.id === restored.exportId)?.filmDelivery?.draftReviewFrame, 0);
   const missing = await deliver(12, 13);
   assert.equal(missing?.status, "failed");
   assert.match(missing?.error ?? "", /Restore.*recording.*Cut frame 12/);

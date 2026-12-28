@@ -377,6 +377,18 @@ it("requires playback of the working scene and a separate human confirmation bef
   await act(async () => { __setStateForTest(saved); });
   assert.match(find('[aria-label="Scene footage"]').textContent!, /Final review saved/);
   assert.equal(button("Watch final scene"), undefined);
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export scene");
+  assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export film");
+});
+
+it("keeps a fully placed but unreviewed scene available as a draft in just its own scopes (#3828)", async () => {
+  await sceneWithFootage();
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export draft · review scene at frame 420");
+  assert.match(find(".fy-exsheet").textContent!, /Draft only.*Cut frame 420 needs final review/);
+  assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export draft");
+  assert.deepEqual(sent, []);
 });
 
 it("offers a shared shot for a declared turn and leaves approval available (#3818)", async () => {

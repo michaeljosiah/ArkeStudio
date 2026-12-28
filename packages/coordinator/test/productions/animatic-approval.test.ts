@@ -606,6 +606,14 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
       assert.ok(watched.ok && watched.reviewed && watched.digest === review.digest);
+      const delivery = deliveryProbe(store);
+      const at = played.range.endFrame - 1;
+      const finished = await delivery.deliver(at, at + 1);
+      assert.equal(finished?.status, "done");
+      assert.doesNotMatch(finished.output!, /-draft-/);
+      assert.deepEqual(finished.filmDelivery?.finalReviewIds, [confirm.requestId]);
+      assert.equal(finished.filmDelivery?.draftReviewFrame, undefined);
+      await delivery.coordinator["changeLog"].drain();
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);

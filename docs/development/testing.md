@@ -175,7 +175,12 @@ and an unaffected episode remain available.
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
-Place footage, then export the same range and check the draft mark clears.
+Place footage and export again. The slate warning should give way to a
+draft awaiting final review. Watch the scene and confirm final review.
+In `animatic-approval.test.ts`, export the last frame alone. The new
+receipt should name the review ID and the file should lose its draft mark.
+The earlier receipt stays a draft. Change a source and check that the
+next export needs review again.
 Contracts `production-readiness.test.ts` checks that a draft at frame zero
 cannot satisfy the export check even when the source fingerprint matches.
 Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved

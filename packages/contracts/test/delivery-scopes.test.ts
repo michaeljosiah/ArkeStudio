@@ -15,6 +15,7 @@ import {
   captureAnimaticRange,
   sceneFootageIssue,
   finalSceneForReview,
+  filmReviewEvidence,
   ulid,
   animaticContinuity,
   animaticDecision,
@@ -960,13 +961,27 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const first = ok(review());
     assert.equal(first.reviewed, false);
     assert.equal(first.plan.preset, "master");
+    const evidence = (scope: RenderPlan["scope"]) => filmReviewEvidence(value, [], ok(buildRenderPlan({
+      production: value, artifacts: [], timeline: value.timeline, scope, preset: "master",
+    })).plan);
+    const episode = { kind: "episode" as const, episodeId: "ep_two" };
+    const one = (startFrame: number) => evidence({ kind: "range", startFrame, endFrame: startFrame + 1 });
+    assert.deepEqual(one(range.startFrame - 1), {});
+    assert.deepEqual(one(range.startFrame), { draftReviewFrame: range.startFrame });
+    assert.deepEqual(one(range.endFrame - 1), { draftReviewFrame: range.endFrame - 1 });
+    assert.deepEqual(evidence(episode), { draftReviewFrame: range.startFrame });
     value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
       approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
+    const receipt = { finalReviewIds: [value.finalSceneReviews[0]!.requestId] };
+    assert.deepEqual(evidence(episode), receipt);
+    assert.deepEqual(one(range.startFrame), receipt);
     clips[0]!.durationFrames += 7;
     for (const clip of clips.slice(1)) clip.startFrame += 7;
     timeline.revision++;
     assert.equal(ok(review()).reviewed, true);
     assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    assert.deepEqual(evidence(episode), receipt);
+    assert.deepEqual(one(range.startFrame), {});
     const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
       startFrame: 0, durationFrames: capture().startFrame });
     effect.reaction.enabled = true;
@@ -985,6 +1000,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(review()).reviewed, true);
     info.sourceHash = "sha256:" + "d".repeat(64);
     assert.equal(review().ok, false);
+    assert.deepEqual(evidence(episode), { draftReviewFrame: range.startFrame + 7 });
   });
 
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
