@@ -758,6 +758,10 @@ It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
 In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
+For SPEC-069 R-49, `episodeAnimaticProgress` in contracts `final-scene.ts`
+reads the episode list, saved Picture ranges and current animatic and final
+reviews. The inspector derives the next openable scene from those rows and
+uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.

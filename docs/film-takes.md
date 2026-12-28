@@ -63,6 +63,17 @@ inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
 beginning.
 
+**Next** opens the first unfinished scene in the episode’s saved order.
+It tells you what needs attention, from placing shots to checking a changed
+edit or watching the scene for final review. To work out of order, choose
+**Open scene** beneath any entry. You can open an unplaced scene even
+though it has no frame to jump to yet. A missing scene keeps its number
+so you can check the episode list.
+
+Opening a scene leaves its clips and approvals alone. Return to the episode
+with the Cut title. The count shows how many scene reviews still match the
+edit. Check the joins and export warnings separately.
+
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.

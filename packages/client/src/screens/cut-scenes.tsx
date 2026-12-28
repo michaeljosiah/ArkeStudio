@@ -7,6 +7,7 @@ import {
   cutToASong,
   deriveCut,
   effectiveAudioRole,
+  episodeAnimaticProgress,
   episodePictureClips,
   episodeTimelineRange,
   orderedShots,
@@ -18,6 +19,7 @@ import {
   setUpRepeats,
   sortScenes,
   storyShotFrames,
+  type ArtifactSidecar,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
@@ -114,6 +116,8 @@ export interface CutEpisode {
   title: string;
   /** Its scenes as the season lists them, those the film has. */
   scenes: (CutScene & { episodePosition: number })[];
+  /** Count missing entries too, so the denominator agrees with the last scene number. */
+  sceneCount: number;
   /** From the first frame of its first scene on the timeline to the last frame of its last; null while none is on it. */
   stretch: { startFrame: number; endFrame: number } | null;
   /** The stretch's length, or its scenes' planned length while it has none. */
@@ -149,6 +153,7 @@ export function cutEpisodes(production: ProductionBundle, timeline: ProductionTi
       order: episode.order,
       title: episode.title,
       scenes: mine,
+      sceneCount: episode.scenes.length,
       stretch,
       frames: stretch === null ? mine.reduce((sum, scene) => sum + scene.frames, 0) : stretch.endFrame - stretch.startFrame,
       shots: mine.reduce((sum, scene) => sum + scene.shots, 0),
@@ -255,7 +260,7 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
             // An episode's title goes under its number: "Episode 2 · The creek" did not fit the head beside its presses.
             : openEpisode!.stretch === null
               ? `${episodeTitle(openEpisode!) === null ? "" : ` · ${openEpisode!.title}`} · ${clock(sec(openEpisode!.frames))} planned · not laid out`
-              : `${episodeTitle(openEpisode!) === null ? "" : ` · ${openEpisode!.title}`} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
+              : `${episodeTitle(openEpisode!) === null ? "" : ` · ${openEpisode!.title}`} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.sceneCount, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
         </>}
       </span>
       {menu && (
@@ -277,7 +282,7 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
                   className={cx("fy-cutpick__row fy-cutpick__row--episode", isOpen(row) && "fy-cutpick__row--on")}>
                   {episode.picture !== null && slug ? <img alt="" src={mediaUrl(slug, episode.picture)} /> : <span className="fy-cutpick__blank" />}
                   <span className="fy-cutpick__name"><b>Episode {episode.order}</b>{episodeTitle(episode)}</span>
-                  <span className="fy-cutpick__meta fy-mono">{episode.refusal !== null && <span className="fy-dot fy-dot--warn" title={episode.refusal} />}{clock(sec(episode.frames))} · {count(episode.scenes.length, "scene")}</span>
+                  <span className="fy-cutpick__meta fy-mono">{episode.refusal !== null && <span className="fy-dot fy-dot--warn" title={episode.refusal} />}{clock(sec(episode.frames))} · {count(episode.sceneCount, "scene")}</span>
                 </button>
               );
             }
@@ -607,12 +612,22 @@ export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain, 
  * (293c): its length and start, its scenes and shots on the timeline, whether it is one range of
  * the film, and Export episode.
  */
-export function EpisodePanel({ episode, frameRate, onExport, onSeek }: {
+export function EpisodePanel({ episode, frameRate, onExport, animatic }: {
   episode: CutEpisode;
   frameRate: FrameRate;
   onExport: (() => void) | null;
-  onSeek?: (seconds: number) => void;
+  animatic?: {
+    production: ProductionBundle;
+    artifacts: readonly ArtifactSidecar[];
+    onScene: (sceneId: string) => void;
+    onSeek: (seconds: number) => void;
+  };
 }) {
+  const { production, artifacts } = animatic ?? {};
+  const progress = useMemo(() => production && artifacts ? episodeAnimaticProgress(production, artifacts, episode.episodeId) : null,
+    [production, artifacts, episode.episodeId]);
+  const next = progress?.next;
+  const count = episode.sceneCount;
   const laid = episode.scenes.filter((scene) => scene.stretch !== null).length;
   const row = (label: string, value: string, ok?: boolean) => (
     <div className="fy-cutinspect__row" key={label}>
@@ -626,7 +641,8 @@ export function EpisodePanel({ episode, frameRate, onExport, onSeek }: {
       {episodeTitle(episode) !== null && <h2>{episode.title}</h2>}
       <div className="fy-cutinspect__rows fy-scenepanel__rows">
         {row("Length", episode.stretch === null ? `${clock(episode.frames / frameRate)} planned` : `${clock(episode.frames / frameRate)} · from ${clock(episode.stretch.startFrame / frameRate)}`)}
-        {row("Scenes", `${laid} of ${episode.scenes.length} laid out`, episode.scenes.length > 0 && laid === episode.scenes.length)}
+        {row("Scenes", `${laid} of ${count} laid out`, count > 0 && laid === count)}
+        {progress && row("Final review", `${progress.rows.filter(item => item.step === "reviewed").length} of ${count} scenes`)}
         {row("Shots", `${episode.placed} of ${episode.shots} placed`, episode.shots > 0 && episode.placed === episode.shots)}
         {episode.stretch !== null && row("Range", episode.refusal === null ? "one stretch of the film" : "another episode inside it", episode.refusal === null)}
       </div>
@@ -635,15 +651,28 @@ export function EpisodePanel({ episode, frameRate, onExport, onSeek }: {
           <Button variant="secondary" size="sm" disabled={episode.stretch === null || episode.refusal !== null} onClick={onExport}>Export episode</Button>
         </div>
       )}
-      {onSeek && episode.stretch && !episode.refusal && <details className="fy-episode-seek">
+      {animatic && next && <button type="button" className="fy-episode-next" onClick={() => animatic.onScene(next.sceneId)}>
+        Next · Scene {next.position} · {next.title}
+        <span>{next.action}</span>
+      </button>}
+      {animatic && progress && count > 0 && <details className="fy-episode-seek">
         <summary>Find a scene in this episode</summary>
-        {episode.scenes.map(scene => {
+        {progress.rows.map(item => {
+          const scene = episode.scenes.find(scene => scene.episodePosition === item.position);
+          if (!scene) return <p key={item.position}>Scene {item.position} · Missing scene. {item.action}</p>;
           const start = scene.stretch?.startFrame;
-          return <button key={scene.sceneId} type="button" disabled={start === undefined}
-            onClick={() => start !== undefined && onSeek(start / frameRate)}>
-            Scene {scene.episodePosition} · {scene.title}
-            <span>{start === undefined ? "Not laid out" : `Episode frame ${start - episode.stretch!.startFrame} · Cut frame ${start}`}</span>
-          </button>;
+          const offset = episode.stretch && !episode.refusal && start !== undefined ? start - episode.stretch.startFrame : null;
+          return <div key={item.position} className="fy-episode-seek__row">
+            <button type="button" className="fy-episode-seek__position" disabled={offset === null}
+              onClick={() => start !== undefined && animatic.onSeek(start / frameRate)}>
+              Scene {item.position} · {item.title}
+              <span>{start === undefined ? "Not laid out" : offset === null ? "Check episode order" : `Episode frame ${offset} · Cut frame ${start}`}</span>
+            </button>
+            <span>{item.action}</span>
+            <button type="button" className="fy-episode-seek__open" onClick={() => animatic.onScene(item.sceneId)}>
+              Open scene {item.position}
+            </button>
+          </div>;
         })}
       </details>}
       <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>

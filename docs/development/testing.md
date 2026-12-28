@@ -333,6 +333,10 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+In the same inspector, check **Next** and **Open scene** on a reordered
+episode with missing and unplaced entries. Neither may assemble or approve
+a scene. In `delivery-scopes`, check the progress row with a drawing,
+missing footage, a watched final scene, an earlier ripple and a changed fade.
 
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast

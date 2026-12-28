@@ -14,6 +14,7 @@ import {
   captureAnimaticRange,
   sceneFootageIssue,
   finalSceneForReview,
+  episodeAnimaticProgress,
   ulid,
   animaticContinuity,
   animaticDecision,
@@ -924,6 +925,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const capture = () => ok(captureAnimaticRange(value, [], "sc_b")).range;
     const range = capture();
     const review = () => finalSceneForReview(value, [], capture());
+    const progress = () => episodeAnimaticProgress(value, [], "ep_two");
+    assert.equal(progress().next?.step, "watch");
     assert.equal(review().ok, false, "an unapproved scene cannot have a delivery review");
     const { snapshot } = ok(animaticDecision(value, range));
     const approvalId = ulid();
@@ -932,6 +935,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
       snapshot, media: range.slots.map(slot => ({ path: slot.path, hash: info.sourceHash, file: info.sourceHash.slice(7) + ".mp4" })) }];
     const first = ok(review());
     assert.equal(first.reviewed, false);
+    assert.equal(progress().next?.step, "review");
     assert.equal(first.plan.preset, "master");
     value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
       approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
@@ -940,6 +944,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     timeline.revision++;
     assert.equal(ok(review()).reviewed, true);
     assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    assert.equal(progress().next, undefined, "another episode's unfinished scene stays outside this one");
+    assert.equal(progress().rows[0]?.step, "reviewed");
     const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
       startFrame: 0, durationFrames: capture().startFrame });
     effect.reaction.enabled = true;
@@ -951,6 +957,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     timeline.tracks.pop();
     clips[2]!.fade = { inFrames: 13 };
     assert.equal(review().ok, false);
+    assert.equal(progress().next?.step, "compare");
     clips[2]!.fade = { inFrames: 12 };
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.equal(review().ok, false);
@@ -958,6 +965,25 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(review()).reviewed, true);
     info.sourceHash = "sha256:" + "d".repeat(64);
     assert.equal(review().ok, false);
+  });
+
+  it("keeps every episode position, including missing and unplaced scenes, without inventing approvals (#3834)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.episodes = [episode("ep_two", 2, ["sc_absent", "sc_b", "sc_a"])];
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    basePictureTrack(value.timeline.timeline)!.clips.splice(2);
+    const progress = () => episodeAnimaticProgress(value, [board], "ep_two");
+    assert.deepEqual(progress().rows.map(row => row.step), ["missing", "layout", "coverage"]);
+    assert.equal(progress().next?.sceneId, "sc_b");
+    for (const id of ["sh_1", "sh_2"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    assert.equal(progress().rows[2]?.step, "watch");
+    const range = ok(captureAnimaticRange(value, [board], "sc_a")).range;
+    const { snapshot } = ok(animaticDecision(value, range));
+    value.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: "sc_a",
+      sceneVersion: range.sceneVersion, revision: value.timeline.timeline.revision, approvedAt: AT, digest: "sha256:" + sha256Hex(snapshot),
+      snapshot, media: [] }];
+    assert.equal(progress().rows[2]?.step, "footage");
+    assert.match(progress().rows[2]!.action, /drawing/);
   });
 
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
