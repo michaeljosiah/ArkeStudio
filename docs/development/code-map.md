@@ -1045,6 +1045,9 @@ carries `fitsInMb`, and a card with it raises the world to schema 158. Start wit
 Mix graph revision 4 compensates lookahead in both the mix limiter and the extra limiter on a
 raised copy or master. Coordinator `media/node-effect-audio.ts` uses that same clock for effect
 analysis. Older manifests remain readable and the decoder identity changes with the graph.
+Revision 5 decodes up to 250 ms before a non-looping MP4, M4V, MOV or M4A
+audio trim. Trim by timestamp before resetting the clock to avoid clipping
+the start of an AAC cue or counting a late stream's missing lead twice.
 
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
