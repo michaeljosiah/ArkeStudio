@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, orderedShots, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
+  canonicalJson, castCompositionMatches, orderedShots, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
@@ -41,6 +41,9 @@ export class TopviewTakes {
     const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" });
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
+    if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
+      throw new Error("Review the cast references used as composition frames before checking the price.");
+    }
     return { store, request: result.request };
   }
 
@@ -104,6 +107,7 @@ export class TopviewTakes {
     this.quotes.delete(held.quote.id); // consume before any await, including a simultaneous second press
     const { quote, request, check } = held;
     if (approval.guideBasis !== check.guideBasis) throw new Error("Voice permissions changed. Review a new quote.");
+    if (approval.allowCastAsComposition !== check.allowCastAsComposition) throw new Error("Composition choice changed. Review a new quote.");
     const budget = topviewBudget(request, quote);
     if (approval.budgetMicros !== budget) throw new Error(expired);
     const problem = topviewRefusal(request, quote, quote, this.now());

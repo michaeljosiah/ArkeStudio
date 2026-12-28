@@ -91,6 +91,17 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
   return { inputImages, inputAudios };
 }
 
+/** SPEC-069 R-24. The manifest already groups identical bytes, even across
+ * shots and filenames. This can flag an exact cast reference, never certify
+ * that a different picture contains no likeness. */
+export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">) {
+  return request.inputImages.flatMap(({ name, bindings }) => {
+    const compositions = bindings.filter(item => item.role === "composition");
+    const cast = bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe");
+    return compositions.length && cast.length ? [{ name, compositions, cast }] : [];
+  });
+}
+
 // The rendered docs can collapse the angle brackets. The raw Omni Reference
 // examples use the exact case-sensitive name inside three brackets on each side.
 export function happyWanReference(item: Pick<TakeInput, "name">) {
