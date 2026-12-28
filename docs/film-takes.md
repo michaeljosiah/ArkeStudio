@@ -97,6 +97,13 @@ Studio checks where the first word starts and the last word ends. You can
 do this before or after approval. If the local recogniser is unsure, you
 can still use the reading and judge the pause by ear.
 
+Choose the **Cut frames** beside a measured line to jump to its first
+word. The numbers include the last frame of speech. When every
+line has a complete measurement, Studio shows the whole frames between
+voices. Music and effects can still play there. If a trim or scene edge
+leaves speech outside the cue, choose **Review cue** and listen across
+the edit. This check leaves the recording, Cut and approval alone.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.

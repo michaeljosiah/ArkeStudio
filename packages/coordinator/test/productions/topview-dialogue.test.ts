@@ -364,6 +364,17 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     }
     const measured = animaticDecision(production(), cut.range);
     assert.ok(measured.ok && measured.readings.length === 2 && measured.readings.every(item => item.measured));
+    const [ask, reply] = measured.readings.map(item => item.measured);
+    const fps = request.frameRate, start = cut.range.startFrame;
+    assert.equal(ask?.startFrame, start + Math.floor(.75 * fps));
+    assert.equal(ask?.endFrame, start + Math.ceil(2.25 * fps));
+    assert.equal(reply?.pauseFrames, Math.floor(3.75 * fps) - Math.ceil(2.25 * fps));
+    const earlier = { ...cut.range, plan: { ...cut.range.plan,
+      audio: cut.range.plan.audio.map(cue => cue.startSec === 3.5 ? { ...cue, startSec: 1, endSec: 3 } : cue) } };
+    const overlap = animaticDecision(production(), earlier);
+    assert.ok(overlap.ok);
+    assert.equal(overlap.readings[1]?.measured?.pauseFrames, undefined, "overlapping voices have no pause");
+    assert.equal(overlap.readings[1]?.measured?.startFrame, start + Math.floor(1.25 * fps));
     assert.equal(measured.snapshot, decision.snapshot);
     assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   });

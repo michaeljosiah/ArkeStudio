@@ -760,6 +760,10 @@ readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+In animatic review, `animatic-approval.ts` maps the measured first and last
+words through each cue’s source offset onto the Cut. It checks trims before
+rounding to frames. Only complete measurements for every line can establish
+a pause. These display values stay outside the approval snapshot.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
