@@ -33,6 +33,8 @@ export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
   }));
 }
 export type DialogueTiming = {
+  /** Derived from the measured performance, never from a placement request. */
+  blockId?: string | undefined;
   shotId: string; sourceInSec: number; sourceOutSec: number; spokenSec: number;
   speechStartSec: number; speechEndSec: number; requiredMinimumSec: number; slotDurationSec: number;
   deltaSec: number; audioOverflowSec: number; unusedSlotSec: number; intent: DialogueTimingIntent;
@@ -79,7 +81,16 @@ export function performanceClipTiming(clip: TimelineClip, performances: readonly
     Math.abs(framesToSeconds(clip.durationFrames, frameRate) - timing.spokenSec) > 2 * halfFrame) {
     return { ok: false, reason: `${clip.id}: picture or dialogue trim moved; review the performance placement again` };
   }
-  return { ok: true, timing, performance };
+  return { ok: true, timing: { ...timing, blockId: performance.target.blockId }, performance };
+}
+
+/** R-12. Only distinct, identified lines can share a shot. An older
+ * shot-only read needs explicit resolution before switching to blocks. */
+export function sameShotReading(production: ProductionBundle, performanceId: string, next: PerformanceRecord) {
+  const prior = production.performances.find(item => item.id === performanceId);
+  if (!prior || prior.target.shotId !== next.target.shotId || prior.target.sceneId !== next.target.sceneId) return "unknown";
+  const before = prior.target.blockId, after = next.target.blockId;
+  return before === after ? "same" : before && after ? "different" : "unknown";
 }
 
 // SPEC-069 R-12. A reaction changes the picture under a single continuous
@@ -123,7 +134,8 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
     }
     if (timing.intent.overflow.mode === "overlap") {
       const partnerId = timing.intent.overflow.withShotId;
-      const partner = timings.find(t => t.shotId === partnerId);
+      const partners = timings.filter(t => t.shotId === partnerId && overlapSeconds(timing, t) > 0);
+      const partner = partners.length === 1 ? partners[0] : undefined;
       const targetSlots = slots.filter(s => s.shotId === partnerId);
       if (targetSlots.length !== 1 || (timing.audioOverflowSec > 0 && !targetSlots.some(s => Math.min(s.endSec,timing.speechEndSec)>Math.max(s.startSec,timing.speechStartSec)))) {
         problems.push(`${timing.shotId}: the named overlap has no intersecting picture slot.`);
@@ -135,7 +147,9 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
   }
   for (let i=0;i<timings.length;i++) for (let j=i+1;j<timings.length;j++) {
     const a=timings[i]!, b=timings[j]!;
-    if (a.shotId===b.shotId) problems.push(`${a.shotId}: multiple dialogue placements are not supported.`);
+    if (a.shotId === b.shotId && (!a.blockId || !b.blockId || a.blockId === b.blockId)) {
+      problems.push(`${a.shotId}: review duplicate dialogue placements for this line.`);
+    }
     const seconds=overlapSeconds(a,b);
     if (seconds>0 && !(a.intent.overflow.mode==="overlap" && a.intent.overflow.withShotId===b.shotId && b.intent.overflow.mode==="overlap" && b.intent.overflow.withShotId===a.shotId)) problems.push(`${a.shotId} / ${b.shotId}: ${seconds}s of dialogue overlap lacks mutual approval.`);
   }

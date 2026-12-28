@@ -37,6 +37,26 @@ it("lets a reviewed line cross picture cuts within a scene without authorizing a
   assert.equal(calculateDialogueTiming(first, 1, 4, intent).ok, false);
   assert.match(dialogueTimingProblems([read.timing], slots, 7).join(" "), /exceeds the production/);
 });
+it("permits adjacent distinct blocks on one shot and refuses duplicate, unidentified or colliding reads", () => {
+  const a = calculateDialogueTiming(slot, 2, 0), b = calculateDialogueTiming(slot, 2, 2);
+  assert.ok(a.ok && b.ok);
+  const first = { ...a.timing, blockId: "blk_one" }, second = { ...b.timing, blockId: "blk_two" };
+  const check = (other: typeof b.timing) => dialogueTimingProblems([first, other], [slot], 6);
+  assert.deepEqual(check(second), []);
+  assert.match(check({ ...second, blockId: first.blockId }).join(" "), /duplicate/);
+  assert.match(check(b.timing).join(" "), /duplicate/);
+  assert.match(check({ ...second, speechStartSec: 3.9 }).join(" "), /mutual/);
+});
+it("checks the intersecting partner when a neighbouring shot contains a second read", () => {
+  const next = { ...slot, shotId: "sh_b", startSec: 6, endSec: 10 };
+  const partner = (withShotId: string) => DialogueTimingIntentSchema.parse({ overflow: { mode: "overlap", withShotId } });
+  const a = calculateDialogueTiming(slot, 5, 0, partner(next.shotId));
+  const b = calculateDialogueTiming(next, 2, 0, partner(slot.shotId));
+  const c = calculateDialogueTiming(next, 2, 2);
+  assert.ok(a.ok && b.ok && c.ok);
+  const timings = [a.timing, { ...c.timing, blockId: "blk_later" }, { ...b.timing, blockId: "blk_reply" }];
+  assert.deepEqual(dialogueTimingProblems(timings, [slot, next], 10), []);
+});
 it("legacy sources remain readable while multiple source representations refuse",()=>{
   const old=AudioEntrySchema.parse({takeId:"tk_01ARZ3NDEKTSV4RRFFQ69G5FAV",offsetSec:0});
   assert.deepEqual(audioSourceOf(old),{kind:"take",takeId:old.takeId});assert.equal(old.source,undefined);

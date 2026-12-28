@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   audibleTracks, calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
-  type PerformanceRecord, type ProductionBundle,
+  sameShotReading, type PerformanceRecord, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
 
@@ -28,7 +28,8 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   const audible = new Set(audibleTracks(timeline));
   for (const track of timeline.tracks) {
     for (const clip of track.clips) {
-      if (clip.source.kind === "performance" && (clip.source.shotId === performance.target.shotId || clip.source.performanceId === performance.id)) {
+      if (clip.source.kind === "performance" && (clip.source.performanceId === performance.id ||
+        (clip.source.shotId === performance.target.shotId && sameShotReading(production, clip.source.performanceId, performance) !== "different"))) {
         return { why: "This shot already has a performance. Review its placement in the Cut." };
       }
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
