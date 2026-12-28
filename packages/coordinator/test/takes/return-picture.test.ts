@@ -30,6 +30,10 @@ it("compares endpoints and retains native flash and flare frames between quarter
   const review = returnPicture(source, "film", 30, 2)!;
   assert.equal(review.samples[1]!.frame, 3, "display the Cut frame containing the event");
   assert.equal(review.samples[1]!.at, .125, "seek the native timestamp, not the start of the Cut frame");
+  assert.equal(review.samples[1]!.endSec, 4 / 24, "the next native frame ends the finding");
+  const bad = structuredClone(scan.evidence);
+  bad.samples[1]!.endSec = bad.samples[1]!.at;
+  assert.equal(ReturnPictureSchema.safeParse(bad).success, false);
   assert.equal(returnPicture(source, "film", 30, 3), null);
   assert.equal(returnPicture({ ...source, mediaHash: "sha256:" + "b".repeat(64) }, "film", 30, 2), null);
 });

@@ -9,9 +9,9 @@ import {
   PRESETS,
   defaultExportPreset,
   filmDeliveryOptions,
-  filmDialogueWarning,
+  filmReturnWarning,
   draftSlateFrame,
-  filmDialogueRefusal,
+  filmDeliveryRefusal,
   temporarySoundWarning,
   productionShape,
   type ProductionBundle,
@@ -54,8 +54,7 @@ function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): stri
   if (plan.unmeasuredAudio?.length) return plan.audio.length === 0
     ? "No sound — video audio not measured"
     : "Some video sound is unavailable — measurement missing";
-  const dialogue = plan.preset === "review-cut" ? filmDialogueWarning(production, plan) : null;
-  return dialogue ?? (plan.audio.length ? null : "No sound — no audible audio in this cut");
+  return plan.audio.length ? null : "No sound — no audible audio in this cut";
 }
 
 export function ExportSheet({
@@ -123,8 +122,8 @@ export function ExportSheet({
   const draft = production && plan?.ok ? draftSlateFrame(production, plan.plan) : null;
   const deliveryRefusal = (delivery: RenderPlan) => {
     if (!production || !ready) return null;
-    const audio = filmDialogueRefusal(production, delivery);
-    if (audio || !plan?.ok) return audio;
+    const hold = filmDeliveryRefusal(production, delivery);
+    if (hold || !plan?.ok) return hold;
     return effectExportRefusal({ production, timeline: timelineState.timeline,
       artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates });
   };
@@ -160,6 +159,7 @@ export function ExportSheet({
     chosenSubtitleTrack !== null && subtitleMode !== "none" ? { trackId: chosenSubtitleTrack.id, mode: subtitleMode, sidecar: sidecarFormat } : undefined;
   const speechFirst = ready ? timelineState.timeline.mix.speechFirst : true;
   const audioStatus = production && plan?.ok && blockedBy === null ? exportAudioStatus(production, plan.plan) : null;
+  const reviewWarning = production && plan?.ok && preset === "review-cut" ? filmReturnWarning(production, plan.plan) : null;
   const noAudio = plan?.ok === true && plan.plan.audio.length === 0;
   const revision = ready ? timelineState.timeline.revision : null;
   const episodic = production !== null && productionShape(production.meta).isEpisodic;
@@ -174,10 +174,12 @@ export function ExportSheet({
     const copy = copyOf(delivery);
     const refused = deliveryRefusal(delivery) ?? (copy?.ok === false ? copy.reason : null);
     const audio = exportAudioStatus(production, delivery);
+    const warning = preset === "review-cut" ? filmReturnWarning(production, delivery) : null;
     const slate = draftSlateFrame(production, delivery);
     const episode = scope.kind === "episode";
     const target = episode ? scope.episodeId : { startFrame: scope.startFrame, endFrame: scope.endFrame };
     return <>
+      {warning && <span className="fy-exsheet__refused" role="status">{warning}</span>}
       {audio && <span className="fy-exsheet__refused" role="status">
         {audio}
         {!!delivery.unmeasuredAudio?.length &&
@@ -299,6 +301,7 @@ export function ExportSheet({
             </span>}
           </span>
         </div>
+        {reviewWarning && <div className="fy-exsheet__warn" role="status">{reviewWarning}</div>}
         {sizeRefusal !== null && (
           <div className="fy-exsheet__warn" role="status">
             {sizeRefusal}

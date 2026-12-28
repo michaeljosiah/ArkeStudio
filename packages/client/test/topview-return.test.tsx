@@ -7,13 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
+import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { returnPictureHold } from "@arke-studio/contracts";
+import { buildRenderPlan, filmDeliveryRefusal, filmReturnWarning, returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
-import { applyTimelineCommands, returnRestoration, takeRequestChanges, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
+import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -91,6 +92,75 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);
   delete take.params.topviewPicture;
   assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
+});
+
+it("checks only flagged frames used in the export, including a reversed insert (#3828)", () => {
+  const { production, world, first, probe } = returnedPass(false);
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  state.timeline.tracks.push({ id: "tr_insert", kind: "picture", name: "Return", order: 5, muted: false, clips: [
+    { id: "cl_insert", startFrame: 30, durationFrames: 6, sourceInFrames: 1, audio: "mute",
+      source: { kind: "take", takeId: first.id, label: "Insert" } },
+  ] });
+  const layer = state.timeline.tracks.at(-1)!.clips[0]!;
+  const plan = (frame: number, preset: "master" | "review-cut" = "master") => {
+    const result = buildRenderPlan({ production, artifacts: world.artifacts, timeline: state, preset,
+      scope: { kind: "range", startFrame: frame, endFrame: frame + 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    return result.plan;
+  };
+  const held = (frame: number) => filmDeliveryRefusal(production, plan(frame));
+  assert.equal(held(31), null);
+  assert.match(held(32)!, /Cut frame 32.*Take diagnostics.*frame 3/);
+  assert.equal(held(33), null);
+  const review = plan(32, "review-cut");
+  assert.match(filmReturnWarning(production, review)!, /Cut frame 32/);
+  assert.equal(filmDeliveryRefusal(production, review), null);
+  layer.reverse = true;
+  assert.equal(held(32), null);
+  assert.match(held(33)!, /Cut frame 33.*Take diagnostics.*frame 3/);
+  layer.visual = { opacity: 0 };
+  assert.equal(held(33), null);
+  delete layer.visual;
+  probe.sourceHash = "sha256:" + "b".repeat(64);
+  assert.match(held(33)!, /picture check changed/);
+  assert.equal(held(40), null, "another range needs no review of this insert");
+});
+
+it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
+  const { production, world, first, take } = returnedPass(false);
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  const base = state.timeline.tracks.find(track => track.id === "tr_picture")!;
+  base.clips = [{ id: "cl_short", startFrame: 0, durationFrames: 12, sourceInFrames: 0, audio: "mute",
+    source: { kind: "take", takeId: first.id, label: "Short segment" } }];
+  const held = (frame: number) => {
+    const result = buildRenderPlan({ production, artifacts: world.artifacts, timeline: state, preset: "master",
+      scope: { kind: "range", startFrame: frame, endFrame: frame + 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    return filmDeliveryRefusal(production, result.plan);
+  };
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(3), null, "a flash starting at the out-point is excluded");
+  first.segment!.outSec = 4 / 24;
+  assert.match(held(10)!, /Cut frame 10.*source frame 3/, "the last displayed frame is still held");
+  base.clips[0]!.reverse = true;
+  assert.match(held(0)!, /Cut frame 0.*source frame 3/);
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(8), null);
+  delete base.clips[0]!.reverse;
+  first.segment!.outSec = .5;
+  const strip = take.params.topviewPicture as { samples: { at: number; endSec?: number }[] };
+  Object.assign(strip.samples[1]!, { at: .12, endSec: .16 });
+  assert.equal(held(2), null, "the preceding Cut frame is clear");
+  assert.match(held(3)!, /Cut frame 3.*source frame 2/, "at 125 ms the 120 ms native frame is visible");
+  assert.equal(held(4), null);
+  first.segment!.inSec = .125;
+  assert.match(returnPictureHold(production, first)!, /frame 2/, "the segment opens inside the same flash");
+  strip.samples[1]!.endSec = .124;
+  assert.equal(returnPictureHold(production, first), null);
+  first.segment!.inSec = 0;
+  assert.equal(held(3), null, "a shorter native frame has already ended");
 });
 
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
@@ -242,6 +312,57 @@ function talkingPass() {
   production.takeChecks = { [first.id]: record(first, [word("Open", 21)]), [segment.id]: second };
   return { ...pass, cue, second, word };
 }
+
+it("reads the same Sent Take Score from a segment or the original after the scene changes (#3826)", async () => {
+  const { world, production, segment, take, decision } = talkingPass();
+  const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  const shot = scene.shots.find(item => item.id === "sh_13")!;
+  delete scene.score;
+  delete production.animaticApprovals;
+  shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
+  segment.prompt = "A segment note.";
+  decision.request.prompt = "Keep still.\nThey walk on.";
+  decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
+    staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
+  decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+  const before = structuredClone(production);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const render = async (item: Take) => act(async () => root.render(<ScoreSent world={world} production={production}
+    scene={scene} shot={shot} take={item} family="wan" onOpenScore={() => {}} />));
+  try {
+    await render(segment);
+    const sent = container.querySelector('[aria-label="Sent Take Score"]');
+    assert.ok(sent);
+    assert.equal(sent.querySelector("pre")?.textContent, decision.request.prompt);
+    assert.match(sent.textContent!, /HappyWan.*720p.*24 fps.*2.40 credits.*3.00 credits/);
+    assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
+    assert.match(sent.textContent!, /Image1.*composition.*shot 13/);
+    assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
+    assert.doesNotMatch(sent.textContent!, /before pricing/);
+    assert.ok(sent.textContent!.includes(decision.quote.digest));
+    assert.doesNotMatch(sent.textContent!, /Today's direction|segment note|balance|animatics\//i);
+    assert.equal(sent.querySelector("input, button, img, audio, video"), null);
+    const text = sent.textContent;
+    await render(take);
+    assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
+    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId={shot.id} />));
+    container.querySelectorAll("video").forEach(player => { player.pause = () => {}; });
+    assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
+    assert.deepEqual(production, before);
+    decision.request.prompt = "A later edit.";
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/);
+    assert.doesNotMatch(container.textContent!, /A later edit/);
+    delete take.params.topviewDecision;
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/);
+    assert.doesNotMatch(container.textContent!, /Today's direction|segment note/);
+  } finally { await act(async () => root.unmount()); }
+});
 
 it("compares one line over a shot change and identifies missing, wrong and repeated words on source time", () => {
   const { review, second, word, cue } = talkingPass();
@@ -801,6 +922,8 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(returnPictureHold(production, first), null);
     assert.match(container.textContent!, /Exception allowed · Planned lightning/);
     assert.equal(button("Prepare retake"), undefined);
+    await act(async () => root.render(<ReturnMonitor world={world} review={review()} />));
+    assert.equal(review().retake, null);
     await click("Reopen finding");
     assert.deepEqual(sent[1], { ...command, requestId: (sent[1] as typeof command).requestId,
       previousId: command.requestId, decision: { kind: "reopen" } });

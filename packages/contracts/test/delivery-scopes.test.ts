@@ -428,6 +428,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(captureAnimaticRange(value, [board, movie, { ...board, supersedes: movie.id }], page.id).ok, false);
     value.selections.sh_3 = { trimInSec: 0, acceptedTakeId: TAKE_A };
     assert.equal(capture().ok, false, "a vanished accepted clip stays visible as a fault");
+    value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
+    assert.equal(capture().ok, false, "clearing a drawing cannot select a movie");
     value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "preserve the selected drawing");
     const decision = () => ok(animaticDecision(value, ok(capture()).range));
@@ -440,6 +442,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(drawing, decision().snapshot), false);
     const selected = basePictureTrack(switched)!.clips.find(item => item.id === clip.id)!;
     assert.match(genericEditorRequestRefusal(timeline, [{ kind: "place", trackId: "tr_picture", clip: selected }])!, /Animatic/);
+    value.selections.sh_3.startFrameArtifactId = null;
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS, "an explicit movie survives clearing the drawing");
+    value.selections.sh_3.startFrameArtifactId = "ar_01J8G0000000000000000000ZW";
+    assert.equal(capture().ok, false, "a missing selected drawing remains a fault");
+    value.selections.sh_3.startFrameArtifactId = PLATE;
     value.timeline.timeline = undoTimelineHistory(switched);
     assert.ok(matchesAnimatic(drawing, decision().snapshot));
     value.timeline.timeline = redoTimelineHistory(value.timeline.timeline);
@@ -745,6 +752,44 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
       { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
+  });
+
+  it("directs a shared action once across angles and includes it when taking only the reverse (#3818, #3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const text = "The latch rises slowly.";
+    page.script = { blocks: [{ id: "blk_latch", kind: "action", text }, { id: "blk_bell", kind: "action", text: "The bell swings." }] };
+    const cover = { blockId: "blk_latch", textDigest: "sha256:" + sha256Hex(text) };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) {
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.covers = [{ ...cover }];
+    }
+    page.shots[0]!.covers!.push({ blockId: "blk_bell", textDigest: "sha256:" + sha256Hex("The bell swings.") });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(slot => slot.clipId);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const take = (selection: string[]) => directTake(world, value, range, selection, 720).direction;
+    const reverse = ids.slice(1);
+    assert.match(take(reverse), /Shot 2[\s\S]*The latch rises slowly\./);
+    assert.doesNotMatch(take(reverse), /bell|Continue|Shot 1/);
+    assert.equal(take(ids).split(text).length, 2);
+    assert.match(take(ids), /Action 1\. The latch rises slowly\.[\s\S]*The bell swings\.[\s\S]*Shot 2[\s\S]*Continue action 1 from shot 1/);
+    const swapped = { ...range, slots: range.slots.map((slot, index) => ({
+      ...range.slots[1 - index]!, startFrame: slot.startFrame, endFrame: slot.endFrame,
+    })) };
+    const reordered = directTake(world, value, swapped, ids.toReversed(), 720);
+    assert.match(reordered.direction, /Shot 2[\s\S]*The latch rises slowly\.[\s\S]*Shot 1[\s\S]*Continue action 1 from shot 2/);
+    page.shots[0]!.promptOverride = { capability: "video", text: "Keep the hand still.", sheetVersions: {} };
+    const mixed = take(ids);
+    assert.match(mixed, /Keep the hand still\.[\s\S]*Shot 2[\s\S]*The latch rises slowly\./);
+    assert.doesNotMatch(mixed, /Continue action|The bell swings/);
+    delete page.shots[0]!.promptOverride;
+    page.shots[0]!.covers![0]!.textDigest = "sha256:00000000";
+    assert.throws(() => take(ids), /shot 1.*Shot coverage/);
+    assert.equal(take(reverse).includes(text), true, "another shot's stale link does not block this angle");
+    page.shots[1]!.covers!.push(cover);
+    assert.throws(() => take(reverse), /ambiguous.*shot 2/i);
   });
 
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {

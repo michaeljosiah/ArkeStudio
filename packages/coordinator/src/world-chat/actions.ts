@@ -42,7 +42,7 @@ import {
   deriveArtDirectionDescription,
   buildRenderPlan,
   draftSlateFrame,
-  filmDialogueRefusal,
+  filmDeliveryRefusal,
   clockTime,
   legacyArtifactScopeRefusal,
   LOOK_PRESET_NAMES,
@@ -4488,7 +4488,7 @@ async function sharedResourceProjection(
             ...(payload.action.subtitles ? { subtitles: payload.action.subtitles } : {}),
           });
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
-      if (projected?.ok) approvalBlockedReason ??= filmDialogueRefusal(production, projected.plan) ?? undefined;
+      if (projected?.ok) approvalBlockedReason ??= filmDeliveryRefusal(production, projected.plan) ?? undefined;
       const draft = projected?.ok ? draftSlateFrame(production, projected.plan) : null;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";

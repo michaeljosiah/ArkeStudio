@@ -768,7 +768,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { draftSlateFrame, filmDeliveryOptions, filmDialogueRefusal, productionExportFingerprint, type FilmDeliveryReview } from "@arke-studio/contracts";
+import { draftSlateFrame, filmDeliveryOptions, filmDeliveryRefusal, productionExportFingerprint, type FilmDeliveryReview } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -11656,8 +11656,8 @@ export class Coordinator {
               return;
             }
             const plan = projected.plan;
-            const dialogue = filmDialogueRefusal(production, plan);
-            if (dialogue) { emitProgress(attemptId, "failed", 0, null, dialogue); return; }
+            const refusal = filmDeliveryRefusal(production, plan);
+            if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
             const draft = draftSlateFrame(production, plan);
             if (draft !== null) filmDelivery.draftSlateFrame = draft;
             if (plan.items.length === 0) {
