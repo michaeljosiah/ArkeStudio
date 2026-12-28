@@ -197,6 +197,12 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+For room references run the contracts tests `delivery-scopes`, `shot-views`
+and `view-references`. Check both sides of the room, a replaced angle,
+a change of location and the scene plate. The establishing view should
+work before compilation. A labelled sheet alone cannot supply a room
+picture for a video request.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With
