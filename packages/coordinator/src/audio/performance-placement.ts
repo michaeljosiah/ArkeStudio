@@ -1,14 +1,14 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
+import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, framesToSeconds, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
 import { audioWorldPath } from "./storage.js";
 import { readAudioBytes } from "./media-tools.js";
 import { audioHash } from "./qc.js";
-import { currentPerformanceTarget, readPerformance } from "./performances.js";
+import { currentPerformanceTarget, readPerformance, validateSelectedRead } from "./performances.js";
 import { applyTimelineCommand } from "../productions/timeline.js";
 
 /** Review placement on the existing editor authority. Selection alone never changes this source. */
@@ -70,18 +70,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const raw = await readFile(await audioWorldPath(store.dir,`productions/${request.productionId}/timeline.json`),"utf8");
     if (sha256(raw) !== request.expectedTimelineHash) throw new Error("The cut changed. Review the current placement before applying again.");
     if (latest.performanceReview.selectionHash !== request.expectedSelectionHash) throw new Error("The performance selection changed. Review the selected sources again.");
-    for (const { performance } of placements) {
-      if (latest.performanceReview.selections[performanceLineKey(performance.target)]?.performanceId !== performance.id) throw new Error("The selected performance changed.");
-      if (!currentPerformanceTarget(store,performance.target)) throw new Error("This performance targets an earlier authored line.");
-      if (performance.kind !== "scratch") {
-        const voice=store.getBundle().sheets.find(s=>s.id===performance.target.speakerSheetId)?.voice, frozen=performance.voiceAssignment;
-        if (!voice || voice.provider!==frozen.provider || voice.voiceId!==frozen.voiceId || voice.model!==frozen.model || voice.assignedAtVersion!==frozen.assignedAtVersion) throw new Error("This performance uses an earlier character voice. Review a current performance before placement.");
-      }
-      const accepted = latest.performanceReview.reviews.filter(r => r.performanceId === performance.id).at(-1);
-      if (accepted?.decision !== "accept") throw new Error("Accept both performances before placing an overlap.");
-      const bytes = await readAudioBytes(await audioWorldPath(store.dir,`productions/${request.productionId}/performances/${performance.id}/${performance.file}`),store.closingSignal);
-      if (audioHash(bytes) !== performance.provenance.outputHash) throw new Error("Performance bytes changed; placement refused.");
-    }
+    for (const { performance } of placements) await validateSelectedRead(store, latest, performance);
     const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed =>
       placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const allSlots = dialogueSlots(latest);

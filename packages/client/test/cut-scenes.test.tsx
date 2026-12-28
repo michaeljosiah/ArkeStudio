@@ -148,6 +148,38 @@ it("opens the Inspector on the scene, over the film's own settings (293c)", asyn
   assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
 });
 
+it("offers a measured layout separately from ordinary Lay out for a new scene (#3822)", async () => {
+  await mount("/cut?scene=sc_05", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_05")!;
+    if (!("shots" in page)) assert.fail("Expected shot fixture");
+    const shot = page.shots[0]!;
+    delete shot.covers;
+    shot.audio = { kind: "dialogue", speaker: "maren-kest", line: "Listen." };
+    const id = "pf_01J8E0000000000000000000T1";
+    const target = { productionId: production.meta.id, sceneId: page.id, sceneVersion: 1, shotId: shot.id,
+      speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex("Listen.") };
+    production.performances = [{ id, target, kind: "scratch", provenance: { outputHash: "sha256:" + "e".repeat(64),
+      outputTechnical: { durationSec: 4.5 } } }] as never;
+    production.performanceReview = { reviews: [{ performanceId: id, decision: "accept" }],
+      selections: { "sc_05/sh_90/legacy": { performanceId: id, target } } } as never;
+  });
+  const offer = () => all("[data-testid=scene-notice] button").find(item => item.textContent === "Review layout with reads");
+  assert.equal(offer(), undefined);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(offer()!);
+  assert.deepEqual([...sent], []);
+  assert.match(find('[role="dialog"]').textContent!, /maren-kest · Listen\. · frames 1608–1715/);
+  assert.match(find('[role="dialog"]').textContent!, /hold 12 extra frames for dialogue/);
+  await click(all('[role="dialog"] button').find(item => item.textContent === "Apply layout")!);
+  assert.equal(sent.length, 1);
+  const message = sent[0]!;
+  assert.ok(message.kind === "timeline-assemble" && !message.again && message.sceneId === "sc_05" && message.assemblyDigest);
+});
+
 it("shows the exact scene replacement before losing hand edits in Animatic (#3822)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);

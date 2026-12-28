@@ -97,6 +97,23 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+### Lay out a new scene with its readings
+
+In a saved Cut, open an unplaced scene and turn on **Animatic**. If you
+have selected recordings, choose **Review layout with reads**. Each read
+starts with its shot. A longer recording holds the picture for the extra
+frames shown. A shorter reading leaves the rest of the shot in place.
+The screenplay and source files stay as they were.
+
+Check the Dialogue track, any newly muted takes and where later scenes
+will start. **Apply layout** places the shots and voice clips together.
+One **Undo** takes them back and leaves the recordings selected. You still
+need to watch and approve the animatic.
+
+For several readings on one shot, a line across a cut or a different
+start, use **Lay out** and review the readings individually on Dialogue.
+If speech already plays there, check it before placing another line.
+
 To rebuild a scene from its shots, turn on **Animatic**, open the scene
 and choose **Lay out again**. Check the before and after frames for each
 track. Look for recordings, fades, chosen blockouts and subtitles you

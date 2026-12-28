@@ -340,6 +340,12 @@ the dialog open across a shot edit and verify Apply disappears. Run client
 `cut-scenes` and coordinator `editor-import` for these cases, stale replay,
 one revision, exact Undo and the ordinary Cut action outside Animatic.
 
+For first layout with reads, run contracts and client `cut-scenes` and
+coordinator `audio/performances`. Check a one-sample overrun, a longer
+directed hold, existing dialogue, changed words, a damaged recording,
+restoration, reopening, duplicate application and Undo. An accepted movie
+on the spoken shot must be muted and the selected reading must play once.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in
