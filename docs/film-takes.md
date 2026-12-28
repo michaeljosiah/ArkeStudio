@@ -255,6 +255,20 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+## Check what you sent
+
+On a returned Topview take, open **Sent Take Score** in **Take
+diagnostics** or **Generate**. Each shot from the same job shows the
+whole order. Compare the original prompt, timed lines and references
+with the approved Cut frames. These positions stay fixed if you later
+move the scene. Sheet versions beside a manual prompt are the ones
+shown when you reviewed it. The quote and budget describe the order.
+Check Activity for the recorded cost.
+
+If the saved request is missing or no longer matches its approval,
+Studio marks it unavailable. Opening this record costs nothing and
+cannot submit another job.
+
 ## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change

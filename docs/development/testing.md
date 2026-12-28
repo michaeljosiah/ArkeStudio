@@ -157,6 +157,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
+the current direction and remove the scene approval from the fixture.
+The original and segment should show the same Sent Take Score in Generate
+and Take diagnostics. Check exact line breaks, the approved frames, quote,
+budget and ordered references. Change a word in the saved request, then
+remove the record. Neither case should display a reconstructed prompt.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check

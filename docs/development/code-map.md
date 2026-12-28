@@ -839,6 +839,11 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
+`matchesSentTake` checks the request digest and agreement between the quote
+and approval. Generate and Take diagnostics share `SentTakeScore` in
+`editor-take-request.tsx`. It reads only the saved decision, with no current
+media lookup or quote. The existing Score view still serves other providers.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
