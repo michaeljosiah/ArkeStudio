@@ -18,16 +18,22 @@ In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
 
-To rehearse a camera move on an unfilmed shot without a drawing, open
-**Stage** and choose **Export playblast**. Return to the Cut and turn on
-**Animatic**. The blockout plays silently under the Cut’s sound. Keep the
-shot at its original length and speed. If the camera, staging, lens or
-aspect changed, export a new playblast.
+To rehearse a camera move, open the shot in **Stage** and choose **Export
+playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
+its original length and speed. The blockout plays silently under the Cut’s
+sound when the shot has no drawing.
 
-A selected drawing stays in place. A missing accepted take needs repair.
-You can approve a scene that plays a blockout. For the current image route,
-choose a drawing for that shot and approve the revised scene before building
-its Take Score. Other shots can still use their own drawings.
+If the shot has both pictures, select its Picture clip. Under **Animatic
+picture**, choose **Blockout** to watch the move or **Drawing** to return
+to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
+your choice for that clip. **Undo** and **Redo** work after reopening.
+After changing the camera, staging, lens or aspect, export a new playblast
+and choose it again. Until then the Cut shows the drawing when available.
+
+Review the scene again after changing its picture. The previous approval
+keeps the picture you saw. For the current image route, choose **Drawing**
+and approve the revised scene before building its Take Score. A missing
+accepted take still needs repair.
 
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means

@@ -534,28 +534,58 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.deepEqual(sent, []);
 });
 
+function rehearsalPictures(state: ClientState) {
+  season(state);
+  const world = state.world!, production = world.productions[0]!;
+  production.meta.kind = "series";
+  const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
+    file: "verse-board.png", production: production.meta.id };
+  world.artifacts.push(board);
+  production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+  const scene = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  const shot = scene.shots.find(item => item.id === "sh_13")!;
+  const movie = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "rail.mp4", kind: "video" as const,
+    origin: { by: "system" as const, producedBy: "stage:" + shot.id },
+    mediaInfo: { durationSec: 6, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+  world.artifacts.push(movie);
+  shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+  shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 6, aspect: "16:9",
+    evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+  production.selections.sh_13 = { trimInSec: 0 };
+  return { board, movie };
+}
+
+it("changes one rehearsal picture in the inspector and opens the correct Stage (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const { board } = rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13!.startFrameArtifactId = board.id;
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_13"]'));
+  const group = '[aria-label="Animatic picture"]';
+  const option = (name: string) => all(group + " button").find(item => item.textContent === name)!;
+  assert.equal(option("Drawing").getAttribute("aria-pressed"), "true");
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  sent = [];
+  await click(option("Blockout"));
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_13", picture: "blockout",
+    drawingId: "ar_01J8G0000000000000000000ZY", blockoutId: "ar_01J8G0000000000000000000ZX" }]);
+  const next = structuredClone(mounted!);
+  const production = next.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(option("Blockout").getAttribute("aria-pressed"), "true");
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.equal(find('[data-clip="cl_12"]').getAttribute("data-source"), "drawing");
+  assert.equal(sent.length, 1);
+});
+
 for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two", "Watch episode"]] as const) {
   it(`toggles Animatic alongside ${label} without writing the edit (#3822)`, async () => {
-    await mount("/cut?" + address, state => {
-      season(state);
-      const world = state.world!, production = world.productions[0]!;
-      production.meta.kind = "series";
-      const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
-        file: "verse-board.png", production: production.meta.id };
-      world.artifacts.push(board);
-      production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
-      const scene = production.scenes.find(item => item.id === "sc_04")!;
-      if (!("shots" in scene)) throw new Error("Expected shot fixture");
-      const shot = scene.shots.find(item => item.id === "sh_13")!;
-      const movie = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "rail.mp4", kind: "video" as const,
-        origin: { by: "system" as const, producedBy: "stage:" + shot.id },
-        mediaInfo: { durationSec: 6, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
-      world.artifacts.push(movie);
-      shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
-      shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 6, aspect: "16:9",
-        evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
-      production.selections.sh_13 = { trimInSec: 0 };
-    });
+    await mount("/cut?" + address, rehearsalPictures);
     const button = (name: string) => all(".fy-cuthead .ui-btn").find(item => item.textContent === name)!;
     const before = structuredClone(mounted!.world!.productions[0]!.timeline);
     sent = [];

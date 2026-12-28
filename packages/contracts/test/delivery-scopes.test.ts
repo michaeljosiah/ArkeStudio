@@ -8,6 +8,9 @@ import {
   ArtifactSidecarSchema,
   buildAnimaticPreview,
   basePictureTrack,
+  genericEditorRequestRefusal,
+  ProductionTimelineSchema,
+  redoTimelineHistory,
   captureAnimaticRange,
   animaticDecision,
   sha256Hex,
@@ -375,6 +378,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(capture().ok, false, "a vanished accepted clip stays visible as a fault");
     value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "preserve the selected drawing");
+    const decision = () => ok(animaticDecision(value, ok(capture()).range));
+    const drawing = decision();
+    const choose = { kind: "choose-animatic-picture", clipId: clip.id, picture: "blockout", blockoutId: movie.id, drawingId: PLATE } as const;
+    assert.match(genericEditorRequestRefusal(timeline, [choose])!, /Animatic/);
+    const switched = applyTimelineCommands(timeline, [choose]);
+    value.timeline.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(switched)));
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS);
+    assert.equal(matchesAnimatic(drawing, decision().snapshot), false);
+    const selected = basePictureTrack(switched)!.clips.find(item => item.id === clip.id)!;
+    assert.match(genericEditorRequestRefusal(timeline, [{ kind: "place", trackId: "tr_picture", clip: selected }])!, /Animatic/);
+    value.timeline.timeline = undoTimelineHistory(switched);
+    assert.ok(matchesAnimatic(drawing, decision().snapshot));
+    value.timeline.timeline = redoTimelineHistory(value.timeline.timeline);
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS);
+    shot.staging.version++;
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "stale movie falls back to the drawing");
+    shot.staging.version--;
+    value.timeline.timeline = applyTimelineCommands(switched, [{ ...choose, picture: "drawing" }]);
+    assert.ok(matchesAnimatic(drawing, decision().snapshot));
+    assert.equal(value.selections.sh_3.startFrameArtifactId, PLATE);
   });
 
   it("delivers a trimmed one-frame insert, two overlapping voices and independent tails through either sound path (#3828)", () => {
