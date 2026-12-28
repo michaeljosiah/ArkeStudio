@@ -394,6 +394,11 @@ return fits the approved shot exactly, the Cut plays the footage and
 silent or muted so the approved mix plays once. Check the composition
 image before requesting a new price.
 
+If you already have footage for some shots, put it on Picture before
+approving the scene. You can then request just the remaining drawing.
+When its return fits, the other clips stay in the approved comparison.
+Changing an earlier clip or trimming the new one still needs review.
+
 If Studio reports a change, compare the Cut with the previous approval.
 Check the source file, shot boundaries, sound and any picture findings.
 A trim or a different reading needs review. You can still play the saved

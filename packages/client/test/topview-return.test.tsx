@@ -94,18 +94,56 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
 });
 
-it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
-  const { production, world, take, decision } = returnedPass();
+function approveSilentScene({ production, world }: ReturnType<typeof returnedPass>) {
   const page = production.scenes.find(scene => scene.id === "sc_04")!;
   if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene");
   delete page.script;
   for (const shot of page.shots) delete shot.audio;
   for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+
   const capture = captureAnimaticRange(production, world.artifacts, page.id);
   assert.ok(capture.ok);
   const approval = animaticDecision(production, capture.range);
   assert.ok(approval.ok);
   production.animaticApprovals![0]!.snapshot = approval.snapshot;
+  return capture.range;
+}
+
+it("keeps existing approved footage when a return replaces one drawing (#3823)", () => {
+  const pass = returnedPass(false);
+  const { production, world, take, decision, scan, path } = pass;
+  const shotId = "sh_12", digest = decision.request.approvalDigest;
+  const drawing = { ...world.artifacts[0]!, id: "ar_" + ulid(), kind: "image" as const, file: "old.png", hash: digest };
+  world.artifacts.push(drawing);
+  production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: drawing.id };
+  assert.deepEqual(approveSilentScene(pass).slots.map(slot => slot.still), [true, false, false, false]);
+  take.coversShots = [shotId];
+  scan.cuts = [];
+  const strip = take.params.topviewPicture as { samples: { finding?: string }[] };
+  delete strip.samples[1]!.finding;
+  decision.request.pieces = [{ clipId: "cl_12", shotId, startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 }];
+  Object.assign(decision.request, { durationFrames: 96 }, happyWanEstimate(96, 24, 720));
+  decision.request.inputImages = [{ name: "Image1", digest, bindings: [{ role: "composition", shotId, path, subject: "shot 12" }] }];
+  const matching = () => topviewReturnReview(production, take, shotId, world.artifacts)?.remake;
+  assert.ok(matching());
+  production.selections[shotId]!.acceptedTakeId = take.id;
+  assert.ok(matching(), "the other three approved movies stay in the comparison");
+  const neighbour = production.selections.sh_13!;
+  const id = neighbour.acceptedTakeId!;
+  const measured = production.takeMediaInfo[id]!;
+  const hash = measured.sourceHash;
+  measured.sourceHash = "sha256:" + "b".repeat(64);
+  assert.equal(matching(), null, "replacing an approved file requires review");
+  measured.sourceHash = hash;
+  assert.ok(matching());
+  production.selections[shotId]!.trimInSec = 1 / 24;
+  assert.equal(matching(), null, "a source trim still changes the drawing replacement");
+});
+
+it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
+  const pass = returnedPass();
+  const { production, world, take, decision } = pass;
+  approveSilentScene(pass);
   take.coversShots = ["sh_12"];
   decision.request.pieces = [
     { clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 },

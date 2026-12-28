@@ -114,9 +114,17 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
   if (!decision.ok) return null;
   const replacements = new Map<string, string>();
   if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements };
+  // A film can already contain footage or Stage movies when approved.
+  // Only a drawing can be replaced for this comparison. Leave every other
+  // source in the rebuilt scene for the full snapshot check below.
+  let drawings: Set<string>;
+  try {
+    const { slots } = JSON.parse(approved.snapshot) as AnimaticRange;
+    drawings = new Set(slots.filter(slot => slot.still).map(slot => slot.clipId));
+  } catch { return null; }
   const selections = { ...production.selections };
   for (const slot of range.slots) {
-    if (slot.still) continue;
+    if (slot.still || !drawings.has(slot.clipId)) continue;
     const selection = selections[slot.shotId];
     const take = production.takes.find(item => item.id === selection?.acceptedTakeId);
     if (!selection?.startFrameArtifactId || selection.trimInSec || !take || take.kind !== "clip" ||
