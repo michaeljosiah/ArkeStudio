@@ -13,10 +13,17 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+To cover an action, choose a shot under **Link a shot…**. Check its title
+and the action, then choose **Link shot**. You can repeat this for another
+angle. If one shot cites the same action twice, choose that shot and
+**Keep one link to this action** to replace the duplicates with one link
+to the current wording. Choosing a shot alone leaves the scene unchanged.
+
 After a rewrite, check each shot marked **Text changed**. Choose **Still
 covers this line** beside a shot only if it works with the new words. This
 updates that link alone. It doesn’t approve a performance or the animatic.
-Leave an uncertain link unchanged. If a link is ambiguous, you can inspect
+Leave uncertain links unchanged. The action picker cannot assign a reading.
+If two script blocks share the same ID, you can inspect
 the shot but can’t confirm the link here.
 
 ## Watch a scene in its episode
