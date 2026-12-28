@@ -55,6 +55,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   }
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
+  const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured: boolean })[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
     // The range plan is scene-local. Include partial frames on either edge,
@@ -115,6 +116,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
+    } else if (read.file.endsWith(".wav")) {
+      readings.push({ ...target, label, measured: !!words.speech });
     }
   }
   for (const cue of voices) {
@@ -141,7 +144,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
     sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
   });
-  return { ok: true as const, snapshot, reads: [...reads], wordExceptions };
+  return { ok: true as const, snapshot, reads: [...reads], wordExceptions, readings };
 }
 
 // Keep the signed snapshot and its original place in the film intact. Only the

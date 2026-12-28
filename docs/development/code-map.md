@@ -723,8 +723,11 @@ same four shots and three cues as contracts `test/supper-scene.ts`.
 exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
 temporary copy so the practice profile opens on the drawings.
 
-The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
-`render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
+The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
+`render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
+shot, `stagePicture` checks the Stage pin, source fingerprint and measured movie.
+Only an unchanged shot window can play that movie. `editor-timeline.tsx`
+uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
@@ -752,7 +755,11 @@ hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
 outside the write gate. It rechecks the selected file and line under the gate
 and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
-The animatic snapshot names any exception it used.
+The animatic snapshot names any exception it used. For a matching WAV,
+`check-performance-words` with `measureTiming` appends the validated first
+and last word bounds and local engine identity to the same journal, keeping
+the prior comparison. These optional measurements stay outside the snapshot,
+Take Score and provider request.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
@@ -815,8 +822,15 @@ frames. `components/return-slot-preview.tsx` compares suggested or manual
 source in points with the original scene slot at normal speed. A short shot
 keeps its previous picture. The preview reports the missing frames and leaves
 other scene positions alone. First-word comparisons and gaps between lines
-are timing evidence only. Leading silence can separate a guide from its first
-word. No preview writes a trim, moves a pause or changes the mix.
+are timing evidence only. `return-dialogue.ts` resolves the original performance
+ID, guide digest and script hash for each full reading. When both readings have
+measured boundaries, `returnLineGaps` can compare the two speech pauses.
+Otherwise the monitor labels the guide gap separately, since a guide can
+contain silence. No preview writes a trim, moves a pause or changes the mix.
+Single-shot slips and neighbouring cuts share `returnTiming`. Compare every
+line with its measured first word when possible. With no measurements,
+retain the guide comparison. A mix of reference types cannot suggest a slip.
+Changing the offset invalidates the old first-word preview.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
@@ -895,6 +909,9 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
+The layer renderer reports image and video load errors in the affected viewer.
+Changing files or decoding the source clears that layer’s warning without moving the
+playhead. The shared transport and mix continue across the failed picture.
 `editor-library.tsx` lists each covered dialogue block under its selected
 shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.
