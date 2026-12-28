@@ -717,6 +717,13 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In Score → Read, client `scene-workspace/score.tsx` asks contracts
+`arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
+against the script block before resolving mentions for display. Confirming one
+changed link sends a versioned `edit-shot` through `useSceneWriter`.
+`actionLinkChoices` also offers unlinked shots for an action and can
+replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
@@ -749,12 +756,20 @@ frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
+`animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
+with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
+The reminder uses Cut frames and links to the opening shot. These notes
+stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+In animatic review, `animatic-approval.ts` maps the measured first and last
+words through each cue’s source offset onto the Cut. It checks trims before
+rounding to frames. Only complete measurements for every line can establish
+a pause. These display values stay outside the approval snapshot.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
@@ -770,6 +785,11 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+For video, a saved video or legacy unscoped override supplies the shot
+body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
+`TakeRequest.promptOverrides` binds the review to the affected clips
+without repeating the prompt. `ScoreTiming` shows these notices locally.
+`happyWanBody` sends the reviewed text and excludes the notices.
 For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
 then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
@@ -881,12 +901,25 @@ after continuous playback or reopen an exception. Coordinator
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
 
+Contracts `returnPictureHold` checks the original strip over the selected
+segment. The Cut and Takes show the same reason as coordinator
+`takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
+board batches and chat edits. Timeline Redo rechecks the finding when
+restoring a switch. Undo preserves the previous choice.
+The same check compares the Take Score’s approval ID and digest with the
+latest approval for its scene. `currentPassSegments` resolves a recut within
+the original pass and shot. Older footage remains in the comparison history.
+
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
 the interval and the previous decision before saving to the production’s
 `return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
 leave placement, billing and delivery approval unchanged.
+In Take diagnostics, `components/return-sync-review.tsx` checks the video
+and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
+voices on the picture clock. A seek, interrupted voice or different
+decision invalidates the watch. Only a person can judge the mouth movement.
 
 A retake opens the existing Take Score panel. In `return-sync.ts`,
 `retakeExclusions` combines unresolved picture findings, word differences
@@ -912,11 +945,21 @@ monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
-keeping the saved snapshot intact. `animaticLayers` in `take-timing.ts` limits
+keeping the saved snapshot intact. Compare the screenplay and played material
+independently of the scene version. A fresh approval still checks the captured
+version and exact digest. Rebuilding a Take Score still compares the full
+request, including the prompts for its selected shots.
+`animaticLayers` in `take-timing.ts` limits
 picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
+For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
+checks the filed evidence and timing, then rebuilds the range with its
+original drawings. Only an unchanged approval and audible mix can use
+that range for planning. The Cut keeps the footage. The coordinator
+verifies each replacement file before resolving the request.
+
 The layer renderer reports image and video load errors in the affected viewer.
 Changing files or decoding the source clears that layer’s warning without moving the
 playhead. The shared transport and mix continue across the failed picture.

@@ -33,6 +33,11 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-score__lines { margin: 0; padding: 0; list-style: none; }
 .fy-score__line { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 16px; align-items: center; margin: 8px 0; }
 .fy-score__line p { margin: 0; }
+.fy-score__coverage { grid-column: 2; display: grid; gap: 4px; color: var(--muted-foreground); font: var(--type-label); }
+.fy-score__coverage > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.fy-score__coverage .ui-select { max-width: 100%; }
+.fy-score__coverage button { white-space: normal; height: auto; min-height: 28px; }
+.fy-score > button[aria-pressed="true"] { background: var(--muted); }
 .fy-score__who { margin: 0 0 1px 24%; font: var(--type-label); text-transform: uppercase; letter-spacing: .08em; color: var(--foreground); }
 .fy-score__who::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 999px; background: var(--who, var(--border)); vertical-align: 1px; }
 .fy-score__added { margin-left: 6px; color: var(--muted-foreground); }

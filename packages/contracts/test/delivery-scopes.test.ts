@@ -12,6 +12,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  animaticContinuity,
   animaticDecision,
   sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION,
@@ -318,6 +319,30 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("checks declared positions at real picture cuts in edit order, leaving jumps and continuous footage alone (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 3 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    page.shots[1]!.whereabouts = { ends: "@ade by the door; @box on the table; @ife waiting." };
+    page.shots[0]!.whereabouts = { opens: "@ade in the car; @box On the table.; @lamp off" };
+    assert.deepEqual(animaticContinuity(value, range), [], "the opposite sides of the shots are unrelated");
+    const slots = range.slots.map((slot, index) => ({
+      ...range.slots[1 - index]!, startFrame: slot.startFrame, endFrame: slot.endFrame,
+    }));
+    const reversed = { ...range, slots };
+    assert.deepEqual(animaticContinuity(value, reversed), [{ before: slots[0], after: slots[1],
+      moved: [{ sheet: "ade", ends: "by the door", opens: "in the car" }] }]);
+    page.shots[0]!.whereabouts.jump = true;
+    assert.deepEqual(animaticContinuity(value, reversed), []);
+    delete page.shots[0]!.whereabouts.jump;
+    const movie = slots.map((slot, i) => ({ ...slot, path: "single.mp4", still: false, sourceInSec: i * 3 }));
+    assert.deepEqual(animaticContinuity(value, { ...range, slots: movie }), []);
+    movie[1]!.sourceInSec += 1 / range.plan.frameRate;
+    assert.equal(animaticContinuity(value, { ...range, slots: movie }).length, 1);
+  });
 
   it("rehearses a current Stage blockout on the shot clock without filling a delivery gap (#3822)", () => {
     const value = production({ selections: {}, takes: [] });
@@ -725,6 +750,39 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
   });
 
+  it("keeps authored video directions per shot, warns about newer sheets and leaves still prompts alone (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const first = page.shots[0]!, second = page.shots[1]!;
+    first.description = "Discarded direction";
+    first.framing = { movement: "Whip pan" };
+    first.performance = "Look away";
+    second.description = "The latch drops.";
+    const text = "Hold on the hands.\n  Follow the key.";
+    first.promptOverride = { text, capability: "video", sheetVersions: { gate: 2 } };
+    second.promptOverride = { text: "Sketch in charcoal.", capability: "image", sheetVersions: { gate: 1 } };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const world = { sheets: [{ id: "gate", name: "Gate", type: "location", version: 3 }], referenceKits: [], props: [] } as unknown as WorldBundle;
+    const ids = range.slots.map(item => item.clipId);
+    const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
+    const draft = inspect();
+    assert.ok(draft.direction.includes(text));
+    assert.doesNotMatch(draft.direction, /Discarded|Whip pan|Look away|charcoal/);
+    assert.match(draft.direction, /The latch drops/);
+    assert.deepEqual(draft.promptOverrides, [{ clipId: ids[0], staleSheets: [{ sheetId: "gate", from: 2, to: 3 }] }]);
+    assert.equal(inspect(ids.slice(1)).promptOverrides, undefined);
+    delete first.promptOverride.capability;
+    assert.deepEqual(inspect(), draft, "an older unscoped override is still the video prompt");
+    delete first.promptOverride;
+    const reset = inspect();
+    assert.equal(reset.promptOverrides, undefined);
+    assert.match(reset.direction, /Whip pan.*Discarded/);
+    assert.deepEqual(reset.bindings, draft.bindings);
+    assert.deepEqual(reset.pieces, draft.pieces);
+  });
+
   it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
     page.inherits = { location: "kitchen" };
@@ -782,6 +840,29 @@ describe("one timeline, three delivery scopes (#682)", () => {
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("preserves the watched edit across a prompt change but still checks the screenplay and stale reads (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.script = { blocks: [{ id: "blk_gate", kind: "action", text: "The gate opens." }] };
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const capture = () => ok(captureAnimaticRange(value, [board], page.id)).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const current = () => ok(animaticDecision(value, capture())).snapshot;
+    page.shots[0]!.promptOverride = { capability: "video", text: "Slow push.", sheetVersions: {} };
+    page.version++;
+    assert.equal(animaticDecision(value, before).ok, false, "a stale capture cannot be approved");
+    const revised = current();
+    assert.notEqual(record.snapshot, revised, "each saved decision retains its scene version");
+    assert.equal(matchesAnimatic(record, revised), true);
+    const description = page.shots[0]!.description;
+    page.shots[0]!.description += " She enters.";
+    assert.equal(matchesAnimatic(record, current()), false);
+    page.shots[0]!.description = description;
+    page.script.blocks[0]!.text = "The gate closes.";
+    assert.equal(matchesAnimatic(record, current()), false);
   });
 
   it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
@@ -886,6 +967,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, false);
     read.transcript = transcript("THE gate is open!");
     assert.equal(animaticDecision(value, range).ok, true);
+    value.performanceWordChecks = [{ requestId: "01J8G0000000000000000000P3", ts: AT, performanceId: id,
+      comparison: transcript("The gate is open."), speech: { startSec: .25, endSec: 3.5,
+        engine: { id: "whisper.cpp/dtw-word-boundaries-v1", version: "1", model: "test" } } }];
+    const span = (sourceInSec: number, endSec: number) => {
+      const result = animaticDecision(value, { ...range, plan: { ...range.plan,
+        audio: [{ ...range.plan.audio[0]!, sourceInSec, endSec }] } });
+      assert.ok(result.ok);
+      return result.readings[0]!.measured;
+    };
+    assert.deepEqual(span(.25, 3.75), { startFrame: 12, endFrame: 90, clipped: false });
+    assert.ok(span(.25 + 1 / 48000, 3.75)?.clipped, "first sample missing");
+    assert.ok(span(.25, 3.75 - 1 / 48000)?.clipped, "last sample missing");
+    assert.ok(span(3.75, .75)?.clipped, "only the tail remains");
+    value.performanceWordChecks = [];
     page.shots[0]!.audio!.line = "The gate was open.";
     assert.equal(animaticDecision(value, range).ok, false);
     page.shots[0]!.audio!.line = "The gate is open.";
@@ -913,6 +1008,21 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
+    page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
+    page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
+    page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };
+    page.shots[1]!.promptOverride = { capability: "video", text: "Hold the gate.", sheetVersions: {} };
+    const overlap = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.deepEqual(overlap.dialogueCues, whole.dialogueCues);
+    assert.match(overlap.direction, /In shot 1 only · Fight a smile/);
+    assert.match(overlap.direction, /Hold the gate/);
+    const reaction = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.doesNotMatch(reaction.direction, /Fight a smile/);
+    assert.deepEqual(reaction.dialogueCues, draft.dialogueCues);
+    delete page.shots[1]!.promptOverride;
+    delete page.script;
+    delete page.shots[0]!.covers;
+    delete page.score;
     page.shots[1]!.description = "A pause as @ade speaks from outside.";
     page.shots[1]!.visualFacts = { composition: "other", confirmedAt: AT, onScreenCharacters: [] };
     const castWorld = { ...world, sheets: [{ id: "ade", type: "character", name: "Ade" }] } as WorldBundle;

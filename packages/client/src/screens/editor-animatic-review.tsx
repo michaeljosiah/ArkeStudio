@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
-  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
+  animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
@@ -16,6 +16,8 @@ import { useCutTransport } from "./editor-transport.js";
 type ReviewProps = {
   production: ProductionBundle;
   range: AnimaticRange | null;
+  decision: ReturnType<typeof animaticDecision> | null;
+  current: ReturnType<typeof approvedTakeRange>;
   sceneId: string;
   worldId: string;
   disabled: boolean;
@@ -24,12 +26,12 @@ type ReviewProps = {
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
-  const decision = useMemo(() => range && animaticDecision(production, range), [production, range]);
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
+  const joins = useMemo(() => range ? animaticContinuity(production, range) : [], [production, range]);
   const [busy, setBusy] = useState(false);
   const pending = useRef<string | null>(null);
   useEffect(() => onEvent("animatic.result", result => {
@@ -53,10 +55,10 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     setBusy(false);
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
-  const current = decision?.ok && latest && matchesAnimatic(latest, decision.snapshot);
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
+    {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
@@ -68,16 +70,34 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>
       : <p>{decision.reason}</p>)}
+    {range && joins.length > 0 && <ul aria-label="Continuity across cuts">
+      {joins.map(({ before, after, moved }) => <li key={after.clipId}>
+        <strong>Check continuity · Shots {before.number} and {after.number}</strong>
+        <p>Cut frames {before.endFrame - 1}–{after.startFrame}</p>
+        {moved.map(move => <p key={move.sheet}>@{move.sheet} · {move.ends} → {move.opens}</p>)}
+        <p>Match the opening to the previous ending or mark a jump in time or place.</p>
+        <Button size="sm" variant="ghost" onClick={() => onSeek(after.startFrame / range.plan.frameRate)}>
+          Go to frame {after.startFrame}
+        </Button>{" "}
+        <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${after.shotId}`}>Edit shot {after.number}</Link>
+      </li>)}
+    </ul>}
     {decision?.ok && decision.wordExceptions.map(id => {
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
-    {decision?.ok && decision.readings.length > 0 && <details>
+    {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
       {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
         {label}
-        {measured ? " · Speech measured" : <WordCheck words={words} measureTiming
+        {measured ? <>
+          {measured.pauseFrames !== undefined && <> · Pause before this line · {measured.pauseFrames} {measured.pauseFrames === 1 ? "frame" : "frames"}</>}
+          {measured.clipped && <> · Speech extends outside this cue. Listen across the edit or adjust the reading.</>}
+          {" "}<Button size="sm" variant="ghost" onClick={() => onSeek(measured.startFrame / range.plan.frameRate)}>
+            {measured.clipped ? "Review cue at frame " + measured.startFrame : `Cut frames ${measured.startFrame}–${measured.endFrame - 1}`}
+          </Button>
+        </> : <WordCheck words={words} measureTiming
           worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </div>)}
     </details>}

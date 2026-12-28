@@ -20,9 +20,12 @@ export type ApprovedSound = NonNullable<ReturnType<typeof approvedReturnSound>>;
 
 /** The source video is the only clock. The mix starts at the approved
  * slot, even when the director previews a different source in-point. */
-export function ReturnApprovedSound({ sound, video, slug, running, onMediaError }: {
+export function ReturnApprovedSound({ sound, video, slug, running, onMediaError, onVoicePlaying, prepareVoice, onPrepared }: {
   sound: ApprovedSound; video: RefObject<HTMLVideoElement | null>; slug: string; running: boolean;
   onMediaError: () => void;
+  onVoicePlaying?: Parameters<typeof usePlanAudio>[0]["onVoicePlaying"];
+  prepareVoice?: Parameters<typeof usePlanAudio>[0]["prepareVoice"];
+  onPrepared?: () => void;
 }) {
   const { mix, record, sourceIn } = sound;
   const timeRef = useMemo(() => ({
@@ -33,6 +36,7 @@ export function ReturnApprovedSound({ sound, video, slug, running, onMediaError 
     const retained = retainedMediaPath(record, path);
     return retained ? mediaUrl(slug, retained) : null;
   }, [record, slug]);
-  usePlanAudio({ plan: mix, playing: running, timeRef, discontinuityRef, urlFor, onMediaError });
+  usePlanAudio({ plan: mix, playing: running, timeRef, discontinuityRef, urlFor, onMediaError, onVoicePlaying,
+    prepareVoice, onPrepared });
   return null;
 }
