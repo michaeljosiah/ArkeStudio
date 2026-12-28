@@ -396,6 +396,22 @@ Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
 
+## When a drawing plays in Animatic but the export shows a slate
+
+Approving the animatic keeps your timing and the pictures you reviewed.
+Where a shot still needs footage, the exported film shows a labelled slate.
+**Export draft** makes a workprint at the resolution you choose. Even at
+master resolution, the filename and export record identify it as a draft.
+
+Check the Cut frame named in **Export film** or the Production Chat card.
+Place footage or a still you want in the finished film on the base Picture
+track. A drawing or blockout shown only in Animatic cannot fill that gap.
+Export again to update readiness. You can still export a finished episode
+while another has slates.
+
+The check applies to scenes with an approved animatic. Other scenes keep
+the existing **Export with gaps** option.
+
 ## When dialogue is missing or plays twice
 
 If the Take Score says to mute the return, playing it over its approved

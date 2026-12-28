@@ -206,14 +206,19 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
   // The whole production's deliveries: an episode's, or a stretch's of the cut (issue 3427), is a part of it.
   const exportsHere = exports.filter(e => e.worldId === world.meta.worldId && e.productionId === production.meta.id && e.episodeId === undefined
     && !isCutRangeFingerprint(e.sourceFingerprint) && e.deliveryKind === deliveryKind)
-    .map(({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }) => ({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }))
+    .map(({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind, filmDelivery }) => ({
+      id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind,
+      ...(filmDelivery?.draftSlateFrame !== undefined ? { filmDelivery } : {}),
+    }))
     .sort((a,b) => (a.createdAt ?? a.id).localeCompare(b.createdAt ?? b.id) || a.id.localeCompare(b.id));
   const lastExport = exportsHere.at(-1) ?? null;
+  const draft = lastExport?.filmDelivery?.draftSlateFrame;
   const currentFingerprint = lastExport?.status === "done" && lastExport.sourceFingerprint ? productionExportFingerprint(world,production) : null;
   const checks = [
     check("cut", "Cut assembled", [production.meta.id], () => !!timeline && picture.length > 0 && scenes.some(s => s.checks.find(c => c.key === "in-cut")?.status === "ready") && scenes.every(s => ["ready","not-required"].includes(s.checks.find(c => c.key === "in-cut")?.status ?? "missing")), "A saved picture cut includes every required scene shot."),
     check("subtitles", "Subtitles", [production.meta.id], () => !!timeline?.tracks.some(t => t.kind === "subtitle" && !t.muted && t.cues?.length && t.cues.every(c => !cueStaleness(c, production).stale)), "An unmuted subtitle track contains current editable cues."),
-    check("export", "Last export", [production.meta.id], () => lastExport?.status === "done" && !!lastExport.output && lastExport.sourceFingerprint === currentFingerprint,
+    check("export", "Last export", [production.meta.id], () => draft === undefined && lastExport?.status === "done" && !!lastExport.output && lastExport.sourceFingerprint === currentFingerprint,
+      draft !== undefined ? `Draft with a slate at Cut frame ${draft}. Replace the missing picture and export again.` :
       lastExport ? `Last production export: ${lastExport.status}.${lastExport.status === "done" && lastExport.sourceFingerprint !== currentFingerprint ? " Export again: its source snapshot is older or unavailable." : ""}` : "No production export is recorded."),
   ];
   if (!shape.hasScenes || shape.dispatchCapability === "image") for (const c of checks.filter(c => c.key !== "export")) { c.status = "not-required"; c.detail = "This format delivers directly without a video cut or subtitle track."; }

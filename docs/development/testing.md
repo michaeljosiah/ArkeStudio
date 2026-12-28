@@ -164,6 +164,18 @@ and a range touching either edge. The animatic must play the same mix.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
+
+In the same native fixture, leave the approved drawings on Picture.
+Try a master from the Cut and Production Chat. Both should identify the
+slate before encoding. Check the draft filename and persisted receipt.
+Place footage, then export the same range and check the draft mark clears.
+Contracts `production-readiness.test.ts` checks that a draft at frame zero
+cannot satisfy the export check even when the source fingerprint matches.
+Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
+slate, an unaffected episode and a placed still. Client `exports.test.tsx`
+also checks that an existing film without an animatic approval can still
+export gaps at all resolutions.
+
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
 the large context window and switch to compact mode on a small one.
