@@ -3007,6 +3007,12 @@ Play into the next shot, then compare an approval with a missing retained
 picture. The comparison should report that failure even when the current
 file is readable.
 
+For a scene or episode ending before another shot, run client `test/editor-loop.test.tsx`.
+End with a one-frame insert. Let playback finish, replay, pause across a delayed
+frame and seek by hand to the next shot. Check that only the manual seek or
+whole-video loop shows the following shot. The duration label should agree with
+the inspector even for a half-second remainder.
+
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,
 `editor-effect-review-transport.test.tsx` and `editor-effect-preview.test.ts`. Run them from
