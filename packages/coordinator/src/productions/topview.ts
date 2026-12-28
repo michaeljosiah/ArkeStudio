@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, castCompositionMatches, orderedShots, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
+  canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
@@ -74,12 +74,17 @@ export class TopviewTakes {
     if (!guideBasis) throw new Error("Confirm cloud rights for the single-speaker guides.");
     const production = store.getBundle().productions.find(item => item.meta.id === request.productionId)!;
     const items: PerformanceAudioRequest[] = [];
+    // One uploaded file can stand for several spoken occurrences. Consume
+    // one cue per binding, checking every distinct selected performance.
+    const cues = (request.dialogueCues ?? []).map(cue => production.performances.find(item => item.id === cue.performanceId));
     for (const input of request.inputAudios) {
       for (const binding of input.bindings) {
-        const read = production.performances.find(item => item.target.shotId === binding.shotId &&
-          item.provenance.outputHash === input.digest && item.target.sceneId === request.sceneId &&
-          Object.values(production.performanceReview.selections).some(selection => selection.performanceId === item.id));
-        if (!read) throw new Error("The selected master changed.");
+        const index = cues.findIndex(item => item?.target.shotId === binding.shotId &&
+          item.provenance.outputHash === input.digest && item.target.sceneId === request.sceneId);
+        const read = index < 0 ? null : cues.splice(index, 1)[0];
+        if (!read || production.performanceReview.selections[performanceLineKey(read.target)]?.performanceId !== read.id) {
+          throw new Error("The selected master changed.");
+        }
         if (items.some(item => item.performanceId === read.id)) continue;
         const review = production.performanceReview.reviews.findLast(item => item.performanceId === read.id);
         if (review?.decision !== "accept") throw new Error("Select a reviewed master before sending a guide.");
@@ -87,6 +92,7 @@ export class TopviewTakes {
           warningCodes: [], singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
       }
     }
+    if (cues.length) throw new Error("Check every spoken line against its approved guide.");
     const cleared = await resolvePerformanceAudioReferences(store, request.productionId, request.sceneId, items, quoteId, false,
       { acknowledge: stage === "record", at: approvedAt });
     if (stage !== "review") {

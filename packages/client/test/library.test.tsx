@@ -582,6 +582,49 @@ async function settleWording() { await act(async () => { await new Promise(resol
 const lineRow = (screen: Mounted) => screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12"]')!;
 
 describe("Library saved performances (#2100)", () => {
+  it("locates and places separate screenplay lines with the same words and speaker on one shot (#3820)", async () => {
+    const state = stateWithPerformance(), production = state.world!.productions[0]!;
+    const scene = production.scenes.find(value => value.id === "sc_04")!;
+    const shot = orderedShots(scene).find(value => value.id === "sh_12")!;
+    const first = production.performances[0]!;
+    const second = structuredClone(first);
+    second.id = "pf_01J8E0000000000000000000P2";
+    first.target.blockId = "blk_first";
+    second.target.blockId = "blk_again";
+    production.performances.push(second);
+    const review = production.performanceReview;
+    review.reviews.push({ ...review.reviews[0]!, performanceId: second.id, target: second.target });
+    const original = review.selections["sc_04/sh_12/legacy"]!;
+    review.selections = Object.fromEntries([first, second].map(read => [
+      "sc_04/sh_12/" + read.target.blockId, { ...original, performanceId: read.id, target: read.target },
+    ]));
+    scene.script = { blocks: [first, second].map(read => ({ id: read.target.blockId!, kind: "dialogue",
+      speaker: read.target.speakerSheetId, text: shot.audio!.line! })) };
+    shot.covers = scene.script.blocks.map(block => ({ blockId: block.id, textDigest: first.target.authoredTextHash }));
+    delete shot.audio;
+    if (production.timeline?.status !== "ready") throw new Error("fixture timeline");
+    production.timeline.timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!.startFrame = 0;
+    production.timeline.hash = "saved-cut";
+    review.selectionHash = "selected-source";
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      assert.deepEqual(rows(screen).filter(key => key.startsWith("line:")), ["line:sh_12:blk_first", "line:sh_12:blk_again"]);
+      await act(async () => rowButton(screen, "line:sh_12:blk_first").click());
+      assert.ok(action(screen, "Locate in timeline"));
+      await act(async () => rowButton(screen, "line:sh_12:blk_again").click());
+      const row = screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12:blk_again"]')!;
+      assert.match(row.textContent!, /Line 2/);
+      await act(async () => action(screen, "Review placement")!.click());
+      assert.match(row.textContent!, /Dialogue already plays here/);
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      await typeInto(row.querySelector<HTMLInputElement>('input[type="number"]')!, "2");
+      await act(async () => action(screen, "Place selected read")!.click());
+      const messages = screen.sent.filter(message => message.kind === "place-selected-performance");
+      assert.deepEqual(messages.map(message => [message.performanceId, message.leadInSec]), [[second.id, 2]]);
+    } finally { await close(screen); }
+  });
+
   it("reviews a measured read at its Picture slot and sends the selected source once (#3822)", async () => {
     const state = stateWithPerformance(), production = state.world!.productions[0]!;
     const saved = production.timeline;

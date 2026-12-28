@@ -174,6 +174,13 @@ the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
 
+Repeat with two identical lines on one shot. In `library.test.tsx`, locate
+the first and place the second after it. In `dialogue-timing.test.ts`, check
+adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
+move one line without disturbing the other. Reopen the approved scene and
+check for two timed cues and one guide. Changing either original file must
+stop pricing before any permission is recorded.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With
