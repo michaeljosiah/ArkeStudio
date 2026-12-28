@@ -340,6 +340,24 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `topview-dialogue.test.ts`, review two overlapping performances, reopen
+and build just the reaction. The first guide should keep its source shot
+for permission checks. The prompt should name only the reaction and start
+the excerpt at sample 72,000. Check **Recorded for** and **Plays over**
+and the picture frames in `cut-scenes.test.tsx`. In the two-shot request,
+Image2 supplies the second composition and the first face. Check both
+time intervals and the sealed prompt after moving the earlier edit.
+In `topview-return.test.tsx`, the original frame ranges must survive
+removal of the live approval. Provider `topview.test.ts` refuses a playback
+shot outside the take before reading the balance or uploading a file.
+
+In the reaction alone, the composition has the same bytes as the first
+speaker’s main photo. Expect a warning and zero price calls until the
+director confirms that use. The provider body should still have one
+picture and no extra face role. Replace the main photo at the same path.
+The warning should clear and the old digest should fail before pricing
+even though the provider body stays identical.
+
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
@@ -495,6 +513,10 @@ Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,
 pause and double-click **Use proposed cuts muted**. Expect one editor request.
+Undo, then **Preview slot** on the reaction. Move the source three frames
+earlier and choose **Use slot muted**. Check the first drawing, both cut
+positions and room track after reopen. A changed in point with the old
+digest must fail. A slip across even one frame of dialogue stays in preview.
 
 #### Optional Topview check outside CI
 

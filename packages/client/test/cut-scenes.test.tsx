@@ -328,12 +328,12 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
-      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), bindings: [
+      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), guidePortraits: [{ sheetId: "reader", subject: "Reader" }], bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
     ], inputAudios: [
-      { name: "Audio1", digest: "sha256:" + sha256Hex("recording"), bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2,
+      { name: "Audio1", digest: "sha256:" + sha256Hex("recording"), bindings: [{ role: "guide", shotId: "sh_11", playsIn: ["sh_12"], path: "guide.wav", subject: "Reader" }], durationSec: 2,
         boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
   t.mock.method(globalThis, "fetch", async (url: string) => new Response(url.endsWith("guide.wav") ? "recording" : "drawing"));
@@ -356,8 +356,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
   const confirm = () => change('input[name="referenceRights"]', { checked: true });
   assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /1.25 s of silence at the end/);
+  assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!,
+    /Recorded for sh_11 · Plays over sh_12 · Take picture frames 0–47, 48–95/);
   assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Reader · speaker’s main photo/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
