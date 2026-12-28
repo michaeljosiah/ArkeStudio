@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -7,10 +7,12 @@ import { onEvent } from "../lib/store/events.js";
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
-export function TopviewApproval({ score, worldId, digest, disabled }: {
+export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
+  lastQuote: RefObject<TopviewQuote | null>;
 }) {
   const [result, show] = useState<Result>();
+  const [changes, setChanges] = useState<string[]>([]);
   const [now, tick] = useState(Date.now);
   const [rate, setRate] = useState("");
   const [basis, setBasis] = useState<Basis | "">("");
@@ -30,9 +32,19 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     pending.current = null;
     setBusy(false);
     setConsent(false);
-    tick(Date.now());
+    const receivedAt = Date.now();
+    tick(receivedAt);
+    if (event.result.kind === "quote") {
+      const next = event.result.quote;
+      if (next.digest !== digest) {
+        show({ kind: "refused", reason: "This price is for a different Take Score. Check the live price again." });
+        return;
+      }
+      setChanges(lastQuote.current ? topviewQuoteChanges(lastQuote.current, next, receivedAt) : []);
+      lastQuote.current = next;
+    }
     show(event.result);
-  }), [worldId, productionId]);
+  }), [worldId, productionId, digest, lastQuote]);
   useEffect(() => {
     if (!quote || blocked) return;
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -52,6 +64,7 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
+    setConsent(false);
     const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
       ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
@@ -83,6 +96,10 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     {busy && <p role="status">Waiting for confirmation…</p>}
     {result?.kind === "refused" && <p role="alert">{result.reason}</p>}
     {quote && <>
+      {changes.length > 0 && <div role="status">
+        <strong>Since the previous live check</strong>
+        <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
+      </div>}
       <p><strong>Budget · {creditText(budgetMicros)} credits</strong> · API balance {quote.balanceMicros === null ? "unavailable" : creditText(quote.balanceMicros) + " credits"}</p>
       <p>Topview estimate · {creditText(quote.payableMicros)} credits · Published API rate · {creditText(published)} credits for {score.duration} s</p>
       {quote.payableMicros !== published && <p role="alert">The prices differ. Arke uses the higher amount for approval, balance checks and the ledger estimate. Topview may charge more.</p>}
