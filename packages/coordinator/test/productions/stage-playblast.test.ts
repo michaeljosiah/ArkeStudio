@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { newId, orderedShots, stageShot, stageReferenceFrames, type BenchSession, type ManifestModel, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
+import { buildAnimaticWithSlots, newId, orderedShots, seedStoryPictureTimeline, stageShot, stageReferenceFrames,
+  type BenchSession, type ManifestModel, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
@@ -149,6 +150,18 @@ describe("filing a playblast from the Stage", () => {
       assert.match(artifact.file, /\.mp4$/);
       assert.equal(artifact.production, PRODUCTION, "owned by the production, not the world");
       assert.ok(artifact.links.includes(SHOT), "linked to the shot it was rendered for");
+      // Read the filed pin through the same contracts as the Cut. Clear the
+      // fixture's accepted take on a copy only, so it needs a rehearsal picture.
+      const rehearses = () => {
+        const production = structuredClone(bundle().productions.find(item => item.meta.id === PRODUCTION)!);
+        delete production.selections[SHOT];
+        const timeline = seedStoryPictureTimeline(production);
+        const result = buildAnimaticWithSlots({ production, timeline: { status: "ready", timeline },
+          artifacts: bundle().artifacts, scope: { kind: "production" }, preset: "review-cut" });
+        if (!result.ok) throw new Error(result.reason);
+        return result.basePictures?.some(layer => !layer.still && layer.path === "artifacts/" + artifact.file);
+      };
+      assert.equal(rehearses(), true);
       assert.ok((await readFile(join(worldDir, "artifacts", artifact.file))).byteLength > 0);
       const openingFrame = bundle().artifacts.find((candidate) => candidate.id === pinned.openingFrameArtifactId);
       assert.ok(openingFrame, "the pinned opening frame resolves on the shelf");
@@ -182,6 +195,7 @@ describe("filing a playblast from the Stage", () => {
       const revised = shot().shot.staging!;
       assert.equal(revised.version, 2, "the coordinator advances camera identity");
       assert.equal(revised.playblast?.version, 1, "the prior pin survives only as stale output");
+      assert.equal(rehearses(), false);
     } finally {
       await provider.close();
     }

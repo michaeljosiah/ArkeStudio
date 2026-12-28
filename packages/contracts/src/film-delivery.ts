@@ -31,11 +31,11 @@ export function sameFilmDeliveryOptions(left: FilmDeliveryOptions, right: FilmDe
     left.subtitles?.mode === right.subtitles?.mode && left.subtitles?.sidecar === right.subtitles?.sidecar;
 }
 
-/** SPEC-069 R-34, R-36. Check the audible windows of this delivery only.
+/** SPEC-069 R-20, R-34, R-36. Report audible overlaps on the plan's own clock.
  * A filed segment plays its original pass. A separate scene can use either
  * file without ever mixing the two. Never change the director's mute choices. */
-export function filmDialogueConflict(production: ProductionBundle, plan: RenderPlan) {
-  if (!production.performances.length || plan.audio.length < 2) return null;
+export function* filmDialogueOverlaps(production: ProductionBundle, plan: RenderPlan) {
+  if (!production.performances.length || plan.audio.length < 2) return;
   const root = "productions/" + production.meta.id;
   const paths = new Set(plan.audio.map(item => item.path));
   for (const take of production.takes) {
@@ -54,15 +54,20 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
     for (const sound of plan.audio) {
       if (sound.path !== path) continue;
       for (const read of readings) {
-        const start = Math.max(read.startSec, sound.startSec);
-        if (start >= Math.min(read.endSec, sound.endSec) - 1e-9) continue;
-        const frame = Math.floor((plan.range.startSec + start) * plan.frameRate + 1e-6);
-        return "Take audio and its approved recording overlap at Cut frame " + frame +
-          ". The Take Score keeps the recording. Mute the take or choose a review cut.";
+        const startSec = Math.max(read.startSec, sound.startSec);
+        const endSec = Math.min(read.endSec, sound.endSec);
+        if (startSec < endSec - 1e-9) yield { startSec, endSec };
       }
     }
   }
-  return null;
+}
+
+export function filmDialogueConflict(production: ProductionBundle, plan: RenderPlan) {
+  const first = filmDialogueOverlaps(production, plan).next().value;
+  if (!first) return null;
+  const frame = Math.floor((plan.range.startSec + first.startSec) * plan.frameRate + 1e-6);
+  return "Take audio and its approved recording overlap at Cut frame " + frame +
+    ". The Take Score keeps the recording. Mute the take or choose a review cut.";
 }
 
 // Splitting a line is harmless if both sides still play the same samples.

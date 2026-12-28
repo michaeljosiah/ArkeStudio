@@ -5,9 +5,9 @@ import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming } from "./scene.js";
 import { sceneUnderLook } from "./production-look.js";
-import { isWorldImagePath } from "./world-image-references.js";
+import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
-import { happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
+import { checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
 
@@ -18,7 +18,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
   if (!timing.ok) throw new Error(timing.reason);
-  if (!["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"].includes(range.aspect)) throw new Error("Choose a route supporting this aspect ratio.");
+  checkHappyWanAspect(range.aspect);
   const fps = range.plan.frameRate;
   const price = happyWanEstimate(timing.durationFrames, fps, resolution);
   const shots = orderedShots(scene);
@@ -38,14 +38,19 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
       else bindings.push({ role, subject, shotId, path });
     };
-    add("composition", "shot " + shot.number, piece.still ? piece.path : null);
+    if (!piece.still && piece.path.startsWith("artifacts/")) {
+      problems.add(`Shot ${shot.number} uses a Stage blockout. Choose a drawing and approve the scene again for this image route.`);
+    } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
-    if (shot.view && !view?.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
+    if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
     for (const id of shotPlaces(scene, shot, world.sheets)) {
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
+      // A video needs one wall, even before a labelled location sheet is compiled.
+      // The shot's chosen angle wins over an attached plate (SPEC-044 R-44).
+      const plate = place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
       const file = view?.location.id === id && view.view ? `references/${id}/${view.view.file}`
-        : place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video").file;
+        : plate?.mode === "scoped-look" ? plate.file : sheetReferencePicture(world, id);
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
     const props = resolvePropStates(shot, world.props);
