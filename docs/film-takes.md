@@ -115,3 +115,17 @@ also belongs to the approval. Changing it calls for another review.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## When a mouth misses the line
+
+Listen to the master with the returned picture muted. Watch at normal speed,
+then step through the first and last visible words. Check the pause and who
+answers. A matching voice can still be late.
+
+For a small offset, try trimming the picture within its spare frames. If that
+cuts into another line, try a reaction or hands insert while the speaker
+continues off screen. Keep the original reading. Review any repair or new
+take and its cost before committing to it.
+
+The [route evidence](development/film-route-qualification.md) explains which
+speech tests are still open and how to compare the two sound sources.
