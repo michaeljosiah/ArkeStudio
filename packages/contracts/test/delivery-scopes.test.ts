@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkDialogueExport } from "./dialogue-export.js";
+import { checkFilmMix, mixCues, mixShots } from "./film-mix.js";
 import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
@@ -310,6 +311,48 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("delivers a trimmed one-frame insert, two overlapping voices and independent tails through either sound path (#3828)", () => {
+    const shots = mixShots.map(([start, end], i) => ({ id: "sh_" + (i + 1), durationSec: (end - start) / 24 }));
+    const takes = shots.map((shot, i) => take(TAKE_A.slice(0, -1) + (i + 1), shot.id));
+    const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [], takes, selections: {} });
+    value.meta.frameRate = 24;
+    for (const [i, item] of takes.entries()) {
+      value.selections[item.coversShots[0]!] = { acceptedTakeId: item.id, trimInSec: 3 / 24 };
+      value.takeMediaInfo[item.id] = { sourceHash: board.hash, probedAt: AT,
+        mediaInfo: { durationSec: shots[i]!.durationSec + 6 / 24, hasAudio: true, audioSampleRateHz: 48000 } };
+    }
+    const cut = seedStoryPictureTimeline(value);
+    cut.mix = { ...cut.mix, speechFirst: false };
+    const sources = mixCues.map(([name, kind, start, end], i) => {
+      const id = PLATE.slice(0, -1) + (i + 1);
+      cut.tracks.push({ id: `tr_${name}`, name, kind, order: i + 1, muted: false, clips: [{
+        id: `cl_${name}`, startFrame: start, durationFrames: end - start, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: id, label: name },
+      }] });
+      return { ...board, id, file: name + ".wav", kind: "audio" as const,
+        mediaInfo: { hasAudio: true, audioSampleRateHz: 48000, durationSec: (end - start) / 24 } };
+    });
+    const sound = (keep: boolean) => [
+      ...cut.tracks[0]!.clips.map(clip => ({ kind: "set-clip-audio" as const, clipId: clip.id, audio: keep ? "keep" as const : "mute" as const })),
+      ...cut.tracks.filter(track => track.kind === "dialogue").map(track => ({ kind: "set-track" as const, trackId: track.id, muted: keep })),
+    ];
+    const master = applyTimelineCommands(cut, sound(false));
+    const takeSound = applyTimelineCommands(master, sound(true));
+    const render = (timeline: typeof cut, catalog = sources) => buildRenderPlan({ production: value, artifacts: catalog,
+      timeline: { status: "ready", timeline }, scope: { kind: "production" }, preset: "review-cut" });
+    const a = ok(render(master)).plan, b = ok(render(takeSound)).plan;
+    assert.deepEqual(a.items, b.items);
+    assert.deepEqual(a.items.map(item => Math.round(item.durationSec * 24)), [36, 36, 1, 23]);
+    assert.equal(a.totalSec, 4);
+    assert.deepEqual(a.audio.map(item => item.role), ["dialogue", "dialogue", "ambience", "unspecified", "music"]);
+    assert.equal(b.audio.filter(item => item.role === "picture").length, 4);
+    assert.equal(b.audio.some(item => item.role === "dialogue"), false);
+    assert.equal(render(master, sources.slice(1)).ok, false);
+    assert.equal(render(takeSound, sources.slice(1)).ok, true, "the unused master stays muted");
+    assert.deepEqual(ok(render(applyTimelineCommands(takeSound, sound(false)))).plan.audio, a.audio);
+    if (process.env.ARKE_TEST_FFMPEG) checkFilmMix(process.env.ARKE_TEST_FFMPEG, a, b);
+  });
 
   // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
   // This proves the reference clock only. It says nothing about a provider's sync.

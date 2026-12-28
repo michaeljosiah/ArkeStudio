@@ -270,6 +270,19 @@ the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
 
+To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+an FFmpeg executable with H.264 and AAC support. From the root run
+`node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
+Without the variable only the plan checks run.
+
+The four-second fixture uses grey cards with white trim handles. Frame 72
+is a single-frame insert with an effect. Different tones mark the two voices
+on the Dialogue tracks and on the takes. They overlap on frames 48–59.
+Both valid exports must retain room tone and the music track through frame
+95. A third export deliberately plays both sets of voices and must fail at
+frame 12. The test decodes both channels. It checks the mix after a sound
+choice, independent of speech recognition and provider sync.
+
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
 
