@@ -32,6 +32,18 @@ Later automatic angles continue it. A manual prompt keeps your own words.
 If you take the reverse alone, it gets the full action. After confirming
 a changed link, review the scene again before rebuilding the take.
 
+### Check the opening
+
+If the first shot is a close-up, can the audience tell where and when
+the action takes place? **Shot coverage** suggests a wider view at the
+start of a film or episode and when the scene heading changes place or
+time of day. **Open first shot** takes you to that shot.
+
+In **Animatic → Take Score timing**, **Go to opening** shows the first
+shot on the Cut, even if you changed the order. The suggestion uses
+the heading and framing you wrote. It cannot tell what the picture shows.
+Keep a deliberate close-up and approve as usual.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.

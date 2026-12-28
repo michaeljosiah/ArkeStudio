@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sceneFindings } from "../src/scene-findings.js";
+import { openingFinding, sceneFindings } from "../src/scene-findings.js";
+import type { ProductionBundle } from "../src/client-state.js";
 import type { Scene, Shot } from "../src/scene.js";
 
 /**
@@ -23,6 +24,41 @@ function scene(shots: Shot[], defaults?: Scene["defaults"]): Scene {
     ...(defaults ? { defaults } : {}),
   } as Scene;
 }
+
+describe("an establishing view at the opening (#3818)", () => {
+  const page = { ...scene([
+    shot({ id: "sh_1", number: 1, framing: { size: "Wide" } }),
+    shot({ id: "sh_2", number: 2 }),
+  ], { size: "Medium close-up" }), inherits: { location: "harbour", timeOfDay: "Night" } };
+  const before = { ...page, id: "sc_02", number: 2, inherits: { location: "harbour", timeOfDay: " night " } };
+  const production = {
+    meta: { format: "video", kind: "series" } as ProductionBundle["meta"], scenes: [page, before],
+    episodes: [{ id: "ep_1", version: 1, order: 1, title: "Arrival", scenes: [before.id, page.id] }],
+  };
+
+  it("compares headings in episode order and reads the shot actually opening the Cut", () => {
+    assert.equal(openingFinding(production, page, "sh_2"), null);
+    const jump = { ...page, inherits: { ...page.inherits, timeOfDay: "Day" } };
+    assert.equal(openingFinding(production, jump), null, "the screenplay opens wide");
+    const finding = openingFinding(production, jump, "sh_2");
+    assert.equal(finding?.about, "sh_2");
+    assert.match(finding!.message, /Shot 2.*medium close-up.*wider view.*time of day/);
+    const move = { ...page, inherits: { ...page.inherits, location: "garden" } };
+    assert.match(openingFinding(production, move, "sh_2")!.message, /establish the place\./);
+    assert.match(openingFinding(production, before, "sh_2")!.message, /place and time/);
+  });
+
+  it("skips ambiguous or missing context, unknown framing and unresolved shots", () => {
+    assert.equal(openingFinding({ ...production, episodes: [...production.episodes, ...production.episodes] }, before, "sh_2"), null);
+    assert.equal(openingFinding(production, { ...before, inherits: {} }, "sh_2"), null);
+    assert.equal(openingFinding(production, { ...before, defaults: { size: "Custom" } }, "sh_2"), null);
+    assert.equal(openingFinding(production, before, "sh_missing"), null);
+    const film = { ...production, episodes: [] };
+    assert.match(openingFinding(film, page, "sh_2")!.message, /place and time/);
+    assert.equal(openingFinding(film, before, "sh_2"), null, "standalone films use scene order");
+    assert.equal(openingFinding({ ...film, meta: { ...film.meta, kind: "stills" } }, page, "sh_2"), null);
+  });
+});
 
 describe("what a scene can say about itself before an agent reads it", () => {
   it("a scene with no shots says that and nothing else", () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
+  openingFinding,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
   animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
@@ -56,6 +57,10 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
   const record = history.find(item => item.requestId === selected);
+  const opening = useMemo(() => {
+    const scene = production.scenes.find(item => item.id === sceneId);
+    return scene && range?.slots[0] ? openingFinding(production, scene, range.slots[0].shotId) : null;
+  }, [production, range, sceneId]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
@@ -70,6 +75,11 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>
       : <p>{decision.reason}</p>)}
+    {opening && range && <p>
+      Suggestion · {opening.message}{" "}
+      <Button size="sm" variant="ghost" onClick={() => onSeek(range.startFrame / range.plan.frameRate)}>Go to opening</Button>{" "}
+      <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(opening.about)}`}>Open first shot</Link>
+    </p>}
     {range && joins.length > 0 && <ul aria-label="Continuity across cuts">
       {joins.map(({ before, after, moved }) => <li key={after.clipId}>
         <strong>Check continuity · Shots {before.number} and {after.number}</strong>
