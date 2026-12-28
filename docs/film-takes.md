@@ -384,6 +384,15 @@ gap**, Studio could only compare the file edges with the returned words.
 Listen for silence inside the recordings. Neither comparison moves a cut
 or confirms lip sync.
 
+If you ordered only the reply, look under **Pauses in the approved scene**.
+Studio compares the first and last words with the surrounding lines in
+the approved animatic. A reply that starts a second early at 24 fps can
+shorten the pause before it by 24 frames and lengthen the one after it.
+Check the source frame shown here. If **Try return dialogue in mix** starts
+later in the file, the comparison includes that trim. If any reading lacks
+timing, overlaps another or is incomplete, listen to the scene to judge
+the pauses. This comparison makes no edit.
+
 If a reply starts late, try **Compare first word with master** in **Slot
 preview**. Studio uses the first spoken frame, so five frames of silence at
 the start of a guide do not shift an on-time performance. If no master has

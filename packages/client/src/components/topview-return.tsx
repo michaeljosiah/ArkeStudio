@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   creditText, findingWindow, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
-  approvedReturnSound, returnDialogueAudition, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
+  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
@@ -20,9 +20,12 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
-function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; frame: number; guideFrame: number; seek: (at: number) => void }) {
+function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
+  review: Review; frame: number; guideFrame: number; sourceIn: number; seek: (at: number) => void;
+}) {
   const { cues, heard, differences, unavailable } = review.dialogue;
   const gaps = useMemo(() => review.info?.hasAudio ? returnLineGaps(review.slots, review.dialogue) : [], [review]);
+  const pauses = useMemo(() => returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, sourceIn), [review, sourceIn]);
   const jump = (at: number, label: string) =>
     <Button size="sm" variant="outline" disabled={at >= (review.sourceFrames ?? 0)} onClick={() => seek(at)}>{label} · {at}</Button>;
   const active = heard.filter(word => frame >= word.frame && frame < word.endFrame);
@@ -49,6 +52,13 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
         {masterFrames === undefined
           ? <> · Guide gap {count(guideFrames)} · Words {wordFrames < 0 ? "overlap by " : "apart by "}{count(Math.abs(wordFrames))}</>
           : <> · {pauseComparison(masterFrames, wordFrames)}</>}
+      </p>)}
+    </>}
+    {!!pauses?.length && <>
+      <strong>Pauses in the approved scene</strong>
+      <p>Compare with the surrounding lines from source frame {sourceIn}. The Cut stays unchanged.</p>
+      {pauses.map(({ side, master, words }) => <p key={side}>
+        {side === "before" ? "Before this take" : "After this take"} · {pauseComparison(master, words)}
       </p>)}
     </>}
     {heard.length > 0 && <>
@@ -389,7 +399,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
-    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} seek={seek} />
+    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} sourceIn={dialogueMix?.sourceIn ?? 0} seek={seek} />
   </section>;
 }
 
