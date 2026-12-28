@@ -476,6 +476,27 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   assert.ok(measure.kind === "check-performance-words" && measure.measureTiming && !measure.exception);
   assert.equal(measure.expectedHash, hash);
   assert.equal(measure.expectedTextHash, textHash);
+  const timed = structuredClone(matched);
+  timed.world!.productions[0]!.performanceWordChecks!.push({ ...saved, comparison, requestId: measure.requestId,
+    speech: { startSec: .25, endSec: 1.5, engine: { id: "whisper.cpp/dtw-word-boundaries-v1", version: "1", model: "test" } } });
+  await act(async () => { __setStateForTest(timed); });
+  const speech = button("Cut frames 438–467");
+  assert.ok(speech);
+  await click(speech);
+  assert.equal(sent.length, 3, "jumping to a measured word changes no edit or approval");
+  assert.ok(button("Approve animatic"));
+  assert.equal(button("Measure speech locally"), undefined);
+  const trimmed = structuredClone(timed);
+  const cut = trimmed.world!.productions[0]!.timeline;
+  assert.ok(cut?.status === "ready");
+  const clip = cut.timeline.tracks.find(track => track.id === "tr_dialogue")!.clips[0]!;
+  assert.ok(clip.source.kind === "performance");
+  clip.durationFrames = 35;
+  clip.source.timing.sourceRange = { inSec: 0, outSec: 35 / cut.timeline.frameRate };
+  await act(async () => { __setStateForTest(trimmed); });
+  assert.match(find(".fy-taketiming").textContent!, /Speech extends outside this cue/);
+  await click(button("Review cue at frame 432"));
+  assert.equal(sent.length, 3);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {

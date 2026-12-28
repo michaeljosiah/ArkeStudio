@@ -3,6 +3,11 @@
 Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
 offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
 
+When changing an exported contracts signature, run
+`npm run build -w @arke-studio/extension-sdk` to check declaration output.
+An inferred default parameter can expose a private type from another module
+even when `npm run typecheck` passes. The package test above includes this build.
+
 For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
 This checks the field reference, local links and the external workshop. Keep the
 [release checklist](../extensions/qualification.md) with the matching samples.
@@ -286,6 +291,12 @@ Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
 
+In the same fixtures, measure a matched WAV and seek to its spoken frames.
+Trim only the room before and after speech, then trim one spoken sample
+from each end in turn. Only the latter trims should flag partial speech.
+Check overlapping voices in `topview-dialogue`. No pause should appear
+between them and measurement alone must leave the approval digest intact.
+
 For a placed reading, test a missing transcript, silence, a dropped word, a
 repeated line, a spoken direction and an incorrect name. In `cut-scenes`, a
 blank reason cannot authorize an exception. In `topview-dialogue`, change
@@ -342,6 +353,12 @@ Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
 
+Open Take diagnostics on a single returned shot that still offers a
+higher-resolution request. Start playback at frame 12. Selecting the
+playing take must leave one return player at that position. Check that
+the approved voice advances with the picture and pausing stops both.
+The `topview-return` regression repeats the parent render on Play.
+
 #### Apply a proposed picture cut
 
 With FFmpeg and FFprobe available, run
@@ -375,6 +392,16 @@ Provider references include the [price estimate](https://docs.topview.ai/referen
 [wallet](https://docs.topview.ai/reference/query_user_credit),
 [uploads](https://docs.topview.ai/reference/upload-api-usage) and
 [Omni Reference](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage).
+
+### Screenplay coverage
+
+From `packages/client`, run
+`node --import tsx --test ../contracts/test/arke-score.test.ts ../contracts/test/scene-operations.test.ts test/scene-score.test.tsx test/scene-score-direct.test.tsx`.
+Check that both shots open from one line, that only the selected link gets
+the current digest and that staged shots cannot confirm coverage.
+For an action with zero or two citations on one shot, selecting the shot
+sends nothing. Confirm once and check for one link to the original text,
+with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
 

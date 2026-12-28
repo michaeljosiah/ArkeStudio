@@ -47,6 +47,26 @@ export interface AnimaticIssue {
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
+interface SpokenInterval {
+  startFrame: number;
+  endFrame: number;
+  clipped: boolean;
+  pauseFrames?: number;
+}
+
+// Check source time before rounding to frames. A trim may remove a single
+// sample without moving the visible frame. For a partial line seek to its cue.
+function spokenInterval(range: AnimaticRange, cue: AnimaticRange["plan"]["audio"][number],
+  speech: { startSec: number; endSec: number }): SpokenInterval {
+  const offset = cue.startSec - cue.sourceInSec;
+  const clipped = speech.startSec + offset < cue.startSec - 1e-8 || speech.endSec + offset > cue.endSec + 1e-8;
+  const first = clipped ? cue.startSec : speech.startSec + offset;
+  const after = clipped ? cue.endSec : speech.endSec + offset;
+  const fps = range.plan.frameRate;
+  return { startFrame: range.startFrame + Math.floor(first * fps + 1e-6),
+    endFrame: range.startFrame + Math.ceil(after * fps - 1e-6), clipped };
+}
+
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
  * audible edit. No second approval is needed for a chosen read or picture. */
 export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
@@ -56,7 +76,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   }
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
-  const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured: boolean })[] = [];
+  const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured?: SpokenInterval })[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
     // The range plan is scene-local. Include partial frames on either edge,
@@ -118,7 +138,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
     } else if (read.file.endsWith(".wav")) {
-      readings.push({ ...target, label, measured: !!words.speech });
+      readings.push({ ...target, label, measured: words.speech && spokenInterval(range, cue, words.speech) });
     }
   }
   for (const cue of voices) {
@@ -140,6 +160,16 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues };
   }
 
+  // A missing measurement or a partial line could fill an apparent pause.
+  // Use the latest end across overlapping speakers, even in a different script order.
+  const spans = readings.flatMap(item => item.measured && !item.measured.clipped ? [item.measured] : []);
+  if (spans.length === lines.length) {
+    let previousEnd: number | undefined;
+    for (const span of spans.sort((a, b) => a.startFrame - b.startFrame)) {
+      if (previousEnd !== undefined && span.startFrame > previousEnd) span.pauseFrames = span.startFrame - previousEnd;
+      previousEnd = Math.max(previousEnd ?? 0, span.endFrame);
+    }
+  }
   // Timeline revisions and unrelated scenes can move without changing these frames.
   const { revision: _revision, ...plan } = range.plan;
   const snapshot = canonicalJson({

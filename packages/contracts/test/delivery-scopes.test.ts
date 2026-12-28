@@ -886,6 +886,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, false);
     read.transcript = transcript("THE gate is open!");
     assert.equal(animaticDecision(value, range).ok, true);
+    value.performanceWordChecks = [{ requestId: "01J8G0000000000000000000P3", ts: AT, performanceId: id,
+      comparison: transcript("The gate is open."), speech: { startSec: .25, endSec: 3.5,
+        engine: { id: "whisper.cpp/dtw-word-boundaries-v1", version: "1", model: "test" } } }];
+    const span = (sourceInSec: number, endSec: number) => {
+      const result = animaticDecision(value, { ...range, plan: { ...range.plan,
+        audio: [{ ...range.plan.audio[0]!, sourceInSec, endSec }] } });
+      assert.ok(result.ok);
+      return result.readings[0]!.measured;
+    };
+    assert.deepEqual(span(.25, 3.75), { startFrame: 12, endFrame: 90, clipped: false });
+    assert.ok(span(.25 + 1 / 48000, 3.75)?.clipped, "first sample missing");
+    assert.ok(span(.25, 3.75 - 1 / 48000)?.clipped, "last sample missing");
+    assert.ok(span(3.75, .75)?.clipped, "only the tail remains");
+    value.performanceWordChecks = [];
     page.shots[0]!.audio!.line = "The gate was open.";
     assert.equal(animaticDecision(value, range).ok, false);
     page.shots[0]!.audio!.line = "The gate is open.";

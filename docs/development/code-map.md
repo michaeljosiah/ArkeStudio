@@ -717,6 +717,13 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In Score → Read, client `scene-workspace/score.tsx` asks contracts
+`arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
+against the script block before resolving mentions for display. Confirming one
+changed link sends a versioned `edit-shot` through `useSceneWriter`.
+`actionLinkChoices` also offers unlinked shots for an action and can
+replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
@@ -755,6 +762,10 @@ readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+In animatic review, `animatic-approval.ts` maps the measured first and last
+words through each cue’s source offset onto the Cut. It checks trims before
+rounding to frames. Only complete measurements for every line can establish
+a pause. These display values stay outside the approval snapshot.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech

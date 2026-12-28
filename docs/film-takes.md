@@ -6,6 +6,26 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Check which shots cover a line
+
+In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
+Choose a shot number under an action or line of dialogue to inspect that shot.
+Two views of one line share the same words. **No linked shot** means the
+line has no camera view assigned to it.
+
+To cover an action, choose a shot under **Link a shot…**. Check its title
+and the action, then choose **Link shot**. You can repeat this for another
+angle. If one shot cites the same action twice, choose that shot and
+**Keep one link to this action** to replace the duplicates with one link
+to the current wording. Choosing a shot alone leaves the scene unchanged.
+
+After a rewrite, check each shot marked **Text changed**. Choose **Still
+covers this line** beside a shot only if it works with the new words. This
+updates that link alone. It doesn’t approve a performance or the animatic.
+Leave uncertain links unchanged. The action picker cannot assign a reading.
+If two script blocks share the same ID, you can inspect
+the shot but can’t confirm the link here.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -83,6 +103,13 @@ review. Choose **Measure speech locally** for each matching WAV reading.
 Studio checks where the first word starts and the last word ends. You can
 do this before or after approval. If the local recogniser is unsure, you
 can still use the reading and judge the pause by ear.
+
+Choose the **Cut frames** beside a measured line to jump to its first
+word. The numbers include the last frame of speech. When every
+line has a complete measurement, Studio shows the whole frames between
+voices. Music and effects can still play there. If a trim or scene edge
+leaves speech outside the cue, choose **Review cue** and listen across
+the edit. This check leaves the recording, Cut and approval alone.
 
 ## Try a draft
 

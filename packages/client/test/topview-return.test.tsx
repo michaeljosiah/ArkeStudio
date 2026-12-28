@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
+import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { returnPictureHold } from "@arke-studio/contracts";
@@ -91,6 +91,45 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);
   delete take.params.topviewPicture;
   assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
+});
+
+it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
+  const { production, world, take, decision } = returnedPass();
+  const page = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene");
+  delete page.script;
+  for (const shot of page.shots) delete shot.audio;
+  for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  const capture = captureAnimaticRange(production, world.artifacts, page.id);
+  assert.ok(capture.ok);
+  const approval = animaticDecision(production, capture.range);
+  assert.ok(approval.ok);
+  production.animaticApprovals![0]!.snapshot = approval.snapshot;
+  take.coversShots = ["sh_12"];
+  decision.request.pieces = [
+    { clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 },
+  ];
+  decision.request.durationFrames = 96;
+  assert.ok(topviewReturnReview(production, take, "sh_12", world.artifacts)?.remake);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const show = () => root.render(<TopviewReturn world={world} production={production} take={take} shotId="sh_12" onPlay={show} />);
+  try {
+    await act(async () => show());
+    const player = container.querySelector<HTMLVideoElement>('[aria-label="Returned picture"]')!;
+    player.pause = () => {};
+    player.currentTime = .5;
+    await act(async () => { player.dispatchEvent(new window.Event("play")); });
+    assert.equal(container.querySelectorAll('[aria-label="Returned picture"]').length, 1);
+    assert.ok(container.querySelector('[aria-label="Returned picture"]') === player);
+    assert.equal(player.currentTime, .5);
+    assert.match(container.textContent!, /Pause return/);
+  } finally {
+    for (const node of container.querySelectorAll("video")) node.pause = () => {};
+    await act(async () => root.unmount());
+  }
 });
 
 function switchedPass() {

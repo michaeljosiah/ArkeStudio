@@ -73,12 +73,18 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
-    {decision?.ok && decision.readings.length > 0 && <details>
+    {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
       {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
         {label}
-        {measured ? " · Speech measured" : <WordCheck words={words} measureTiming
+        {measured ? <>
+          {measured.pauseFrames !== undefined && <> · Pause before this line · {measured.pauseFrames} {measured.pauseFrames === 1 ? "frame" : "frames"}</>}
+          {measured.clipped && <> · Speech extends outside this cue. Listen across the edit or adjust the reading.</>}
+          {" "}<Button size="sm" variant="ghost" onClick={() => onSeek(measured.startFrame / range.plan.frameRate)}>
+            {measured.clipped ? "Review cue at frame " + measured.startFrame : `Cut frames ${measured.startFrame}–${measured.endFrame - 1}`}
+          </Button>
+        </> : <WordCheck words={words} measureTiming
           worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </div>)}
     </details>}
