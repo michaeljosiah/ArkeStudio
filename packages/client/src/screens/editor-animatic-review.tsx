@@ -5,7 +5,8 @@ import {
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { send } from "../lib/store.js";
+import { openActivityPanel } from "../lib/activity-panel.js";
+import { send, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
 import { spanAt } from "../lib/cut-playback.js";
@@ -72,6 +73,7 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
+    {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     {decision?.ok && !current && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>
@@ -82,6 +84,40 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
       {history.map((item, index) => <option key={item.requestId} value={item.requestId}>Version {index + 1} · {new Date(item.approvedAt).toLocaleString()}</option>)}
     </select>}
     {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
+  </section>;
+}
+
+/** Reapproval cannot cancel an order or settle an uncertain charge. The
+ * queue summary identifies the scene without exposing the sealed prompt. */
+function PendingTakes({ worldId, productionId, sceneId, range }: {
+  worldId: string; productionId: string; sceneId: string; range: AnimaticRange | null;
+}) {
+  const jobs = useStoreSelector(store => store.state?.app.jobs);
+  const pending = jobs?.filter(job => {
+    if (job.worldId !== worldId || job.productionId !== productionId || job.provider !== "topview" || job.model !== "topview-happywan") return false;
+    const source = job.params?.provenance as { sceneId?: unknown } | undefined;
+    return source?.sceneId === sceneId && (job.cancellationUncertain ||
+      ["queued", "submitting", "running", "needs-reconciliation"].includes(job.status) || job.finalization?.status === "pending");
+  });
+  if (!pending?.length) return null;
+  return <section aria-label="Pending scene takes">
+    <strong>Topview work for this scene</strong>
+    <p>A new approval won’t cancel earlier orders. Check their status and charges in Activity before ordering again.</p>
+    <ul>{pending.map(job => {
+      const shots = job.target.coversShots ?? [];
+      const status = job.cancellationUncertain || job.status === "needs-reconciliation" ? "Check outcome and charge"
+        : job.finalization?.status === "pending" ? "Preparing result" : job.status;
+      return <li key={job.id}>
+        {status} · <code>{job.id}</code>
+        {shots.map(id => {
+          const clips = range?.slots.filter(slot => slot.shotId === id);
+          return clips?.length ? clips.map(slot => <p key={slot.clipId}>
+            Shot {slot.number} · Current Cut frames {slot.startFrame}–{slot.endFrame - 1}
+          </p>) : <p key={id}>{id} · Current range unavailable</p>;
+        })}
+      </li>;
+    })}</ul>
+    <Button size="sm" variant="outline" onClick={() => openActivityPanel("inbox")}>Check Activity</Button>
   </section>;
 }
 

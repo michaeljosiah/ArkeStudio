@@ -9,7 +9,7 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSc
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
-import { happyWanEstimate, TakeRequestSchema } from "@arke-studio/contracts";
+import { happyWanEstimate, JobSchema, jobSummary, TakeRequestSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
@@ -188,7 +188,7 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
-it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+async function mountQuietScene() {
   await mount("/cut?scene=sc_04", state => {
     season(state);
     const production = state.world!.productions[0]!;
@@ -206,6 +206,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   const decision = animaticDecision(production, capture.range);
   if (!decision.ok) throw new Error(decision.reason);
   const digest = await animaticDigest(decision.snapshot);
+  return { production, capture, decision, digest };
+}
+
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+  const { production, capture, decision, digest } = await mountQuietScene();
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
@@ -479,6 +484,45 @@ it("lists the missing pictures in film time and opens the exact shot for repair 
   assert.match(list.querySelectorAll("a")[1]!.getAttribute("href")!, /\/scenes\/sc_04\/shots\/sh_13$/);
   assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
   await click(list.querySelector("button")!);
+  assert.deepEqual(sent, []);
+});
+
+it("shows outstanding orders and their current Cut frames before reapproval without sending another request (#3823)", async () => {
+  const { capture, decision, digest } = await mountQuietScene();
+  const next = structuredClone(mounted!);
+  const world = next.world!, production = world.productions[0]!;
+  const now = new Date().toISOString();
+  production.animaticApprovals = [{ format: 1, requestId: ulid(), sceneId: "sc_04", productionId: production.meta.id,
+    sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: now, digest,
+    snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
+  const job = jobSummary(JobSchema.parse({
+    id: "jb_" + ulid(), idempotencyKey: ulid(), worldId: world.meta.worldId, productionId: production.meta.id,
+    provider: "topview", model: "topview-happywan", capability: "video", estimatedMicroUsd: 100,
+    status: "running", createdAt: now, updatedAt: now, target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13"] },
+    params: { provenance: { sceneId: "sc_04" }, prompt: "private text", topviewDecision: { request: {} } },
+  }));
+  assert.equal(job.params.topviewDecision, undefined);
+  const uncertain = { ...job, id: "jb_" + ulid(), status: "cancelled" as const, cancellationUncertain: true };
+  next.app.jobs = [job, uncertain, { ...job, id: "jb_" + ulid(), worldId: ulid() },
+    { ...job, id: "jb_" + ulid(), productionId: "other" },
+    { ...job, id: "jb_" + ulid(), params: { provenance: { sceneId: "sc_05" } } },
+    { ...job, id: "jb_" + ulid(), status: "succeeded" }];
+  await act(async () => __setStateForTest(next));
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = '[aria-label="Pending scene takes"]';
+  assert.equal(find(list), null, "the current approval is intact");
+  sent = [];
+  const changed = structuredClone(next);
+  const page = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture.");
+  page.shots[0]!.description = "The box is closed.";
+  await act(async () => __setStateForTest(changed));
+  assert.deepEqual(all(list + " code").map(item => item.textContent), [job.id, uncertain.id]);
+  assert.match(find(list).textContent!, /running.*Shot 12 · Current Cut frames 420–515.*Shot 13 · Current Cut frames 516–659.*Check outcome and charge/);
+  assert.doesNotMatch(find(list).textContent!, /private text/);
+  await act(async () => __setStateForTest({ ...changed, app: { ...changed.app, jobs: [{ ...job, status: "cancelled" }] } }));
+  assert.equal(find(list), null);
   assert.deepEqual(sent, []);
 });
 

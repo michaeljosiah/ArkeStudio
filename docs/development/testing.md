@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+Client `cut-scenes` changes an approved scene with a running job and an
+uncertain cancellation. Verify that only this scene’s jobs appear, each
+shot uses its current film frames and a settled cancellation clears the
+warning. The contracts `job-summary` test covers omitted provider payloads.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
