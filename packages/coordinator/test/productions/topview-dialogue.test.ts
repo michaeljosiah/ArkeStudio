@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -213,6 +213,12 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   if (!plan.ok) throw new Error(plan.reason);
   assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
   assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
+  // One upload has two roles on opposite sides of the cut. Both refer to
+  // the same picture intervals as the automatic and handwritten directions.
+  assert.match(plan.request.prompt, /<<<Image2>>> composition for shot 13 \(\[3\.000–6\.000s\]\), face for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /wardrobe for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /<<<Audio2>>> guide for .* \(shot 13 \[3\.000–6\.000s\]\)/);
+  assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13/);
   assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
   assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
   const jobs: EnqueueInput[] = [];
@@ -277,6 +283,71 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
   assert.equal(prices, 2);
   assert.equal(jobs.length, 1);
+});
+
+it("names the reaction in the prompt and checks guide permission on the original line (#3824, #3826)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, production, recordings } = fixture;
+  const saved = production().timeline;
+  if (saved?.status !== "ready") throw new Error("No saved Cut");
+  const overlap = (withShotId: string) => ({ postHandle: { kind: "tail" as const, durationSec: 0 },
+    overflow: { mode: "overlap" as const, withShotId } });
+  await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance", requestId: ulid(),
+    expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+    performanceId: recordings[0]!.id, leadInSec: 1.5, timing: overlap("sh_13"),
+    partner: { performanceId: recordings[1]!.id, leadInSec: .25, timing: overlap("sh_12") } });
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: [cut.range.slots[1]!.clipId] } satisfies ClientMessage;
+  const plan = await inspectTakeScore(fixture.store, inspection);
+  if (!plan.ok) throw new Error(plan.reason);
+  const { request, digest } = plan;
+  const binding = request.inputAudios[0]!.bindings[0]!;
+  assert.equal(binding.shotId, "sh_12");
+  assert.deepEqual(binding.playsIn, ["sh_13"]);
+  assert.match(request.prompt, /<<<Audio1>>> guide for .* \(shot 13 \[0\.000–3\.000s\]\)/);
+  assert.doesNotMatch(request.prompt, /sh_12|sh_13|shot 12/i);
+  assert.match(request.prompt, /<<<Audio1>>> from 1\.500s to 2\.000s \(start sample 72000\)/);
+  assert.match(request.prompt, /In shot 13, .*speaks off screen/);
+  assert.equal(request.inputImages.some(item => item.bindings.some(b => b.role === "face")), false);
+  const speaker = request.dialogueCues![0]!.speaker;
+  assert.deepEqual(request.inputImages[0]?.guidePortraits, [{ sheetId: "maren-kest", subject: speaker }]);
+  assert.deepEqual(castCompositionMatches(request)[0]?.cast, [{ subject: speaker, role: "speaker’s main photo" }]);
+  const body = happyWanBody(request, () => "handle");
+  assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "handle" }]);
+  assert.doesNotMatch(JSON.stringify(body), /guidePortraits|face\.png|main photo|face for /);
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 1500000, listMicros: 1500000, balanceMicros: 5000000 };
+    }, enqueue: async () => { throw new Error("No order expected"); } });
+  const check = { ...inspection, kind: "quote-topview", digest, reviewedRightsAndLikenesses: true,
+    guideBasis: "authorized" } satisfies ClientMessage;
+  const missing = await service.run(check);
+  assert.equal(missing.kind, "refused", "the reaction drawing is an exact copy of the off-screen speaker’s main photo");
+  assert.match(missing.reason, /composition/);
+  assert.equal(prices, 0);
+  const outcome = await service.run({ ...check, allowCastAsComposition: true });
+  assert.equal(outcome.kind, "quote", JSON.stringify(outcome));
+  assert.equal(prices, 1);
+  await writeFile(join(fixture.dir, "references", "maren-kest", "face.png"),
+    encodePng(solidImage(64, 36, [45, 15, 30, 255])));
+  const updated = await inspectTakeScore(fixture.store, inspection);
+  if (!updated.ok) throw new Error(updated.reason);
+  assert.deepEqual(castCompositionMatches(updated.request), []);
+  assert.deepEqual(happyWanBody(updated.request, () => "handle"), body, "local comparison must not change the provider body");
+  assert.notEqual(updated.digest, digest);
+  assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");
+  assert.equal(prices, 1);
 });
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {

@@ -1,5 +1,5 @@
 import type { ReturnDialogue } from "./return-dialogue.js";
-import { returnCueSlip, returnTiming, type ReturnWindow } from "./return-mapping.js";
+import { previewReturnSlot, returnCueSlip, returnTiming, type ReturnWindow } from "./return-mapping.js";
 
 type Lines = NonNullable<ReturnType<typeof returnTiming>>["lines"];
 
@@ -70,6 +70,15 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
 }
 
 export type ReturnConform = NonNullable<ReturnType<typeof propose>>;
+
+/** Fit one preview without changing either cut or consuming a neighbour. */
+export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnConform | null {
+  const mapped = previewReturnSlot(slot, sourceIn);
+  if (!mapped) return null;
+  const { clipId, shotId, picture, sceneStart, duration, plannedIn, takeStart, takeEnd } = mapped;
+  return { id: clipId, sceneStart, duration, plannedIn, sourceIn, sourceEnd: takeEnd, moves: [], lines: null,
+    slots: [{ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd }] };
+}
 
 /** Input is the verified mapping from returnWindows. Never bridge a
  * skipped scene interval, unmatched cut or partially covered frame. */
