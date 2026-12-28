@@ -9,6 +9,7 @@ import {
   matchesAnimatic,
   directTake,
   happyWanEstimate,
+  takeSizes,
   takeInputs,
   type WorldBundle,
   takeTiming,
@@ -389,6 +390,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
       [[1, 0, 1, null], [3, 1, 2, null], [5, 2, 3, null]]);
     timeline.tracks[0]!.clips.at(-1)!.startFrame++;
     assert.equal(captureAnimaticRange(value, [board, sound], gate.id).ok, false);
+  });
+
+  it("takes the lowest supported draft size and only larger remake sizes (#3850)", () => {
+    const route = [1080, 480] as const;
+    assert.deepEqual(takeSizes(route), [480, 1080]);
+    assert.deepEqual(takeSizes(route, 480), [1080]);
+    assert.deepEqual(takeSizes([720], 720), []);
+    assert.deepEqual(takeSizes([], 480), []);
   });
 
   it("prices whole seconds, checks guide limits and retains every role of one file (#3824, #3826)", () => {

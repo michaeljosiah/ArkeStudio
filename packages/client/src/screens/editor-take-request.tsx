@@ -1,40 +1,80 @@
 import { useEffect, useRef, useState } from "react";
-import { ulid, type AnimaticApproval, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { remakeDifference, takeSizes, ulid, type AnimaticApproval, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { send } from "../lib/store.js";
+import { isRemoteSession } from "../lib/remote-session.js";
+import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { TopviewApproval } from "./editor-topview.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
+function useRouteSizes() {
+  return useStoreSelector(store => store.state?.app.manifest?.takeRoutes?.[0]?.resolutions);
+}
+
+export function MakeFinal({ record, request, worldId, urlFor }: {
+  record: AnimaticApproval; request: TakeRequest; worldId: string; urlFor: (path: string) => string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const connected = useConnection() === "open";
+  const sizes = useRouteSizes();
+  if (isRemoteSession() || !sizes || !takeSizes(sizes, request.resolution).length) return null;
+  return <div className="fy-taketiming">
+    <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Close remake" : "Make final"}
+    </Button>
+    {open && !connected && <p role="status">Reconnect and check Activity before trying again.</p>}
+    {open && connected && <>
+      <p>Remake the whole {request.resolution}p take. A new generation can change the performance.
+        The original stays on file. To enlarge the same frames, use Upscale where available.</p>
+      <TakeRequestPanel record={record} clipIds={request.pieces.map(piece => piece.clipId)} remake={request}
+        worldId={worldId} urlFor={urlFor} disabled={false} />
+    </>}
+  </div>;
+}
+
 /** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake }: {
+export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"] };
+  remake?: TakeRequest;
 }) {
-  const [resolution, setResolution] = useState<TakeRequest["resolution"]>(retake?.resolution ?? 720);
+  const route = useRouteSizes();
+  const sizes = takeSizes(route ?? [480, 720, 1080], remake?.resolution);
+  const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
+  const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
   const [result, show] = useState<Inspection | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<string | null>(null);
+  useEffect(() => {
+    if (disabled && pending.current) {
+      pending.current = null;
+      setBusy(false);
+      show({ ok: false, reason: "Review the current group and build the Take Score again." });
+    }
+  }, [disabled]);
   useEffect(() => onEvent("take-score.result", event => {
-    if (event.worldId !== worldId || event.requestId !== pending.current) return;
+    if (event.worldId !== worldId || event.productionId !== record.productionId || event.requestId !== pending.current) return;
     pending.current = null;
     setBusy(false);
     show(event.result);
-  }), [worldId]);
-  const inspect = () => {
-    if (pending.current || disabled) return;
+  }), [worldId, record.productionId]);
+  const inspect = (size: TakeRequest["resolution"]) => {
+    if (pending.current || disabled || !sizes.includes(size)) return;
+    setResolution(size);
+    const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
     show(null);
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
-      approvalId: record.requestId, clipIds, resolution, ...(retake ? { retakeFor: retake.sourceId } : {}) })) return;
+      approvalId: record.requestId, clipIds, resolution: size, ...(retakeFor ? { retakeFor } : {}) })) return;
     setBusy(false);
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });
   };
   const score = result?.ok && result.request;
+  const difference = score && remake ? remakeDifference(remake, score) : null;
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution
@@ -42,12 +82,17 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         show(null);
         setResolution(Number(event.target.value) as TakeRequest["resolution"]);
       }}>
-        {[480, 720, 1080].map(size => <option key={size} value={size}>{size}p</option>)}
+        {sizes.map(size => <option key={size} value={size}>{size}p</option>)}
       </select>
     </label>
-    <Button size="sm" disabled={busy || disabled} onClick={inspect}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
+    {!remake && route && sizes.length > 1 &&
+      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
+    <Button size="sm" disabled={busy || disabled} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
     {result && !result.ok && <p role="status">{result.reason}</p>}
-    {score && result?.ok && <>
+    {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
+    {score && result?.ok && !difference && <>
+      {remake && <p>{remake.resolution}p → {score.resolution}p · Estimated credits {(remake.estimate.totalHundredths / 100).toFixed(2)} → {(score.estimate.totalHundredths / 100).toFixed(2)}.
+        Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
       <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound. Voice matching is unverified.</p>
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
