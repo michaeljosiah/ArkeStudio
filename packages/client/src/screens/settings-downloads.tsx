@@ -32,16 +32,16 @@ import { RuntimeHead, RuntimeSection, RuntimeStatus, sizeMb } from "./settings-p
  */
 
 /** In flight, or waiting its turn, or stopped mid-way — everything with an outstanding transfer. */
-function isMoving(component: SetupComponent): boolean {
+export function isMoving(component: SetupComponent): boolean {
   return component.state === "downloading" || component.state === "paused" || component.state === "installing" || component.state === "queued";
 }
 
 /** Needs a hand: it failed, or the disk refused it. */
-function needsAttention(component: SetupComponent): boolean {
+export function needsAttention(component: SetupComponent): boolean {
   return component.state === "failed" || component.state === "blocked";
 }
 
-function ProgressRow({ component, progress, sizeLabel }: { component: SetupComponent; progress: TransferProgress; sizeLabel?: string }) {
+export function ProgressRow({ component, progress, sizeLabel }: { component: SetupComponent; progress: TransferProgress; sizeLabel?: string }) {
   const { state } = useStore();
   const engine = component.id === "comfyui-runtime" ? state?.app.comfyui?.engine : undefined;
   const address = engine?.source === "user-url" ? engine.location : null;

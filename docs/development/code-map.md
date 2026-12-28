@@ -1850,6 +1850,10 @@ coordinator `setup/local-setup` and `setup/local-ai-readiness`, client `launch-l
 `downloads`, plus `setup/onboarding`, `setup/onboarding-wire`, `world/import-world`,
 desktop `workspace-location` and client `onboarding`.
 
+Turn 304e (#3970) shows the completed plan’s selected tools in the Bible and General settings.
+Client `screens/tool-progress.tsx` reads live setup and readiness, reusing Downloads rows for
+pause, resume and repair. Expanding the status leaves the editor mounted. See `tool-progress` tests.
+
 ## Studio operational session boundary
 
 Studio assistant session boundary (SPEC-061 R-21–R-23): contracts `roster.ts` declares
