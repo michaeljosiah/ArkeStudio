@@ -819,6 +819,10 @@ keeping the saved snapshot intact. The comparison monitor reuses the Cut's
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
+contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
+scene. The saved `across-cuts` intent leaves the original recording on one clip.
+The default remains `forbid`. Overlapping speech still requires mutual approval.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

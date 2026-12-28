@@ -130,10 +130,12 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
       if (shot.startFrame !== undefined) shotsInCut.add(shot.shotId);
     }
   }
-  const audio = timeline ? audibleTracks(timeline).filter(t=>AUDIO_TRACK_KINDS.has(t.kind)).flatMap(t=>t.clips) : [];
+  const tracks = timeline ? audibleTracks(timeline).filter(t=>AUDIO_TRACK_KINDS.has(t.kind)) : [];
+  const audio = tracks.flatMap(t=>t.clips);
   const slots = dialogueSlots(production);
   const placements = timeline ? audio.filter(clip=>clip.source.kind === "performance").map(clip=>({clip,result:performanceClipTiming(clip,production.performances,slots,timeline.frameRate)})) : [];
-  const timingsValid = dialogueTimingProblems(placements.flatMap(p=>p.result.ok ? [p.result.timing] : []),slots,Math.max(0,...slots.map(s=>s.endSec))).length === 0;
+  const timingsValid = dialogueTimingProblems(placements.flatMap(p=>p.result.ok ? [p.result.timing] : []),slots,
+    Math.max(0,...slots.map(s=>s.endSec)), timeline ? { tracks, frameRate: timeline.frameRate } : undefined).length === 0;
   const media = {takes:new Map(production.takes.map(take => [take.id, take])), artifacts:new Map(world.artifacts.map(artifact => [artifact.id, artifact])),
     superseded:new Set(world.artifacts.flatMap(artifact => artifact.supersedes ? [artifact.supersedes] : []))};
   const frame = (id: string) => activeShotFrame(production, world.artifacts, id, media);

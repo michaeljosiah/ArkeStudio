@@ -510,7 +510,8 @@ function audioFromTimeline(
   const audio: RenderAudioItem[] = [];
   const speech: SpeechRegion[] = [];
   const slots = dialogueSlots(production), timings: DialogueTiming[] = [];
-  for (const track of audibleTracks(timeline).filter((track) => AUDIO_TRACK_KINDS.has(track.kind)).sort((a, b) => a.order - b.order)) {
+  const tracks = audibleTracks(timeline).filter(track => AUDIO_TRACK_KINDS.has(track.kind)).sort((a, b) => a.order - b.order);
+  for (const track of tracks) {
     for (const clip of orderedTrackClips(track)) {
       let startSec = framesToSeconds(clip.startFrame, frameRate);
       let endSec = framesToSeconds(clip.startFrame + clip.durationFrames, frameRate);
@@ -567,7 +568,7 @@ function audioFromTimeline(
       if (effectiveAudioRole(track, clip) === "dialogue") speech.push(...sound.map(item => ({ startSec: item.startSec, endSec: item.endSec })));
     }
   }
-  const problems = dialogueTimingProblems(timings,slots,Math.max(0,...slots.map(s=>s.endSec)));
+  const problems = dialogueTimingProblems(timings,slots,Math.max(0,...slots.map(s=>s.endSec)), { tracks, frameRate });
   if (problems.length) return {ok:false,reason:problems.join(" ")};
   return { ok: true, audio, speech: mergeRegions(speech) };
 }

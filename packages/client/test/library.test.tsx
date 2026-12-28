@@ -615,6 +615,40 @@ describe("Library saved performances (#2100)", () => {
     } finally { await close(screen); }
   });
 
+  it("reviews an unbroken read over the reaction cut and refuses a collision (#3820, #3822)", async () => {
+    const state = stateWithPerformance(), production = state.world!.productions[0]!;
+    const saved = production.timeline;
+    if (saved?.status !== "ready") throw new Error("fixture timeline");
+    production.meta.kind = "film";
+    saved.hash = "saved-cut";
+    const timeline = saved.timeline;
+    const first = timeline.tracks.find(track => track.kind === "picture")!.clips.find(clip =>
+      clip.source.kind === "shot" && clip.source.shotId === "sh_12")!;
+    const length = first.durationFrames / timeline.frameRate;
+    production.performances[0]!.provenance.outputTechnical.durationSec = length + 0.5;
+    const other = timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+    other.source = { kind: "artifact", artifactId: BELLS, label: "Reply" };
+    other.role = "dialogue";
+    other.startFrame = first.startFrame + first.durationFrames + timeline.frameRate;
+    timeline.tracks.push({ id: "tr_alternate", name: "Alternate", kind: "dialogue", muted: true, order: 8,
+      clips: [{ ...other, id: "cl_alternate", startFrame: first.startFrame + first.durationFrames }] });
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      await act(async () => rowButton(screen, "line:sh_12").click());
+      await act(async () => action(screen, "Review placement")!.click());
+      assert.match(lineRow(screen).textContent!, /Continues across Picture/);
+      const lead = lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
+      await typeInto(lead, "0.75");
+      assert.match(lineRow(screen).textContent!, /Dialogue already plays/);
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      await typeInto(lead, "0");
+      await act(async () => action(screen, "Place selected read")!.click());
+      const placement = screen.sent.find(message => message.kind === "place-selected-performance");
+      assert.deepEqual(placement?.timing.overflow, { mode: "across-cuts" });
+    } finally { await close(screen); }
+  });
+
   it("keeps a different performance on the shot and refuses to replace it from the Library (#3822)", async () => {
     const state = stateWithPerformance(), saved = state.world!.productions[0]!.timeline;
     if (saved?.status !== "ready") throw new Error("fixture timeline");
