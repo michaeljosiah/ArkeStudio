@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
-  TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job,
+  TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
@@ -24,6 +24,7 @@ import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
+import { checkDialogue, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function dialogue(t: TestContext, unchecked = false) {
   const dir = await makeTempWorld();
@@ -179,6 +180,12 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   let prices = 0, submissions = 0;
   let withdraw = false;
   const terminals: Job[] = [];
+  const returned = hasMediaTools ? await dialogueReturn(dir, recordings, request.frameRate)
+    : Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)]));
+  const ledger: LedgerEntry[] = [];
+  const previous = structuredClone(production());
+  let filed: Take[] = [];
+  let filingError: unknown;
   const key = async () => "account:test";
   const service = new TopviewTakes({ store: () => store, key,
     pricing: () => async () => {
@@ -208,15 +215,19 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
         return { remoteId: "task", acceptedAt: new Date().toISOString() };
       },
       async poll() { return { state: "succeeded", costCreditMicros: 3000000 }; },
-      async fetchArtifacts() { return [{ name: "take.mp4", contentType: "video/mp4",
-        data: Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)])) }]; },
+      async fetchArtifacts() { return [{ name: "take.mp4", contentType: "video/mp4", data: returned }]; },
       async cancel() { throw new Error("Unavailable"); },
     } },
     admit: async input => service.admits(input) ? { ok: true } : { ok: false, reason: "No approval" },
     prepareTopview: job => service.prepare(job), emit: () => {}, onProviderFault: () => {},
-    ledger: { readJobIds: async () => new Set(), has: async () => false, append: async () => {} },
+    ledger: { readJobIds: async () => new Set(), has: async () => false, append: async row => { ledger.push(row); } },
     landInWorld: async (_, action) => { await action(dir); return true; },
-    onTerminal: async job => { terminals.push(job); }, pollIntervalMs: 5, baseIntervalMs: 1,
+    onTerminal: async job => {
+      try {
+        if (hasMediaTools && job.status === "succeeded") filed = await fileDialogue(store, job, ledger.find(row => row.jobId === job.id)!);
+      } catch (error) { filingError = error; }
+      terminals.push(job);
+    }, pollIntervalMs: 5, baseIntervalMs: 1,
   });
   await queue.start();
   t.after(() => queue.dispose());
@@ -246,7 +257,8 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal(submissions, 0);
   const outcomes = await Promise.all([service.run(approval), service.run(approval)]);
   assert.deepEqual(outcomes.map(result => result.kind), ["queued", "refused"], JSON.stringify(outcomes));
-  await until(() => terminals.length > 0, "dialogue take");
+  await until(() => terminals.length > 0, "dialogue take", 60000);
+  if (filingError) throw filingError;
   assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Expected a filed dialogue take");
   assert.equal(submissions, 1);
   const grants = (await readAudioRights(store)).slice(before.length);
@@ -257,4 +269,17 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal(terminals[1]!.status, "failed");
   assert.match(terminals[1]!.error!, /audio-rights-required|withdrawn/);
   assert.equal(submissions, 1, "withdrawal of the second guide before the task POST stops the whole job");
+  await t.test("native: reopen the two-shot pass and check the actual sound on both sides of the cut (#3827)", { skip: !hasMediaTools }, async () => {
+    assert.deepEqual(ledger.filter(row => row.outcome === "succeeded").map(row => row.actualMicroUsd), [150000]);
+    await store.close();
+    const reopened = await WorldStore.open(dir);
+    try {
+      const actual = await checkDialogue(reopened, filed, blocks.map(block => block.text));
+      assert.deepEqual(actual.remake?.request, request);
+      assert.equal(actual.cost.actualMicroUsd, 150000);
+      const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
+      assert.deepEqual(current.timeline, previous.timeline);
+      assert.deepEqual(current.selections, previous.selections);
+    } finally { await reopened.close(); }
+  });
 });

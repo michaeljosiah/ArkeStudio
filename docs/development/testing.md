@@ -162,6 +162,13 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
+also files a six-second MP4 from the provider double. Check that the native
+subtest ran. It reopens the world, checks the saved Take Score and cost, finds
+the cut at three seconds and measures each tone in the audio sent to the local
+recognizer. The recognizer double repeats the question in place of the reply
+and then supplies the correct words. Neither result may edit the Cut.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With
