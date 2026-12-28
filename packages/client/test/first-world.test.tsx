@@ -3,12 +3,13 @@ import { afterEach, it } from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { GenesisBlueprintSchema, NEW_ONBOARDING, newId, type ClientMessage } from "@arke-studio/contracts";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { NewWorldScreen } from "../src/screens/new-world.js";
 import { WorldPickerScreen } from "../src/screens/shell.js";
+import { WorldOverviewScreen } from "../src/screens/world.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -16,10 +17,6 @@ const dom = parseHTML("<html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true });
 const at = "2026-12-28T12:00:00Z";
 afterEach(() => { __setBridgeForTest(null); __setStateForTest(FIXTURE_STATE); });
-function Destination() {
-  const location = useLocation();
-  return <span>{location.pathname} {location.state?.firstWorldId}</span>;
-}
 
 async function mount() {
   const state = structuredClone(FIXTURE_STATE);
@@ -36,7 +33,7 @@ async function mount() {
   await act(async () => root.render(<MemoryRouter initialEntries={["/worlds"]}><Routes>
     <Route path="/worlds" element={<WorldPickerScreen />} />
     <Route path="/worlds/new" element={<NewWorldScreen />} />
-    <Route path="/w/:id" element={<Destination />} />
+    <Route path="/w/:worldId" element={<WorldOverviewScreen />} />
   </Routes></MemoryRouter>));
   const form = element.querySelector("form")!;
   const input = form.querySelector("input")!;
@@ -79,16 +76,20 @@ it("recovers a lost acknowledgement by draft and follows only that draft's confi
     await f.fill("River light"); await act(async () => { f.submit(); });
     const genesisId = f.created()[0]!.genesisId!;
     await act(async () => __setStateForTest(f.state, { connection: "closed" }));
-    await act(async () => __setStateForTest({ ...f.state, worlds: FIXTURE_STATE.worlds }));
+    await act(async () => __setStateForTest({ ...f.state, worlds: FIXTURE_STATE.worlds, world: FIXTURE_STATE.world }));
     assert.deepEqual(f.sent.at(-1), { kind: "genesis-load", genesisId });
     const confirmed = (id: string) => __applyEventForTest({ type: "genesis.loaded", at, genesisId: id,
       conversationId: newId("cv"), revision: 1, turns: [], attachments: [], status: "completed",
       blueprint: GenesisBlueprintSchema.parse({ characters: [], locations: [], factions: [], threads: [], dropped: [] }),
       formHandoff: "completed", worldId: FIXTURE_WORLD_ID });
     await act(async () => confirmed("gen-unrelated"));
-    assert.doesNotMatch(f.element.textContent!, /\/w\//);
+    assert.ok(f.element.querySelector('[data-screen="world-picker"]'));
+    assert.equal(f.element.querySelector(".fy-first-save"), null);
     await act(async () => confirmed(genesisId));
-    assert.equal(f.element.textContent, `/w/${FIXTURE_WORLD_ID} ${FIXTURE_WORLD_ID}`);
+    const overview = f.element.querySelector('[data-screen="world-overview"]');
+    assert.ok(overview);
+    assert.match(overview.textContent!, /Where would you like to begin/);
+    assert.equal(overview.querySelectorAll(".fy-first-save .fy-door").length, 3);
     assert.equal(f.created().length, 1);
   } finally { await f.unmount(); }
 });
