@@ -724,6 +724,15 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
+`scene-findings.ts`. It compares written headings within an episode or
+in standalone scene order. Read checks the first shot in the flow and
+Animatic supplies the opening slot on the Cut. `turnFindings` checks
+explicit Score turns against `scoreCoverage`. Every citation on a dedicated
+shot must be fresh and within that beat. Animatic restricts the check to
+shots in the current range. Suggestions stay out of the approval snapshot
+and generation checks.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
@@ -777,7 +786,10 @@ a pause. These display values stay outside the approval snapshot.
 
 For temporary sound (SPEC-069 R-19–20, R-36), the Cut inspector sends
 `set-track`. Contracts `timeline.ts` keeps the optional audio track mark
-in history. Clearing the mark omits the field. The sound itself stays in
+in history. The first write with the field on a track, in Undo or Redo,
+or in an editor request raises the world to at least schema 202 in the
+same commit. See `carriesTemporaryTrack` in `productions/timeline-record.ts`.
+Clearing the mark omits the field on the track. The sound itself stays in
 the mix. `temporaryAudio` in `film-delivery.ts` matches clips to the
 scoped render plan after mute, solo and trimming. Animatic shows their
 Cut frames. Review copies warn. The export sheet, Production Chat and
