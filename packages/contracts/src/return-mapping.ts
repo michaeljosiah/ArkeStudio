@@ -99,7 +99,7 @@ export function returnSoundRange(slots: readonly Pick<Piece, "takeStart" | "take
  * transcript gap. A skipped reaction shot is not silence, and the margins
  * of the approved audio are not word timestamps. */
 export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEnd" | "sceneStart">[], dialogue: ReturnDialogue) {
-  const gaps: { cue: number; guideFrames: number; wordFrames: number }[] = [];
+  const gaps: { cue: number; guideFrames: number; wordFrames: number; masterFrames?: number }[] = [];
   if (dialogue.unavailable || dialogue.differences.length || dialogue.heard.some(word => word.probability < .5)) return gaps;
   const breaks = slots.filter((slot, i) => {
     const previous = slots[i - 1];
@@ -111,7 +111,8 @@ export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEn
     const left = Math.min(previous.endFrame, previous.lastWordEnd);
     const right = Math.max(cue.startFrame, cue.firstWordFrame);
     if (breaks.some(slot => slot.takeStart >= left && slot.takeStart <= right)) continue;
-    gaps.push({ cue: i, guideFrames: cue.startFrame - previous.endFrame, wordFrames: cue.firstWordFrame - previous.lastWordEnd });
+    gaps.push({ cue: i, guideFrames: cue.startFrame - previous.endFrame, wordFrames: cue.firstWordFrame - previous.lastWordEnd,
+      ...(cue.master && previous.master ? { masterFrames: cue.master.firstWordFrame - previous.master.lastWordEnd } : {}) });
   }
   return gaps;
 }

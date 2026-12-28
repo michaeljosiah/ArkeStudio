@@ -459,6 +459,18 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   assert.ok(button("Approve animatic"));
   assert.ok(find(".fy-taketiming").textContent!.includes(reason));
   assert.equal(sent.length, 2);
+  assert.equal(button("Measure speech locally"), undefined);
+  const matched = structuredClone(next);
+  const comparison = matched.world!.productions[0]!.performanceWordChecks![0]!.comparison;
+  assert.ok(comparison.status === "compared");
+  comparison.observedText = text;
+  await act(async () => { __setStateForTest(matched); });
+  assert.ok(button("Approve animatic"));
+  await click(button("Measure speech locally"));
+  const measure = ClientMessageSchema.parse(sent[2]);
+  assert.ok(measure.kind === "check-performance-words" && measure.measureTiming && !measure.exception);
+  assert.equal(measure.expectedHash, hash);
+  assert.equal(measure.expectedTextHash, textHash);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {

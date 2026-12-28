@@ -755,7 +755,11 @@ hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
 outside the write gate. It rechecks the selected file and line under the gate
 and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
-The animatic snapshot names any exception it used.
+The animatic snapshot names any exception it used. For a matching WAV,
+`check-performance-words` with `measureTiming` appends the validated first
+and last word bounds and local engine identity to the same journal, keeping
+the prior comparison. These optional measurements stay outside the snapshot,
+Take Score and provider request.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
@@ -818,8 +822,11 @@ frames. `components/return-slot-preview.tsx` compares suggested or manual
 source in points with the original scene slot at normal speed. A short shot
 keeps its previous picture. The preview reports the missing frames and leaves
 other scene positions alone. First-word comparisons and gaps between lines
-are timing evidence only. Leading silence can separate a guide from its first
-word. No preview writes a trim, moves a pause or changes the mix.
+are timing evidence only. `return-dialogue.ts` resolves the original performance
+ID, guide digest and script hash for each full reading. When both readings have
+measured boundaries, `returnLineGaps` can compare the two speech pauses.
+Otherwise the monitor labels the guide gap separately, since a guide can
+contain silence. No preview writes a trim, moves a pause or changes the mix.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
