@@ -406,6 +406,14 @@ describe("export audio status (#908)", () => {
       if (opacity === 0) assert.equal(filmDialogueRefusal(insert, window.plan), null, "an invisible insert needs no voice");
       else assert.match(filmDialogueRefusal(insert, window.plan)!, /Cut frame 27/);
     }
+    // Deleting the entire scene on the base track still leaves this visible insert.
+    const base = insert.timeline.timeline.tracks[0]!;
+    base.clips = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 5);
+    const withoutBase = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(withoutBase.ok);
+    assert.match(filmDialogueRefusal(insert, withoutBase.plan)!, /Cut frame 24/);
+    assert.equal(filmDialogueRefusal(insert, { ...withoutBase.plan, audio: [read] }), null);
     // Removing an opening shot without ripple leaves the next shot and its recording in place.
     const cut = structuredClone(p);
     if (cut.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");

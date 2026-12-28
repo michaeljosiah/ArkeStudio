@@ -122,7 +122,7 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     if (!saved.success) continue;
     const { request } = saved.data;
     const scene = scenes.get(request.sceneId);
-    if (!scene || request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
@@ -130,12 +130,14 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     try { approved = approvedSound.parse(JSON.parse(latest.snapshot)); }
     catch { continue; }
     // A non-ripple deletion can leave a gap before the first remaining
-    // shot. Follow the first surviving approved clip through the edit.
-    const remaining = new Set<string>(scene.clipIds);
+    // shot. Follow the first surviving approved clip through the edit. If
+    // only an insert remains, keep the approved position on the film clock.
+    const remaining = new Set<string>(scene?.clipIds);
     const anchor = approved.slots.find(slot => remaining.has(slot.clipId));
-    const startFrame = anchor ? positions.get(anchor.clipId)! : scene.startFrame;
-    const offset = anchor ? (anchor.startFrame - approved.startFrame) / request.frameRate : 0;
-    const origin = startFrame / plan.frameRate - offset - plan.range.startSec;
+    const sceneStart = anchor
+      ? positions.get(anchor.clipId)! / plan.frameRate - (anchor.startFrame - approved.startFrame) / request.frameRate
+      : scene ? scene.startFrame / plan.frameRate : approved.startFrame / request.frameRate;
+    const origin = sceneStart - plan.range.startSec;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {
