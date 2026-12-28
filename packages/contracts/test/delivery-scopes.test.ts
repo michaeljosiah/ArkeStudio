@@ -7,9 +7,12 @@ import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
   buildAnimaticPreview,
+  basePictureTrack,
   captureAnimaticRange,
   animaticDecision,
   sha256Hex,
+  STAGE_CAMERA_EVALUATOR_VERSION,
+  stageSourceFingerprintInput,
   matchesAnimatic,
   directTake,
   happyWanEstimate,
@@ -312,6 +315,67 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("rehearses a current Stage blockout on the shot clock without filling a delivery gap (#3822)", () => {
+    const value = production({ selections: {}, takes: [] });
+    value.meta.aspect = "16:9";
+    const page = value.scenes[1]!;
+    assert.ok("shots" in page);
+    const shot = page.shots[0]!;
+    value.selections.sh_4 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const movie = { ...board, id: BELLS, file: "blockout.mp4", kind: "video" as const, production: value.meta.id,
+      origin: { by: "system" as const, producedBy: "stage:" + shot.id },
+      mediaInfo: { durationSec: 4, hasAudio: true, frameRate: 30, width: 1280, height: 720 } };
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 4, aspect: value.meta.aspect,
+      evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(page, shot, value.meta.aspect)) };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const input = { production: value, timeline: value.timeline, artifacts: [board, movie], preset: "review-cut" as const,
+      scope: { kind: "episode" as const, episodeId: "ep_two" } };
+    const capture = () => captureAnimaticRange(value, input.artifacts, page.id);
+    const range = ok(capture()).range;
+    assert.deepEqual(range.slots.map(s => [s.sourceId, s.still]), [[BELLS, false], [PLATE, true]]);
+    assert.ok(animaticDecision(value, range).ok);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    assert.throws(() => directTake(world, value, range, [range.slots[0]!.clipId], 720), /Stage blockout.*drawing/);
+    assert.deepEqual(directTake(world, value, range, [range.slots[1]!.clipId], 720).bindings.map(b => b.path), ["artifacts/drawing.png"]);
+    const plan = ok(buildAnimaticPreview(input)).plan;
+    assert.equal(pictureAtSec(plan, 99 / 25)?.path, "artifacts/blockout.mp4");
+    assert.equal(pictureAtSec(plan, 4)?.path, "artifacts/drawing.png");
+    assert.deepEqual(plan.audio, []);
+    const seek = ok(buildAnimaticPreview({ ...input, scope: { kind: "range", startFrame: 113, endFrame: 138 } })).plan;
+    assert.ok(seek.items[0]?.type === "clip");
+    assert.ok(Math.abs(seek.items[0].inSec! - 1) < 1e-9, JSON.stringify(seek.items[0]));
+    assert.equal(ok(buildRenderPlan(input)).plan.items[0]?.type, "slate");
+    const pin = shot.staging.playblast;
+    for (const change of [{ version: 2 }, { durationSec: 3 }, { aspect: "1:1" }, { lens: "24mm" }, { sourceFingerprint: "0".repeat(64) }]) {
+      shot.staging.playblast = { ...pin, ...change };
+      assert.equal(capture().ok, false);
+    }
+    shot.staging.playblast = pin;
+    shot.staging.keys[0]!.p[0]++;
+    assert.equal(capture().ok, false, "same version, different camera");
+    shot.staging.keys[0]!.p[0]--;
+    const missing = captureAnimaticRange(value, [board], page.id);
+    assert.ok(!missing.ok && missing.pictureGaps?.[0]?.repair.includes("Stage"));
+    const clip = basePictureTrack(timeline)!.clips.find(item => item.id === range.slots[0]!.clipId)!;
+    clip.sourceInFrames++;
+    assert.equal(capture().ok, false, "never restart a trimmed shot");
+    clip.sourceInFrames--;
+    clip.durationFrames--;
+    assert.equal(capture().ok, false, "never stretch the movie");
+    clip.durationFrames++;
+    assert.ok(capture().ok);
+    assert.equal(captureAnimaticRange(value, [board, { ...movie, retiredAt: AT }], page.id).ok, false);
+    assert.equal(captureAnimaticRange(value, [board, { ...movie, production: "elsewhere" }], page.id).ok, false);
+    assert.equal(captureAnimaticRange(value, [board, { ...movie, origin: board.origin }], page.id).ok, false);
+    assert.equal(captureAnimaticRange(value, [board, movie, { ...board, supersedes: movie.id }], page.id).ok, false);
+    value.selections.sh_3 = { trimInSec: 0, acceptedTakeId: TAKE_A };
+    assert.equal(capture().ok, false, "a vanished accepted clip stays visible as a fault");
+    value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "preserve the selected drawing");
+  });
 
   it("delivers a trimmed one-frame insert, two overlapping voices and independent tails through either sound path (#3828)", () => {
     const shots = mixShots.map(([start, end], i) => ({ id: "sh_" + (i + 1), durationSec: (end - start) / 24 }));
