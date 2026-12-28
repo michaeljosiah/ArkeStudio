@@ -32,6 +32,29 @@ Later automatic angles continue it. A manual prompt keeps your own words.
 If you take the reverse alone, it gets the full action. After confirming
 a changed link, review the scene again before rebuilding the take.
 
+### Check the opening
+
+If the first shot is a close-up, can the audience tell where and when
+the action takes place? **Shot coverage** suggests a wider view at the
+start of a film or episode and when the scene heading changes place or
+time of day. **Open first shot** takes you to that shot.
+
+In **Animatic → Take Score timing**, **Go to opening** shows the first
+shot on the Cut, even if you changed the order. The suggestion uses
+the heading and framing you wrote. It cannot tell what the picture shows.
+Keep a deliberate close-up and approve as usual.
+
+### Give a turning point room
+
+When you write a turn on a beat in the Score, **Shot coverage** checks
+for a shot linked just to that beat. For example, a wide shot may cover
+both the knock and the moment she recognises it. Try holding on her face
+for the second beat. Link the reaction shot to the action it shows.
+
+**Animatic** checks the shots actually on the Cut. Use **Go to shot**
+to watch the linked shot or **Direct beat** to revisit the turn. If the
+wide shot works, keep it. You decide how long to hold the moment.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -194,6 +217,20 @@ later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
+If the speaker starts in shot 12 and the last words play over a reaction
+in shot 13, check the voice guide under **Take Score**. **Recorded for**
+identifies the original line’s shot. **Plays over** names the shots using
+that recording when the picture changes. For a take of the reaction alone,
+check the excerpt’s start time and listen to the full guide before pricing.
+The prompt should direct only the reaction shot.
+
+Match **Take picture frames** beside each reference to the shots above.
+If the same file supplies a face in one shot and a composition in another,
+check both uses before pricing. In the generation prompt, each use names
+the shot and its time in the take. These are picture boundaries. The
+spoken cue and the samples to play from the recording can be shorter.
+**Sent Take Score** keeps the original prompt even if you edit the scene.
+
 ### Before checking a live price
 
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
@@ -213,7 +250,12 @@ or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
 the image, shot and cast role before pricing. Replace the composition and
 review the changed scene, or explicitly keep those images for this request.
-This check catches identical files. It cannot recognize faces in other images.
+For a reaction shot, Studio also checks the composition against the available
+main photos of speakers whose recordings guide the take. **Speaker’s main
+photo** means the same file content is already in the composition. Studio
+does this comparison locally. It adds no cast picture to the request.
+Check each image yourself, even when there is no warning. A missing photo,
+a crop or a different image of the same person can escape this check.
 
 Confirm you can send the prompt, pictures and likenesses to Topview. For
 voice guides, choose the permission that covers **all** the recordings.
@@ -260,6 +302,44 @@ the live price. It costs nothing.
 in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
+
+### Before approving an edited scene
+
+Open **Screenplay changes since approval** in **Take Score timing**.
+Compare the old and new words, speaker and position of each changed
+action or line. The shot buttons take you to the current pictures linked
+to it, even if you still need to record a new reading. Choose **Check
+coverage in Score** to check those links. A removed line has only its
+approved wording.
+
+Open **Picture changes since approval** in **Take Score timing**. Compare
+the approved and current scene frames for each changed clip. Moving a cut
+changes both neighbours. **Go to Cut frame** lands on the current clip in
+the film. A removed clip has only its approved position.
+
+For a changed picture, check the filename and short file fingerprint.
+If a drawing was overwritten under the same name, the fingerprint can
+still tell the versions apart. Use **Compare a previous approval…** to
+watch the retained version.
+
+Open **Sound changes since approval** to compare recordings, trims, levels
+and timing. A latch moved six frames earlier should start at scene frame
+66 if it used to start at 72. **Go to Cut frame** takes you there, even
+when earlier scenes have changed length. A muted clip leaves the audible
+mix and appears as **Removed**. Its file stays in the project.
+
+Look below the clips for changes to the scene mix, such as **Speech first**
+switching off. Listen to the earlier approval and the current edit around
+the cut before approving the new version.
+
+If the animatic changed while a Topview take was running, check **Topview
+work for this scene** in **Take Score timing**. Each job lists its shots
+and where they are now on the Cut. The original order keeps the timing
+you approved. A shot removed from the edit may have no current range.
+
+**Approve animatic** never cancels an earlier order. If you see **Check
+outcome and charge**, open **Activity** and check the Topview account
+before ordering again. A cancellation can leave the charge unresolved.
 
 ### If you lose the connection
 
@@ -390,6 +470,23 @@ Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.
 
+### Use one shot and keep both cuts
+
+Suppose the first shot ends six frames early but the reaction has six
+frames to spare. Leave the first drawing in place. Choose **Preview slot**
+on the reaction, then **Use earlier frame** to try a different start.
+Check the first and last frames and play the shot with approved sound.
+
+Compare the source and scene frames shown above **Use slot muted**.
+Choose it to replace just that drawing. Both cuts stay put and the mix
+plays once. **Undo** restores the drawing and its timing together. You
+can also choose **Review restoration** on the take while this is the
+latest edit.
+
+A different start under dialogue stays in preview. A sync review covers
+only the frames you watched. Try the planned start or keep the drawing.
+Extra frames outside a filed segment are also for comparison only.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
@@ -490,6 +587,15 @@ can still go in a review copy. Resolve it before delivering those frames.
 You can deliver a different range independently. Earlier projects may
 lack the retained recording for this comparison. Check the finished
 picture and sound even when there’s no warning.
+
+If you changed the edit before reviewing sync, **Watch with master**
+may be unavailable. In **Take diagnostics**, choose **Compare this
+scene in the Cut**. On a phone, move the playhead into that scene.
+Turn on **Animatic**, open **Take Score timing** and compare the edit
+with the approval. To review the original passage, restore the approved
+scene first. For example, undo a recent reaction trim if you want to
+reverse it. If you prefer the new edit, keep it and make a review copy
+while you decide. A watch of the old passage cannot approve a new edit.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker

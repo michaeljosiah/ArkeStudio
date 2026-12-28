@@ -724,6 +724,15 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
+`scene-findings.ts`. It compares written headings within an episode or
+in standalone scene order. Read checks the first shot in the flow and
+Animatic supplies the opening slot on the Cut. `turnFindings` checks
+explicit Score turns against `scoreCoverage`. Every citation on a dedicated
+shot must be fresh and within that beat. Animatic restricts the check to
+shots in the current range. Suggestions stay out of the approval snapshot
+and generation checks.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
@@ -764,7 +773,18 @@ onto a take. `editor-animatic-review.tsx` offers approval and comparison in the 
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
 The reminder uses Cut frames and links to the opening shot. These notes
 stay out of the provider prompt.
-Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
+Contracts `animatic-approval.ts` derives the reviewed material.
+`animaticScriptChanges` pairs saved screenplay blocks by ID and compares
+the order of the surviving blocks. The inspector follows their current
+citations to the Cut even when a new reading is missing. A duplicate
+block ID makes the comparison unavailable.
+`animaticPictureChanges` matches clip and shot IDs across the last approval
+and saved scene. It compares source identity, recorded digest, trims and
+scene-relative frames for display. `animaticSoundChanges` pairs audible
+clips by ID in the scene-local render plans. It checks the filed source,
+window, level, role, processing and mix. The inspector adds the current
+scene offset only when seeking. Only the existing approval checks
+determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
@@ -793,6 +813,14 @@ It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
 Dialogue timing still comes from the selected recordings on the Cut.
+For a crossing line, the guide binding keeps the performance’s original
+`shotId` for rights checks. Optional `playsIn` lists the distinct shots
+under the cue in take order. Contracts `takeReferencePieces` resolves each
+role to its ordered picture intervals. The coordinator prints the shot
+numbers and take times used in the direction. The live and sent scores
+show the corresponding frames and keep the original IDs for inspection.
+The provider body still contains only the prompt and normal request fields
+with the ordered file handles.
 For video, a saved video or legacy unscoped override supplies the shot
 body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
@@ -806,7 +834,11 @@ checks HappyWan limits and calculates a local credit estimate. Neither command d
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
 `castCompositionMatches` finds composition and cast roles on an identical image
-in that manifest. The approval panel flags the affected images. The coordinator
+in that manifest. For each guide speaker without a face binding, inspection
+also checks the available main photo locally. An exact composition match
+adds `guidePortraits` to the local review digest. It adds no reference
+binding, path, prompt text or provider field. The approval panel flags
+the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
@@ -832,6 +864,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+`PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
+to the world, production and scene when an approval changes. It shows
+current slot ranges from the shot IDs. It needs no provider payload.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
@@ -895,14 +930,20 @@ neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
 After comparison, `components/return-conform-action.tsx` can request a
 muted picture change for still-unselected footage. The local editor sends
-the source, group and comparison digest. Coordinator
+the source, group and comparison digest. For one shot it sends the clip ID
+as the group and includes `sourceInFrame`, even for frame zero.
+`returnSlotConform` checks the preview on the same whole-frame clock.
+The planner bounds it by the filed segment or the measured single-shot
+file. A slip across approved dialogue stays in preview because sync reviews
+belong to the original picture interval. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
 and the actual batch inside the timeline write gate. The ordinary Cut
 history owns the selection changes, mute and timing together.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
-switch for this pass, its continuity links and any internal picture cuts
+switch for this pass, its continuity links, muting a return over a drawing
+and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
@@ -948,6 +989,9 @@ In Take diagnostics, `components/return-sync-review.tsx` checks the video
 and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
 voices on the picture clock. A seek, interrupted voice or different
 decision invalidates the watch. Only a person can judge the mouth movement.
+When the current approval and the edit differ, `topview-return.ts` reports
+the changed scene. Take diagnostics links a speaking passage back to the
+scene on the Cut. The link leaves playback evidence and decisions alone.
 
 A retake opens the existing Take Score panel. In `return-sync.ts`,
 `retakeExclusions` combines unresolved picture findings, word differences
@@ -1070,6 +1114,9 @@ carries `fitsInMb`, and a card with it raises the world to schema 158. Start wit
 Mix graph revision 4 compensates lookahead in both the mix limiter and the extra limiter on a
 raised copy or master. Coordinator `media/node-effect-audio.ts` uses that same clock for effect
 analysis. Older manifests remain readable and the decoder identity changes with the graph.
+Revision 5 decodes up to 250 ms before a non-looping MP4, M4V, MOV or M4A
+audio trim. Trim by timestamp before resetting the clock to avoid clipping
+the start of an AAC cue or counting a late stream's missing lead twice.
 
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it

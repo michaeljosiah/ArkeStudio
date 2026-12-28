@@ -220,10 +220,11 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest);
+  const changedScene = current && artifacts && !matches ? request.sceneId : null;
   if (!latest) issues.push("The scene approval is unavailable.");
   else if (request.approvalId !== latest.requestId || request.approvalDigest !== latest.digest) {
     issues.push("This take belongs to an earlier approval.");
-  } else if (artifacts && !matches) {
+  } else if (changedScene) {
     issues.push("The current scene no longer matches the approved Take Score.");
   }
   const superseded = take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id;
@@ -252,7 +253,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision,
+  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
     // Placement can make the Cut differ from the approved drawing. Withdrawing

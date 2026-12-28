@@ -1928,6 +1928,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   InspectTakeSchema,
   z.object({ kind: z.literal("apply-return-conform"), worldId: UlidSchema, productionId: SlugSchema,
     requestId: UlidSchema, sourceId: TakeIdSchema, groupId: z.string().min(1).max(200),
+    sourceInFrame: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     expectedDigest: FullSha256Schema }).strict(),
   ReviewFindingSchema,
   ReviewReturnSyncSchema,
