@@ -232,6 +232,14 @@ Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
 
+## When a picture won’t load
+
+**Picture unavailable** means Studio couldn’t open a picture in the Cut
+or the saved version you’re comparing. Sound and timing continue. Pause
+and check the named shot, even if you can see another layer above it.
+Restore the missing file from a good copy and reopen the scene. For a
+saved approval, restore its retained copy from the project backup.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the

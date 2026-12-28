@@ -168,7 +168,7 @@ function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; ur
   }, [spans, retained, last, playing, timeRef, discontinuityRef, pausedAt]);
   const source = spanAt(spans, Math.min(last, transport.time))?.path;
   return <>
-    <span ref={host} className="fy-taketiming__baseline" role="img" aria-label="Approved picture" />
+    <span ref={host} className="fy-taketiming__baseline" role="group" aria-label="Approved picture" />
     {(!source || !retained(source)) && <p>Picture unavailable</p>}
     <span>Approved frame {Math.round(Math.min(last, transport.time) * plan.frameRate)}</span>
     <Button variant="secondary" size="sm" onClick={() => {
