@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, productionFrameRate, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
+  type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
@@ -53,12 +54,27 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
 
 function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props["onSeek"]; request: (ids: string[]) => React.ReactNode }) {
   const { slots, plan } = range;
-  const [selection, setSelection] = useState(() => new Set(slots.slice(0, 2).map(slot => slot.clipId)));
+  const groups = useMemo(() => suggestTakeGroups(range), [range]);
+  const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
+  const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
     [range, selection, slots]);
+  const seconds = timing.ok && happyWanDuration(timing.durationFrames, plan.frameRate);
+  const tail = timing.ok && seconds ? seconds * plan.frameRate - timing.durationFrames : 0;
   return (
     <>
       <p>Preview from the saved Cut · {plan.frameRate} fps. Choose neighbouring shots or repeat one set-up.</p>
+      <label>Suggested takes
+        <select value={selected} aria-label="Suggested takes" style={{ minWidth: 0, flex: 1 }} onChange={event => {
+          const group = groups[Number(event.target.value)];
+          if (group) setSelection(new Set(group.slots.map(slot => slot.clipId)));
+        }}>
+          {selected < 0 && <option value={-1} disabled>Custom selection</option>}
+          {groups.map((group, i) => <option key={i} value={i}>
+            {i + 1} · {group.slots.length === 1 ? "Shot" : "Shots"} {group.slots.map(slot => slot.number).join(", ")} · {group.seconds === null ? "Too long" : group.seconds + " s"}
+          </option>)}
+        </select>
+      </label>
       <div role="group" aria-label="Shots in this take">
         {slots.map(slot => (
           <label key={slot.clipId}>
@@ -74,6 +90,8 @@ function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
+        {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
+          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, split a long shot or change route.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>
