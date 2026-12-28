@@ -40,7 +40,9 @@ npm run dev:coordinator
 ```
 
 In a second terminal in the checkout, run `npm run dev`. Open the private
-**Arke session** link it prints. Choose **Supper · Practice → The Letter**.
+**Arke session** link it prints. Choose **Continue Locally** on first use.
+Open **Supper · Practice**, then **The Letter**. With a keyboard, Tab to
+the world card and press Enter. Archive is a separate button.
 To reset, stop both commands with Ctrl+C, close those terminals and start again.
 Every run makes a new folder and leaves earlier edits in place.
 
@@ -60,7 +62,8 @@ generated take also requires selected master performances.
 
 ## Direct the pause
 
-Open the **Cut**, choose **1 · Supper** and switch on **Animatic**. Press Play.
+Open **Cut**. On desktop, open **The cut → 1 · Supper** above the picture.
+Switch on **Animatic** and press Play.
 On a narrow screen use the play button below the picture. You can also focus
 **Animatic** with Tab and press Enter. The ordinary Cut still reports missing
 footage while it holds drawings for the rehearsal.

@@ -721,6 +721,41 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
   });
 
+  it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.inherits = { location: "kitchen" };
+    const shot = page.shots[0]!;
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const world = { sheets: [{ id: "kitchen", name: "Kitchen", type: "location", version: 1 },
+      { id: "gate", name: "Gate", type: "location" }], referenceKits: [{
+      sheetId: "kitchen", tiles: [], compilations: [], establishingViewId: "door",
+      locationViews: ["hob", "door"].map(id => ({ id, name: id, file: id + ".png", status: "active", acceptedAt: AT })),
+    }], props: [] } as unknown as WorldBundle;
+    const kit = world.referenceKits[0]!;
+    const rooms = () => directTake(world, value, range, [range.slots[0]!.clipId], 720)
+      .bindings.filter(binding => binding.role === "room").map(binding => binding.path);
+    assert.deepEqual(rooms(), ["references/kitchen/door.png"], "no compilation required");
+    kit.looks = [{ id: "night", kind: "view", prompt: "Night", file: "night.png", acceptedAt: AT,
+      attachedTo: { kind: "scene", productionId: value.meta.id, sceneId: page.id } }];
+    assert.deepEqual(rooms(), ["references/kitchen/night.png"]);
+    shot.view = { location: "kitchen", viewId: "hob" };
+    assert.deepEqual(rooms(), ["references/kitchen/hob.png"]);
+    kit.locationViews![0]!.status = "superseded";
+    assert.throws(rooms, /unavailable camera view/);
+    shot.view = { location: "gate", viewId: "outside" };
+    assert.deepEqual(rooms(), ["references/kitchen/night.png"], "a shot no longer at the gate keeps its current plate");
+    delete kit.looks;
+    delete kit.locationViews;
+    delete kit.establishingViewId;
+    kit.compilations.push({ file: "panels.png", format: "location-sheet", sheetVersion: 1, tiles: ["old.png"],
+      compiledAt: AT, source: "local", accepted: true });
+    assert.throws(rooms, /room image/);
+    kit.mainPhoto = { file: "original.jpg", source: "legacy" };
+    assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+  });
+
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
     const value = production({ takes: [], selections: {} });
     value.meta.frameRate = 24;
@@ -864,12 +899,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
-      startFrame: 0, endFrame: 36, wholeReading: false }]);
+      startFrame: 0, endFrame: 36, wholeReading: false,
+      guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);
     const whole = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
     assert.deepEqual(whole.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
-      startFrame: 12, endFrame: 108, wholeReading: true }]);
+      startFrame: 12, endFrame: 108, wholeReading: true,
+      guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 4, startSample: 0, endSample: 192000 } }]);
     assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
-    assert.match(draft.direction, /sample 120000/);
+    assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
     page.shots[1]!.description = "A pause as @ade speaks from outside.";

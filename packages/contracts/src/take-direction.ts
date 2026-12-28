@@ -5,9 +5,9 @@ import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming } from "./scene.js";
 import { sceneUnderLook } from "./production-look.js";
-import { isWorldImagePath } from "./world-image-references.js";
+import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
-import { happyWanEstimate, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
+import { happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
 
@@ -42,12 +42,15 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       problems.add(`Shot ${shot.number} uses a Stage blockout. Choose a drawing and approve the scene again for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
-    if (shot.view && !view?.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
+    if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
     for (const id of shotPlaces(scene, shot, world.sheets)) {
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
+      // A video needs one wall, even before a labelled location sheet is compiled.
+      // The shot's chosen angle wins over an attached plate (SPEC-044 R-44).
+      const plate = place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
       const file = view?.location.id === id && view.view ? `references/${id}/${view.view.file}`
-        : place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video").file;
+        : plate?.mode === "scoped-look" ? plate.file : sheetReferencePicture(world, id);
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
     const props = resolvePropStates(shot, world.props);
@@ -95,6 +98,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     return { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
   });
   const dialogueCues: TakeDialogueCue[] = [];
+  // Name each distinct recording in binding order, before sorting by cue
+  // time. Inspection verifies these names against the retained file bytes.
+  const guideNames = new Map<string, string>();
   for (const item of timing.audio.filter(cue => cue.role === "dialogue")) {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
@@ -105,14 +111,21 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const duration = read.provenance.outputTechnical.durationSec;
     if (!duration || !/\.(mp3|wav)$/i.test(item.path)) throw new Error("Review the audio guide format and duration.");
     guides.set(item.path, duration);
+    const { outputHash, outputTechnical } = read.provenance;
+    const name = guideNames.get(outputHash) ?? takeGuideName(guideNames.size);
+    guideNames.set(outputHash, name);
+    const sourceOutSec = item.sourceInSec + (item.endSec - item.startSec);
+    const rate = outputTechnical.sampleRateHz;
+    const guide = { name, sourceInSec: item.sourceInSec, sourceOutSec, startSample: item.sourceSample,
+      endSample: rate ? Math.round(sourceOutSec * rate) : null };
     // A reaction shot can use only the end of someone else's sentence.
     // Keep that interval, but never expect the whole sentence inside it.
-    dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text,
+    dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
       startFrame: Math.round(item.startSec * fps), endFrame: Math.round(item.endSec * fps),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
     bindings.push({ role: "guide", subject: who, shotId, path: item.path });
     const playing = line.staves;
-    directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use only the portion from ${item.sourceInSec.toFixed(3)}s of the guide${item.sourceSample === null ? "" : " (sample " + item.sourceSample + ")"} of this line: “${line.text}”.`,
+    directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use ${happyWanReference(guide)} from ${guide.sourceInSec.toFixed(3)}s to ${guide.sourceOutSec.toFixed(3)}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
       ...[playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word));
     for (const piece of pieces) {
       if (piece.takeStart / fps >= item.endSec || piece.takeEnd / fps <= item.startSec) continue;

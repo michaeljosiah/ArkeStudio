@@ -1,4 +1,9 @@
-import type { ReturnConform } from "./return-conform.js";
+import { canonicalJson } from "./canonical-json.js";
+import type { ProductionBundle } from "./client-state.js";
+import { returnConforms, type ReturnConform } from "./return-conform.js";
+import { orderedShots } from "./scene-flow.js";
+import { sha256Hex } from "./sha256.js";
+import type { topviewReturnReview } from "./topview-return.js";
 import type { ReturnSlot } from "./return-mapping.js";
 import { basePictureTrack, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
 
@@ -54,4 +59,39 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
   // Make room first. Moving left from the front and right from the back
   // keeps every intermediate placement clear of its neighbours.
   return [...shrink, ...left, ...right.reverse(), ...grow];
+}
+
+/** A deliberate picture-only choice. Both the inspector and the writer
+ * derive the batch from the filed pass. The client sends no edit commands. */
+export function returnPictureChange(production: ProductionBundle, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  groupId: string) {
+  const state = production.timeline;
+  const { mapping, picture, retake, sourcePath, slots, cuts } = review;
+  if (state?.status !== "ready" || !state.hash || !mapping || !retake || !sourcePath || !picture ||
+    state.timeline.frameRate !== review.fps || !cuts || cuts.length !== slots.length - 1 ||
+    picture.samples.some(sample => sample.finding && !sample.excepted)) return null;
+  const source = production.takes.find(take => take.id === retake.sourceId);
+  if (!source || source.qc?.status === "degraded" || source.segment || source.mediaHash !== picture.sourceHash) return null;
+  const proposal = returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined).find(item => item.id === groupId);
+  if (!proposal) return null;
+  const edits = returnPictureEdits(state.timeline, slots, proposal);
+  if (!edits) return null;
+  const switches = [];
+  const shots = production.scenes.flatMap(orderedShots);
+  for (const { shotId, clipId } of proposal.slots) {
+    const slot = slots.find(item => item.clipId === clipId)!;
+    const take = production.takes.find(item => item.id === slot.segmentId);
+    const selected = production.selections[shotId];
+    if (shots.filter(shot => shot.id === shotId).length !== 1 || !slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
+      take.segment?.passTakeId !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
+      selected?.acceptedTakeId || selected?.trimInSec || !selected?.startFrameArtifactId) return null;
+    switches.push({ kind: "switch-take" as const, shotId, takeId: take.id });
+  }
+  const commands = [...switches, ...edits];
+  const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
+    sourceId: source.id, sourceHash: source.mediaHash, approval: retake.record.digest, approvalId: retake.record.requestId,
+    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId]), proposal, commands,
+  }));
+  return { expectedDigest, sourceId: source.id, groupId, baseRevision: state.timeline.revision, timelineHash: state.hash,
+    record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal };
 }

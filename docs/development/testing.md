@@ -152,10 +152,24 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+In `providers/test/topview.test.ts`, withdraw permission while the first or
+second upload URL is in flight, then during the last price check. Expect zero,
+one and two files respectively and no task submission in any case. Also check
+expiry and changed bytes while waiting for the first URL.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
+
+For dialogue retakes, the native `topview-dialogue` case checks the difference
+between one unfinished check and two completed checks that found no words.
+Only the latter should offer a retake for missing lines. Next, repeat the
+question instead of the answer. Inspect a fresh request and verify the original audio
+inputs. Correct the transcript and require the old retake to fail. Reopen a
+saved repair beside an off-screen decision. Only the repair should add a
+timed direction. The client `topview-return` test also checks uncertain words,
+no flash and no transcript in the inspection message.
 
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
@@ -167,14 +181,51 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+In the eight-episode case, place scenes out of order with drawings missing
+elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+the episode and reopen. The Cut should move both voices and pictures together.
+The complete request and digest must match. Only explicit approval may queue
+the job. Replacing a recording must still stop pricing.
+
 With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
 also files a six-second MP4 from the provider double. Check that the native
 subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+The same subtest records and reopens a timed sync exception on the muted
+pass. Check that replacing either the approved WAV or the returned video
+blocks a decision. After reopening, each shot has its own decision and a
+damaged history cannot uncover an older exception. The test supplies the
+review choices. It cannot establish whether a person’s mouth matches a voice.
+
+Repeat with two identical lines on one shot. In `library.test.tsx`, locate
+the first and place the second after it. In `dialogue-timing.test.ts`, check
+adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
+move one line without disturbing the other. Reopen the approved scene and
+check for two timed cues and one guide. Changing either original file must
+stop pricing before any permission is recorded.
+
+Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
+2.5 seconds into the recording starts at sample 120,000. The Take Score shows
+the last included sample. Its prompt must name the same audio input as the
+cue, including when two lines share one input. Earlier sealed scores keep
+their original prompt. If a remake reports a change, review a new score.
+
+For room references run the contracts tests `delivery-scopes`, `shot-views`
+and `view-references`. Check both sides of the room, a replaced angle,
+a change of location and the scene plate. The establishing view should
+work before compilation. A labelled sheet alone cannot supply a room
+picture for a video request.
 
 #### Seek within an episode
+
+Put a higher-numbered teaser before the credits in an episode. Use **Lay out**
+and check that the whole Cut shows no order warning. Reorder the episode
+while a placement is pending. Both **Lay out** and a single-scene chat
+proposal must stop before the old ripple. Preview again and check the new
+neighbours. Run the contracts `cut-scenes`, coordinator `editor-import` and
+`production whole cut from chat` cases in `world-chat/actions.test.ts`.
 
 On desktop, open an episode that starts partway through the Cut. With
 **Animatic** on and no clip selected, open **Find a scene in this episode**.
@@ -241,6 +292,11 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
 
+In the same Cut fixture, disconnect the bridge during a price check and
+again after approval. Ignore the late price. Verify one approval, no retry
+and an uncertain outcome until a matching queue entry arrives. A job for
+another production or quote cannot confirm it.
+
 #### Compare a muted return with the approved mix
 
 In `packages/client` run
@@ -249,6 +305,16 @@ Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
+
+#### Apply a proposed picture cut
+
+With FFmpeg and FFprobe available, run
+`node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
+in `packages/coordinator`. The offline return cuts six frames early.
+Check the two filed segments, original room track, unchanged scene length
+and one Undo after reopening. Changing either the returned MP4 or the retained
+room track must leave the Cut alone. In the client test above, compare first,
+pause and double-click **Use proposed cuts muted**. Expect one editor request.
 
 #### Optional Topview check outside CI
 

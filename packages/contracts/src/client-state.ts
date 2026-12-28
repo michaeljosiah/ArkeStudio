@@ -12,6 +12,7 @@ import { AdapterLibraryStateSchema } from "./adapters.js";
 import { BorrowedImageOriginSchema } from "./take.js";
 import { TakeDialogueFeedbackSchema } from "./take-feedback.js";
 import { FindingReviewSchema } from "./return-picture.js";
+import { ReturnSyncReviewSchema } from "./return-sync.js";
 import { TakeChecksRecordSchema } from "./take-checks.js";
 import { PerformanceWordCheckSchema } from "./performance-words.js";
 import { JoinKeySchema, JoinVerdictRecordSchema } from "./join-verdicts.js";
@@ -187,6 +188,7 @@ export const ProductionBundleSchema = valueSchema(z
     animaticApprovals: z.array(AnimaticApprovalSchema).optional(),
     performanceWordChecks: z.array(PerformanceWordCheckSchema).optional(),
     findingReviews: z.array(FindingReviewSchema).optional(),
+    returnSyncReviews: z.array(ReturnSyncReviewSchema).optional(),
     performanceReview: PerformanceReviewStateSchema.default(emptyPerformanceReviewState),
     meta: ProductionSchema,
     story: StoryOverviewSchema.nullable(),

@@ -69,6 +69,7 @@ export function CutInspector({
   selection,
   selectedClip,
   animaticChoice,
+  selectedRead,
   selectedTrack,
   savedPictureOrder,
   frameRate,
@@ -102,6 +103,7 @@ export function CutInspector({
   /** The selected clip on any timeline track, when the selection is one. */
   selectedClip: TimelineClip | null;
   animaticChoice?: AnimaticPictureChoice | undefined;
+  selectedRead?: string | null;
   selectedTrack: TimelineTrack | null;
   savedPictureOrder: boolean;
   frameRate: FrameRate;
@@ -195,7 +197,7 @@ export function CutInspector({
     return (
       <div className={`fy-cutinspect${compact && selectedClip ? " fy-cutinspect--compact" : ""}`}>
         <div className="fy-cutinspect__eyebrow">{selectedTrack.kind.toUpperCase()} CLIP</div>
-        <h2>{artifact ? nameOf(artifact) : label}</h2>
+        <h2>{artifact ? nameOf(artifact) : selectedRead ?? label}</h2>
         <div className="fy-cutinspect__rows">
           <InspectorRow label="Track">{selectedTrack.name}</InspectorRow>
           <InspectorRow label="Source">{artifact?.file ?? (selectedClip.source.kind === "take" ? selectedClip.source.takeId : label)}</InspectorRow>

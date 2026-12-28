@@ -8,6 +8,7 @@ import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
 import { ReturnConformPreview } from "./return-conform-preview.js";
+import { ReturnConformAction } from "./return-conform-action.js";
 import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { MakeFinal } from "../screens/editor-take-request.js";
@@ -89,10 +90,10 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const length = review.info ? Math.ceil(review.info.durationSec * review.fps - 1e-6) : 0;
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const [preview, showPreview] = useState<SlotPreview | null>(null);
-  const [groupId, showGroup] = useState<string | null>(null);
+  const [compared, showGroup] = useState<ReturnConform | null>(null);
   const proposals = useMemo(() => returnConforms(review.mapping?.windows ?? [],
     review.info?.hasAudio ? review.dialogue : undefined), [review]);
-  const group = proposals.find(item => item.id === groupId);
+  const group = compared && proposals.find(item => item.id === compared.id && JSON.stringify(item) === JSON.stringify(compared));
   const previewEnd = useRef<number | null>(null);
   const selected = review.mapping?.windows.find(slot => slot.clipId === preview?.clipId);
   const mapped = useMemo(() => preview && selected ? previewReturnSlot(selected, preview.start) : null, [preview, selected]);
@@ -136,7 +137,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const compareGroup = useCallback((proposal: ReturnConform, sceneFrame: number) => {
     if (sceneFrame < proposal.sceneStart || sceneFrame >= proposal.sceneStart + proposal.duration) return;
     seek(proposal.sourceIn + sceneFrame - proposal.sceneStart);
-    showGroup(proposal.id);
+    showGroup(proposal);
   }, [seek]);
   const closeGroup = useCallback(() => {
     if (group) seek(group.plannedIn);
@@ -144,7 +145,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const step = (at: number) => {
     seek(at);
     if (mapped && at >= mapped.takeStart && at < mapped.takeEnd) showPreview(preview);
-    if (group && at >= group.sourceIn && at < group.sourceEnd) showGroup(group.id);
+    if (group && at >= group.sourceIn && at < group.sourceEnd) showGroup(group);
   };
   const play = useCallback((muted: boolean) => {
     const player = video.current;
@@ -314,8 +315,10 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
+    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id} disabled={playing} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
+      syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
     <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} seek={seek} />
   </section>;
