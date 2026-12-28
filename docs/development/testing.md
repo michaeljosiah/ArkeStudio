@@ -187,6 +187,14 @@ the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
 
+In that fixture the second shot has a two-line video prompt. Check the
+line break, off-screen words and guide in the sealed request. The mock
+provider body must keep that prompt and omit the local sheet notices.
+After restoring the recording, edit the video prompt and check that
+the queue refuses the old decision before sending media. Exercise
+legacy prompts, reset, a newer cited sheet, image-only prompts and a
+line crossing into an authored reaction in `delivery-scopes.test.ts`.
+
 Only the second guide ends with 1.25 seconds of silence. Check the duration
 beside the guide in `cut-scenes.test.tsx`. Without review the price lookup
 must stop locally. With review, verify the unchanged WAV at dispatch and
