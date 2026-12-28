@@ -220,7 +220,8 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
     remake: matches && !superseded ? { record: latest, request } : null,
     retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
-    ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
+    ...comparison, sourceHash: info ? source.mediaHash : null,
+    sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,
     estimateMicros: quote.payableMicros, cost: source.cost };
 }

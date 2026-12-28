@@ -159,6 +159,7 @@ export * from "./return-conform.js";
 export * from "./return-picture-edit.js";
 export * from "./return-restoration.js";
 export * from "./return-picture.js";
+export * from "./return-sync.js";
 export * from "./take-direction.js";
 export * from "./timeline-migration.js";
 export * from "./subtitles.js";

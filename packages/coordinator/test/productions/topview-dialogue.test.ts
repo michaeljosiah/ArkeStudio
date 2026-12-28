@@ -24,7 +24,7 @@ import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { checkDialogue, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false } = {}) {
   const dir = await makeTempWorld();
@@ -146,6 +146,9 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
     recordings.map(({ id }, i) => [id, (.5 + 3 * i) * request.frameRate, (2.5 + 3 * i) * request.frameRate]));
   assert.equal(request.inputAudios.length, 1);
   assert.equal(request.inputAudios[0]!.bindings.length, 2);
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio1"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio1>>>/);
   assert.equal(happyWanBody(request, () => "handle").inputAudios?.length, 1);
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
@@ -239,6 +242,9 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
     blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
   assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio2"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio2>>>/);
   assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
     [["composition", "sh_13"], ["face", "sh_12"]]);
   assert.match(request.prompt, /speaks off screen/);
@@ -335,7 +341,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal(terminals[1]!.status, "failed");
   assert.match(terminals[1]!.error!, /audio-rights-required|withdrawn/);
   assert.equal(submissions, 1, "withdrawal of the second guide before the task POST stops the whole job");
-  await t.test("native: reopen the two-shot pass and check the actual sound on both sides of the cut (#3827)", { skip: !hasMediaTools }, async () => {
+  await t.test("native: reopen a two-shot pass, check sound and review sync on each side (#3827, #3828)", { skip: !hasMediaTools }, async () => {
     assert.deepEqual(ledger.filter(row => row.outcome === "succeeded").map(row => row.actualMicroUsd), [150000]);
     await store.close();
     const reopened = await WorldStore.open(dir);
@@ -346,6 +352,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }
   });
 });
