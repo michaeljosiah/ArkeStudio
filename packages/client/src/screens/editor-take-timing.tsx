@@ -36,7 +36,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
-              clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor} />} />
+              clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
+              cut={{ slots: capture.range.slots, onSeek }} />} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>
           <li key={gap.startFrame}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(gap.startFrame / productionFrameRate(production.meta))}>
