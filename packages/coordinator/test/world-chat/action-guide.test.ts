@@ -47,6 +47,7 @@ it("ordinary Cut chat receives effect vocabulary and a scoped proposal example w
 
 it("advertises every complete receipt enforced by whole-cut actions", () => {
   const entry = ACTION_GUIDE_ENTRIES.find(value => value.kind === "production-timeline-operation")!;
+  assert.match(describeAction(entry.kind)?.readInstructions ?? "", /list_artifacts with productionId and the same ordered sceneIds/);
   assert.deepEqual(entry.reads, ["get_timeline", "list_scenes", "get_scene", "list_takes", "list_artifacts"]);
   assert.equal(ModelWorldChatActionSchema.safeParse({ kind: "production-timeline-operation", productionId: "saltlight",
     request: { operation: "transcribe", trackId: "tr_subtitles", language: "English" }, checkReceiptIds: ["check_01J8G0000000000000000000C1"] }).success, false);

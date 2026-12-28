@@ -309,6 +309,29 @@ describe("bounded inventory reads", () => {
     assert.equal(absent.receipt.status, "empty"); assert.equal(absent.receipt.complete, true);
   });
 
+  it("reads only sound linked to the assembled scenes and keeps the full inventory fence (#3838)", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const args = { productionId: "saltlight", sceneIds: ["sc_04"] };
+    const bed: ArtifactSidecar = { id: newId("ar"), kind: "audio", file: "room.wav", hash: "sha256:0123456789abcdef",
+      origin: { by: "user" }, links: ["sc_04"], created: NOW() };
+    const clip: ArtifactSidecar = { ...bed, id: newId("ar"), kind: "video", file: "room.mp4", production: "saltlight", mediaInfo: { hasAudio: true, durationSec: 2 } };
+    h.bundle.artifacts = [bed, clip, { ...bed, id: newId("ar"), production: "another-film" },
+      { ...clip, id: newId("ar"), mediaInfo: { hasAudio: false, durationSec: 2 } },
+      ...Array.from({ length: 7516 }, () => ({ ...bed, id: newId("ar"), links: ["sc_02"] }))];
+    const read = await h.retrieval.call(token, "list_artifacts", args);
+    assert.deepEqual((read.result as ArkeTargetReadPage).items, [bed, clip].sort((a, b) => a.id.localeCompare(b.id)));
+    assert.equal(read.receipt.complete, true);
+    const first = await h.retrieval.call(token, "list_artifacts", { ...args, limit: 1 });
+    const cursor = first.receipt.nextCursor!;
+    assert.ok(cursor);
+    await assert.rejects(h.retrieval.call(token, "list_artifacts", { cursor }), /different target/);
+    await assert.rejects(h.retrieval.call(token, "list_artifacts", { ...args, artifactId: bed.id }));
+    await assert.rejects(h.retrieval.call(token, "list_artifacts", { ...args, sceneIds: ["sc_04", "sc_04"] }));
+    await assert.rejects(h.retrieval.call(token, "list_artifacts", { ...args, sceneIds: ["sc_unknown"] }));
+    h.bundle.artifacts.push({ ...bed, id: newId("ar"), links: [] });
+    await assert.rejects(h.retrieval.call(token, "list_artifacts", { ...args, cursor }), /changed while it was being read/);
+  });
+
   // The owner's library had passed 1,300 rows twenty at a time, and a look or a place picture needs
   // one kit (issue 3295, SPEC-041 R-117, R-119, R-120). The read is that kit's every record, its
   // pictures ready for view_image.

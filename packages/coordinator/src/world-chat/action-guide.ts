@@ -244,6 +244,7 @@ const AUDIO_GENERATION_READS = "By operation: sound reads only list_generation_r
 function readInstructions(kind: ModelActionKind): string | undefined {
   if (kind === "production-place-plan") return "Read get_place_plan to its last page with the same productionId, sheetId and optional sceneId. A first position needs a scene's set. Edit or remove by the position's number. Camera p and look-at point l are in world metres, +Y up; focalMm is millimetres.";
   if (kind === "prop-reference") return PROP_REFERENCE_READS;
+  if (kind === "production-timeline-operation") return "For assemble, read list_artifacts with productionId and the same ordered sceneIds to the last page. Other operations need the full inventory.";
   if (kind === "production-audio-generation") return AUDIO_GENERATION_READS;
   if (SCENE_TAKES_KINDS.has(kind)) {
     // Said in fewer words than it was, six times over, so a scene's dub (design turn 294) fits under the guide's budget.

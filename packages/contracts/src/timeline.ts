@@ -1264,6 +1264,13 @@ function anythingFrom(timeline: Pick<ProductionTimeline, "tracks">, frame: numbe
     || (track.effects ?? []).some((effect) => effect.startFrame >= frame) || (track.rides ?? []).some((ride) => ride.startFrame >= frame));
 }
 
+/** SPEC-020 R-13. Scene IDs can repeat across productions. The assembly read and edit must agree. */
+export function isSceneBed(artifact: { kind: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio?: boolean } },
+  productionId: string, sceneId: string): boolean {
+  return (artifact.production == null || artifact.production === productionId) && artifact.links.includes(sceneId)
+    && (artifact.kind === "audio" || (artifact.kind === "video" && artifact.mediaInfo?.hasAudio === true));
+}
+
 /**
  * Arke's assembly of one scene (decided 2026-09-02): the scene's shots go into the Library and
  * onto the base Picture track in script order; a shot with no accepted take is placed as the
@@ -1392,13 +1399,7 @@ export function assembleSceneCommands(input: {
     cursor += durationFrames;
   }
   const library: TimelineLibraryItem[] = shots.map((shot) => ({ kind: "shot", shotId: shot.id }));
-  // A bed is the scene's own and the production's own (SPEC-020 R-13): scene ids repeat across
-  // productions, and another production's scoped file must not be laid under this one.
-  const visible = (artifact: { production?: string | null }) =>
-    artifact.production === undefined || artifact.production === null || artifact.production === production.meta.id;
-  const beds = artifacts.filter(
-    (artifact) => visible(artifact) && artifact.links.includes(scene.id) && (artifact.kind === "audio" || (artifact.kind === "video" && artifact.mediaInfo?.hasAudio === true)),
-  );
+  const beds = artifacts.filter(artifact => isSceneBed(artifact, production.meta.id, scene.id));
   for (const bed of beds) library.push({ kind: "artifact", artifactId: bed.id });
   commands.unshift({ kind: "add-to-library", items: library }, ...lead);
   const notes: string[] = [input.again === true

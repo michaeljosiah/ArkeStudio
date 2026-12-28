@@ -314,6 +314,7 @@ import { takeReviewInspectionReason } from "./take-review-inspection.js";
 import {
   artDirectionFence,
   artifactsFence,
+  assemblyTargetId,
   bibleFence,
   canonFence,
   chaptersFence,
@@ -825,7 +826,7 @@ export function currentWorldObservation(
       : target?.startsWith(REFERENCE_KIT_TARGET_PREFIX)
         ? { target, fence: referenceKitFence(bundle, target.slice(REFERENCE_KIT_TARGET_PREFIX.length)) }
         : { target: store.worldId, fence: referencesFence(bundle) };
-    case "artifacts": return target?.startsWith("artifact:")
+    case "artifacts": return target?.startsWith("assembly:") ? { target, fence: artifactsFence(bundle) } : target?.startsWith("artifact:")
       ? { target, fence: artifactsFence(bundle, target.slice(9)) } : { target: store.worldId, fence: artifactsFence(bundle) };
     case "voices": return { target: store.worldId, fence: voicesFence(bundle) };
     case "production-metadata": {
@@ -1214,6 +1215,8 @@ function worldActionObservations(
   // A view that names another kit's picture reads that kit beside its own (issue 3456), and so
   // does a look (issue 3464).
   const borrowedKits = borrowedKitsOf(store, action);
+  const assembly = action.kind === "production-timeline-operation" && action.request.operation === "assemble"
+    ? assemblyTargetId(action.productionId, action.request.sceneIds) : null;
   const readsKit = (sheetId: string) => observations.some((observation) => observation.requirement === "references" &&
     (observation.target === store.worldId || observation.target === referenceKitTargetId(sheetId)));
   if (kit !== null && borrowedKits.length > 0) {
@@ -1230,6 +1233,7 @@ function worldActionObservations(
       receiptProblems.push("This chapter-plan inventory covers chapter authoring and ordering only. Read the full chapter inventory for this action.");
     }
     if ((observation.requirement === "references" || observation.requirement === "artifacts") && observation.target !== store.worldId) {
+      if (observation.requirement === "artifacts" && observation.target === assembly) continue;
       const expected = action.kind === "prop-reference" ? observation.requirement === "references" ? `prop:${action.propId}` : `artifact:${action.artifactId}`
         : observation.requirement === "references" && kit !== null ? referenceKitTargetId(kit) : null;
       if (observation.requirement === "references" && borrowedKits.some((sheetId) => observation.target === referenceKitTargetId(sheetId))) continue;
@@ -1249,6 +1253,7 @@ function worldActionObservations(
     !observations.some((observation) =>
       observation.requirement === required.requirement &&
       (observation.target === required.target ||
+        (required.requirement === "artifacts" && observation.target === assembly) ||
         ((action.kind === "production-chapter" || action.kind === "production-chapter-order") && required.requirement === "chapters" &&
           required.target === action.productionId && observation.target === `${required.target}::plan`) ||
         (action.kind === "production-chapter" && required.requirement === "story" && observation.target === `${required.target}:overview`) ||

@@ -207,7 +207,7 @@ it("makes and exports a thirteen-step film through Production Chat with no pre-a
   const [scoreSessionId, scoreTakeId] = scoreJob.target.id!.split("/"); assert.equal(scoreResult.id, scoreTakeId);
   const timelineReads = (): Read[] => [["get_timeline", { productionId: PRODUCTION }]];
   await step(10, "Assemble the three selected takes in order.", { kind: "production-timeline-operation", productionId: PRODUCTION, request: { operation: "assemble", sceneIds: [sceneId] } },
-    [...timelineReads(), ["list_scenes", { productionId: PRODUCTION }], ...takeReads(), ["list_artifacts", {}]]);
+    [...timelineReads(), ["list_scenes", { productionId: PRODUCTION }], ...takeReads(), ["list_artifacts", { productionId: PRODUCTION, sceneIds: [sceneId] }]]);
   assert.equal(production().timeline?.status, "ready");
   await step(11, "Add Dialogue and Music tracks.", { kind: "production-audio-edit", productionId: PRODUCTION, request: { summary: "Create the audio lanes", commands: [
     { kind: "add-track", trackId: "tr_dialogue", trackKind: "audio", name: "Dialogue", defaultRole: "dialogue" }, { kind: "add-track", trackId: "tr_music", trackKind: "audio", name: "Music", defaultRole: "music" }] } }, timelineReads());

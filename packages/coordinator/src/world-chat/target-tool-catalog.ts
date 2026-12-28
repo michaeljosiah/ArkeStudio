@@ -59,7 +59,11 @@ export const TARGET_READ_TOOLS: readonly TargetReadToolDefinition[] = [
     sheetId: { type: "string", description: "Optional character or location sheet id: reads only that sheet's kit. Omit for the full reference inventory." },
     detail: { type: "string", enum: ["brief"], description: "brief gives each take only its id, kind, picture (viewImage) and when it was made, and whose it is beyond one kit, naming what it leaves out (its prompt, request and the rest), with up to 100 rows a page; it is fenced exactly as the whole read, so any kit card may cite it." },
   }),
-  tool("list_artifacts", "Read complete artifact sidecars including extraction state and provenance. artifactId reads only that image for prop-reference. Large records use ordered record-chunk rows: join their text by recordKey and part, then parse JSON. Follow every cursor.", { artifactId: { type: "string", description: "Optional exact artifact identity; omit for the full inventory." } }),
+  tool("list_artifacts", "Read complete artifact sidecars. For assemble, give productionId and the exact ordered sceneIds to read only linked sound sources. For prop-reference, give only artifactId. Omit all three for the full inventory. Join record-chunk text by recordKey and part, then parse JSON. Follow every cursor.", {
+    ...PRODUCTION,
+    sceneIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 40, description: "Ordered scenes in the assemble request." },
+    artifactId: { type: "string", description: "Exact image for prop-reference." },
+  }),
   tool("list_voices", "Read selectable voice catalogue targets, cloned voices and every sheet voice assignment. Choose the exact provider/model/voiceId from a catalogue row for Bench speech.", {}),
   tool("list_productions", "Read every production identity and metadata record.", {}),
   tool("list_series", "Read complete Series records.", {}),
