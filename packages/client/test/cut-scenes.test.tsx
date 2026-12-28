@@ -384,6 +384,9 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
     await click(button("Animatic"));
     assert.equal(button("Animatic").getAttribute("aria-pressed"), "true");
     assert.ok(button(label));
+    if (address === "episode=ep_two") {
+      assert.match(find(".fy-episode-seek button").textContent!, /Episode frame 0 · Cut frame 420/);
+    }
     assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
     await click(button("Animatic"));
     assert.equal(find(".fy-cutviewer img"), null);
@@ -392,6 +395,39 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
     assert.deepEqual(sent, []);
   });
 }
+
+it("seeks to the fifth scene on the episode clock without changing scope or editing Picture (#3822)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const world = state.world!, production = world.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[0]!.scenes = [];
+    production.episodes[1]!.scenes = ["sc_03", "sc_missing", "sc_05", "sc_other", "sc_04"];
+    const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
+      file: "verse-board.png", production: production.meta.id };
+    world.artifacts.push(board);
+    production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  const toggle = all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!;
+  assert.equal(find(".fy-episode-seek"), null);
+  await click(toggle);
+  const rows = all(".fy-episode-seek button");
+  assert.equal(rows.length, 3);
+  assert.match(rows[1]!.textContent!, /Scene 3 · The ebbNot laid out/);
+  assert.ok(rows[1]!.hasAttribute("disabled"));
+  assert.match(rows[2]!.textContent!, /Scene 5 · The verse risesEpisode frame 420 · Cut frame 420/);
+  await click(rows[2]!);
+  assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
+  await click(rows[0]!);
+  assert.equal(find(".fy-cutviewer img"), null);
+  await click(toggle);
+  assert.equal(find(".fy-episode-seek"), null);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
 
 it("opens an episode as its stretch of the film, with its panel, its scenes and Watch episode (295)", async () => {
   await mount("/cut?episode=ep_two", season);

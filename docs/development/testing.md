@@ -158,6 +158,16 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+#### Seek within an episode
+
+On desktop, open an episode that starts partway through the Cut. With
+**Animatic** on and no clip selected, open **Find a scene in this episode**.
+Choose a later scene with the keyboard. Check the first picture and sound
+against the same scene opened alone. **Play** should continue past the next
+scene boundary. Confirm that an unplaced scene has no jump and that turning
+off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
+checks episode numbering, frame offsets, drawing selection and no edits.
+
 #### Find a missing picture
 
 In a copied film, leave two shots without pictures in a scene after the opening
