@@ -162,8 +162,8 @@ export function detectRuntimes(): void {
 }
 
 export function checkOnboarding(): void { send({ kind: "check-onboarding" }); }
-export function saveOnboarding(plan: import("@arke-studio/contracts").OnboardingPlan, action: "save" | "install" | "finish" = "save"): void {
-  send({ kind: "save-onboarding", plan, action });
+export function saveOnboarding(plan: import("@arke-studio/contracts").OnboardingPlan, action: "save" | "install" | "finish" = "save", verifyLocal = false): void {
+  send({ kind: "save-onboarding", plan, action, ...(verifyLocal ? { verifyLocal: true as const } : {}) });
 }
 
 /** Look for the harnesses this machine has. Cheap — discovery only, never a live turn. */

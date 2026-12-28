@@ -14,8 +14,9 @@ import { productionSpend as deriveProductionSpend, tracksProductionSpend } from 
 import { readProductionSpend } from "./spend/read.js";
 import type { ProductionSpendProjection, WorldBundle } from "@arke-studio/contracts";
 import { savedPicture, openSavedPicture, type SavedPicture } from "./productions/audiobook-picture-reuse.js";
-import { NEW_ONBOARDING, onboardingComponents, onboardingWritingReadiness, onboardingWritingModels, type OnboardingPlan } from "@arke-studio/contracts";
+import { onboardingComponents, onboardingWritingReadiness, onboardingWritingModels, type OnboardingPlan } from "@arke-studio/contracts";
 import { checkOnboardingWorkspace, validateOnboardingPlan } from "./setup/onboarding.js";
+import { OnboardingWriter, writerFilesPresent } from "./setup/onboarding-writer.js";
 import { createStudioAssistantHost, type StudioAssistantHost, type StudioAssistantHostOptions } from "./studio-assistant/host.js";
 import { RecoveryActionRegistry } from "./recovery/actions.js";
 import { restartActionHistory, reviewedActionHistory } from "./recovery/action-history.js";
@@ -4025,6 +4026,7 @@ export class Coordinator {
       if (status.status === "ready") this.catalogueReadOk = true;
       else if (status.status === "error") this.catalogueReadOk = false;
       this.readModel.setHarnessModels(models, status);
+      if (status.status === "ready") this.onboardingWriter?.observe();
       if (this.started && !this.stopping) this.transport.broadcastSnapshot();
     });
   }
@@ -4231,6 +4233,7 @@ export class Coordinator {
   private readonly ledger: LedgerFile | null;
   // Not readonly, as genesis: tests substitute it (issue 2795).
   private appSettings: AppSettingsFile | null;
+  private readonly onboardingWriter?: OnboardingWriter;
   /** SPEC-009: the dispatch engine. Null without an app root, clients and a ledger. */
   // Not readonly, as genesis: tests substitute it (issue 2795).
   private jobQueue: JobQueue | null;
@@ -4505,6 +4508,30 @@ export class Coordinator {
     });
     this.ledger = storage.ledger;
     this.appSettings = storage.appSettings;
+    const ollama = opts.ollama?.service;
+    if (this.appSettings && ollama) this.onboardingWriter = new OnboardingWriter({
+      settings: this.appSettings,
+      signal: this.runtimeStop.signal,
+      current: () => this.readModel.getState().app,
+      endpoint: () => this.stopping ? null : ollama.baseUrl(),
+      acquire: signal => this.localGpu.acquire("Ollama", signal),
+      check: (model, signal) => ollama.checkLocalModel(model, signal),
+      validate: async (reference, signal) => {
+        const selected = await this.validateLanguageModel(reference, false, signal);
+        return selected.reason ? undefined : selected.sessionModel;
+      },
+      publish: (localModel, settings) => {
+        const current = this.readModel.getState().app.onboarding;
+        if (this.stopping || !current) return;
+        this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { ...current, localModel } });
+        if (settings) {
+          this.agentOverrides = settings.agents;
+          this.refreshAgents(settings.agents);
+          this.transport.broadcastSnapshot();
+        }
+      },
+      track: work => this.trackBackground(work),
+    });
     this.jobQueue =
       opts.appRoot && opts.dispatchClients && this.ledger
         ? new JobQueue({
@@ -5308,6 +5335,7 @@ export class Coordinator {
                 const previous = this.readModel.getState().app.setup;
                 const completedVoiceModel = voxaSetupCompleted(previous?.components, event.setup.components);
                 this.readModel.setSetup(event.setup);
+                this.onboardingWriter?.observe();
                 if (completedVoiceModel) this.voiceModelsChanged = true;
                 if (!event.setup.running && this.voiceModelsChanged) {
                   this.voiceModelsChanged = false;
@@ -6134,6 +6162,7 @@ export class Coordinator {
       const publish = () => { if (!this.stopping) {
         this.emit({ at: this.nowIso(), type: "ollama.status", ollama: this.opts.ollama!.service.status() });
         this.publishSetupReadiness();
+        this.onboardingWriter?.observe();
       } };
       this.lifecycleDisposers.add(this.opts.ollama.service.subscribe(publish));
       publish();
@@ -7269,6 +7298,7 @@ export class Coordinator {
       ...(drift ? { drift } : {}),
       ...(this.opts.harnessInfo ? { harnessInfo: this.opts.harnessInfo } : {}),
     });
+    this.onboardingWriter?.restore(settings?.onboardingWriter);
   }
 
   /**
@@ -18589,40 +18619,11 @@ export class Coordinator {
         await this.measureRuntime();
         await this.setup?.detect();
         const workspace = await checkOnboardingWorkspace(this.opts.appRoot);
-        const settings = await this.appSettings.load();
-        if (this.stopping) return;
-        const plan = settings.onboarding ?? NEW_ONBOARDING;
-        let localModel: import("@arke-studio/contracts").OnboardingStatus["localModel"] = null;
-        if (plan.writing === "local" && plan.modelId && this.opts.ollama?.service.status().state === "ready") {
-          const model = this.opts.manifest?.models.find(m => m.id === plan.modelId);
-          const installed = onboardingComponents(plan, this.setup?.status().components ?? []).filter(c => c.engine === "ollama");
-          if (model && installed.length && installed.every(c => c.state === "ready" || c.state === "present")) {
-            const endpoint = this.opts.ollama.service.baseUrl();
-            localModel = { modelId: plan.modelId, endpoint, ready: false, detail: "Checking the downloaded writing model…" };
-            this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan, workspace, localModel } });
-            const check = (async () => {
-              const release = await this.localGpu.acquire("Ollama", this.runtimeStop.signal);
-              try { await this.opts.ollama!.service.checkLocalModel(model.providerModelId ?? model.id, this.runtimeStop.signal); }
-              finally { release(); }
-            })();
-            this.backgroundWork.add(check);
-            try { await check; localModel = { modelId: plan.modelId, endpoint, ready: true, detail: "The writing model responded successfully." }; }
-            catch (error) { localModel = { modelId: plan.modelId, endpoint, ready: false, detail: describeCoordinatorError(error) }; }
-            finally { this.backgroundWork.delete(check); }
-          }
-        }
-        if (this.stopping) return;
-        // A long model check must never move a newer choice back to an older step.
-        const current = (await this.appSettings.load()).onboarding ?? NEW_ONBOARDING;
-        if (current.modelId !== plan.modelId || current.writing !== plan.writing || current.harness !== plan.harness) return;
-        this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan: current, workspace, localModel } });
-        if (localModel?.ready && current.modelId) {
-          const model = this.opts.manifest?.models.find(m => m.id === current.modelId);
-          const selected = model && await this.validateLanguageModel(harnessModelReference({ provider: model.provider, id: model.providerModelId ?? model.id }));
-          if (selected?.sessionModel && !selected.reason) {
-            const updated = await this.appSettings.setOnboarding(current, selected.sessionModel);
-            this.agentOverrides = updated.agents; this.refreshAgents(updated.agents); this.transport.broadcastSnapshot();
-          }
+        // Hardware discovery and an editable draft never grant permission to run a model.
+        const current = this.readModel.getState().app.onboarding;
+        if (!this.stopping && current) {
+          this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { ...current, workspace } });
+          this.onboardingWriter?.observe();
         }
         return;
       }
@@ -18636,7 +18637,8 @@ export class Coordinator {
         const needsWorkspace = msg.action !== "save" || (plan.step === "lightweight" && !this.readModel.getState().app.onboarding?.workspace);
         const checkedWorkspace = needsWorkspace ? await checkOnboardingWorkspace(this.opts.appRoot) : null;
         if (msg.action !== "save" && !checkedWorkspace?.ready) return refuse(checkedWorkspace?.detail ?? "Check your Arke folder before continuing.");
-        if (msg.action === "install") {
+        if (msg.verifyLocal && (msg.action !== "finish" || plan.writing !== "local")) return refuse("Choose a local writer to verify.");
+        if (msg.action === "install" || msg.verifyLocal) {
           const reason = validateOnboardingPlan(plan, this.readModel.getState().app);
           if (reason) return refuse(reason);
         }
@@ -18647,7 +18649,11 @@ export class Coordinator {
         if (this.stopping) return;
         const app = this.readModel.getState().app;
         let writingModel: string | undefined;
-        if (msg.action !== "save" && onboardingWritingReadiness(app, plan).ready && plan.modelId) {
+        const acceptsWriter = plan.writing === "local" && (msg.action === "install" || msg.verifyLocal);
+        if (msg.verifyLocal && !writerFilesPresent(app, plan)) return refuse("The selected writing files are missing. Check the download plan again.");
+        const endpoint = acceptsWriter ? this.opts.ollama?.service.endpoint() : undefined;
+        if (acceptsWriter && !endpoint) return refuse("The local writing service is unavailable. Choose another writer or set up writing later.");
+        if (plan.writing !== "local" && msg.action !== "save" && onboardingWritingReadiness(app, plan).ready && plan.modelId) {
           const model = onboardingWritingModels(app, plan).find(m => harnessModelReference(m) === plan.modelId ||
             this.opts.manifest?.models.some(entry => entry.id === plan.modelId && (entry.providerModelId ?? entry.id) === m.id));
           if (model) {
@@ -18655,7 +18661,7 @@ export class Coordinator {
             if (!selected.reason) writingModel = selected.sessionModel;
           }
         }
-        const settings = await this.appSettings.setOnboarding(plan, writingModel);
+        const settings = await this.appSettings.setOnboarding(plan, writingModel, endpoint);
         this.agentOverrides = settings.agents;
         this.refreshAgents(settings.agents);
         if (plan.persona !== "lightweight" || plan.writing !== "none") await this.emitHarnessStatus();
@@ -18663,8 +18669,9 @@ export class Coordinator {
         // A check can complete while this plan is being saved. Preserve the observations that are current at publication.
         const observed = this.readModel.getState().app.onboarding;
         const workspace = msg.action === "save" ? observed?.workspace ?? checkedWorkspace : checkedWorkspace;
-        const localModel = plan.writing === "local" && observed?.localModel?.modelId === plan.modelId ? observed.localModel : null;
+        const localModel = !acceptsWriter && plan.writing === "local" && observed?.localModel?.modelId === plan.modelId ? observed.localModel : null;
         this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan, workspace, localModel } });
+        this.onboardingWriter?.restore(settings.onboardingWriter);
         this.transport.broadcastSnapshot();
         if (msg.action === "install" && this.setup) {
           for (const component of onboardingComponents(plan, this.setup.status().components, settings.voxa.backend ?? app.voiceRuntime?.backend ?? "voxa")) this.setup.installClosure(component.id);
