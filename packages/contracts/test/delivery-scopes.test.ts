@@ -9,6 +9,7 @@ import {
   buildAnimaticPreview,
   basePictureTrack,
   captureAnimaticRange,
+  animaticContinuity,
   animaticDecision,
   sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION,
@@ -315,6 +316,30 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("checks declared positions at real picture cuts in edit order, leaving jumps and continuous footage alone (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 3 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    page.shots[1]!.whereabouts = { ends: "@ade by the door; @box on the table; @ife waiting." };
+    page.shots[0]!.whereabouts = { opens: "@ade in the car; @box On the table.; @lamp off" };
+    assert.deepEqual(animaticContinuity(value, range), [], "the opposite sides of the shots are unrelated");
+    const slots = range.slots.map((slot, index) => ({
+      ...range.slots[1 - index]!, startFrame: slot.startFrame, endFrame: slot.endFrame,
+    }));
+    const reversed = { ...range, slots };
+    assert.deepEqual(animaticContinuity(value, reversed), [{ before: slots[0], after: slots[1],
+      moved: [{ sheet: "ade", ends: "by the door", opens: "in the car" }] }]);
+    page.shots[0]!.whereabouts.jump = true;
+    assert.deepEqual(animaticContinuity(value, reversed), []);
+    delete page.shots[0]!.whereabouts.jump;
+    const movie = slots.map((slot, i) => ({ ...slot, path: "single.mp4", still: false, sourceInSec: i * 3 }));
+    assert.deepEqual(animaticContinuity(value, { ...range, slots: movie }), []);
+    movie[1]!.sourceInSec += 1 / range.plan.frameRate;
+    assert.equal(animaticContinuity(value, { ...range, slots: movie }).length, 1);
+  });
 
   it("rehearses a current Stage blockout on the shot clock without filling a delivery gap (#3822)", () => {
     const value = production({ selections: {}, takes: [] });
