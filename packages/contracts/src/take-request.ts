@@ -49,6 +49,11 @@ export const TakeRequestSchema = z.object({
   pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
   sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  /** The authored words are in prompt. Keep the review details local. */
+  promptOverrides: z.array(z.object({
+    clipId: z.string(),
+    staleSheets: z.array(z.object({ sheetId: SlugSchema, from: z.number().int().positive(), to: z.number().int().positive() }).strict()),
+  }).strict()).optional(),
   dialogueCues: z.array(dialogueCue).optional(),
   retakeFor: TakeIdSchema.optional(),
   inputImages: z.array(input).max(50), inputAudios: z.array(input).max(10),
@@ -186,6 +191,9 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
   if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
   if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
   if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (canonicalJson(before.promptOverrides ?? []) !== canonicalJson(after.promptOverrides ?? [])) {
+    changes.push("Manual prompts or their cited sheets changed");
+  }
   if (before.retakeFor !== after.retakeFor) changes.push("Retake source changed");
   if (canonicalJson(before.pieces) !== canonicalJson(after.pieces) || before.frameRate !== after.frameRate ||
     before.durationFrames !== after.durationFrames || before.duration !== after.duration || before.tailFrames !== after.tailFrames) {
