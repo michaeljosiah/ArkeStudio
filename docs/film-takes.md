@@ -105,8 +105,9 @@ starts with its shot. A longer recording holds the picture for the extra
 frames shown. A shorter reading leaves the rest of the shot in place.
 The screenplay and source files stay as they were.
 
-Check the Dialogue track, any newly muted takes and where later scenes
-will start. **Apply layout** places the shots and voice clips together.
+Check the Dialogue track and where later scenes will start. Each spoken
+shot needs one picture slot. Its own sound stays muted even if you accept
+footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.
 

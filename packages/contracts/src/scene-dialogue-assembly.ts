@@ -1,4 +1,5 @@
 import { DialogueTimingIntentSchema } from "./cut.js";
+import { dialogueSlots } from "./dialogue-timing.js";
 import { performanceLineKey, resolvePerformanceLine, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
 import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, newAudioTrack, sceneStretches,
@@ -41,12 +42,11 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
   if (timeline.tracks.some(track => track.solo)) return { refused: "Clear Solo to review the new dialogue in the mix." };
   const plan = assembleSceneCommands({ production, timeline, sceneId, artifacts: input.artifacts, minimumFrames });
   if ("refused" in plan) return plan;
-  // The director is choosing the read for these new shots. Never mix it
-  // with the voice on an accepted movie or change a clip already in the Cut.
+  // A drawing can gain a movie later. Keep its selected voice then too.
   for (const command of plan.commands) {
     if (command.kind !== "place" || command.clip.source.kind !== "shot") continue;
     const { shotId } = command.clip.source;
-    if (reads.has(shotId) && production.selections[shotId]?.acceptedTakeId) command.clip.audio = "mute";
+    if (reads.has(shotId)) command.clip.audio = "mute";
   }
   let picture;
   try { picture = applyTimelineCommands(timeline, plan.commands); }
@@ -55,6 +55,16 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
     reads.has(command.clip.source.shotId) ? [{ shotId: command.clip.source.shotId, startFrame: command.clip.startFrame }] : []);
   if (placed.length !== reads.size) return { refused: "Check that every spoken shot is new to Picture." };
   const clips = picture.tracks.flatMap(track => track.clips.map(clip => ({ track, clip })));
+  // Legacy scenes may reuse a shot id. Playback identifies a dialogue
+  // slot by that id alone, including for reads already on the Cut.
+  const slots = dialogueSlots({ ...production, timeline: { status: "ready", timeline: picture } });
+  const spoken = new Set(reads.keys());
+  for (const { clip } of clips) if (clip.source.kind === "performance") spoken.add(clip.source.shotId);
+  for (const shotId of spoken) {
+    if (slots.filter(slot => slot.shotId === shotId).length !== 1) {
+      return { refused: "Each spoken shot needs exactly one picture slot. Check for missing or repeated shots." };
+    }
+  }
   for (const { shotId, startFrame } of placed) {
     const end = startFrame + minimumFrames.get(shotId)!;
     if (clips.some(({ track, clip }) => (clip.source.kind === "performance" && clip.source.shotId === shotId) ||

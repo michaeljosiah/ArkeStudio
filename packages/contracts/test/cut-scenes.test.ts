@@ -91,6 +91,9 @@ it("fits a full measured reading in the first layout without shortening holds, d
   assert.equal(Math.round((spoken.endSec - spoken.startSec) * 48000), 192001);
   assert.equal(sceneStretches(value, after).get("sc_three")!.startFrame, 201);
   assert.equal(page.shots[0]!.durationSec, 4);
+  const pictures = after.tracks.flatMap(track => track.clips).filter(clip => clip.source.kind === "shot");
+  assert.deepEqual(pictures.filter(clip => clip.audio === "mute").map(clip => clip.startFrame), [100],
+    "only the spoken drawing is muted, including when its footage is accepted later");
   assert.ok("refused" in propose(after), "repeating the accepted layout cannot add a second reading");
   assert.deepEqual(undoTimelineHistory(after).tracks, base.tracks);
   read.provenance.outputTechnical.durationSec = 2;
@@ -106,6 +109,10 @@ it("fits a full measured reading in the first layout without shortening holds, d
       source: { kind: "artifact", artifactId: "ar_01J8E0000000000000000000T1", label: "A line across the cut" } } },
   ]);
   assert.match((propose(clash) as { refused: string }).refused, /dialogue/i);
+  value.scenes[0] = scene("sc_one", 1, [{ id: "sh_3", durationSec: 2 }]);
+  const legacy = assemble(value, seedEmptyPictureTimeline(value), "sc_one");
+  assert.match((propose(legacy) as { refused: string }).refused, /one picture slot/i,
+    "different scene numbers distinguish pictures, but cannot disambiguate dialogue");
   page.shots[0]!.audio!.line = "Go.";
   assert.match((propose() as { refused: string }).refused, /changed/);
 });
