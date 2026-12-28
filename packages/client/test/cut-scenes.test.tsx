@@ -487,14 +487,42 @@ it("lists the missing pictures in film time and opens the exact shot for repair 
   assert.deepEqual(sent, []);
 });
 
-it("shows outstanding orders and their current Cut frames before reapproval without sending another request (#3823)", async () => {
+async function mountApprovedScene() {
   const { capture, decision, digest } = await mountQuietScene();
   const next = structuredClone(mounted!);
-  const world = next.world!, production = world.productions[0]!;
-  const now = new Date().toISOString();
+  const production = next.world!.productions[0]!;
   production.animaticApprovals = [{ format: 1, requestId: ulid(), sceneId: "sc_04", productionId: production.meta.id,
-    sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: now, digest,
-    snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
+    sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: new Date().toISOString(),
+    digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
+  return { next, capture, production };
+}
+
+it("compares moved picture cuts on scene time and seeks on film time before reapproval (#3823)", async () => {
+  const { next, capture, production } = await mountApprovedScene();
+  if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+  const track = production.timeline.timeline.tracks.find(item => item.kind === "picture")!;
+  const [first, second] = capture.range.slots.map(slot => track.clips.find(clip => clip.id === slot.clipId)!);
+  first!.durationFrames -= 6;
+  second!.startFrame -= 6;
+  second!.durationFrames += 6;
+  production.timeline.timeline.revision++;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const changes = all('[aria-label="Picture changes"] li');
+  assert.equal(changes.length, 2);
+  assert.match(changes[0]!.textContent!, /Approved · Shot 12.*Scene frames 0–95.*Now · Shot 12.*Scene frames 0–89/);
+  assert.match(changes[1]!.textContent!, /Scene frames 96–239.*Scene frames 90–239.*Go to Cut frame 510/);
+  await click(changes[1]!.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:06");
+  assert.deepEqual(sent, []);
+});
+
+it("shows outstanding orders and their current Cut frames before reapproval without sending another request (#3823)", async () => {
+  const { next, production } = await mountApprovedScene();
+  const world = next.world!;
+  const now = new Date().toISOString();
   const job = jobSummary(JobSchema.parse({
     id: "jb_" + ulid(), idempotencyKey: ulid(), worldId: world.meta.worldId, productionId: production.meta.id,
     provider: "topview", model: "topview-happywan", capability: "video", estimatedMicroUsd: 100,

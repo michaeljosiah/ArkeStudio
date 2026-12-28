@@ -181,6 +181,54 @@ export function matchesAnimatic(record: Pick<AnimaticApproval, "snapshot">, snap
   catch { return false; }
 }
 
+// A prior approval can come from an older world. Compare only the fields
+// we can identify on both sides. Never use this summary to grant approval.
+const pictureReview = z.object({
+  sceneId: z.string(), productionId: z.string(), startFrame: z.number().int(),
+  plan: z.object({ frameRate: z.number().positive() }),
+  sources: z.array(z.object({ id: z.string(), path: z.string(), kind: z.string(), hash: z.string().nullable() })).readonly(),
+  slots: z.array(z.object({
+    clipId: z.string(), shotId: z.string(), number: z.number().int(), startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive(),
+    still: z.boolean(), sourceId: z.string(), path: z.string(), sourceInSec: z.number().finite(),
+  })).min(1).readonly(),
+});
+
+function pictureWindows(range: z.infer<typeof pictureReview>) {
+  const sources = new Map(range.sources.map(source => [source.id, source]));
+  if (range.slots.some(slot => sources.get(slot.sourceId)?.path !== slot.path ||
+    slot.startFrame < range.startFrame || slot.startFrame >= slot.endFrame)) return null;
+  return new Map(range.slots.map(slot => {
+    const source = sources.get(slot.sourceId)!;
+    const key = JSON.stringify([slot.clipId, slot.shotId]);
+    return [key, {
+      number: slot.number, start: slot.startFrame - range.startFrame, end: slot.endFrame - range.startFrame,
+      fps: range.plan.frameRate, sourceInSec: slot.sourceInSec, sourceId: slot.sourceId, hash: source.hash, path: slot.path,
+      kind: slot.still ? "Drawing" : source.kind === "take" ? "Footage" : "Blockout",
+    }];
+  }));
+}
+
+export function animaticPictureChanges(record: Pick<AnimaticApproval, "snapshot">, range: AnimaticRange) {
+  let old;
+  try { old = pictureReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== range.sceneId || old.productionId !== range.productionId) return null;
+  const prior = pictureWindows(old);
+  const current = pictureWindows(range);
+  if (!prior || !current || prior.size !== old.slots.length || current.size !== range.slots.length) return null;
+  return [...new Set([...current.keys(), ...prior.keys()])].flatMap(key => {
+    const before = prior.get(key), after = current.get(key);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(after ? "Added" : "Removed");
+    else {
+      if (before.start !== after.start || before.end !== after.end || before.fps !== after.fps) reasons.push("Timing");
+      if (before.sourceId !== after.sourceId || before.path !== after.path || before.hash !== after.hash || before.kind !== after.kind) reasons.push("Picture");
+      if (Math.abs(before.sourceInSec - after.sourceInSec) > 1e-9) reasons.push("Trim");
+    }
+    return reasons.length ? [{ key, before, after, reasons }] : [];
+  });
+}
+
 export async function animaticDigest(snapshot: string): Promise<string> {
   const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
   return "sha256:" + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");

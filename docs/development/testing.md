@@ -152,6 +152,12 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For picture comparison run contracts `delivery-scopes` and client `cut-scenes`.
+Move a boundary by six frames and check both intervals and the film seek.
+Check a changed image at the same path, a trim, a split and an older
+snapshot. An earlier scene moving the whole range should show no picture
+change here.
+
 Client `cut-scenes` changes an approved scene with a running job and an
 uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the

@@ -14,6 +14,7 @@ import {
   STAGE_CAMERA_EVALUATOR_VERSION,
   stageSourceFingerprintInput,
   matchesAnimatic,
+  animaticPictureChanges,
   directTake,
   happyWanEstimate,
   takeSizes,
@@ -749,12 +750,42 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const moved = capture();
     assert.equal(moved.startFrame, before.startFrame + 7);
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), true);
+    assert.deepEqual(animaticPictureChanges(record, moved), [], "an earlier edit changes no picture inside this scene");
     moved.plan.mix.speechFirst = !moved.plan.mix.speechFirst;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), false);
+    assert.deepEqual(animaticPictureChanges(record, moved), [], "a mix change is not a picture change");
     clips[2]!.durationFrames++;
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+    const changes = animaticPictureChanges(record, capture())!;
+    assert.deepEqual(changes.map(change => change.reasons), [["Timing"], ["Timing"]]);
+    assert.equal(changes[0]!.after!.end, changes[0]!.before!.end + 1);
+    assert.equal(changes[1]!.after!.start, changes[1]!.before!.start + 1);
+    assert.equal(changes[1]!.after!.end, changes[1]!.before!.end);
+  });
+
+  it("compares drawing bytes, source trims and split clips without mutating the approval (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const record = ok(animaticDecision(value, range));
+    const before = record.snapshot;
+    const replaced = { ...range, sources: range.sources.map(source => ({ ...source, hash: "sha256:" + "a".repeat(64) })) };
+    assert.deepEqual(animaticPictureChanges(record, replaced)?.map(change => change.reasons), [["Picture"], ["Picture"]]);
+    const original = range.slots[0]!;
+    const movie = { ...range, slots: [{ ...original, still: false }, range.slots[1]!] };
+    const movieRecord = { snapshot: JSON.stringify(movie) };
+    const trim = { ...movie, slots: [{ ...movie.slots[0]!, sourceInSec: 1 / range.plan.frameRate }, movie.slots[1]!] };
+    assert.deepEqual(animaticPictureChanges(movieRecord, trim)?.map(change => change.reasons), [["Trim"]]);
+    const split = { ...range, slots: [{ ...original, endFrame: original.startFrame + 1 },
+      { ...original, clipId: "cl_extra", startFrame: original.startFrame + 1 }, range.slots[1]!] };
+    assert.deepEqual(animaticPictureChanges(record, split)?.map(change => change.reasons), [["Timing"], ["Added"]]);
+    assert.deepEqual(animaticPictureChanges({ snapshot: JSON.stringify(split) }, range)?.map(change => change.reasons), [["Timing"], ["Removed"]]);
+    assert.equal(animaticPictureChanges({ snapshot: "{}" }, range), null);
+    assert.equal(animaticPictureChanges(record, { ...range, sceneId: "sc_a" }), null);
+    assert.equal(record.snapshot, before);
   });
 
   it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
