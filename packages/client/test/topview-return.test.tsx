@@ -224,6 +224,27 @@ function talkingPass() {
   return { ...pass, cue, second, word };
 }
 
+it("links a changed speaking passage back to its own Cut without enabling a stale review (#3828)", () => {
+  const { world, production, segment, decision } = talkingPass();
+  const approval = production.animaticApprovals![0]!;
+  const before = structuredClone(production);
+  const render = () => renderToStaticMarkup(<MemoryRouter>
+    <TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />
+  </MemoryRouter>);
+  const html = render();
+  assert.match(html, /no longer matches the approved Take Score/);
+  assert.ok(html.includes(`href="/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${decision.request.sceneId}"`));
+  assert.match(html, /Take Score timing/);
+  assert.doesNotMatch(html, /Watch with master|Allow sync exception/);
+  assert.deepEqual(production, before);
+  const scenes = production.scenes;
+  production.scenes = scenes.filter(scene => scene.id !== decision.request.sceneId);
+  assert.doesNotMatch(render(), /Compare this scene/, "avoid a stale link after scene removal");
+  production.scenes = scenes;
+  approval.requestId = ulid();
+  assert.doesNotMatch(render(), /Compare this scene/, "an older approval cannot be restored by undoing a trim");
+});
+
 it("reads the same Sent Take Score from a segment or the original after the scene changes (#3826)", async () => {
   const { world, production, segment, take, decision } = talkingPass();
   const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
@@ -385,8 +406,8 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
   const plays: HTMLVideoElement[] = [];
   let paused = true;
   try {
-    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13"
-      onPlay={video => { plays.push(video); }} />));
+    await act(async () => root.render(<MemoryRouter><TopviewReturn world={world} production={production} take={segment} shotId="sh_13"
+      onPlay={video => { plays.push(video); }} /></MemoryRouter>));
     const video = container.querySelector("video")!;
     Object.defineProperty(video, "readyState", { value: 1 });
     Object.defineProperty(video, "paused", { get: () => paused });

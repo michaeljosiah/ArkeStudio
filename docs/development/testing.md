@@ -230,6 +230,11 @@ At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
 
+In client `topview-return.test.tsx`, change the scene under a speaking
+passage. Check that Take diagnostics points to the same scene on the Cut
+and keeps the watch unavailable. Remove the scene or supersede the
+approval and verify that the recovery link disappears.
+
 Reopen the two-voice fixture after marking the first passage for repair
 and the second deliberately off-screen. With both muted segments on
 Picture, export just frame 13. The encoder count must stay at zero.
