@@ -16,6 +16,13 @@ import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
+async function confirmTopviewRights(container: HTMLElement) {
+  const checkbox = container.querySelector('[aria-label="Topview approval"] input[type="checkbox"]')!;
+  const key = Object.keys(checkbox).find(name => name.startsWith("__reactProps"))!;
+  const props = (checkbox as unknown as Record<string, { onChange(event: unknown): void }>)[key]!;
+  await act(async () => props.onChange({ target: { checked: true } }));
+}
+
 function returnedPass(hasAudio = true) {
   const world = cutLayoutFixture().world!;
   const production = world.productions[0]!;
@@ -610,6 +617,8 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
       }
     }
     assert.match(container.textContent!, /480p → 1080p · Estimated credits 1.80 → 6.00/);
+    assert.ok(button("Check live price and balance")!.disabled);
+    await confirmTopviewRights(container);
     await click("Check live price and balance");
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "inspect-take-score", "inspect-take-score", "quote-topview"]);
     await act(async () => __setStateForTest({ ...state, world }, { connection: "closed" }));
@@ -657,6 +666,7 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
       worldId: inspection.worldId, productionId: inspection.productionId, requestId: inspection.requestId,
       result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, retakeFor: take.id, resolution: 1080 } } }));
     assert.equal(sent.length, 1);
+    await confirmTopviewRights(container);
     await click("Check live price and balance");
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "quote-topview"]);
     assert.ok(sent[1]?.kind === "quote-topview" && sent[1].retakeFor === take.id);

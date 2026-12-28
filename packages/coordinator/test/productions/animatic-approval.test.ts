@@ -142,7 +142,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     });
     await queue.start();
     sub.after(() => queue.dispose());
-    const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest };
+    const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest, reviewedRightsAndLikenesses: true as const };
     const approve = async () => {
       const result = await service.run(check);
       if (result.kind !== "quote") throw new Error(JSON.stringify(result));

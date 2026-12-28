@@ -20,6 +20,19 @@ Bench take when you want to enlarge the frames you already have.
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 
+### Before checking a live price
+
+Confirm you can send the prompt, pictures and likenesses to Topview. For
+voice guides, choose the permission that covers **all** the recordings.
+Check each complete recording, even if the take uses only an excerpt.
+Each guide must have one speaker and no music. A guide can influence the
+performance. Exact speech timing remains unverified.
+
+The price check sends settings and reads the API balance. Your media stays
+local until you approve the job. Changing the voice permission clears the
+price. Review the new price and the risk of a different final charge before
+choosing **Approve and generate**.
+
 ## Remake a take
 
 In Take diagnostics on the host, open the returned take and choose **Make

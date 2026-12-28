@@ -143,6 +143,7 @@ these offline checks from the repository root, then the client tests from its wo
 node --import tsx --test packages/contracts/test/delivery-scopes.test.ts
 node --import tsx --test packages/providers/test/topview.test.ts packages/providers/test/manifest.test.ts
 node --import tsx --test packages/coordinator/test/productions/animatic-approval.test.ts packages/coordinator/test/arke-actions/human-decision-parity.test.ts
+node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts
 cd packages/client
 node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 ```
@@ -150,6 +151,12 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+`topview-dialogue.test.ts` places two measured tones against screenplay blocks,
+approves the scene and reopens it. Doubles supply the transcripts and provider.
+Check that changed bytes stop the price lookup, a quote creates no voice grants,
+two presses submit once and withdrawal of either required permission can stop
+the job before submission. This does not qualify real speech or sync.
 
 #### Find a missing picture
 
@@ -166,7 +173,8 @@ stays unavailable until the gaps are resolved.
 1. In Settings → Providers → Topview, enter the account owner's UID and API key
    together as `UID:API_KEY`. Use Test with their permission. It reads the API balance.
 2. Use a copied world and cleared media. Approve a short animatic and inspect one
-   Take Score. Check live price and balance. This transmits task settings only.
+   Take Score. Confirm media and likeness rights, including a basis for all
+   complete voice guides. Check live price and balance. This transmits task settings only.
    Compare against the API wallet. Verify expiry disables approval. Stop here for
    a no-spend check. Never include credentials or signed addresses in evidence.
 3. **Paid, separate explicit approval required.** Only the director may authorize
