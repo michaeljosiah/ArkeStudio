@@ -623,7 +623,8 @@ function CutEditorScreen() {
   // the same planner; the authoritative plan still owns exports and proposal review.
   const { renderPlan: draftRenderPlan } = useRenderPlan({ production: draft ? production : null,
     artifacts: world?.artifacts, timelineState, timeline: draft, timelineError, subtitleView, subtitleHidden, animatic });
-  const previewPlan = draftRenderPlan?.ok ? draftRenderPlan.plan : boardPlan?.ok ? boardPlan.plan : effectProjection.canonicalPlan;
+  const previewResult = draftRenderPlan?.ok ? draftRenderPlan : boardPlan;
+  const previewPlan = previewResult?.ok ? previewResult.plan : effectProjection.canonicalPlan;
   /*
    * A plan the projection refuses — a placed artifact the world no longer has, say — blocks the
    * preview and the export by name, and nothing else (SPEC-039 R-39, R-40): the editor stays
@@ -734,7 +735,10 @@ function CutEditorScreen() {
       shownCut = cut;
     }
   }
-  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf) : [];
+  // Use only the monitor's own slots. A proposed edit can show another clip under the same ID.
+  const drawings = animatic && previewResult?.ok && shownTimeline === (draftRenderPlan?.ok ? draft : editableTimeline)
+    ? previewResult.basePictures : undefined;
+  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf, drawings) : [];
   /*
    * The Cut by scene (design turn 293). The scenes in story order, each its stretch of the record
    * the Cut edits; a scene opened by its address is that stretch of the one film timeline. Read
