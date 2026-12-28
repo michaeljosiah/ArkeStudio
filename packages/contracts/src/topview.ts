@@ -7,6 +7,7 @@ const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema };
 const rights = {
   reviewedRightsAndLikenesses: z.literal(true),
+  allowCastAsComposition: z.literal(true).optional(),
   guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
 };
 export const TopviewCheckSchema = InspectTakeSchema.extend({

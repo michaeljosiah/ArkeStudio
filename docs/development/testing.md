@@ -152,6 +152,10 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+`topview-dialogue.test.ts` also gives a composition frame and another shot's face
+reference identical bytes. Verify that a missing override prevents pricing,
+withdrawing it prevents queueing and the provider body omits the local choice.
+
 `topview-dialogue.test.ts` places two measured tones against screenplay blocks,
 approves the scene and reopens it. Doubles supply the transcripts and provider.
 Check that changed bytes stop the price lookup, a quote creates no voice grants,

@@ -12,6 +12,7 @@ import {
   happyWanEstimate,
   takeSizes,
   takeInputs,
+  castCompositionMatches,
   type WorldBundle,
   takeTiming,
   AudioQcReportSchema,
@@ -483,6 +484,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => takeInputs([voice, { ...voice, digest: "sha256:" + "e".repeat(64) }]), /45/);
     assert.throws(() => takeInputs([{ ...voice, durationSec: 1 }]), /2–45/);
     assert.throws(() => takeInputs(Array.from({ length: 51 }, (_, i) => ({ binding, digest: String(i) }))), /50/);
+  });
+
+  it("flags a cast reference used as a composition by content, including across shots (#3824)", () => {
+    const frame = { role: "composition" as const, subject: "shot 1", shotId: "sh_1", path: "one.png" };
+    for (const role of ["face", "body", "wardrobe"] as const) {
+      const cast = { role, subject: "Ade", shotId: "sh_2", path: "other.png" };
+      const match = takeInputs([{ binding: frame, digest: board.hash }, { binding: cast, digest: board.hash }]);
+      assert.deepEqual(castCompositionMatches(match), [{ name: "Image1", compositions: [frame], cast: [cast] }]);
+      assert.deepEqual(match.inputImages[0]!.bindings, [frame, cast]);
+      assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+        { binding: cast, digest: "sha256:" + "e".repeat(64) }])), []);
+    }
+    assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+      { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
   });
 
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {

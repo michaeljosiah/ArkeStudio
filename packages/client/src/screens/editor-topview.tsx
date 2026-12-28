@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -15,12 +15,14 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   const [rate, setRate] = useState("");
   const [basis, setBasis] = useState<Basis | "">("");
   const [rights, setRights] = useState(false);
+  const [allowCast, setAllowCast] = useState(false);
   const [consent, setConsent] = useState(false);
   const pending = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
   const audio = score.inputAudios.length;
+  const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
   const budgetMicros = quote ? topviewBudget(score, quote) : 0;
   const blocked = quote && topviewRefusal(score, quote, quote, now);
@@ -40,7 +42,7 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   }, [quote, blocked]);
 
   const locked = busy || disabled;
-  const canQuote = !locked && rights && (!audio || !!basis);
+  const canQuote = !locked && rights && (!audio || !!basis) && (!matches.length || allowCast);
   const ready = !!quote && canQuote && !blocked && consent && rateMicros > 0;
   const reviewRights = (checked: boolean) => {
     show(undefined);
@@ -53,6 +55,7 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     pending.current = requestId;
     setBusy(true);
     const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
+      ...(matches.length && allowCast ? { allowCastAsComposition: true as const } : {}),
       ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
       ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
@@ -75,7 +78,19 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
         <option value="self">My voice</option><option value="authorized">Speaker permission</option><option value="licensed">Licensed</option>
       </select>
     </label>}
-    <label><input type="checkbox" disabled={locked || (!!audio && !basis)} checked={rights}
+    {matches.length > 0 && <>
+      <strong>Cast image used for composition</strong>
+      {matches.map(({ name, compositions, cast }) => <p key={name}>
+        {name} · {compositions.map(item => item.subject).join(", ")} · Same image as{" "}
+        {[...new Set(cast.map(item => item.subject + " · " + item.role))].join(", ")}.
+      </p>)}
+      <p>The model may copy a face, build or costume. Replace the picture in the shot with featureless figures, or keep this choice for this request.</p>
+      <label><input type="checkbox" name="castComposition" disabled={locked} checked={allowCast} onChange={event => {
+        setAllowCast(event.target.checked);
+        reviewRights(false);
+      }} />Keep the listed cast images as composition frames</label>
+    </>}
+    <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
       I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
     </label>

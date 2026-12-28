@@ -22,6 +22,13 @@ Bench take when you want to enlarge the frames you already have.
 
 ### Before checking a live price
 
+Check the people in every composition frame. A model may copy a face, build
+or costume from it. Prefer featureless figures for acting. If the same file
+content also supplies a cast reference anywhere in this take, Studio names
+the image, shot and cast role before pricing. Replace the composition and
+review the changed scene, or explicitly keep those images for this request.
+This check catches identical files. It cannot recognize faces in other images.
+
 Confirm you can send the prompt, pictures and likenesses to Topview. For
 voice guides, choose the permission that covers **all** the recordings.
 Check each complete recording, even if the take uses only an excerpt.
