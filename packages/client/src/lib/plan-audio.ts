@@ -89,8 +89,11 @@ export function usePlanAudio(opts: {
   timeRef: MutableRefObject<number>;
   discontinuityRef?: MutableRefObject<number>;
   urlFor: (path: string) => string | null;
+  onMediaError?: () => void;
 }): void {
   const { plan, playing, timeRef, urlFor, discontinuityRef } = opts;
+  const mediaError = useRef(opts.onMediaError);
+  mediaError.current = opts.onMediaError;
   const context = useRef<AudioContext | null>(null);
   const limiter = useRef<DynamicsCompressorNode | null>(null);
   const voices = useRef<Map<string, Voice>>(new Map());
@@ -254,6 +257,10 @@ export function usePlanAudio(opts: {
       }
       for (const voice of graph.values()) {
         const { item, element } = voice;
+        if (element.error && mediaError.current) {
+          mediaError.current();
+          return;
+        }
         const inside = plan !== null && at >= item.startSec && at < item.endSec;
         if (!inside) {
           if (forceSeek) {

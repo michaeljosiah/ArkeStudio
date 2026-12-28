@@ -791,6 +791,10 @@ hash-matched measurements. Client `components/topview-return.tsx` in Take diagno
 scrubs muted footage against the retained composition at the same source frame,
 mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
+For R-35, `returnSoundRange` follows adjoining scene slots up to the measured
+end of the return. Client `components/return-approved-sound.tsx` uses
+`windowPlan` on the pinned animatic and `usePlanAudio` with the muted video’s
+clock. Resolve only retained media, including for a manual slot preview.
 For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
 frames. `components/return-slot-preview.tsx` compares suggested or manual
