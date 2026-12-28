@@ -161,17 +161,56 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
   return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
 }
 
-/** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
- * speech or alignment. Report the sent plan, even after the Cut moves on. */
-export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
+/** SPEC-069 R-33, R-68. Check the original strip even when selecting a
+ * manually cut segment. An independent part can still be used. */
+export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
+  if (source?.provider !== "topview") return null;
+  if (source.params.topviewDecision === undefined && source.params.topviewPicture === undefined) return null;
+  const request = TopviewDecisionSchema.safeParse(source.params.topviewDecision).data?.request;
+  if (!request || request.productionId !== production.meta.id) return "Check the original Take Score before using this footage.";
+  // A late result remains available to compare. It cannot take over a
+  // newer scene approval or restore a segment the director recut.
+  const current = latestAnimatic(production, request.sceneId);
+  if (!current || current.requestId !== request.approvalId || current.digest !== request.approvalDigest) {
+    return "This take needs its original scene approval. Compare it with the latest animatic.";
+  }
+  if (take.segment) {
+    const segments = currentPassSegments(production.takes, source.id).get(take.coversShots[0]!);
+    if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
+  }
+  if (source.params.topviewPicture === undefined) return null;
+  const measurement = production.takeMediaInfo[source.id];
+  const picture = measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
+    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
+    : null;
+  if (!picture) return "The original take or its picture check changed. Review the source file.";
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+}
+
+/** SPEC-069 R-29. The filed pass owns the original decision for all its
+ * segments. Do not rebuild a historical request from the current Score. */
+export function topviewSentTake(production: ProductionBundle, take: Take, shotId: string) {
   if (take.provider !== "topview") return null;
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
   const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
   if (!source || !decision.success || source.provider !== "topview") return null;
-  const { request, approval, quote } = decision.data;
+  const { request } = decision.data;
   const pieces = request.pieces.filter(piece => piece.shotId === shotId);
   if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
-  const piece = pieces[0]!;
+  return { source, decision: decision.data, piece: pieces[0]! };
+}
+
+/** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
+ * speech or alignment. Report the sent plan, even after the Cut moves on. */
+export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
+  const sent = topviewSentTake(production, take, shotId);
+  if (!sent) return null;
+  const { source, decision, piece } = sent;
+  const { request, approval, quote } = decision;
   const fps = request.frameRate;
   const latest = latestAnimatic(production, request.sceneId);
   const approved = production.animaticApprovals?.find(record => record.sceneId === request.sceneId &&
@@ -215,7 +254,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved,
+  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
     remake: matches && !superseded ? { record: latest, request } : null,

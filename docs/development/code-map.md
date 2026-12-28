@@ -785,6 +785,10 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+It maps script actions to selected clips in Cut order using `scoreCoverage`.
+The first selected clip without a manual prompt gets the words. Other
+automatically directed angles refer to the same action.
+Dialogue timing still comes from the selected recordings on the Cut.
 For video, a saved video or legacy unscoped override supplies the shot
 body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
@@ -838,6 +842,11 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
+`matchesSentTake` checks the request digest and agreement between the quote
+and approval. Generate and Take diagnostics share `SentTakeScore` in
+`editor-take-request.tsx`. It reads only the saved decision, with no current
+media lookup or quote. The existing Score view still serves other providers.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
@@ -903,6 +912,15 @@ after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
+
+Contracts `returnPictureHold` checks the original strip over the selected
+segment. The Cut and Takes show the same reason as coordinator
+`takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
+board batches and chat edits. Timeline Redo rechecks the finding when
+restoring a switch. Undo preserves the previous choice.
+The same check compares the Take Score’s approval ID and digest with the
+latest approval for its scene. `currentPassSegments` resolves a recut within
+the original pass and shot. Older footage remains in the comparison history.
 
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
@@ -1010,9 +1028,10 @@ An older score without source offsets or a superseded approval cannot
 prescribe the current recording. Review copies warn without blocking.
 The return monitor and delivery share `returnSpeechFrames` in
 `return-sync.ts`. A saved repair or reopened review holds the intersection
-of that passage with the delivery. Match the filed pass and recording by
-ID and hash, the approval, clip and the full passage before slicing it.
-An absent decision conveys no sync judgment.
+of that passage with the delivery. With the filed source hash and retained
+master, an absent decision also holds those frames. Match the filed pass
+and recording by ID and hash, the approval, clip and the full passage
+before slicing it. A decision on another passage cannot clear this one.
 The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`

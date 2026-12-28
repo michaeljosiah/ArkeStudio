@@ -1,4 +1,4 @@
-import { sceneScore } from "./arke-score.js";
+import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
@@ -26,6 +26,33 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const score = sceneScore({ scene, beats: shots.map(shot => [shot.id]), defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf });
   const lines = score.beats.flatMap(beat => beat.lines);
   const problems = new Set<string>();
+  const authored = new Set(shots.filter(shot => shot.promptOverride && shot.promptOverride.capability !== "image").map(shot => shot.id));
+  // Read displays one copy of each line beside its first shot. A job can
+  // start on a later angle, or show the action across several selected shots.
+  const coverage = scoreCoverage(scene);
+  const actions = new Map<string, string[]>();
+  let actionNumber = 0;
+  for (const line of lines) {
+    if (line.kind !== "action" || !line.blockId) continue;
+    const byShot = new Map(coverage.get(line.blockId)?.map(link => [link.shot.id, link]));
+    const views = timing.pieces.filter(piece => {
+      const link = byShot.get(piece.shotId);
+      if (!link) return false;
+      const { shot, status } = link;
+      if (status === "ambiguous") problems.add(`Repair the ambiguous action link on shot ${shot.number} before building the take.`);
+      if (status === "changed") problems.add(`Check the changed action on shot ${shot.number} in Score → Read → Shot coverage.`);
+      // A manual prompt cannot introduce the compiler's numbered action.
+      return !authored.has(shot.id);
+    });
+    if (views.length > 1) actionNumber++;
+    for (const [index, piece] of views.entries()) {
+      const words = views.length === 1 ? line.text : index === 0 ? `Action ${actionNumber}. ${line.text}`
+        : `Continue action ${actionNumber} from shot ${views[0]!.number}.`;
+      const list = actions.get(piece.clipId) ?? [];
+      list.push(words);
+      actions.set(piece.clipId, list);
+    }
+  }
   const bindings: TakeBinding[] = [];
   const guides = new Map<string, number>();
   const visible = new Map<string, Set<string>>();
@@ -88,7 +115,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const boundary = `[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}.`;
     // SPEC-012 R-14–16. The override owns the creative body. Keep the
     // reference bindings, shot boundaries and timed voice guides outside it.
-    if (shot.promptOverride && shot.promptOverride.capability !== "image") {
+    if (shot.promptOverride && authored.has(shotId)) {
       promptOverrides.push({ clipId, staleSheets: overrideStaleAgainst(shot, world.sheets) });
       directions.push(boundary, shot.promptOverride.text);
       return placement;
@@ -103,8 +130,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       ...[beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
-        ...lines.filter(line => line.shotId === shotId && line.kind === "action" && line.blockId)
-        .map(line => line.text)].filter((line): line is string => !!line));
+        ...(actions.get(clipId) ?? [])].filter((line): line is string => !!line));
     return placement;
   });
   const dialogueCues: TakeDialogueCue[] = [];
@@ -137,7 +163,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playing = line.staves;
     const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
-    const automatic = speaking.filter(piece => !promptOverrides.some(entry => entry.clipId === piece.clipId));
+    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use ${happyWanReference(guide)} from ${guide.sourceInSec.toFixed(3)}s to ${guide.sourceOutSec.toFixed(3)}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
       ...(automatic.length === speaking.length ? performance : []));
     for (const piece of speaking) {

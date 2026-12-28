@@ -162,6 +162,13 @@ uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the
 warning. The contracts `job-summary` test covers omitted provider payloads.
 
+Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
+the current direction and remove the scene approval from the fixture.
+The original and segment should show the same Sent Take Score in Generate
+and Take diagnostics. Check exact line breaks, the approved frames, quote,
+budget and ordered references. Change a word in the saved request, then
+remove the record. Neither case should display a reconstructed prompt.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
@@ -172,6 +179,19 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+For a picture finding, run client `topview-return` and coordinator
+`animatic-approval`, `return-conform` and `timeline-selection`. Check the
+flagged segment before and after moving its boundary across the finding.
+Watch and allow the change, place the take and undo. Reopen the finding
+and verify that Redo leaves the previous picture in place. A different
+return with identical bytes needs its own review.
+
+In the same return tests, approve another scene and verify that the
+original selection remains available. Approve a new version of this scene
+and try the older take from both the Cut and Takes. Check that neither
+action changes the selection, reviews, charges or timeline. With a manual
+recut, only the unique current segment is eligible.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
@@ -180,6 +200,12 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+For a shared action, `delivery-scopes.test.ts` takes both angles, the reverse
+alone and the angles in a changed order. Check the first selected shot gets
+the full action and further views continue it. A stale or duplicate link on
+a selected action needs repair. The two-voice `topview-dialogue.test.ts` case
+checks the approved prompt through the provider double.
 
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
@@ -230,6 +256,14 @@ on an upper Picture track alone must still report missing dialogue.
 At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
+
+Restore Dialogue before making a sync decision. A master starting inside
+the first line should stop at frame 13. Production Chat should stop at
+frame 12 for the full Cut. Neither should call the encoder. Check the
+same warning on a playable review copy and keep the other episode clear.
+In `exports.test.tsx`, cover frames 12–59 with the hands still and mark
+the passage deliberately off-screen. Keep Dialogue audible and the master
+can export. Mute it and expect a missing recording at frame 12.
 
 Reopen the two-voice fixture after marking the first passage for repair
 and the second deliberately off-screen. With both muted segments on
