@@ -14,6 +14,10 @@ inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
 beginning.
 
+In **Animatic**, a dashed Picture clip can show a drawing. It follows the
+same timing as the viewer. The dashed edge means the shot still needs
+footage for export. Turn off **Animatic** to see the gaps.
+
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it

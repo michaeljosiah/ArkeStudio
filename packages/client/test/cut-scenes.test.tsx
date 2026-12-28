@@ -507,8 +507,16 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
       assert.match(find(".fy-episode-seek button").textContent!, /Episode frame 0 · Cut frame 420/);
     }
     assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
+    const drawing = find('.fy-pictclip[data-source="drawing"]');
+    assert.match(drawing.querySelector("img")?.getAttribute("src") ?? "", /verse-board\.png/);
+    assert.match(drawing.getAttribute("aria-label")!, /Drawing .*gap/);
+    assert.doesNotMatch(drawing.textContent!, /no accepted take/);
+    assert.ok(drawing.classList.contains("fy-cutseg--gap-warn"), "the drawing still needs footage");
+    assert.equal(all('.fy-pictclip[data-source="drawing"]').length, 1);
     await click(button("Animatic"));
     assert.equal(find(".fy-cutviewer img"), null);
+    assert.equal(find('.fy-pictclip[data-source="drawing"]'), null);
+    assert.ok(all(".fy-pictclip__gap").some(item => item.textContent?.includes("no accepted take")));
     assert.equal(button("Animatic").getAttribute("aria-pressed"), "false");
     assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
     assert.deepEqual(sent, []);
