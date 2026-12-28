@@ -237,6 +237,12 @@ Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
 
+In the same fixtures, measure a matched WAV and seek to its spoken frames.
+Trim only the room before and after speech, then trim one spoken sample
+from each end in turn. Only the latter trims should flag partial speech.
+Check overlapping voices in `topview-dialogue`. No pause should appear
+between them and measurement alone must leave the approval digest intact.
+
 For a placed reading, test a missing transcript, silence, a dropped word, a
 repeated line, a spoken direction and an incorrect name. In `cut-scenes`, a
 blank reason cannot authorize an exception. In `topview-dialogue`, change

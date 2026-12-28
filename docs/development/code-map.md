@@ -824,6 +824,11 @@ ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
 Otherwise the monitor labels the guide gap separately, since a guide can
 contain silence. No preview writes a trim, moves a pause or changes the mix.
+
+In animatic review, `animatic-approval.ts` maps the measured first and last
+words through each cue’s source offset onto the Cut. It checks trims before
+rounding to frames. Only complete measurements for every line can establish
+a pause. These display values stay outside the approval snapshot.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
