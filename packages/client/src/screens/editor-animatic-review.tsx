@@ -73,6 +73,15 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
+    {decision?.ok && decision.readings.length > 0 && <details>
+      <summary>Measure dialogue pauses</summary>
+      <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
+      {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
+        {label}
+        {measured ? " · Speech measured" : <WordCheck words={words} measureTiming
+          worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
+      </div>)}
+    </details>}
     {decision?.ok && !current && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>
@@ -86,7 +95,8 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
   </section>;
 }
 
-function WordCheck({ words, worldId, productionId, disabled }: {
+function WordCheck({ words, worldId, productionId, disabled, measureTiming }: {
+  measureTiming?: true;
   words: NonNullable<AnimaticIssue["words"]>; worldId: string; productionId: string; disabled: boolean;
 }) {
   const { transcript, ...target } = words;
@@ -108,6 +118,7 @@ function WordCheck({ words, worldId, productionId, disabled }: {
     setNotice("");
     try {
       if (send({ kind: "check-performance-words", worldId, productionId, requestId, ...target,
+        ...(measureTiming ? { measureTiming } : {}),
         ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) return;
     } catch { /* Keep the typed reason on a failed send. */ }
     pending.current = null;
@@ -122,7 +133,7 @@ function WordCheck({ words, worldId, productionId, disabled }: {
         onChange={event => setReason(event.currentTarget.value)} /></label>{" "}
     </>}
     <Button size="sm" variant="ghost" disabled={busy || disabled || (!!transcript && !reason.trim())} onClick={check}>
-      {busy ? "Checking…" : transcript ? "Keep with exception" : "Check words locally"}
+      {busy ? "Checking…" : measureTiming ? "Measure speech locally" : transcript ? "Keep with exception" : "Check words locally"}
     </Button>
     {notice && <p role="status">{notice}</p>}
   </div>;
@@ -169,7 +180,7 @@ function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; ur
   }, [spans, retained, last, playing, timeRef, discontinuityRef, pausedAt]);
   const source = spanAt(spans, Math.min(last, transport.time))?.path;
   return <>
-    <span ref={host} className="fy-taketiming__baseline" role="img" aria-label="Approved picture" />
+    <span ref={host} className="fy-taketiming__baseline" role="group" aria-label="Approved picture" />
     {(!source || !retained(source)) && <p>Picture unavailable</p>}
     <span>Approved frame {Math.round(Math.min(last, transport.time) * plan.frameRate)}</span>
     <Button variant="secondary" size="sm" onClick={() => {

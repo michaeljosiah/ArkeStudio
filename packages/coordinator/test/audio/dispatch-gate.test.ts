@@ -46,6 +46,8 @@ it("warnings cannot be satisfied by attestations and unavailable decode cannot p
   const warned = input(); warned.report.checks.silence = { outcome: "warning", code: "boundary-silence" };
   assert.throws(() => clearAudioDispatch(warned), /warning/);
   assert.equal(clearAudioDispatch({ ...warned, warningCodes: ["boundary-silence"] }).warningCodes[0], "boundary-silence");
+  warned.report.checks.clipping = { outcome: "warning", code: "full-scale-samples" };
+  assert.throws(() => clearAudioDispatch({ ...warned, warningCodes: ["boundary-silence"] }), /warning/);
   const unavailable = input(); unavailable.report.checks.decode = { outcome: "unavailable", code: "failed" };
   assert.throws(() => clearAudioDispatch(unavailable), /incompatible/);
 });

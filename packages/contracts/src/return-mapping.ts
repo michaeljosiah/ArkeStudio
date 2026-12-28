@@ -99,7 +99,7 @@ export function returnSoundRange(slots: readonly Pick<Piece, "takeStart" | "take
  * transcript gap. A skipped reaction shot is not silence, and the margins
  * of the approved audio are not word timestamps. */
 export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEnd" | "sceneStart">[], dialogue: ReturnDialogue) {
-  const gaps: { cue: number; guideFrames: number; wordFrames: number }[] = [];
+  const gaps: { cue: number; guideFrames: number; wordFrames: number; masterFrames?: number }[] = [];
   if (dialogue.unavailable || dialogue.differences.length || dialogue.heard.some(word => word.probability < .5)) return gaps;
   const breaks = slots.filter((slot, i) => {
     const previous = slots[i - 1];
@@ -111,30 +111,48 @@ export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEn
     const left = Math.min(previous.endFrame, previous.lastWordEnd);
     const right = Math.max(cue.startFrame, cue.firstWordFrame);
     if (breaks.some(slot => slot.takeStart >= left && slot.takeStart <= right)) continue;
-    gaps.push({ cue: i, guideFrames: cue.startFrame - previous.endFrame, wordFrames: cue.firstWordFrame - previous.lastWordEnd });
+    gaps.push({ cue: i, guideFrames: cue.startFrame - previous.endFrame, wordFrames: cue.firstWordFrame - previous.lastWordEnd,
+      ...(cue.master && previous.master ? { masterFrames: cue.master.firstWordFrame - previous.master.lastWordEnd } : {}) });
   }
   return gaps;
 }
 
-/** A guide may contain leading silence. This is an optional picture
- * comparison with the cue, never evidence that the master should move. */
+/** R-32. A file edge and a measured onset are different clocks. Compare
+ * all the lines to the same reference, both for one shot and across cuts. */
+export function returnTiming(dialogue: ReturnDialogue | undefined, from: number, end: number) {
+  if (!dialogue || dialogue.unavailable || dialogue.differences.length ||
+    dialogue.heard.some(word => word.probability < .5)) return null;
+  const lines = [];
+  for (const cue of dialogue.cues) {
+    const { startFrame, endFrame, firstWordFrame, lastWordEnd, speaker, master } = cue;
+    if (startFrame >= end || endFrame <= from) continue;
+    if (!cue.wholeReading || startFrame < from || endFrame > end ||
+      firstWordFrame === undefined || lastWordEnd === undefined ||
+      firstWordFrame >= lastWordEnd || firstWordFrame < 0) return null;
+    lines.push({ startFrame, endFrame, firstWordFrame, lastWordEnd, speaker, master,
+      offset: firstWordFrame - (master?.firstWordFrame ?? startFrame) });
+  }
+  const measured = lines.some(line => line.master);
+  if (measured && lines.some(line => !line.master)) return null;
+  const shift = lines[0]?.offset;
+  return { lines, measured, shift: lines.every(line => line.offset === shift) ? shift : undefined };
+}
+
 export function returnCueSlip(window: ReturnWindow, dialogue: ReturnDialogue) {
-  if (dialogue.unavailable || dialogue.differences.length || dialogue.heard.some(word => word.probability < .5)) return null;
   const { plannedIn, duration, sourceIn, sourceEnd } = window;
   const end = plannedIn + duration;
-  const cues = dialogue.cues.filter(cue => cue.startFrame < end && cue.endFrame > plannedIn);
-  if (!cues.length || cues.some(cue => !cue.wholeReading || cue.startFrame < plannedIn || cue.endFrame > end ||
-    cue.firstWordFrame === undefined || cue.lastWordEnd === undefined)) return null;
-  const shift = cues[0]!.firstWordFrame! - cues[0]!.startFrame;
-  if (cues.some(cue => cue.firstWordFrame! - cue.startFrame !== shift)) return { kind: "different" as const };
+  const timing = returnTiming(dialogue, plannedIn, end);
+  if (!timing?.lines.length) return null;
+  const { shift, measured, lines } = timing;
+  if (shift === undefined) return { kind: "different" as const };
   const start = plannedIn + shift;
   const before = Math.max(0, sourceIn - start);
   const after = Math.max(0, start + duration - sourceEnd);
   if (before || after) return { kind: "short" as const, before, after };
-  if (cues.some(cue => cue.lastWordEnd! > start + duration) ||
-    dialogue.cues.some(cue => !cues.includes(cue) && cue.firstWordFrame !== undefined && cue.lastWordEnd !== undefined &&
+  if (lines.some(line => line.lastWordEnd > start + duration) ||
+    dialogue.cues.some(cue => (cue.startFrame >= end || cue.endFrame <= plannedIn) && cue.firstWordFrame !== undefined && cue.lastWordEnd !== undefined &&
       cue.firstWordFrame < start + duration && cue.lastWordEnd > start) ||
     dialogue.heard.some(word => word.frame < start + duration && word.endFrame > start &&
     (word.frame < start || word.endFrame > start + duration))) return { kind: "split" as const };
-  return { kind: "fits" as const, start, shift };
+  return { kind: "fits" as const, start, shift, ...(measured ? { measured: true } : {}) };
 }

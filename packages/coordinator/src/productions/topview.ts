@@ -44,6 +44,9 @@ export class TopviewTakes {
     if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
       throw new Error("Review the cast references used as composition frames before checking the price.");
     }
+    if (result.request.inputAudios.some(input => input.boundarySilence) !== !!check.acceptsGuideSilence) {
+      throw new Error("Review the silence in the listed voice guides before checking the price.");
+    }
     return { store, request: result.request };
   }
 
@@ -89,7 +92,8 @@ export class TopviewTakes {
         const review = production.performanceReview.reviews.findLast(item => item.performanceId === read.id);
         if (review?.decision !== "accept") throw new Error("Select a reviewed master before sending a guide.");
         items.push({ performanceId: read.id, hash: input.digest, acceptedReviewAt: review.ts, intent: "voice-reference",
-          warningCodes: [], singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
+          warningCodes: input.boundarySilence ? ["boundary-silence"] : [],
+          singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
       }
     }
     if (cues.length) throw new Error("Check every spoken line against its approved guide.");
@@ -113,6 +117,7 @@ export class TopviewTakes {
     this.quotes.delete(held.quote.id); // consume before any await, including a simultaneous second press
     const { quote, request, check } = held;
     if (approval.guideBasis !== check.guideBasis) throw new Error("Voice permissions changed. Review a new quote.");
+    if (approval.acceptsGuideSilence !== check.acceptsGuideSilence) throw new Error("Guide silence review changed. Review a new quote.");
     if (approval.allowCastAsComposition !== check.allowCastAsComposition) throw new Error("Composition choice changed. Review a new quote.");
     const budget = topviewBudget(request, quote);
     if (approval.budgetMicros !== budget) throw new Error(expired);
