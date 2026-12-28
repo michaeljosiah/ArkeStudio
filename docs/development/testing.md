@@ -286,6 +286,17 @@ The check rejects a copy with the question repeated over the reply. This tests
 known local waveforms, including the pause. Selected performance approval, retained
 comparison and live provider verification remain separate checks in #3853 and #3816.
 
+For a local transcript of each exported line, run
+`node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
+requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
+`whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
+`ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
+162–221 separately with the script using `compareReturnWords`. One transcription
+of the whole film missed the reply in both edits during rehearsal. Review
+differences against the audio. The separate waveform check covers silence,
+level and the click. Neither check establishes visible speech sync.
+
 ### Cut picture stacking
 
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run

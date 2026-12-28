@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  ArtifactSidecarSchema, buildFfmpegArgs,
+  AcousticWordsSchema, ArtifactSidecarSchema, buildFfmpegArgs, compareReturnWords,
   newId, ProductionTimelineSchema, PropSchema, resolvePropStates, seedStoryPictureTimeline,
   TakeSchema, ulid, WorldBundleSchema,
 } from "@arke-studio/contracts";
@@ -181,8 +181,36 @@ await rehearseCut(world, (plan, copy, cut) => {
   const path = join(profile, "supper-" + cut + ".mp4");
   run(buildFfmpegArgs(plan, copy, path, "", []));
   verify(path, cut);
+  if (process.argv.includes("--check-words")) checkWords(path);
   console.log("Verified 228 pictures and three sound cues", path);
 });
+
+// A single pass over the film can miss the reply after the pause. Check each
+// decoded cue independently. checkSound still covers the gaps and both channels.
+function checkWords(path: string) {
+  const helper = join(resources, "speech/alignment/Arke.LocalAlignment.exe");
+  const whisper = resolve(process.env.ARKE_SUPPER_WHISPER ?? join(model, "../whisper-base-en/ggml-base.en.bin"));
+  const pcm = run(["-i", path, "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]);
+  const offset = (frame: number) => 2 * Math.round(frame * 16000 / fps);
+  for (const line of lines) {
+    const [performanceId, startFrame, endFrame] = cues[line.cue]!;
+    const input = pcm.subarray(offset(startFrame), offset(endFrame));
+    const result = JSON.parse(execFileSync(helper, ["--model", whisper], {
+      input, windowsHide: true, timeout: 60000, encoding: "utf8",
+    }));
+    assert.equal(result.status, 200, result.detail);
+    const heard = AcousticWordsSchema.parse(result.data);
+    const cue = { performanceId, speaker: line.speaker, text: line.text, startFrame, endFrame, wholeReading: true };
+    const comparison = compareReturnWords([cue], heard.words.map(word => ({
+      text: word.text, probability: word.probability,
+      frame: startFrame + Math.floor(word.startSec * fps),
+      endFrame: startFrame + Math.ceil(word.endSec * fps),
+    })));
+    console.log(line.name, `[${startFrame}, ${endFrame})`, heard.text);
+    assert.equal(comparison.unavailable, undefined);
+    assert.deepEqual(comparison.differences, [], "Listen to the exported line and check the local transcript for " + line.name);
+  }
+}
 
 function verify(path: string, cut: number) {
   const frames = grey(path), pixels = 64 * 36;
