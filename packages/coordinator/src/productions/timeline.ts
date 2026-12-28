@@ -203,8 +203,9 @@ export function applyHumanTimelineCommand(
   store: WorldStore,
   productionId: string,
   write: TimelineWrite,
+  validate?: (production: ProductionBundle) => Promise<void>,
 ): Promise<{ dropped: string[] }> {
-  return writeTimeline(store, productionId, write, "human");
+  return writeTimeline(store, productionId, write, "human", validate);
 }
 
 async function writeTimeline(
