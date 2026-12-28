@@ -9,6 +9,8 @@ import {
   PRESETS,
   defaultExportPreset,
   filmDeliveryOptions,
+  filmDialogueConflict,
+  filmDialogueRefusal,
   productionShape,
   type ProductionBundle,
   type RenderPlan,
@@ -41,11 +43,12 @@ import { storyShotCount } from "./production-story.js";
  * the render plan decides what can be delivered, the same plan the preview draws. Sound options
  * are the timeline's mix, so choosing one is a timeline command, not a private export setting.
  */
-function exportAudioStatus(plan: RenderPlan): string | null {
+function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): string | null {
   if (plan.unmeasuredAudio?.length) return plan.audio.length === 0
     ? "No sound — video audio not measured"
     : "Some video sound is unavailable — measurement missing";
-  return plan.audio.length === 0 ? "No sound — no audible audio in this cut" : null;
+  if (!plan.audio.length) return "No sound — no audible audio in this cut";
+  return plan.preset === "review-cut" ? filmDialogueConflict(production, plan) : null;
 }
 
 export function ExportSheet({
@@ -108,9 +111,9 @@ export function ExportSheet({
       ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState, scope: { kind: "production" }, preset })
       : null;
   if (plan !== null && !plan.ok && blockedBy === null) blockedBy = plan.reason;
-  const reactionRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => effectExportRefusal({ production,
+  const deliveryRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => filmDialogueRefusal(production, delivery) ?? effectExportRefusal({ production,
     timeline: timelineState.timeline, artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates }) : () => null;
-  const productionReactionRefusal = plan?.ok ? reactionRefusal(plan.plan) : null;
+  const productionRefusal = plan?.ok ? deliveryRefusal(plan.plan) : null;
   /*
    * Nothing to render, said before the encode (issue 453): an empty plan is `concat=n=0`, which is
    * not a filter graph, and the coordinator would only fail it after reporting it running. The
@@ -141,7 +144,7 @@ export function ExportSheet({
   const subtitleChoice =
     chosenSubtitleTrack !== null && subtitleMode !== "none" ? { trackId: chosenSubtitleTrack.id, mode: subtitleMode, sidecar: sidecarFormat } : undefined;
   const speechFirst = ready ? timelineState.timeline.mix.speechFirst : true;
-  const audioStatus = plan?.ok && blockedBy === null ? exportAudioStatus(plan.plan) : null;
+  const audioStatus = production && plan?.ok && blockedBy === null ? exportAudioStatus(production, plan.plan) : null;
   const noAudio = plan?.ok === true && plan.plan.audio.length === 0;
   const revision = ready ? timelineState.timeline.revision : null;
   const episodic = production !== null && productionShape(production.meta).isEpisodic;
@@ -164,8 +167,8 @@ export function ExportSheet({
   return (
     <EditorDialog open={open} title="Export film" subtitle={meta} onClose={onClose} width={430} labelledBy="export-sheet-title">
       <div className="fy-exsheet" data-testid="export-sheet">
-        {(blockedBy !== null || productionReactionRefusal !== null) && <div className="fy-exsheet__blocker">
-          <div className="fy-exsheet__warn" role="status">{blockedBy ?? productionReactionRefusal}</div>
+        {(blockedBy !== null || productionRefusal !== null) && <div className="fy-exsheet__blocker">
+          <div className="fy-exsheet__warn" role="status">{blockedBy ?? productionRefusal}</div>
           {blockedBy === nothingOnTimeline && (production && onPrepareAssembly && firstAssemblyScene(production)
             ? <button type="button" className="fy-exsheet__chip" onClick={onPrepareAssembly}>Prepare assembly</button>
             : <button type="button" className="fy-exsheet__chip" onClick={onClose}>Open Cut</button>)}
@@ -272,8 +275,8 @@ export function ExportSheet({
                 scope: { kind: "episode", episodeId: episode.id }, preset }) : null;
               const episodeCopy = episodePlan?.ok ? copyOf(episodePlan.plan) : null;
               const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason
-                : episodePlan?.ok ? reactionRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
-              const episodeAudio = episodePlan?.ok ? exportAudioStatus(episodePlan.plan) : null;
+                : episodePlan?.ok ? deliveryRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
+              const episodeAudio = episodePlan?.ok ? exportAudioStatus(production, episodePlan.plan) : null;
               // A duplicate order should never be minted (issue 947), but a person reading this
               // list still needs to tell two same-numbered rows apart at a glance.
               const duplicateOrder = production.episodes.filter((e) => e.order === episode.order).length > 1;
@@ -314,9 +317,9 @@ export function ExportSheet({
           type="button"
           className="fy-libpick__confirm"
           data-primary="true"
-          disabled={blockedBy !== null || productionReactionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled}
+          disabled={blockedBy !== null || productionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled}
           onClick={() => {
-            if (blockedBy !== null || productionReactionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled) return;
+            if (blockedBy !== null || productionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled) return;
             exportCut(worldId, prodId, preset, revision, undefined, subtitleChoice, fitsInMb);
             onClose();
           }}

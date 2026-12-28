@@ -3,9 +3,12 @@ import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  ConversationActionCardSchema, newId, ProductionCutExportModelActionSchema,
   MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, topviewReturnReview, ulid,
-  type ClientMessage, type Job, type LedgerEntry, type Take,
+  storyTimelineFingerprint, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
+import { Coordinator } from "../../src/coordinator.js";
+import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
@@ -13,6 +16,7 @@ import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
+import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 
 const ffmpeg = process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe = process.env.ARKE_FFPROBE ?? "ffprobe";
 export const hasMediaTools = [ffmpeg, ffprobe].every(file =>
@@ -82,6 +86,57 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
   assert.deepEqual(dialogue.differences, []);
   assert.deepEqual(dialogue.cues.map(cue => cue.firstWordFrame), [.5 * fps, 3.5 * fps]);
   return review();
+}
+
+/** The pass can also be heard by placing a filed segment on an audio track.
+ * Exercise the actual export command without paying for or encoding anything. */
+export async function checkDeliverySound(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const productionId = "saltlight";
+  const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const timeline = () => {
+    const state = production().timeline;
+    if (state?.status !== "ready") throw new Error("Expected the saved Cut.");
+    return state.timeline;
+  };
+  const [first] = review.slots;
+  assert.ok(first?.segmentId);
+  const events: DomainEvent[] = [];
+  let calls = 0;
+  const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store },
+    adapter: null, appVersion: "test", changeLogPath: join(store.dir, ".cache/test-events.jsonl"),
+    observeEvent: event => { events.push(event); },
+    ffmpeg: { slateFont: "", async run(args) { calls++; await writeFile(args.at(-1)!, Buffer.alloc(2048)); } } });
+  const deliver = async (startFrame: number, endFrame: number) => {
+    events.length = 0;
+    await coordinator.dispatch({ kind: "export-cut", worldId: store.worldId, productionId, preset: "master",
+      timelineRevision: timeline().revision, range: { startFrame, endFrame } });
+    await Promise.all(coordinator["backgroundWork"]);
+    return events.filter(event => event.type === "export.progress").at(-1);
+  };
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [
+      { kind: "add-track", trackId: "tr_return", trackKind: "audio", name: "Return" },
+      { kind: "place", trackId: "tr_return", clip: { id: "cl_return", startFrame: 0, durationFrames: first.takeEnd,
+        sourceInFrames: 0, source: { kind: "take", takeId: first.segmentId, label: "Return" } } },
+    ] });
+  const blocked = await deliver(8, first.takeEnd);
+  assert.equal(blocked?.status, "failed");
+  assert.match(blocked?.error ?? "", /recording overlap at Cut frame 12/);
+  const card = ConversationActionCardSchema.parse({ ...receiptBinding("cv_" + ulid(), store.worldId),
+    actionKind: "world-chat-production-cut-export", authorityKind: "export", authority: { kind: "export", id: "ex_" + ulid() },
+    cardFamily: "host-action", status: "running", availableDecisions: [] });
+  const action = ProductionCutExportModelActionSchema.parse({ kind: "production-cut-export", productionId,
+    scope: { kind: "production" }, preset: "master", checkReceiptIds: [newId("check")] });
+  const result = await coordinator["startProductionExportForConversationAction"](store, action, card);
+  assert.equal(result.status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, blocked.error);
+  assert.equal(calls, 0);
+  assert.equal((await deliver(0, 12))?.status, "done", "touching the master start is safe");
+  assert.equal((await deliver(first.takeEnd, first.takeEnd * 2))?.status, "done", "the next shot uses just its own guide");
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  assert.equal((await deliver(8, first.takeEnd))?.status, "done");
+  assert.equal(calls, 3);
+  await coordinator["changeLog"].drain();
 }
 
 export async function checkSyncReviews(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {

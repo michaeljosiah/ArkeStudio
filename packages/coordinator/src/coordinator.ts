@@ -768,7 +768,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { filmDeliveryOptions, productionExportFingerprint } from "@arke-studio/contracts";
+import { filmDeliveryOptions, filmDialogueRefusal, productionExportFingerprint } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -11656,6 +11656,8 @@ export class Coordinator {
               return;
             }
             const plan = projected.plan;
+            const dialogue = filmDialogueRefusal(production, plan);
+            if (dialogue) { emitProgress(attemptId, "failed", 0, null, dialogue); return; }
             if (plan.items.length === 0) {
               emitProgress(attemptId, "failed", 0, null, "nothing to export: the timeline holds no picture in this range");
               return;

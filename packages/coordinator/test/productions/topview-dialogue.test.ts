@@ -24,7 +24,7 @@ import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDeliverySound, checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false } = {}) {
   const dir = await makeTempWorld();
@@ -352,6 +352,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      await checkDeliverySound(reopened, actual);
       await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }
   });

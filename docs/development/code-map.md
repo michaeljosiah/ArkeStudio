@@ -923,6 +923,14 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
+For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
+`film-delivery.ts` compares the scoped render plan's active pass audio
+with the performances whose hashes match the sent guides. A review cut
+can play the overlap. The export sheet, Production Chat action and
+coordinator `export-cut` check other presets before encoding. The Cut's
+mute and track controls stay in charge. See client `test/exports.test.tsx`
+and coordinator `test/productions/topview-dialogue.test.ts`.
+
 A copy that fits a size (SPEC-038 R-76..R-79, issue #3354) is the export sheet's Size row: Any, or
 Fits in with a size in MB. Contracts `send-copy.ts` owns the rule (`sendCopyRate`: the rate from the
 film's length, its floor and ceiling, and the refusal that names the size needed), the retry rate,
