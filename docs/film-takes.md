@@ -382,6 +382,13 @@ Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
 
+If **Export film** names a sync repair or a reopened review, go to the
+Cut frame it shows. Check that return with the approved recording. The
+latest decision on that passage follows the footage when you reopen
+the film. You can still make a review copy or export a different range.
+Resolve the review before delivering the affected frames. An export
+without a warning is no guarantee that the mouths match.
+
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
 continues off screen. Keep the original reading. Review any repair or new

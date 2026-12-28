@@ -992,6 +992,11 @@ zero opacity. For plain picture, use clips and inserts. The rounded frame
 in the Take Score cannot recover a subframe recording start.
 An older score without source offsets or a superseded approval cannot
 prescribe the current recording. Review copies warn without blocking.
+The return monitor and delivery share `returnSpeechFrames` in
+`return-sync.ts`. A saved repair or reopened review holds the intersection
+of that passage with the delivery. Match the filed pass and recording by
+ID and hash, the approval, clip and the full passage before slicing it.
+An absent decision conveys no sync judgment.
 The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`

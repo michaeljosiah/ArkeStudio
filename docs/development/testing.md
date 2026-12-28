@@ -210,6 +210,17 @@ At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
 
+Reopen the two-voice fixture after marking the first passage for repair
+and the second deliberately off-screen. With both muted segments on
+Picture, export just frame 13. The encoder count must stay at zero.
+Deliver the silent lead and one frame of the second line separately.
+Expect two encoder calls. Client tests also reopen an exception, change
+the decision and check the other episode and review copy.
+In the same pass, source frames 12–59 require repair. A one-frame
+cutaway from source frame 84 must remain clear. Try source frames
+10–12 forward and 61–59 in reverse at half opacity. Only the last
+frame of each excerpt should hold delivery.
+
 The same subtest records and reopens a timed sync exception on the muted
 pass. Check that replacing either the approved WAV or the returned video
 blocks a decision. After reopening, each shot has its own decision and a
