@@ -186,17 +186,11 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
-#### Watch a muted return with the master
-
-Open a current measured pass with approved Dialogue in Take diagnostics.
-Use the keyboard to jump to a passage and watch it. Pause, seek or mute
-the master and confirm no decision is offered. Finish a clean watch and
-record an exception with a reason. Reopen it and confirm a new watch is
-needed. Repeat on a narrow screen and with the retained WAV unavailable.
-Delay the WAV response. The picture should wait at the start of the
-passage. **Cancel watch** must keep it paused when the WAV arrives.
-Check `plan-audio.test.tsx` and `topview-return.test.tsx` for the master
-clock, independent background audio, exact frames and command history.
+Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
+2.5 seconds into the recording starts at sample 120,000. The Take Score shows
+the last included sample. Its prompt must name the same audio input as the
+cue, including when two lines share one input. Earlier sealed scores keep
+their original prompt. If a remake reports a change, review a new score.
 
 #### Seek within an episode
 
@@ -256,6 +250,15 @@ private and the priced action requires fresh consent even at the same budget.
 
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+
+Open a current measured pass with approved Dialogue in Take diagnostics.
+Use the keyboard to jump to a passage and **Watch with master**. Pause,
+seek or mute the master and confirm no decision is offered. Finish a clean
+watch and record an exception with a reason. Reopen it and confirm a new
+watch is needed. Repeat on a narrow screen and with the retained WAV
+unavailable. Delay the WAV response. The picture should wait at the start
+of the passage. **Cancel watch** must keep it paused when the WAV arrives.
+
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
