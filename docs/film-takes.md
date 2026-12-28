@@ -1,5 +1,7 @@
 # Draft, remake or upscale?
 
+To practise without a provider, [make a dialogue scene with local footage](make-your-first-dialogue-scene.md).
+
 Use a **draft** to try the acting and timing. Choose **Make final** when you want
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
@@ -16,6 +18,15 @@ The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
+
+## Check the dialogue
+
+In **Animatic → Take Score timing**, a sound that prevents approval shows
+its Cut frames. Choose **Go to scene frame** to listen from that point.
+**Open shot** takes you to a line that needs a reading. If you brought in a
+single track for the whole conversation, keep it for rehearsal. For a Take
+Score, link the spoken lines to their shots, select their readings and place
+each once on Dialogue. Mute the rehearsal mix before comparing them.
 
 ## Try a draft
 
@@ -34,6 +45,13 @@ from the Cut title or the scene strip.
    authorizes one paid job. Follow it in Activity.
 
 ### Before checking a live price
+
+Check the people in every composition frame. A model may copy a face, build
+or costume from it. Prefer featureless figures for acting. If the same file
+content also supplies a cast reference anywhere in this take, Studio names
+the image, shot and cast role before pricing. Replace the composition and
+review the changed scene, or explicitly keep those images for this request.
+This check catches identical files. It cannot recognize faces in other images.
 
 Confirm you can send the prompt, pictures and likenesses to Topview. For
 voice guides, choose the permission that covers **all** the recordings.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkDialogueExport } from "./dialogue-export.js";
 import { checkFilmMix, mixCues, mixShots } from "./film-mix.js";
+import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
@@ -13,6 +14,7 @@ import {
   happyWanEstimate,
   takeSizes,
   takeInputs,
+  castCompositionMatches,
   type WorldBundle,
   takeTiming,
   AudioQcReportSchema,
@@ -352,9 +354,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
 
   // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
   // This proves the reference clock only. It says nothing about a provider's sync.
-  for (const cut of [72, 66]) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
-    const lengths = [cut, 120 - cut, 36, 72];
-    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / 24 }));
+  for (const cut of [72, 66] as const) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
+    const { lengths, cues, fps } = supperScene(cut);
+    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / fps }));
     const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
     value.meta.frameRate = 24;
     const drawings = shots.map((shot, i) => {
@@ -362,7 +364,6 @@ describe("one timeline, three delivery scopes (#682)", () => {
       value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
       return { ...board, id, file: `board-${i}.png` };
     });
-    const cues = [["ade", 12, 108], ["click", 144, 145], ["ife", 162, 222]] as const;
     const sources = cues.map(([name, start, end], i) => ({ ...board, id: PLATE.slice(0, -1) + (i + 5),
       file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true, audioSampleRateHz: 48000 } }));
     const timeline = seedStoryPictureTimeline(value);
@@ -528,6 +529,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => takeInputs(Array.from({ length: 51 }, (_, i) => ({ binding, digest: String(i) }))), /50/);
   });
 
+  it("flags a cast reference used as a composition by content, including across shots (#3824)", () => {
+    const frame = { role: "composition" as const, subject: "shot 1", shotId: "sh_1", path: "one.png" };
+    for (const role of ["face", "body", "wardrobe"] as const) {
+      const cast = { role, subject: "Ade", shotId: "sh_2", path: "other.png" };
+      const match = takeInputs([{ binding: frame, digest: board.hash }, { binding: cast, digest: board.hash }]);
+      assert.deepEqual(castCompositionMatches(match), [{ name: "Image1", compositions: [frame], cast: [cast] }]);
+      assert.deepEqual(match.inputImages[0]!.bindings, [frame, cast]);
+      assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+        { binding: cast, digest: "sha256:" + "e".repeat(64) }])), []);
+    }
+    assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+      { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
+  });
+
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
     page.inherits = { location: "gate" };
@@ -654,6 +669,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
       sources: [...original.sources, { kind: "performance" as const, id, path, hash: board.hash, sampleRateHz: 48000 }],
       plan: { ...original.plan, audio: [{ clipId: "cl_ade", role: "dialogue" as const, path, startSec: .5, endSec: 4.5, sourceInSec: 0, gainDb: 0 }] } };
     assert.equal(animaticDecision(value, range).ok, true);
+    const repeat = animaticDecision(value, { ...range, plan: { ...range.plan, audio: [...range.plan.audio,
+      { ...range.plan.audio[0]!, startSec: 4.5, endSec: 5 }], unmeasuredAudio: [
+        { clipId: "cl_temp", label: "Temporary score", startSec: 5 / 24 + 1e-12, endSec: 6 / 24 + 1 / 48000 },
+      ] } });
+    assert.ok(!repeat.ok);
+    assert.deepEqual(repeat.issues.map(issue => [issue.startFrame, issue.endFrame]), [[5, 7], [12, 108], [108, 120]]);
+    assert.match(repeat.issues[0]!.reason, /Measure.*Temporary score/);
+    assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",

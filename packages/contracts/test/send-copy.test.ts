@@ -168,10 +168,10 @@ describe("the two passes' arguments", () => {
  */
 describe("a copy's loudness", () => {
   const raised = (gainDb: number): SendCopyPass => ({ ...pass(2), gainDb });
-  const limiter = "alimiter=limit=0.891251:level=false";
+  const limiter = "alimiter=limit=0.891251:level=false:latency=true";
   // A raised copy's limiter holds at −2 dB, a decibel under the mix's, so the encode's overshoot between
   // samples stays under −1 dBTP: raised under −1, the owner's chapter 2 measured −0.1 dBTP (issue 3437).
-  const held = "alimiter=limit=0.794328:level=false";
+  const held = "alimiter=limit=0.794328:level=false:latency=true";
 
   it("is metered in the first pass, after the mix's limiter, into a file beside the pass log", () => {
     const first = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(1)));

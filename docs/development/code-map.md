@@ -712,6 +712,12 @@ versions, sticky human decisions, review grants, source revalidation and atomic 
 `world-chat/transition-proposals.ts` exposes preparation to Arke while refusing generic Accept.
 
 The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline.ts`.
+The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
+same four shots and three cues as contracts `test/supper-scene.ts`.
+`scripts/film-supper/rehearse.mts` creates the practice world and decodes both
+exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
+temporary copy so the practice profile opens on the drawings.
+
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
@@ -727,7 +733,10 @@ frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
-Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
+Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
+`animaticDecision` returns the affected film intervals for missing or repeated
+readings, extra dialogue and unmeasured sources. The inspector seeks to those
+frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
@@ -737,6 +746,10 @@ route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+`castCompositionMatches` finds composition and cast roles on an identical image
+in that manifest. The approval panel flags the affected images. The coordinator
+checks the explicit choice against the rebuilt request before pricing and dispatch.
+The choice stays in the decision and is absent from the provider body.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
 size or reopens the original group from a current return in Take diagnostics.
 Contracts `remakeDifference` compares the fresh request with the saved one before
@@ -869,6 +882,11 @@ too long to fit on every delivery path before anything renders. Arke's `producti
 carries `fitsInMb`, and a card with it raises the world to schema 158. Start with contracts
 `test/send-copy.test.ts`, coordinator `test/takes/export-send-copy.test.ts` and client
 `test/exports.test.tsx`.
+
+`buildCanonicalAudioGraph` in contracts `src/cut.ts` places sounds on the 48 kHz sample clock.
+Mix graph revision 4 compensates lookahead in both the mix limiter and the extra limiter on a
+raised copy or master. Coordinator `media/node-effect-audio.ts` uses that same clock for effect
+analysis. Older manifests remain readable and the decoder identity changes with the graph.
 
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it

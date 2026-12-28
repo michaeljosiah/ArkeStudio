@@ -152,6 +152,10 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+`topview-dialogue.test.ts` also gives a composition frame and another shot's face
+reference identical bytes. Verify that a missing override prevents pricing,
+withdrawing it prevents queueing and the provider body omits the local choice.
+
 `topview-dialogue.test.ts` places two measured tones against screenplay blocks,
 approves the scene and reopens it. Doubles supply the transcripts and provider.
 Check that changed bytes stop the price lookup, a quote creates no voice grants,
@@ -167,6 +171,17 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+
+#### Find dialogue that prevents approval
+
+Open **Animatic → Take Score timing** for a scene after the opening scene.
+With a combined recording on Dialogue and no linked spoken lines, check the
+reported interval. **Go to scene frame** seeks to that point in the film.
+For a line without a chosen reading, **Open shot** should select the shot in
+Storyboard. No action should move a clip, create an approval or start a job.
+Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
+The contracts delivery scope fixture also checks both occurrences of a repeated
+reading and an unmeasured source that extends one sample into the next frame.
 
 #### Find a missing picture
 
@@ -250,6 +265,31 @@ to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
 the pauses. It exercises the export graph with silent local takes and requires
 no account or network. It cannot establish lip sync or performance quality.
+
+### The Letter with local voices
+
+Follow [Make your first dialogue scene](../make-your-first-dialogue-scene.md) on Windows
+after `npm ci`. Run `node --import tsx scripts/film-supper/rehearse.mts` from the root.
+Keep optional platform dependencies enabled for Canvas. The exercise reads
+`speech/python/python.exe`, `espeak-ng/espeak-ng.exe` and `ffmpeg/{ffmpeg,ffprobe}.exe`
+under the installed Studio resources folder in the user's local Programs directory.
+It uses the existing `~/ArkeStudio/models/kokoro-82m` model. Override those two
+directories with `ARKE_SUPPER_RESOURCES` and `ARKE_SUPPER_MODEL`. Individual media
+tools can be set with `ARKE_TEST_FFMPEG` and `ARKE_TEST_FFPROBE`. Set the matching
+`ARKE_FFMPEG` and `ARKE_FFPROBE` for the development coordinator.
+
+Each run creates a new ignored `.dev/supper-*` profile. The script draws original
+silhouettes, synthesizes the two scripted lines locally, pads short recordings with
+silence and generates the latch click. It refuses to cut a long word short. No
+existing world, provider or credentials are needed. Do not commit the output.
+
+In a temporary copy the coordinator switches the wide shot to footage, reopens,
+undoes, reopens and compares the drawings, selections and sound. It saves all four
+switches and the two trims as Cut edits. Both exports must match the source pictures
+at all 228 frames and the source PCM at the expected offsets in both channels.
+The check rejects a copy with the question repeated over the reply. This tests
+known local waveforms, including the pause. Selected performance approval, retained
+comparison and live provider verification remain separate checks in #3853 and #3816.
 
 ### Cut picture stacking
 
@@ -2512,6 +2552,18 @@ Run `node --import tsx apps/desktop/scripts/smoke-editor-effects.mjs` after the 
 the emitted worker under the built page's CSP and Electron sandbox; `ARKE_EFFECT_SMOKE_REPORT`
 optionally retains its report. This complements `node apps/desktop/scripts/smoke-editor-import.mjs`
 for the private transport/native file bridge.
+
+To check the Cut's sound against the export clock (#3828), put FFmpeg and FFprobe on PATH
+or set `ARKE_FFMPEG` and `ARKE_FFPROBE`. Run this from `packages/coordinator` and check for
+zero skips.
+
+```sh
+node --import tsx --test test/media/export-sound-format-native.test.ts test/media/editor-effect-audio-native.test.ts
+```
+
+The fixture places impulses at the first and last samples of a cue, starting at frame 0 or
+frame 1 at 24 fps. Both channels must preserve both samples through one limiter and through
+the second limiter on a raised master. The analysis test compares PCM with that same mix.
 
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,

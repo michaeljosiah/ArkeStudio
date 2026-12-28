@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import {
   animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
   type AnimaticApproval, type AnimaticRange, type ProductionBundle, type RenderPlan,
@@ -19,10 +20,11 @@ type ReviewProps = {
   worldId: string;
   disabled: boolean;
   playheadFrame: number;
+  onSeek: (seconds: number) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, sceneId, worldId, disabled, playheadFrame, urlFor }: ReviewProps) {
+export function AnimaticReview({ production, range, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const decision = useMemo(() => range && animaticDecision(production, range), [production, range]);
@@ -55,7 +57,15 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
-    {decision && !decision.ok && <p>{decision.reason}</p>}
+    {decision && !decision.ok && range && (decision.issues.length
+      ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
+        <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
+          Go to scene frame {issue.startFrame - range.startFrame}
+        </Button>{" "}
+        Cut frames {issue.startFrame}–{issue.endFrame - 1} · {issue.reason}{" "}
+        {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
+      </li>)}</ul>
+      : <p>{decision.reason}</p>)}
     {decision?.ok && !current && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>

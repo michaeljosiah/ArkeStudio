@@ -253,7 +253,12 @@ it("approves only a watched scene revision and inspects an approved group withou
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
     durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
-    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [
+    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
+      { name: "Image1", digest, bindings: [
+        { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
+        { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
+      ] },
+    ], inputAudios: [
       { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
     ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
@@ -264,9 +269,13 @@ it("approves only a watched scene revision and inspects an approved group withou
   const change = (selector: string, target: object) => act(async () => {
     (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
   });
-  const confirm = () => change('input[type="checkbox"]', { checked: true });
+  const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
+  const confirm = () => change('input[name="referenceRights"]', { checked: true });
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await override(true);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await confirm();
   assert.equal(sent.length, 2, "rights review alone has no external effects");
@@ -276,11 +285,17 @@ it("approves only a watched scene revision and inspects an approved group withou
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
     assert.equal(check.guideBasis, balanceMicros === 2000000 ? "self" : "licensed");
     assert.equal(check.reviewedRightsAndLikenesses, true);
+    assert.equal(check.allowCastAsComposition, true);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
       result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
         balanceMicros, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
     if (balanceMicros === 2000000) {
       assert.match(find(".fy-taketiming").textContent!, /full balance/);
+      await override(false);
+      assert.equal(button("Refresh price and balance"), undefined);
+      await override(true);
+      assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+      await confirm();
       await change("select", { value: "licensed" });
       assert.ok(button("Check live price and balance").hasAttribute("disabled"));
       assert.equal(button("Refresh price and balance"), undefined);
@@ -314,8 +329,44 @@ it("approves only a watched scene revision and inspects an approved group withou
   const approval = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(approval.kind === "approve-topview-take" && approval.quoteId === quoteId && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1700000 && approval.budgetMicros === 2000000);
   assert.equal(approval.guideBasis, "licensed");
+  assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
+});
+
+it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const tracks = production.timeline.timeline.tracks;
+    for (const clip of tracks.find(track => track.id === "tr_dialogue")!.clips) clip.role = "dialogue";
+    for (const clip of tracks.find(track => track.id === "tr_ambience")!.clips) clip.role = "ambience";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = find('[aria-label="Animatic checks"]');
+  assert.ok(list, find(".fy-taketiming").textContent!);
+  assert.match(list.textContent!, /Go to scene frame 60.*Cut frames 480–539.*Maren.*no spoken lines/);
+  assert.equal(list.querySelectorAll("li").length, 3, "room tone is allowed");
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  await click(list.querySelector("button")!);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture");
+  page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: "Listen." };
+  await act(async () => { __setStateForTest(next); });
+  const check = find('[aria-label="Animatic checks"] li');
+  assert.match(check.textContent!, /420–515.*Choose one master reading/);
+  assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(next.world!.productions[0]!.timeline, before);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {

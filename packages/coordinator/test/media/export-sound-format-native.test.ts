@@ -29,6 +29,32 @@ async function run(tool: "ffmpeg" | "ffprobe", args: string[]): Promise<Uint8Arr
   assert.equal(result.code, 0, result.stderr); return result.stdout;
 }
 
+test("keeps both ends of a cue on the Cut samples through one or two limiters (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-sound-edges-"));
+  try {
+    const path = join(dir, "cue.wav");
+    await run("ffmpeg", ["-f", "lavfi", "-i", "aevalsrc=0.2*(eq(n\\,0)+eq(n\\,3999)):s=48000",
+      "-af", "atrim=end_sample=4000", "-c:a", "pcm_f32le", path]);
+    for (const start of [0, 2000]) for (const gainDb of [0, 3]) {
+      const totalSec = (start + 4000) / 48000;
+      const audio: RenderAudioItem[] = [{ path, role: "dialogue", gainDb: 0, startSec: start / 48000,
+        endSec: totalSec, sourceInSec: 0 }];
+      const graph = buildCanonicalAudioGraph({ audio, totalSec, mix: { ...DEFAULT_MIX }, speech: [] },
+        [path], 0, false, undefined, { gainDb });
+      const bytes = await run("ffmpeg", [...graph.args, "-filter_complex", graph.filters.join(";"), "-map", "[aout]", "-f", "f32le", "pipe:1"]);
+      const pcm = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      assert.equal(pcm.length, (start + 4000) * 2);
+      for (let channel = 0; channel < 2; channel++) {
+        const peaks: number[] = [];
+        for (let i = channel; i < pcm.length; i += 2) if (Math.abs(pcm[i]!) > .1) peaks.push((i - channel) / 2);
+        assert.deepEqual(peaks, [start, start + 3999], `channel ${channel} at ${gainDb} dB`);
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 /** How much of one frequency a run of samples holds, as the amplitude of a sine at it. */
 function amplitudeAt(samples: Float32Array, hz: number, rate: number): number {
   let re = 0, im = 0;

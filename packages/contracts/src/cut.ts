@@ -984,12 +984,13 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  * film whose first sound was already 48 kHz stereo, whose one-channel sounds are now 3 dB up.
  * 3 is a delayed sound's timestamps counted again from its samples (R-19): the films it mends
  * were mixed with a take's sound at their start, or with none.
+ * 4 places clips in samples and compensates the lookahead of every film limiter (#3828).
  */
-export const MIX_GRAPH_REVISION = 3;
+export const MIX_GRAPH_REVISION = 4;
 
 /** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
 export function limiterFilter(ceilingDb: number): string {
-  return `alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(6)}:level=false`;
+  return `alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(6)}:level=false:latency=true`;
 }
 
 /**
@@ -1038,7 +1039,8 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     if (clip.sourceInSec !== undefined && clip.sourceInSec > 0) args.push("-ss", String(clip.sourceInSec));
     if (clip.loopSec !== undefined) args.push("-t", String(Number((d + OVERLAY_READ_MARGIN_SEC).toFixed(6))));
     args.push("-i", paths[i]!);
-    const delayMs = Math.round(clip.startSec * 1000);
+    // One frame at 24 fps is exactly 2,000 samples, but not a whole millisecond.
+    const delaySamples = Math.round(clip.startSec * 48000);
     const volume = ducked(clip)
       ? `volume=eval=frame:volume='pow(10,(${clip.gainDb}+(${plan.mix!.duckingDb})*(${duckingExpression(speech, plan.mix!.lookAheadMs / 1000, plan.mix!.releaseMs / 1000)}))/20)'`
       : `volume=${clip.gainDb}dB`;
@@ -1087,7 +1089,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      */
     const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," : "";
     filters.push(
-      `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
+      `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
     );
     if (tapContributions) filters.push(`[ac${i}]asplit[am${i}][at${i}]`);
     audioLabels.push(tapContributions ? `[am${i}]` : `[ac${i}]`);

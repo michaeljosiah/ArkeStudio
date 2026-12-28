@@ -37,7 +37,8 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   delete scene.inherits;
   scene.script = { blocks };
   scene.shots = blocks.map((block, i) => ({ id: "sh_" + (12 + i), number: 12 + i, title: block.id,
-    description: i ? "A reflection on the water." : "A light in a window.", durationSec: 3,
+    description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: 3,
+    ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
   await writeFile(sceneFile, JSON.stringify(scene));
   const selections: Record<string, unknown> = {};
@@ -50,6 +51,13 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
   }
   await writeFile(join(root, "selections.json"), JSON.stringify(selections));
+  // The same generated pixels serve as a cast reference and the other shot's
+  // board, so a blanket permission to send cannot resolve the creative conflict.
+  const kit = join(dir, "references", "maren-kest");
+  await writeFile(join(kit, "face.png"), await readFile(join(dir, "artifacts", "sh_13.png")));
+  await writeFile(join(kit, "coat.png"), encodePng(solidImage(64, 36, [42, 50, 80, 255])));
+  await writeFile(join(kit, "kit.json"), JSON.stringify({ sheetId: "maren-kest", tiles: [], anchor: "face.png",
+    bodyReference: "coat", looks: [{ id: "coat", kind: "costume", file: "coat.png", prompt: "A coat", acceptedAt: "2026-08-01T00:00:00Z" }] }));
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
@@ -100,6 +108,8 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
     blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
   assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));
+  assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
+    [["composition", "sh_13"], ["face", "sh_12"]]);
   assert.match(request.prompt, /speaks off screen/);
 
   let prices = 0, submissions = 0;
@@ -118,8 +128,10 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       async submit(_, req) {
         const permit = req.topview!;
         assert.deepEqual(permit.decision.request, request);
+        assert.equal(permit.decision.approval.allowCastAsComposition, true);
         for (const recording of recordings) assert.deepEqual(permit.bytes.get(sha256(recording.bytes)), recording.bytes);
         const body = happyWanBody(request, hash => "handle-" + hash);
+        assert.ok(!("allowCastAsComposition" in body));
         assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
         if (withdraw) {
           const id = "performance-reference/" + permit.decision.quote.id + "/1";
@@ -145,8 +157,11 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await queue.start();
   t.after(() => queue.dispose());
   const check = { ...inspection, kind: "quote-topview", digest,
-    reviewedRightsAndLikenesses: true, guideBasis: "authorized" } satisfies ClientMessage;
+    reviewedRightsAndLikenesses: true, guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
   const before = await readAudioRights(store);
+  const missing = await service.run({ ...check, allowCastAsComposition: undefined });
+  assert.ok(missing.kind === "refused" && /composition/.test(missing.reason));
+  assert.equal(prices, 0);
   assert.equal(TopviewCheckSchema.safeParse({ ...check, reviewedRightsAndLikenesses: false }).success, false);
   assert.equal((await service.run({ ...check, guideBasis: undefined })).kind, "refused");
   await writeFile(recordings[1]!.path, recordings[0]!.bytes);
@@ -158,8 +173,9 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     if (result.kind !== "quote") throw new Error(JSON.stringify(result));
     return { ...base, kind: "approve-topview-take", requestId: ulid(), digest, quoteId: result.quote.id, guideBasis: check.guideBasis,
       budgetMicros: topviewBudget(request, result.quote), payableMicros: result.quote.payableMicros, microUsdPerCredit: 50000,
-      reviewedRightsAndLikenesses: true, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+      reviewedRightsAndLikenesses: true, allowCastAsComposition: true, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
   };
+  assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
