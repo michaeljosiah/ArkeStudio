@@ -842,6 +842,29 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
   });
 
+  it("preserves the watched edit across a prompt change but still checks the screenplay and stale reads (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.script = { blocks: [{ id: "blk_gate", kind: "action", text: "The gate opens." }] };
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const capture = () => ok(captureAnimaticRange(value, [board], page.id)).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const current = () => ok(animaticDecision(value, capture())).snapshot;
+    page.shots[0]!.promptOverride = { capability: "video", text: "Slow push.", sheetVersions: {} };
+    page.version++;
+    assert.equal(animaticDecision(value, before).ok, false, "a stale capture cannot be approved");
+    const revised = current();
+    assert.notEqual(record.snapshot, revised, "each saved decision retains its scene version");
+    assert.equal(matchesAnimatic(record, revised), true);
+    const description = page.shots[0]!.description;
+    page.shots[0]!.description += " She enters.";
+    assert.equal(matchesAnimatic(record, current()), false);
+    page.shots[0]!.description = description;
+    page.script.blocks[0]!.text = "The gate closes.";
+    assert.equal(matchesAnimatic(record, current()), false);
+  });
+
   it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
     const value = production({ takes: [], selections: {} });
     value.meta.frameRate = 24;

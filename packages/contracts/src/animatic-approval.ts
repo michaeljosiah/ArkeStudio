@@ -202,7 +202,11 @@ function sceneMaterial(snapshot: string) {
     })),
   };
   const sec = origin / plan.frameRate;
-  const local = { ...relative(value), slots: value.slots.map(relative), plan: {
+  // SPEC-069 §3.2. A prompt edit advances the scene version. Compare the
+  // actual screenplay, pictures and mix here. Keep the version in the
+  // signed record and in the stale capture check before a new approval.
+  const { sceneVersion: _sceneVersion, ...edit } = value;
+  const local = { ...relative(edit), slots: value.slots.map(relative), plan: {
     ...plan, scope: relative(plan.scope),
     range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
     effectRender,

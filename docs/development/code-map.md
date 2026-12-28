@@ -939,7 +939,11 @@ monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while
-keeping the saved snapshot intact. `animaticLayers` in `take-timing.ts` limits
+keeping the saved snapshot intact. Compare the screenplay and played material
+independently of the scene version. A fresh approval still checks the captured
+version and exact digest. Rebuilding a Take Score still compares the full
+request, including the prompts for its selected shots.
+`animaticLayers` in `take-timing.ts` limits
 picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
