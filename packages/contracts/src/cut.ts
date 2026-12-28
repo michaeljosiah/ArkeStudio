@@ -962,7 +962,10 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
     } else filters.push(`[${last}][${plate}]overlay=0:0:format=gbrp:alpha=straight:eof_action=pass:enable='gte(round(t*${fps}),${composition.startFrame - startFrame})*lt(round(t*${fps}),${composition.endFrame - startFrame})'[${next}]`);
     last = next;
   }
-  return { last, inputIndex };
+  // Convert the finished RGB picture before the look, subtitles or copy resize.
+  // Implicit conversion can write BT.601 pixels without any colour tags (#3839).
+  filters.push(`[${last}]scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1[hd]`);
+  return { last: "hd", inputIndex };
 }
 
 /**

@@ -128,7 +128,10 @@ describe("the two passes' arguments", () => {
     // The compositor's output asks for 4:2:0 itself, so a composited master asks once.
     const composited: ExportPlan = { ...plan("master", false), effectRender: { rendererVersion: "software-rgba-v2", width: 1920, height: 1080, frameRate: 24,
       startFrame: 0, endFrame: 96, pictureLayers: [], effectLayers: [], issues: [] } };
-    assert.equal(buildFfmpegArgs(composited, "/world", "/world/out.mp4", font, []).filter((arg) => arg === "-pix_fmt").length, 1);
+    const master = buildFfmpegArgs(composited, "/world", "/world/out.mp4", font, []);
+    assert.equal(master.filter((arg) => arg === "-pix_fmt").length, 1);
+    assert.ok(graphOf(master).includes("out_color_matrix=bt709:out_range=tv"));
+    assert.ok(!graphOf(args).includes("out_color_matrix"), "the plain path keeps its source tags");
   });
 
   it("scales the compositor's frame and asks it for 4:2:0 once", () => {
@@ -136,6 +139,7 @@ describe("the two passes' arguments", () => {
       startFrame: 0, endFrame: 96, pictureLayers: [], effectLayers: [], issues: [] } };
     const args = buildFfmpegArgs(composited, "/world", "/world/out.mp4", font, [], pass(2));
     assert.ok(graphOf(args).includes("scale=1280:720,setsar=1[copy]"));
+    assert.ok(graphOf(args).includes("[hd]scale=1280:720,setsar=1[copy]"));
     assert.equal(args.filter((arg) => arg === "-pix_fmt").length, 1);
     assert.equal(after(args, "-frames:v"), "96");
   });
