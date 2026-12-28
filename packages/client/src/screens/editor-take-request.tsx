@@ -48,6 +48,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   return <>
     {score.pieces.map(piece => {
       const slot = slotFor(piece);
+      const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
       return <div key={piece.clipId}>
         {cut && slot ? <div className="fy-taketiming__piece">
           <Button size="sm" variant="ghost" onClick={() => cut.onSeek(slot.startFrame / score.frameRate)}>Go to shot {slot.number}</Button>
@@ -55,6 +56,10 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         </div> : <strong>{piece.shotId}</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+        {override && <p><strong>Manual video prompt</strong>
+          {override.staleSheets.map(sheet => <span key={sheet.sheetId}> · {sheet.sheetId} changed from v{sheet.from} to v{sheet.to}</span>)}
+          {!sent && override.staleSheets.length > 0 && " · Check the prompt against the newer sheets before pricing."}
+        </p>}
         {sent && <p>Approved Cut frames {piece.startFrame}–{piece.endFrame - 1}</p>}
       </div>;
     })}

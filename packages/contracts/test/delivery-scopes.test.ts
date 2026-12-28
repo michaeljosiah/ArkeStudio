@@ -725,6 +725,39 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
   });
 
+  it("keeps authored video directions per shot, warns about newer sheets and leaves still prompts alone (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const first = page.shots[0]!, second = page.shots[1]!;
+    first.description = "Discarded direction";
+    first.framing = { movement: "Whip pan" };
+    first.performance = "Look away";
+    second.description = "The latch drops.";
+    const text = "Hold on the hands.\n  Follow the key.";
+    first.promptOverride = { text, capability: "video", sheetVersions: { gate: 2 } };
+    second.promptOverride = { text: "Sketch in charcoal.", capability: "image", sheetVersions: { gate: 1 } };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const world = { sheets: [{ id: "gate", name: "Gate", type: "location", version: 3 }], referenceKits: [], props: [] } as unknown as WorldBundle;
+    const ids = range.slots.map(item => item.clipId);
+    const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
+    const draft = inspect();
+    assert.ok(draft.direction.includes(text));
+    assert.doesNotMatch(draft.direction, /Discarded|Whip pan|Look away|charcoal/);
+    assert.match(draft.direction, /The latch drops/);
+    assert.deepEqual(draft.promptOverrides, [{ clipId: ids[0], staleSheets: [{ sheetId: "gate", from: 2, to: 3 }] }]);
+    assert.equal(inspect(ids.slice(1)).promptOverrides, undefined);
+    delete first.promptOverride.capability;
+    assert.deepEqual(inspect(), draft, "an older unscoped override is still the video prompt");
+    delete first.promptOverride;
+    const reset = inspect();
+    assert.equal(reset.promptOverrides, undefined);
+    assert.match(reset.direction, /Whip pan.*Discarded/);
+    assert.deepEqual(reset.bindings, draft.bindings);
+    assert.deepEqual(reset.pieces, draft.pieces);
+  });
+
   it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
     page.inherits = { location: "kitchen" };
@@ -927,6 +960,21 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
+    page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
+    page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
+    page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };
+    page.shots[1]!.promptOverride = { capability: "video", text: "Hold the gate.", sheetVersions: {} };
+    const overlap = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.deepEqual(overlap.dialogueCues, whole.dialogueCues);
+    assert.match(overlap.direction, /In shot 1 only · Fight a smile/);
+    assert.match(overlap.direction, /Hold the gate/);
+    const reaction = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.doesNotMatch(reaction.direction, /Fight a smile/);
+    assert.deepEqual(reaction.dialogueCues, draft.dialogueCues);
+    delete page.shots[1]!.promptOverride;
+    delete page.script;
+    delete page.shots[0]!.covers;
+    delete page.score;
     page.shots[1]!.description = "A pause as @ade speaks from outside.";
     page.shots[1]!.visualFacts = { composition: "other", confirmedAt: AT, onScreenCharacters: [] };
     const castWorld = { ...world, sheets: [{ id: "ade", type: "character", name: "Ade" }] } as WorldBundle;

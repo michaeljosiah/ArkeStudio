@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
+import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
@@ -73,6 +73,45 @@ function returnedPass(hasAudio = true) {
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
+
+it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
+  const { production, world, take, decision } = returnedPass();
+  const page = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene");
+  delete page.script;
+  for (const shot of page.shots) delete shot.audio;
+  for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  const capture = captureAnimaticRange(production, world.artifacts, page.id);
+  assert.ok(capture.ok);
+  const approval = animaticDecision(production, capture.range);
+  assert.ok(approval.ok);
+  production.animaticApprovals![0]!.snapshot = approval.snapshot;
+  take.coversShots = ["sh_12"];
+  decision.request.pieces = [
+    { clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 },
+  ];
+  decision.request.durationFrames = 96;
+  assert.ok(topviewReturnReview(production, take, "sh_12", world.artifacts)?.remake);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const show = () => root.render(<TopviewReturn world={world} production={production} take={take} shotId="sh_12" onPlay={show} />);
+  try {
+    await act(async () => show());
+    const player = container.querySelector<HTMLVideoElement>('[aria-label="Returned picture"]')!;
+    player.pause = () => {};
+    player.currentTime = .5;
+    await act(async () => { player.dispatchEvent(new window.Event("play")); });
+    assert.equal(container.querySelectorAll('[aria-label="Returned picture"]').length, 1);
+    assert.ok(container.querySelector('[aria-label="Returned picture"]') === player);
+    assert.equal(player.currentTime, .5);
+    assert.match(container.textContent!, /Pause return/);
+  } finally {
+    for (const node of container.querySelectorAll("video")) node.pause = () => {};
+    await act(async () => root.unmount());
+  }
+});
 
 function switchedPass() {
   const pass = returnedPass();
@@ -195,6 +234,8 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
   segment.prompt = "A segment note.";
   decision.request.prompt = "Keep still.\nThey walk on.";
+  decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
+    staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
   decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
   const before = structuredClone(production);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -211,6 +252,8 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /HappyWan.*720p.*24 fps.*2.40 credits.*3.00 credits/);
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13/);
+    assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
+    assert.doesNotMatch(sent.textContent!, /before pricing/);
     assert.ok(sent.textContent!.includes(decision.quote.digest));
     assert.doesNotMatch(sent.textContent!, /Today's direction|segment note|balance|animatics\//i);
     assert.equal(sent.querySelector("input, button, img, audio, video"), null);
