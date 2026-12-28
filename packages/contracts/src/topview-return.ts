@@ -6,7 +6,7 @@ import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { returnWindows, type ReturnSlot } from "./return-mapping.js";
-import { returnPicture } from "./return-picture.js";
+import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
@@ -181,13 +181,11 @@ export function returnPictureHold(production: ProductionBundle, take: Take): str
     if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
   }
   if (source.params.topviewPicture === undefined) return null;
-  const measurement = production.takeMediaInfo[source.id];
-  const picture = measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
-    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
-    : null;
+  const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
   const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
-  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
   return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
 }
 
@@ -257,6 +255,9 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
+    // Placement can make the Cut differ from the approved drawing. Withdrawing
+    // an exception must remain possible without approving that changed edit.
+    reopenFinding: current ? { record: latest, sourceId: source.id } : null,
     remake: matches && !superseded ? { record: latest, request } : null,
     retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
     ...comparison, sourceHash: info ? source.mediaHash : null,

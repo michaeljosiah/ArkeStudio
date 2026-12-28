@@ -177,9 +177,18 @@ exception was recorded, then restore it and reopen the finding.
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
-Watch and allow the change, place the take and undo. Reopen the finding
-and verify that Redo leaves the previous picture in place. A different
-return with identical bytes needs its own review.
+Watch and allow the change, place the take and reopen the finding while
+the shot is on Picture. A one-frame master containing the flash should
+stop before encoding. The adjacent frame should still export. Check the
+Cut and source frame numbers on a reversed insert and the warning on a
+review copy. Undo the placement and verify that Redo leaves the previous
+picture in place. A different return with identical bytes needs its own
+review.
+
+With native media tools enabled, run coordinator `media/agent-media-tools`
+and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
+The 24 fps half-second export holds it on frames 9 through 11 when the
+segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
