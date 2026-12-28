@@ -255,6 +255,9 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
+    `/w/${command.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12`);
+  await click(button("Go to shot 12"));
   assert.equal(sent.length, 2, "building a score never contacts Topview");
   for (const balanceMicros of [2000000, 5000000]) {
     await click(button(balanceMicros === 2000000 ? "Check live price and balance" : "Refresh price and balance"));

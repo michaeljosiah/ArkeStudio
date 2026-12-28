@@ -728,6 +728,9 @@ Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
+Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
+current slot by clip and shot ID. Seek on the film clock and open the existing shot
+route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
