@@ -274,7 +274,9 @@ function WelcomeWorldCards({ form, busy = false }: { form?: React.ReactNode; bus
     {sample?.available && <div className="fy-fan__drift" style={{ animationDelay: "0.6s" }}><div className="fy-createcard fy-createcard--filled">
       <div className="fy-createcard__ring"><Sparkle size={22} /></div>
       <div className="fy-createcard__title">{form ? "The Undersong" : "Or start from ours"}</div>
-      <div className="fy-createcard__sub">{sample.download ? "The Undersong: an illustrated novel and editable world. Audiobook and video unfinished. Download separately." : "The Undersong: a cast, its canon, and a production part-way through. Yours to take apart."}</div>
+      <div className="fy-createcard__sub">{!form && "The Undersong. "}{sample.download
+        ? "Download an illustrated novel and editable world. The audiobook and video are unfinished."
+        : "Explore a sample world with a cast, a history and a story in progress. You can edit your copy."}</div>
       <div style={{ marginTop: 4 }}><Button disabled={busy || sample.installing} onClick={() => sample.download ? navigate("/settings/sample-world") : installSampleWorld()}>{sample.installing ? "Installing…" : "Explore sample world"}</Button></div>
       {sample.note?.refused && <div className="fy-createcard__sub" role="alert">{sample.note.text}</div>}
     </div></div>}
