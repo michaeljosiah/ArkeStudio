@@ -910,6 +910,14 @@ The same check compares the Take Score’s approval ID and digest with the
 latest approval for its scene. `currentPassSegments` resolves a recut within
 the original pass and shot. Older footage remains in the comparison history.
 
+`filmReturnWarning` in contracts `film-delivery.ts` checks the measured
+strip again against the source frames used for delivery. It includes
+inserts and follows the compositor’s speed and direction. The export
+sheet, coordinator and Production Chat share `filmDeliveryRefusal`.
+`reopenFinding` in the return review lets the director withdraw an
+exception for the current approval after placement changes the Cut.
+Allowing an exception still requires a matching scene.
+
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,

@@ -3,6 +3,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
 import { pictureSourceSec } from "./editor-clip-speed.js";
+import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
@@ -117,7 +118,7 @@ const approvedSound = z.object({
   })) }),
 });
 
-export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
+export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan) {
   const overlap = filmDialogueConflict(production, plan);
   if (overlap || production.timeline?.status !== "ready") return overlap;
   const root = "productions/" + production.meta.id;
@@ -130,9 +131,25 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   for (const picture of pictureWindows(plan)) {
     const pass = passes.get(picture.path);
     if (!pass) continue;
-    const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
-    if (!saved.success) continue;
-    const { request } = saved.data;
+    const request = TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
+    // A finding can reopen after the footage is already on Picture. Follow
+    // the frames this export samples, including a reversed or slipped insert.
+    if (pass.params.topviewPicture !== undefined) {
+      const strip = request?.productionId === production.meta.id && measuredReturnPicture(production, pass, request);
+      const start = Math.round(picture.startSec * plan.frameRate);
+      const origin = Math.round(plan.range.startSec * plan.frameRate);
+      if (!strip) return "The picture check changed at Cut frame " + (origin + start) + ". Review the source file or choose a review cut.";
+      const open = new Set(strip.samples.filter(item => item.finding && !item.excepted).map(item => item.frame));
+      if (open.size) {
+        const end = Math.round(picture.endSec * plan.frameRate);
+        for (let i = start; i < end; i++) {
+          const frame = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
+          if (open.has(frame)) return "Check the picture at Cut frame " + (origin + i) +
+            ". Open Take diagnostics at source frame " + frame + " or choose a review cut.";
+        }
+      }
+    }
+    if (!request) continue;
     const scene = scenes.get(request.sceneId);
     if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
     // Do not reinstate an older reading over a later director decision.
@@ -207,6 +224,6 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   return null;
 }
 
-export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan);
+export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan) {
+  return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan);
 }

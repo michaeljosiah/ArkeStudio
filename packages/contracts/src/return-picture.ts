@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
+import type { ProductionBundle } from "./client-state.js";
 import type { Take } from "./take.js";
+import type { TakeRequest } from "./take-request.js";
 
 export const RETURN_STRIP_FILE = "return-strip.png";
 export const RETURN_STRIP_COLUMNS = 10;
@@ -86,6 +88,14 @@ export const ReturnPictureSchema = z.object({
   samples.every(({ at }, i) => at < durationSec && (!i ||
     (at > samples[i - 1]!.at && at - samples[i - 1]!.at <= .375))));
 export type ReturnPicture = z.infer<typeof ReturnPictureSchema>;
+
+/** Selection and delivery must consult the same file, measurement and exception history. */
+export function measuredReturnPicture(production: ProductionBundle, source: Take, request: TakeRequest) {
+  const measurement = production.takeMediaInfo[source.id];
+  return measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
+    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
+    : null;
+}
 
 /** SPEC-069 R-68. The strip belongs to the measured source, never a segment
  * or a newer attempt. Keep picture changes separate from person identification. */

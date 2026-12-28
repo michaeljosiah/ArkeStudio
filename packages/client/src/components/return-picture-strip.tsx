@@ -45,15 +45,16 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   }, [connected]);
   if (!picture) return <p>Continuity strip unavailable. People and light changes are unchecked.</p>;
   const decide = (item: Sample) => {
-    if (!retake || !connected || pending.current || isRemoteSession() || !item.finding) return;
+    const target = item.excepted ? review.reopenFinding : retake;
+    if (!target || !connected || pending.current || isRemoteSession() || !item.finding) return;
     if (!item.excepted && (watchedAt !== item.at || !reason.trim())) return;
     const requestId = ulid();
     pending.current = requestId;
     setSaving(true);
     setNotice("");
-    if (send({ kind: "review-return-finding", worldId, requestId, productionId: retake.record.productionId,
-      sourceId: retake.sourceId, sourceHash: picture.sourceHash, approvalId: retake.record.requestId,
-      approvalDigest: retake.record.digest, previousId: item.records.at(-1)?.requestId ?? null,
+    if (send({ kind: "review-return-finding", worldId, requestId, productionId: target.record.productionId,
+      sourceId: target.sourceId, sourceHash: picture.sourceHash, approvalId: target.record.requestId,
+      approvalDigest: target.record.digest, previousId: item.records.at(-1)?.requestId ?? null,
       at: item.at, finding: item.finding, decision: item.excepted ? { kind: "reopen" } :
         { kind: "allow", reason: reason.trim(), ...findingWindow(item.at, picture.durationSec) } })) return;
     pending.current = null;
@@ -103,9 +104,9 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
             {item.records.map(row => <p key={row.requestId}>{row.ts} · {row.decision.kind === "allow"
               ? "Allowed · " + row.decision.reason : "Reopened"}</p>)}
           </details>}
-          {!isRemoteSession() && retake && (item.excepted ?
-            <Button size="sm" disabled={!connected || saving} onClick={() => decide(item)}>Reopen finding</Button>
-            : watchedAt === item.at && <div>
+          {!isRemoteSession() && (item.excepted ?
+            review.reopenFinding && <Button size="sm" disabled={!connected || saving} onClick={() => decide(item)}>Reopen finding</Button>
+            : retake && watchedAt === item.at && <div>
               <label>Why is this change acceptable?
                 <textarea maxLength={500} value={reason} disabled={saving} onInput={event => setReason(event.currentTarget.value)} />
               </label>
@@ -118,7 +119,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     </> : <p>No sudden light or picture changes flagged.</p>}
     {(findings.length > 0 || exclusions.length > 0) && <div>
       {isRemoteSession() ? <p>Open Studio on the host to record a decision or prepare a retake.</p> : !retake ?
-        <p>Review the current scene approval before recording a decision or preparing a retake.</p> : exclusions.length > 0 && <>
+        <p>Check the approved edit before allowing an exception or preparing a retake.</p> : exclusions.length > 0 && <>
         {findings.every(item => item.excepted) && <p>Review the dialogue before requesting another performance.</p>}
         <Button size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
           {preparing ? "Close retake" : "Prepare retake"}
