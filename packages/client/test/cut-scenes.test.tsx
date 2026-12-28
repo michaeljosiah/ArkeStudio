@@ -127,6 +127,48 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
 });
 
+const openExportSheet = () => click(all(".fy-cuthead button").find(button => button.textContent?.trim() === "Export film")!);
+
+it("exports only the open scene at its saved Cut frames, with the selected size and resolution (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    state.world!.productions[0]!.meta.kind = "series";
+  });
+  sent = [];
+  await openExportSheet();
+  const scene = '[aria-label="Export open scene"]';
+  assert.match(find(scene)?.textContent ?? "", /Scene 4 · The verse rises.*Cut frames 420–1607/);
+  assert.ok(all(".fy-exsheet__episode button").some(item => item.textContent === "Export episode"));
+  assert.ok(find(".fy-exsheet__foot [data-primary]"));
+  await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.includes("review"))!);
+  await click(all('[aria-label="Size"] button').find(item => item.textContent === "Fits in")!);
+  assert.equal(sent.length, 0);
+  const action = find(scene + " button");
+  assert.equal(action.textContent, "Export scene");
+  assert.equal(action.hasAttribute("disabled"), false);
+  await click(action);
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "export-cut");
+  assert.deepEqual(message.range, { startFrame: 420, endFrame: 1608 });
+  assert.equal(message.episodeId, undefined);
+  assert.equal(message.preset, "review-cut");
+  assert.equal(message.fitsInMb, 30);
+  const saved = mounted!.world!.productions[0]!.timeline;
+  assert.ok(saved?.status === "ready");
+  assert.equal(message.timelineRevision, saved.timeline.revision);
+});
+
+for (const address of ["/cut", "/cut?episode=ep_two", "/cut?scene=sc_05"]) {
+  it("does not offer an open scene export at " + address, async () => {
+    await mount(address, season);
+    await openExportSheet();
+    assert.ok(find(".fy-exsheet__foot [data-primary]"));
+    assert.equal(all('[aria-label="Export open scene"]').length, 0);
+    assert.equal(sent.some(item => item.kind === "export-cut"), false);
+  });
+}
+
 it("opens the Inspector on the scene, over the film's own settings (293c)", async () => {
   await mount("/cut?scene=sc_04");
   const panel = find("[data-testid=scene-panel]");
