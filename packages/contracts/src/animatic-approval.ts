@@ -6,6 +6,7 @@ import { performanceWords } from "./performance-words.js";
 import { orderedShots } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
 import { animaticLayers, type AnimaticRange } from "./take-timing.js";
+import { MixSettingsSchema } from "./timeline.js";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 export const AnimaticApprovalSchema = z.object({
@@ -46,6 +47,13 @@ export interface AnimaticIssue {
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
+// The range plan is scene-local. Include partial frames on either edge,
+// without adding a frame for a rounding error at an exact boundary.
+function soundFrames(cue: { startSec: number; endSec: number }, fps: number) {
+  const start = Math.floor(cue.startSec * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil(cue.endSec * fps - 1e-7)) };
+}
+
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
  * audible edit. No second approval is needed for a chosen read or picture. */
 export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
@@ -57,12 +65,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   const issues: AnimaticIssue[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
-    // The range plan is scene-local. Include partial frames on either edge,
-    // without adding a frame for a rounding error at an exact boundary.
-    const fps = range.plan.frameRate;
-    const first = Math.floor(cue.startSec * fps + 1e-7);
-    const after = Math.ceil(cue.endSec * fps - 1e-7);
-    issues.push({ reason, startFrame: startFrame + first, endFrame: startFrame + Math.max(first + 1, after), ...(words ? { words } : {}) });
+    const { start, end } = soundFrames(cue, range.plan.frameRate);
+    issues.push({ reason, startFrame: startFrame + start, endFrame: startFrame + end, ...(words ? { words } : {}) });
   };
   const reads = new Set<string>();
   const wordExceptions: string[] = [];
@@ -170,8 +174,12 @@ function sceneMaterial(snapshot: string) {
     range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
     effectRender,
   } };
-  // Subtracting a film offset can leave binary residue in windowed cue times.
-  return canonicalJson(JSON.parse(JSON.stringify(local, (key, item) =>
+  return comparisonKey(local);
+}
+
+// Subtracting a film offset can leave binary residue in windowed cue times.
+function comparisonKey(value: unknown) {
+  return canonicalJson(JSON.parse(JSON.stringify(value, (key, item) =>
     key.endsWith("Sec") && typeof item === "number" ? Math.round(item * 1e9) / 1e9 : item)));
 }
 
@@ -227,6 +235,67 @@ export function animaticPictureChanges(record: Pick<AnimaticApproval, "snapshot"
     }
     return reasons.length ? [{ key, before, after, reasons }] : [];
   });
+}
+
+const soundReview = pictureReview.pick({ sceneId: true, productionId: true, sources: true }).extend({
+  cues: z.record(z.string(), z.object({ label: z.string(), sourceId: z.string().optional() })),
+  plan: z.object({
+    frameRate: z.number().positive(), mix: MixSettingsSchema,
+    audio: z.array(z.object({
+      clipId: z.string().optional(), path: z.string(), role: z.string(), gainDb: z.number().finite(),
+      startSec: z.number().nonnegative(), endSec: z.number().positive(), sourceInSec: z.number().nonnegative(),
+      ducks: z.boolean().optional(), loopSec: z.number().positive().optional(),
+      fadeIn: z.unknown().optional(), fadeOut: z.unknown().optional(), gate: z.unknown().optional(), rides: z.unknown().optional(),
+    })),
+  }),
+});
+
+// A different selection can reuse a filename. Pair the saved clips, then
+// compare their filed sources. Never guess from a speaker or label.
+function soundWindows(range: z.infer<typeof soundReview>) {
+  const sources = new Map(range.sources.map(source => [source.id, source]));
+  const fps = range.plan.frameRate;
+  return new Map(range.plan.audio.flatMap(item => {
+    const { clipId, path, startSec, endSec, sourceInSec, gainDb, role, ...processing } = item;
+    const cue = clipId && range.cues[clipId];
+    const source = cue && cue.sourceId && sources.get(cue.sourceId);
+    if (!clipId || !cue || !source || source.path !== path || startSec >= endSec) return [];
+    return [[clipId, {
+      ...soundFrames(item, fps), fps, label: cue.label, sourceId: source.id, hash: source.hash, path, gainDb, role, sourceInSec,
+      timing: comparisonKey({ fps, startSec, endSec }), processing,
+    }] as const];
+  }));
+}
+
+export function animaticSoundChanges(record: Pick<AnimaticApproval, "snapshot">, range: AnimaticRange) {
+  let old;
+  try { old = soundReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== range.sceneId || old.productionId !== range.productionId) return null;
+  const prior = soundWindows(old), current = soundWindows(range);
+  if (prior.size !== old.plan.audio.length || current.size !== range.plan.audio.length) return null;
+  const cues = [...new Set([...current.keys(), ...prior.keys()])].flatMap(key => {
+    const before = prior.get(key), after = current.get(key);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(after ? "Added" : "Removed");
+    else {
+      if (before.timing !== after.timing) reasons.push("Timing");
+      if (before.sourceId !== after.sourceId || before.hash !== after.hash || before.path !== after.path) reasons.push("Recording");
+      if (Math.abs(before.sourceInSec - after.sourceInSec) > 1e-9) reasons.push("Trim");
+      if (before.role !== after.role) reasons.push("Role");
+      if (before.gainDb !== after.gainDb) reasons.push("Level");
+      const controls = { fadeIn: "Fade in", fadeOut: "Fade out", gate: "Gate", rides: "Level rides", ducks: "Ducking", loopSec: "Loop" };
+      for (const key of Object.keys(controls) as (keyof typeof controls)[]) {
+        if (comparisonKey(before.processing[key] ?? null) !== comparisonKey(after.processing[key] ?? null)) reasons.push(controls[key]);
+      }
+    }
+    return reasons.length ? [{ key, before, after, reasons }] : [];
+  });
+  const mix = MixSettingsSchema.keyof().options.flatMap(key => {
+    const before = old.plan.mix[key], after = range.plan.mix[key];
+    return before === after ? [] : [{ key, before, after }];
+  });
+  return { cues, mix };
 }
 
 export async function animaticDigest(snapshot: string): Promise<string> {

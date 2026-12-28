@@ -163,7 +163,17 @@ the film. A removed clip has only its approved position.
 For a changed picture, check the filename and short file fingerprint.
 If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
-watch the retained version. This list covers Picture clips only.
+watch the retained version.
+
+Open **Sound changes since approval** to compare recordings, trims, levels
+and timing. A latch moved six frames earlier should start at scene frame
+66 if it used to start at 72. **Go to Cut frame** takes you there, even
+when earlier scenes have changed length. A muted clip leaves the audible
+mix and appears as **Removed**. Its file stays in the project.
+
+Look below the clips for changes to the scene mix, such as **Speech first**
+switching off. Listen to the earlier approval and the current edit around
+the cut before approving the new version.
 
 If the animatic changed while a Topview take was running, check **Topview
 work for this scene** in **Take Score timing**. Each job lists its shots
