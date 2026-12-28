@@ -1,7 +1,7 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
+import { audibleTracks, calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
@@ -80,7 +80,8 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     }
     const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed => placed.calculated.shotId === p.shotId));
     const allSlots = dialogueSlots(latest);
-    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),timeline);
+    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),
+      { tracks: audibleTracks(timeline), frameRate: timeline.frameRate });
     if (problems.length) throw new Error(problems.join(" "));
   });
 }

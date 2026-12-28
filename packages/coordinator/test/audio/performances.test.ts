@@ -226,6 +226,10 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
   const rate = beforeSlots.timeline.timeline.frameRate;
   await applyTimelineCommand(store, production.meta.id, { kind: "commands", baseRevision: beforeSlots.timeline.timeline.revision, sourceFingerprint: "",
     commands: [{ kind: "trim", clipId: "cl_dialogue_picture", edge: "end", deltaFrames: rate-300 },
+      { kind: "add-track", trackId: "tr_alternate", trackKind: "dialogue", name: "Alternate voice" },
+      { kind: "place", trackId: "tr_alternate", clip: { id: "cl_alternate", startFrame: rate, durationFrames: rate, sourceInFrames: 0,
+        role: "dialogue", source: { kind: "artifact", artifactId: ordinary.id, label: ordinary.file } } },
+      { kind: "set-track", trackId: "tr_alternate", muted: true },
       { kind: "place", trackId: "tr_picture", clip: { id: "cl_dialogue_partner", startFrame: rate, durationFrames: rate, sourceInFrames: 0,
         source: { kind: "shot", shotId: partnerShot.id, sceneNumber: scene.number, shotNumber: partnerShot.number, label: partnerShot.title } } }] });
   const beforeCrossing = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;

@@ -630,6 +630,8 @@ describe("Library saved performances (#2100)", () => {
     other.source = { kind: "artifact", artifactId: BELLS, label: "Reply" };
     other.role = "dialogue";
     other.startFrame = first.startFrame + first.durationFrames + timeline.frameRate;
+    timeline.tracks.push({ id: "tr_alternate", name: "Alternate", kind: "dialogue", muted: true, order: 8,
+      clips: [{ ...other, id: "cl_alternate", startFrame: first.startFrame + first.durationFrames }] });
     const screen = await mount(state, "?library=audio");
     try {
       await settleWording();

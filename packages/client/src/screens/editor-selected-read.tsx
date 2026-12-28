@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
+  audibleTracks, calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
   type PerformanceRecord, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
@@ -25,6 +25,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   }
   const voices = new Set(production.takes.filter(take => take.kind === "voice" &&
     take.coversShots.includes(performance.target.shotId)).map(take => take.id));
+  const audible = new Set(audibleTracks(timeline));
   for (const track of timeline.tracks) {
     for (const clip of track.clips) {
       if (clip.source.kind === "performance" && (clip.source.shotId === performance.target.shotId || clip.source.performanceId === performance.id)) {
@@ -33,7 +34,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
         return { why: "A voice take for this shot is already on the Cut. Review it before adding another read." };
       }
-      if (effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing)) {
+      if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing)) {
         return { why: "Dialogue already plays here. Review the overlap in the Cut." };
       }
     }
