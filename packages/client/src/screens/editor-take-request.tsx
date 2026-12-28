@@ -164,6 +164,11 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         return <figure key={item.name}>
           {url ? item.durationSec ? <audio controls preload="none" src={url} /> : <img loading="lazy" src={url} alt={item.name} /> : "Media unavailable"}
           <figcaption><strong>{item.name}</strong>
+            {item.boundarySilence && <p>
+              {item.boundarySilence.leadingSec >= 1 && <>{item.boundarySilence.leadingSec.toFixed(2)} s of silence at the start. </>}
+              {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
+              Listen to the full guide before keeping the pause.
+            </p>}
             {item.bindings.map((binding, i) => <p key={i}>{binding.role} · {binding.subject} · {binding.shotId}</p>)}
             <details><summary>Source files and digest</summary>
               {item.bindings.map((binding, i) => <p key={i}>{binding.path}</p>)}{item.digest}

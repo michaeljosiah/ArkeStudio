@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
   ClientStateSchema,
+  happyWanEstimate, TopviewDecisionSchema, ulid,
   legacySceneView,
   orderedShots,
   seedEmptyPictureTimeline,
@@ -279,6 +280,69 @@ afterEach(() => {
 });
 
 describe("export audio status (#908)", () => {
+  it("warns on a review copy and holds both masters when a returned voice plays over its guide (#3828)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const p = state.world!.productions[0]!, take = p.takes.find(item => item.id === CLIP)!;
+    const productionId = p.meta.id, quoteId = ulid(), performanceId = "pf_" + ulid();
+    const shotId = "sh_12", sceneId = "sc_04", speakerSheetId = "maren-kest";
+    p.meta.kind = "series";
+    p.cut = { audio: [], overlays: [] };
+    const scene = p.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.order = 1;
+    p.scenes.push({ ...scene, id: "sc_05", number: 5, order: 2, slug: "next", title: "Next", shots: [scene.shots.pop()!] });
+    p.episodes = [{ id: "ep_one", version: 1, order: 1, title: "One", scenes: [sceneId] },
+      { id: "ep_two", version: 1, order: 2, title: "Two", scenes: ["sc_05"] }];
+    p.takeMediaInfo = { [CLIP]: { sourceHash: HASH, probedAt: AT, mediaInfo: { durationSec: 4, hasAudio: true } } };
+    take.provider = "topview";
+    take.params.topviewDecision = TopviewDecisionSchema.parse({
+      approvedAt: AT,
+      quote: { id: quoteId, digest: HASH, payableMicros: 2000000, listMicros: 2000000, balanceMicros: 7000000, expiresAt: AT, account: HASH },
+      approval: { kind: "approve-topview-take", requestId: ulid(), worldId: ulid(), productionId, quoteId, digest: HASH,
+        payableMicros: 2000000, microUsdPerCredit: 50000, allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true },
+      request: { productionId, sceneId, approvalId: ulid(), approvalDigest: HASH, provider: "Topview",
+        endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan", omniReferenceTaskType: "auto",
+        generatingCount: 1, aspectRatio: "16:9", resolution: 720, frameRate: 24, durationFrames: 96, ...happyWanEstimate(96, 24, 720),
+        pieces: [{ clipId: "one", shotId, startFrame: 0, endFrame: 96, takeStart: 0, takeEnd: 96, sceneStart: 0 }],
+        inputImages: [], inputAudios: [{ name: "Audio1", digest: HASH, durationSec: 2,
+          bindings: [{ role: "guide", subject: speakerSheetId, shotId, path: "guide.wav" }] }],
+        sound: "mute-return-keep-master", prompt: "Listen." },
+    });
+    p.performances.push({ id: performanceId, kind: "scratch", file: "read.wav",
+      target: { productionId, sceneId, shotId, speakerSheetId, sceneVersion: 2, authoredTextHash: HASH },
+      provenance: { outputHash: HASH, outputTechnical: { durationSec: 2 } } } as typeof p.performances[number]);
+    const timeline = seedStoryPictureTimeline(p);
+    timeline.tracks[0]!.clips[0]!.audio = "keep";
+    timeline.tracks.push({ kind: "dialogue", id: "tr_read", order: 1, muted: false, name: "Dialogue",
+      clips: [{ id: "cl_read", startFrame: 12, durationFrames: 48,
+      sourceInFrames: 0, source: { kind: "performance", performanceId, shotId, sourceHash: HASH, label: "Maren", leadInSec: .5,
+        timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }] });
+    p.timeline = { status: "ready", timeline };
+    const before = structuredClone(timeline);
+    const mounted = await mountSheet(state);
+    try {
+      await chooseResolution(mounted, "review");
+      assert.match(warnings(mounted).join(" "), /recording overlap at Cut frame 12/);
+      assert.equal(primary(mounted).disabled, false);
+      for (const preset of ["master", "vertical master", "vertical"]) {
+        await chooseResolution(mounted, preset);
+        assert.match(warnings(mounted).join(" "), /Mute the take/);
+        assert.equal(primary(mounted).disabled, true);
+        assert.match(sheet(mounted).querySelector(".fy-exsheet__episode")!.textContent!, /Mute the take/);
+        assert.match(sheet(mounted).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      }
+      assert.deepEqual(timeline, before);
+      assert.ok(!mounted.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(mounted); }
+    timeline.tracks[0]!.clips[0]!.audio = "mute";
+    const muted = await mountSheet(state);
+    try {
+      await chooseResolution(muted, "master");
+      assert.equal(primary(muted).disabled, false);
+      assert.doesNotMatch(sheet(muted).textContent!, /Mute the take/);
+    } finally { await unmount(muted); }
+  });
+
   it("names unmeasured legacy audio-only content instead of claiming nothing was placed", async () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState, p = state.world!.productions[0]!;
     p.scenes = [];

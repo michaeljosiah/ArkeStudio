@@ -54,6 +54,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     show({ kind: "refused", reason: "The price check was interrupted. Reconnect and check the live price again." });
   }, [connected, quote, submitted, setBusy, resetRemake, result?.kind]);
   const audio = score.inputAudios.length;
+  const pauses = score.inputAudios.filter(item => item.boundarySilence).map(item => item.name);
   const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
   const budgetMicros = quote ? topviewBudget(score, quote) : 0;
@@ -101,6 +102,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     setConsent(false);
     const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
       ...(matches.length && allowCast ? { allowCastAsComposition: true as const } : {}),
+      ...(pauses.length && rights ? { acceptsGuideSilence: true as const } : {}),
       ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
       ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
@@ -144,6 +146,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
       I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
+      {pauses.length > 0 && <> I want to keep the silence in {pauses.join(", ")}.</>}
     </label>
     <Button size="sm" disabled={!canQuote} onClick={() => act(false)}>{quote ? "Refresh price and balance" : "Check live price and balance"}</Button>
     {busy && <p role="status">Waiting for confirmation…</p>}

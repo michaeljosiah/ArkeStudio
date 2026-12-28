@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { performanceWords } from "./performance-words.js";
@@ -54,6 +55,26 @@ function soundFrames(cue: { startSec: number; endSec: number }, fps: number) {
   return { start, end: Math.max(start + 1, Math.ceil(cue.endSec * fps - 1e-7)) };
 }
 
+interface SpokenInterval {
+  startFrame: number;
+  endFrame: number;
+  clipped: boolean;
+  pauseFrames?: number;
+}
+
+// Check source time before rounding to frames. A trim may remove a single
+// sample without moving the visible frame. For a partial line seek to its cue.
+function spokenInterval(range: AnimaticRange, cue: AnimaticRange["plan"]["audio"][number],
+  speech: { startSec: number; endSec: number }): SpokenInterval {
+  const offset = cue.startSec - cue.sourceInSec;
+  const clipped = speech.startSec + offset < cue.startSec - 1e-8 || speech.endSec + offset > cue.endSec + 1e-8;
+  const first = clipped ? cue.startSec : speech.startSec + offset;
+  const after = clipped ? cue.endSec : speech.endSec + offset;
+  const fps = range.plan.frameRate;
+  return { startFrame: range.startFrame + Math.floor(first * fps + 1e-6),
+    endFrame: range.startFrame + Math.ceil(after * fps - 1e-6), clipped };
+}
+
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
  * audible edit. No second approval is needed for a chosen read or picture. */
 export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
@@ -63,6 +84,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   }
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
+  const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured?: SpokenInterval })[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
     const { start, end } = soundFrames(cue, range.plan.frameRate);
@@ -119,6 +141,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
+    } else if (read.file.endsWith(".wav")) {
+      readings.push({ ...target, label, measured: words.speech && spokenInterval(range, cue, words.speech) });
     }
   }
   for (const cue of voices) {
@@ -131,12 +155,25 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
   }
   for (const cue of range.plan.unmeasuredAudio ?? []) soundIssue(cue, `Measure “${cue.label}” or mute it before approval.`);
+  for (const overlap of filmDialogueOverlaps(production, range.plan)) {
+    soundIssue(overlap, "Take audio plays over its approved recording. Mute the take or its separate audio clip. Keep the selected reading on Dialogue.");
+  }
   if (range.plan.effectRender?.issues.length) issues.push({ startFrame, endFrame, reason: "Resolve the pending picture effects before approval." });
   if (issues.length) {
     issues.sort((a, b) => a.startFrame - b.startFrame);
     return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues };
   }
 
+  // A missing measurement or a partial line could fill an apparent pause.
+  // Use the latest end across overlapping speakers, even in a different script order.
+  const spans = readings.flatMap(item => item.measured && !item.measured.clipped ? [item.measured] : []);
+  if (spans.length === lines.length) {
+    let previousEnd: number | undefined;
+    for (const span of spans.sort((a, b) => a.startFrame - b.startFrame)) {
+      if (previousEnd !== undefined && span.startFrame > previousEnd) span.pauseFrames = span.startFrame - previousEnd;
+      previousEnd = Math.max(previousEnd ?? 0, span.endFrame);
+    }
+  }
   // Timeline revisions and unrelated scenes can move without changing these frames.
   const { revision: _revision, ...plan } = range.plan;
   const snapshot = canonicalJson({
@@ -145,7 +182,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
     sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
   });
-  return { ok: true as const, snapshot, reads: [...reads], wordExceptions };
+  return { ok: true as const, snapshot, reads: [...reads], wordExceptions, readings };
 }
 
 // Keep the signed snapshot and its original place in the film intact. Only the

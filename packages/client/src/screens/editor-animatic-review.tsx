@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
-  animaticPictureChanges, animaticSoundChanges, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
+  animaticPictureChanges, animaticSoundChanges,
+  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
@@ -17,6 +18,8 @@ import { useCutTransport } from "./editor-transport.js";
 type ReviewProps = {
   production: ProductionBundle;
   range: AnimaticRange | null;
+  decision: ReturnType<typeof animaticDecision> | null;
+  current: ReturnType<typeof approvedTakeRange>;
   sceneId: string;
   worldId: string;
   disabled: boolean;
@@ -25,10 +28,9 @@ type ReviewProps = {
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
-  const decision = useMemo(() => range && animaticDecision(production, range), [production, range]);
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,10 +56,10 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     setBusy(false);
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
-  const current = decision?.ok && latest && matchesAnimatic(latest, decision.snapshot);
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
+    {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
@@ -76,6 +78,21 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
+    {decision?.ok && range && decision.readings.length > 0 && <details>
+      <summary>Measure dialogue pauses</summary>
+      <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
+      {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
+        {label}
+        {measured ? <>
+          {measured.pauseFrames !== undefined && <> · Pause before this line · {measured.pauseFrames} {measured.pauseFrames === 1 ? "frame" : "frames"}</>}
+          {measured.clipped && <> · Speech extends outside this cue. Listen across the edit or adjust the reading.</>}
+          {" "}<Button size="sm" variant="ghost" onClick={() => onSeek(measured.startFrame / range.plan.frameRate)}>
+            {measured.clipped ? "Review cue at frame " + measured.startFrame : `Cut frames ${measured.startFrame}–${measured.endFrame - 1}`}
+          </Button>
+        </> : <WordCheck words={words} measureTiming
+          worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
+      </div>)}
+    </details>}
     {decision?.ok && !current && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>
@@ -189,7 +206,8 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
-function WordCheck({ words, worldId, productionId, disabled }: {
+function WordCheck({ words, worldId, productionId, disabled, measureTiming }: {
+  measureTiming?: true;
   words: NonNullable<AnimaticIssue["words"]>; worldId: string; productionId: string; disabled: boolean;
 }) {
   const { transcript, ...target } = words;
@@ -211,6 +229,7 @@ function WordCheck({ words, worldId, productionId, disabled }: {
     setNotice("");
     try {
       if (send({ kind: "check-performance-words", worldId, productionId, requestId, ...target,
+        ...(measureTiming ? { measureTiming } : {}),
         ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) return;
     } catch { /* Keep the typed reason on a failed send. */ }
     pending.current = null;
@@ -225,7 +244,7 @@ function WordCheck({ words, worldId, productionId, disabled }: {
         onChange={event => setReason(event.currentTarget.value)} /></label>{" "}
     </>}
     <Button size="sm" variant="ghost" disabled={busy || disabled || (!!transcript && !reason.trim())} onClick={check}>
-      {busy ? "Checking…" : transcript ? "Keep with exception" : "Check words locally"}
+      {busy ? "Checking…" : measureTiming ? "Measure speech locally" : transcript ? "Keep with exception" : "Check words locally"}
     </Button>
     {notice && <p role="status">{notice}</p>}
   </div>;

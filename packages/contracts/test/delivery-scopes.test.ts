@@ -8,6 +8,9 @@ import {
   ArtifactSidecarSchema,
   buildAnimaticPreview,
   basePictureTrack,
+  genericEditorRequestRefusal,
+  ProductionTimelineSchema,
+  redoTimelineHistory,
   captureAnimaticRange,
   animaticDecision,
   sha256Hex,
@@ -377,6 +380,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(capture().ok, false, "a vanished accepted clip stays visible as a fault");
     value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "preserve the selected drawing");
+    const decision = () => ok(animaticDecision(value, ok(capture()).range));
+    const drawing = decision();
+    const choose = { kind: "choose-animatic-picture", clipId: clip.id, picture: "blockout", blockoutId: movie.id, drawingId: PLATE } as const;
+    assert.match(genericEditorRequestRefusal(timeline, [choose])!, /Animatic/);
+    const switched = applyTimelineCommands(timeline, [choose]);
+    value.timeline.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(switched)));
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS);
+    assert.equal(matchesAnimatic(drawing, decision().snapshot), false);
+    const selected = basePictureTrack(switched)!.clips.find(item => item.id === clip.id)!;
+    assert.match(genericEditorRequestRefusal(timeline, [{ kind: "place", trackId: "tr_picture", clip: selected }])!, /Animatic/);
+    value.timeline.timeline = undoTimelineHistory(switched);
+    assert.ok(matchesAnimatic(drawing, decision().snapshot));
+    value.timeline.timeline = redoTimelineHistory(value.timeline.timeline);
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS);
+    shot.staging.version++;
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "stale movie falls back to the drawing");
+    shot.staging.version--;
+    value.timeline.timeline = applyTimelineCommands(switched, [{ ...choose, picture: "drawing" }]);
+    assert.ok(matchesAnimatic(drawing, decision().snapshot));
+    assert.equal(value.selections.sh_3.startFrameArtifactId, PLATE);
   });
 
   it("delivers a trimmed one-frame insert, two overlapping voices and independent tails through either sound path (#3828)", () => {
@@ -694,6 +717,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const range = ok(captureAnimaticRange(value, [board], page.id)).range;
     const ids = range.slots.map(item => item.clipId);
     const draft = directTake(world, value, range, ids, 720);
+    for (const aspect of ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"]) {
+      assert.deepEqual(directTake(world, value, { ...range, aspect }, ids, 720).pieces, draft.pieces);
+    }
+    assert.throws(() => directTake(world, value, { ...range, aspect: "5:4" }, ids, 720), /HappyWan.*16:9.*21:9/);
     assert.deepEqual(draft.bindings.map(item => item.path.split("/").at(-1)), ["drawing.png", "drawing.png",
       "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
     page.shots[1]!.view!.viewId = "gone";
@@ -924,6 +951,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, false);
     read.transcript = transcript("THE gate is open!");
     assert.equal(animaticDecision(value, range).ok, true);
+    value.performanceWordChecks = [{ requestId: "01J8G0000000000000000000P3", ts: AT, performanceId: id,
+      comparison: transcript("The gate is open."), speech: { startSec: .25, endSec: 3.5,
+        engine: { id: "whisper.cpp/dtw-word-boundaries-v1", version: "1", model: "test" } } }];
+    const span = (sourceInSec: number, endSec: number) => {
+      const result = animaticDecision(value, { ...range, plan: { ...range.plan,
+        audio: [{ ...range.plan.audio[0]!, sourceInSec, endSec }] } });
+      assert.ok(result.ok);
+      return result.readings[0]!.measured;
+    };
+    assert.deepEqual(span(.25, 3.75), { startFrame: 12, endFrame: 90, clipped: false });
+    assert.ok(span(.25 + 1 / 48000, 3.75)?.clipped, "first sample missing");
+    assert.ok(span(.25, 3.75 - 1 / 48000)?.clipped, "last sample missing");
+    assert.ok(span(3.75, .75)?.clipped, "only the tail remains");
+    value.performanceWordChecks = [];
     page.shots[0]!.audio!.line = "The gate was open.";
     assert.equal(animaticDecision(value, range).ok, false);
     page.shots[0]!.audio!.line = "The gate is open.";
