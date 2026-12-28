@@ -3,6 +3,7 @@ import { isRemoteSession } from "../lib/remote-session.js";
 import { useNavigate } from "react-router";
 import {
   componentIsSettled,
+  remainingDownloadMb,
   transferProgress,
   type SetupComponent,
   type TransferProgress,
@@ -144,17 +145,7 @@ export function SettingsDownloadsScreen() {
     if (ownSize === 0 && others.length) return `Shared weights · ${others.join(", ")}`;
     return `${component.purpose} · ${sizeMb(ownSize)}${others.length ? ` additional · shared weights with ${others.join(", ")}` : component.files.some((file) => shared.has(file.key)) ? " · includes shared weights" : ""}`;
   };
-  const doneByFile = new Map<string, number>();
-  for (const component of components) for (const file of component.files ?? []) {
-    doneByFile.set(file.key, Math.max(doneByFile.get(file.key) ?? 0, file.bytesDone));
-  }
-  const remainingByFiles = new Map<string, number>();
-  for (const component of moving) {
-    if (component.files?.length) {
-      for (const file of component.files) remainingByFiles.set(file.key, Math.max(0, file.sizeMb - (doneByFile.get(file.key) ?? 0) / (1024 * 1024)));
-    } else remainingByFiles.set(`component:${component.id}`, Math.max(0, component.sizeMb - transferProgress(component).doneMb));
-  }
-  const remaining = [...remainingByFiles.values()].reduce((sum, size) => sum + size, 0);
+  const remaining = remainingDownloadMb(moving, components);
 
   return (
     <div data-screen="settings-downloads" className="fy-set">
