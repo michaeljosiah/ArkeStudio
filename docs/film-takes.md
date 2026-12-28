@@ -287,8 +287,18 @@ this job.
 An unresolved picture change stops you from using that part of the take.
 The Cut shows the frame to check. If the return covers several shots, you
 can still use a separate segment that contains no flagged frames. **Reopen
-finding** keeps the current edit in place. If you undo a placement, check
-the reopened finding before you try **Redo**.
+finding** keeps the current edit in place. You can withdraw an exception
+after placing the shot while its scene approval is current. If you undo
+a placement, check the reopened finding before you try **Redo**.
+
+If the export uses a flagged frame, **Review cut** warns you. Other
+presets stop before encoding. Use the Cut frame to find the edit and the
+source frame in **Take diagnostics** to see the change. Check the approved
+edit before allowing a new exception. You can also trim out the flagged
+frame or use another take. An export outside that footage stays available.
+If the shot holds on a flagged last frame, shortening the source to
+exclude that frame also clears the hold. Use the source time in seconds
+when the recording and the Cut have different frame rates.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the
