@@ -438,6 +438,68 @@ it("previews a manual source interval at the approved scene slot and restores th
   }
 });
 
+it("applies only the compared cut, with a single fenced request and no automatic retry", async () => {
+  const { world, production, review, first, segment, decision, scan, probe, take, path } = returnedPass(false);
+  const state = production.timeline;
+  assert.ok(state?.status === "ready");
+  state.hash = "sha256:" + "c".repeat(64);
+  for (const [index, piece] of decision.request.pieces.entries()) {
+    const clipId = "cl_" + (12 + index);
+    const clip = state.timeline.tracks[0]!.clips.find(c => c.id === clipId)!;
+    Object.assign(piece, { clipId, sceneStart: piece.takeStart, startFrame: 300 + piece.takeStart, endFrame: 300 + piece.takeEnd });
+    Object.assign(clip, { startFrame: piece.startFrame, durationFrames: piece.takeEnd - piece.takeStart });
+    production.selections[piece.shotId] = { trimInSec: 0, startFrameArtifactId: "ar_" + ulid() };
+  }
+  first.segment!.outSec = segment.segment!.inSec = 40 / 24;
+  scan.cuts = [40 / 24];
+  const current = review();
+  current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
+  current.slots[0]!.picture = path;
+  current.picture!.samples.forEach(sample => { sample.excepted = true; });
+  current.mapping = returnWindows(current.slots, scan, current.fps, probe.mediaInfo.durationSec);
+  const before = structuredClone(production);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
+  const use = () => button("Use proposed cuts muted");
+  try {
+    await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
+    const video = container.querySelector("video")!;
+    Object.defineProperties(video, { readyState: { value: 1 }, paused: { value: true } });
+    video.pause = () => {};
+    assert.equal(use(), undefined);
+    await act(async () => button("Proposed cut · 40")!.click());
+    assert.equal(video.currentTime, 40 / 24);
+    assert.match(container.textContent!, /scene frames 0–132/);
+    await act(async () => { video.dispatchEvent(new window.Event("play")); });
+    assert.equal(use()!.disabled, true);
+    await act(async () => { video.dispatchEvent(new window.Event("pause")); });
+    assert.equal(sent.length, 0);
+    await act(async () => { use()!.click(); use()!.click(); });
+    assert.equal(sent.length, 1);
+    const msg = sent[0]!;
+    assert.ok(msg.kind === "apply-return-conform");
+    assert.deepEqual(msg, { kind: "apply-return-conform", requestId: msg.requestId, worldId: world.meta.worldId,
+      productionId: production.meta.id, expectedDigest: msg.expectedDigest, sourceId: take.id, groupId: "cl_12" });
+    await act(async () => emitEvent({ type: "return-conform.result", at: new Date().toISOString(),
+      worldId: msg.worldId, requestId: msg.requestId, productionId: msg.productionId,
+      status: "refused", reason: "Compare the changed Cut again." }));
+    assert.match(container.textContent!, /Compare the changed Cut again/);
+    assert.deepEqual(production, before);
+    assert.equal(sent.length, 1);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
 it("compares neighbouring cuts at the same approved scene frame, plays muted and cancels without edits", async () => {
   const { world, production, review, first, segment, decision, scan, probe } = returnedPass();
   const second = decision.request.pieces[1]!;

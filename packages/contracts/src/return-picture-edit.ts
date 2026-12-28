@@ -1,6 +1,7 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnConforms, type ReturnConform } from "./return-conform.js";
+import { orderedShots } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import type { topviewReturnReview } from "./topview-return.js";
 import type { ReturnSlot } from "./return-mapping.js";
@@ -76,11 +77,12 @@ export function returnPictureChange(production: ProductionBundle, review: NonNul
   const edits = returnPictureEdits(state.timeline, slots, proposal);
   if (!edits) return null;
   const switches = [];
+  const shots = production.scenes.flatMap(orderedShots);
   for (const { shotId, clipId } of proposal.slots) {
     const slot = slots.find(item => item.clipId === clipId)!;
     const take = production.takes.find(item => item.id === slot.segmentId);
     const selected = production.selections[shotId];
-    if (!slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
+    if (shots.filter(shot => shot.id === shotId).length !== 1 || !slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
       take.segment?.passTakeId !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
       selected?.acceptedTakeId || selected?.trimInSec || !selected?.startFrameArtifactId) return null;
     switches.push({ kind: "switch-take" as const, shotId, takeId: take.id });
@@ -88,7 +90,7 @@ export function returnPictureChange(production: ProductionBundle, review: NonNul
   const commands = [...switches, ...edits];
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
     sourceId: source.id, sourceHash: source.mediaHash, approval: retake.record.digest, approvalId: retake.record.requestId,
-    timeline: state.hash, proposal, commands,
+    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId]), proposal, commands,
   }));
   return { expectedDigest, sourceId: source.id, groupId, baseRevision: state.timeline.revision, timelineHash: state.hash,
     record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal };

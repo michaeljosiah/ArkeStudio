@@ -12,10 +12,12 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
+import { wav } from "../audio/helpers.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { hasMediaTools } from "./dialogue-return.js";
 
@@ -34,12 +36,18 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   for (const shot of coversShots) {
     const id = "ar_" + ulid();
     const path = join(dir, "artifacts", shot + ".png");
-    await writeFile(path, shot);
-    await writeFile(path + ".json", JSON.stringify({ id, kind: "image", file: shot + ".png", hash: sha256(shot),
+    const image = encodePng(solidImage(64, 36, [shot === "sh_12" ? 100 : 220, 50, 70, 255]));
+    await writeFile(path, image);
+    await writeFile(path + ".json", JSON.stringify({ id, kind: "image", file: shot + ".png", hash: sha256(image),
       origin: { by: "user" }, links: [], created: at }));
     selections[shot] = { trimInSec: 0, startFrameArtifactId: id };
   }
   await writeFile(join(root, "selections.json"), JSON.stringify(selections));
+  const roomId = "ar_" + ulid(), room = wav(Array.from({ length: 6 * 48000 }, (_, i) => Math.round(1900 * Math.sin(i / 28))));
+  await writeFile(join(dir, "artifacts", "room.wav"), room);
+  await writeFile(join(dir, "artifacts", "room.wav.json"), JSON.stringify({ id: roomId, file: "room.wav",
+    kind: "audio", hash: sha256(room), origin: { by: "user" }, links: [], created: at,
+    mediaInfo: { hasAudio: true, durationSec: 6, audioSampleRateHz: 48000 } }));
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
@@ -50,7 +58,16 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   };
   const base = { productionId, worldId: store.worldId };
   await assembleTimelineScene(store, productionId, sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()) });
+  const state = production().timeline;
+  assert.ok(state?.status === "ready");
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: state.timeline.revision,
+    sourceFingerprint: "", commands: [
+      { kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room" },
+      { kind: "place", trackId: "tr_room", clip: { id: "cl_room", startFrame: 0, sourceInFrames: 0,
+        durationFrames: 6 * state.timeline.frameRate, source: { kind: "artifact", artifactId: roomId, label: "Room" } } },
+    ] });
   const original = capture(), decision = animaticDecision(production(), original);
+  assert.equal(original.plan.audio.length, 1);
   if (!decision.ok) throw new Error(decision.reason);
   const approvalId = ulid();
   await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
@@ -101,10 +118,16 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   await assert.rejects(applyReturnConform(store, { ...message, expectedDigest: sha256("stale") }), /changed/);
   const path = join(dir, change.sourcePath), bytes = await readFile(path);
   await writeFile(path, "changed");
-  await assert.rejects(applyReturnConform(store, message), /media changed/);
+  await assert.rejects(applyReturnConform(store, message), /changed/);
   await writeFile(path, bytes);
+  await store.close();
+  store = await WorldStore.open(dir);
   assert.deepEqual(production().timeline, before.timeline);
   assert.deepEqual(production().selections, before.selections);
+  const copy = join(root, "animatics", change.record.media.find(item => item.path === "artifacts/room.wav")!.file);
+  await writeFile(copy, "changed");
+  await assert.rejects(applyReturnConform(store, message), /media changed/);
+  await writeFile(copy, room);
   await applyReturnConform(store, message);
   await assert.rejects(applyReturnConform(store, message), /changed/);
   await store.close();

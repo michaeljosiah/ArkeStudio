@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises";
 import {
-  applyTimelineCommands, canonicalJson, captureAnimaticRange, retainedMediaPath, returnPictureChange,
-  sourceLengthFramesFor, topviewReturnReview, type ClientMessage, type ProductionBundle,
+  canonicalJson, captureAnimaticRange, retainedMediaPath, returnPictureChange, topviewReturnReview,
+  type ClientMessage, type ProductionBundle,
 } from "@arke-studio/contracts";
-import { applyTakeAcceptance } from "../takes/review.js";
-import { containedWorldFilePath } from "../world/contained-file.js";
 import { hashContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
@@ -29,15 +26,16 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
   };
   const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
-    requestId, label: "Use proposed cuts with approved sound" }, async production => {
-    const { edits, switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);
+    requestId, label: "Use proposed cuts with approved sound" }, async (production, timeline, selections, hash) => {
+    const { switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);
     const state = production.timeline;
-    if (state?.status !== "ready") throw new Error("Save the Cut first.");
-    const root = "productions/" + productionId + "/";
-    const read = async (path: string) => readFile(await containedWorldFilePath(store.dir, root + path), "utf8");
-    if (sha256(await read("timeline.json")) !== timelineHash ||
-      canonicalJson(JSON.parse(await read("selections.json"))) !== canonicalJson(production.selections)) {
-      throw new Error("Reload the changed Cut or selections before applying.");
+    if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
+    const expected = { ...production.selections };
+    for (const { shotId, takeId } of switches) {
+      expected[shotId] = { ...expected[shotId]!, acceptedTakeId: takeId };
+    }
+    if (canonicalJson(expected) !== canonicalJson(selections)) {
+      throw new Error("This would change another selection. Keep the current edit.");
     }
     if (sha256(record.snapshot) !== record.digest) throw new Error("Review the scene approval again.");
     const verify = async (path: string | null, hash: string) => {
@@ -51,15 +49,8 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
       await verify(retainedMediaPath(record, item.path), item.hash);
     }
     const artifacts = store.getBundle().artifacts;
-    let selections = production.selections;
-    for (const command of switches) {
-      selections = applyTakeAcceptance(production, artifacts, selections, { ...command, at: store.now(), by: "user" }).selections;
-    }
-    const selected = { ...production, selections };
-    const timeline = applyTimelineCommands(state.timeline, edits, { sourceLength: sourceLengthFramesFor(selected, artifacts),
-      sources: { production: selected, artifacts }, effectAuthority: "human" });
     const before = captureAnimaticRange(production, artifacts, record.sceneId);
-    const after = captureAnimaticRange({ ...selected, timeline: { ...state, timeline } }, artifacts, record.sceneId);
+    const after = captureAnimaticRange({ ...production, selections, timeline: { ...state, timeline } }, artifacts, record.sceneId);
     if (!before.ok || !after.ok || before.range.startFrame !== after.range.startFrame || before.range.endFrame !== after.range.endFrame ||
       canonicalJson(before.range.plan.audio) !== canonicalJson(after.range.plan.audio)) {
       throw new Error("These cuts would change the approved sound or scene range. Keep the current edit.");
