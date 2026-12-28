@@ -197,6 +197,14 @@ the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
 
+In that fixture the second shot has a two-line video prompt. Check the
+line break, off-screen words and guide in the sealed request. The mock
+provider body must keep that prompt and omit the local sheet notices.
+After restoring the recording, edit the video prompt and check that
+the queue refuses the old decision before sending media. Exercise
+legacy prompts, reset, a newer cited sheet, image-only prompts and a
+line crossing into an authored reaction in `delivery-scopes.test.ts`.
+
 Only the second guide ends with 1.25 seconds of silence. Check the duration
 beside the guide in `cut-scenes.test.tsx`. Without review the price lookup
 must stop locally. With review, verify the unchanged WAV at dispatch and
@@ -208,6 +216,29 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+For the delivery check, mute both the returned picture and the selected
+Dialogue track. A one-frame master at frame 12 and a Production Chat
+request must stop before encoding. The silent lead-in can still export.
+Restore the track and start inside the line. The counting encoder should
+run again. Client `exports.test.tsx` also covers a split, a one-sample
+gap, a shifted source, replaced bytes and an unaffected episode. At 24 fps
+keep a 0.51-second lead even though its cue shows frame 12. A muted return
+on an upper Picture track alone must still report missing dialogue.
+At 50% opacity the affected range starts at frame 27. At zero opacity
+the same insert is invisible. Delete the opening shot without ripple and
+check that the next line still starts at frame 84.
+
+Reopen the two-voice fixture after marking the first passage for repair
+and the second deliberately off-screen. With both muted segments on
+Picture, export just frame 13. The encoder count must stay at zero.
+Deliver the silent lead and one frame of the second line separately.
+Expect two encoder calls. Client tests also reopen an exception, change
+the decision and check the other episode and review copy.
+In the same pass, source frames 12–59 require repair. A one-frame
+cutaway from source frame 84 must remain clear. Try source frames
+10–12 forward and 61–59 in reverse at half opacity. Only the last
+frame of each excerpt should hold delivery.
+
 The same subtest records and reopens a timed sync exception on the muted
 pass. Check that replacing either the approved WAV or the returned video
 blocks a decision. After reopening, each shot has its own decision and a
@@ -238,6 +269,12 @@ and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
 picture for a video request.
+
+For continuity at a picture cut, run contracts `delivery-scopes` and
+`before-shot` and client `cut-scenes`. Reverse two shots and compare the
+named person and prop notes. Skip an intentional jump and a continuous
+source. Trim one source frame and check the warning returns. From an
+episode, verify the seek uses the film frame and opens the right shot.
 
 #### Seek within an episode
 
@@ -350,6 +387,12 @@ Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
+
+Open Take diagnostics on a single returned shot that still offers a
+higher-resolution request. Start playback at frame 12. Selecting the
+playing take must leave one return player at that position. Check that
+the approved voice advances with the picture and pausing stops both.
+The `topview-return` regression repeats the parent render on Play.
 
 #### Apply a proposed picture cut
 
