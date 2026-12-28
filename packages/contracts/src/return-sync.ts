@@ -2,6 +2,7 @@ import { z } from "zod";
 import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
+import { pictureExclusions } from "./return-picture.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -47,6 +48,19 @@ export function parseReturnSyncReviews(raw: string, productionId: string): Retur
   });
 }
 
+/** The same approved passage in the return monitor and in a partial export. */
+export function returnSpeechFrames(
+  slot: { sceneStart: number; duration: number; plannedIn: number },
+  line: { startSec: number; endSec: number },
+  fps: number,
+) {
+  const sceneStart = Math.max(slot.sceneStart, Math.floor(line.startSec * fps + 1e-6));
+  const end = Math.min(slot.sceneStart + slot.duration, Math.ceil(line.endSec * fps - 1e-6));
+  if (sceneStart >= end) return null;
+  const sourceIn = slot.plannedIn + sceneStart - slot.sceneStart;
+  return { sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
+}
+
 /** R-35. Split the approved master at every picture boundary. Include
  * reactions and overlapping voices. Only a viewer can say who is visible.
  * A shortened slot or a slip preview cannot qualify the planned frames. */
@@ -70,15 +84,37 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
       const retained = record.media.find(media => media.path === item.path);
       const masterPath = retainedMediaPath(record, item.path);
       if (!performanceId || !voice?.hash || !masterPath || !retained || retained.hash !== voice.hash) return [];
-      const sceneStart = Math.max(slot.sceneStart, Math.floor(item.startSec * fps + 1e-6));
-      const end = Math.min(slot.sceneStart + slot.duration, Math.ceil(item.endSec * fps - 1e-6));
-      if (sceneStart >= end) return [];
-      const sourceIn = slot.plannedIn + sceneStart - slot.sceneStart;
+      const frames = returnSpeechFrames(slot, item, fps);
+      if (!frames) return [];
       const interval = { sourceId: retake.sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
-        takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
+        takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, ...frames };
       const line = remake.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
       return [{ interval, masterPath, label: line ? line.speaker + " · " + line.text : cue.label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });
+}
+
+/** Only approved words belong in a new prompt. Local transcripts and
+ * the director's notes stay here, even when they describe the fault. */
+export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  history: readonly ReturnSyncReview[] = []) {
+  const { picture, dialogue, fps } = review;
+  if (!picture) return [];
+  const lines: string[] = pictureExclusions(picture.samples);
+  // Completed checks can hear no words at all. Incomplete checks set unavailable.
+  if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
+    dialogue.heard.every(word => word.probability >= .5)) {
+    if (dialogue.differences.some(word => word.kind === "missing")) lines.push("Do not skip any words in the approved lines.");
+    if (dialogue.differences.some(word => word.kind === "extra")) lines.push("Do not repeat or add words or speak the stage directions.");
+  }
+  if (history.length) {
+    const sec = (frame: number) => (frame / fps).toFixed(3);
+    for (const { latest, interval } of returnSyncIntervals(review, history)) {
+      if (latest?.decision.kind === "repair") {
+        lines.push(`[${sec(interval.sourceIn)}–${sec(interval.sourceEnd)}s] Keep visible mouth movements in time with the dialogue guide.`);
+      }
+    }
+  }
+  return [...new Set(lines)];
 }

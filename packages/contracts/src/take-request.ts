@@ -19,6 +19,10 @@ export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
   name: z.string(), digest: hash, bindings: z.array(binding).min(1),
   durationSec: z.number().positive().optional(),
+  // Local QC on the complete guide, independent of how much plays in the edit.
+  boundarySilence: z.object({
+    leadingSec: z.number().nonnegative(), trailingSec: z.number().nonnegative(),
+  }).strict().optional(),
 }).strict();
 export type TakeInput = z.infer<typeof input>;
 
@@ -45,6 +49,11 @@ export const TakeRequestSchema = z.object({
   pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
   sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  /** The authored words are in prompt. Keep the review details local. */
+  promptOverrides: z.array(z.object({
+    clipId: z.string(),
+    staleSheets: z.array(z.object({ sheetId: SlugSchema, from: z.number().int().positive(), to: z.number().int().positive() }).strict()),
+  }).strict()).optional(),
   dialogueCues: z.array(dialogueCue).optional(),
   retakeFor: TakeIdSchema.optional(),
   inputImages: z.array(input).max(50), inputAudios: z.array(input).max(10),
@@ -83,6 +92,14 @@ export function takeGuideName(index: number) {
   return "Audio" + (index + 1);
 }
 
+const happyWanAspects = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"];
+
+export function checkHappyWanAspect(aspect: string) {
+  if (!happyWanAspects.includes(aspect)) {
+    throw new Error("HappyWan supports " + happyWanAspects.join(", ") + ". Choose a route that keeps this film’s aspect ratio.");
+  }
+}
+
 export function takeInputs(entries: readonly { binding: TakeBinding; digest: string; durationSec?: number }[]) {
   const inputImages: TakeInput[] = [], inputAudios: TakeInput[] = [];
   for (const entry of entries) {
@@ -94,16 +111,33 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
       existing.bindings.push(entry.binding);
       continue;
     }
-    if (audio && (!entry.durationSec || entry.durationSec < 2 || entry.durationSec > 45)) {
-      throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
-    }
     group.push({ name: audio ? takeGuideName(group.length) : "Image" + (group.length + 1), digest: entry.digest,
       bindings: [entry.binding], ...(audio ? { durationSec: entry.durationSec } : {}) });
+  }
+  checkHappyWanInputs(inputImages, inputAudios);
+  return { inputImages, inputAudios };
+}
+
+// Recheck a saved manifest without rebuilding, renaming or reordering its inputs.
+function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[]) {
+  if (inputAudios.some(item => !item.durationSec || item.durationSec < 2 || item.durationSec > 45)) {
+    throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
   }
   if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
     throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
   }
-  return { inputImages, inputAudios };
+  if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
+    item.bindings.some(binding => binding.role === "guide" || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
+    throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");
+  }
+  if (inputAudios.some((item, i) => item.name !== takeGuideName(i) ||
+    item.bindings.some(binding => binding.role !== "guide" || !/\.(wav|mp3)$/i.test(binding.path)))) {
+    throw new Error("Review the ordered voice guides. Use WAV or MP3 recordings.");
+  }
+  const all = [...inputImages, ...inputAudios];
+  if (new Set(all.map(item => item.digest)).size !== all.length) {
+    throw new Error("Review the references. Each file must have one upload and one media type.");
+  }
 }
 
 /** SPEC-069 R-24. The manifest already groups identical bytes, even across
@@ -123,7 +157,9 @@ export function happyWanReference(item: Pick<TakeInput, "name">) {
   return `<<<${item.name}>>>`;
 }
 
-export function checkHappyWanReferences(request: Pick<TakeRequest, "prompt" | "inputImages" | "inputAudios">) {
+export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios">) {
+  checkHappyWanAspect(request.aspectRatio);
+  checkHappyWanInputs(request.inputImages, request.inputAudios);
   const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
   for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
     if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");
@@ -155,6 +191,9 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
   if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
   if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
   if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (canonicalJson(before.promptOverrides ?? []) !== canonicalJson(after.promptOverrides ?? [])) {
+    changes.push("Manual prompts or their cited sheets changed");
+  }
   if (before.retakeFor !== after.retakeFor) changes.push("Retake source changed");
   if (canonicalJson(before.pieces) !== canonicalJson(after.pieces) || before.frameRate !== after.frameRate ||
     before.durationFrames !== after.durationFrames || before.duration !== after.duration || before.tailFrames !== after.tailFrames) {

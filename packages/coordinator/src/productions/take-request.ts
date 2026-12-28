@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
-  animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, matchesAnimatic, retainedMediaPath, takeInputs,
-  pictureExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
+  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -22,12 +22,24 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
       const capture = captureAnimaticRange(production, world.artifacts, sceneId);
       if (!capture.ok) throw new Error(capture.reason);
-      const { range } = capture;
-      const decision = animaticDecision(production, range);
-      if (!decision.ok || approved.digest !== sha256(approved.snapshot) || !matchesAnimatic(approved, decision.snapshot)) {
+      const current = approvedTakeRange(production, world.artifacts, capture.range, approved);
+      if (!current || approved.digest !== sha256(approved.snapshot)) {
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }
+      const { range, replacements } = current;
+      for (const [path, hash] of replacements) {
+        const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
+        if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
+      }
       const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      // An earlier edit can move the whole scene. Seal its pieces on the
+      // approved film clock while the player follows the live Cut slots.
+      const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
+      const shift = approvedStart - range.startFrame;
+      for (const piece of timing.pieces) {
+        piece.startFrame += shift;
+        piece.endFrame += shift;
+      }
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
       for (const binding of bindings) {
@@ -51,8 +63,15 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
-        if (!input || input.digest !== read?.provenance.outputHash) {
+        if (!input || !read || input.digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
+        }
+        const { checks, measurements } = read.provenance.qualityReport;
+        if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
+          const { leadingSilenceSec, trailingSilenceSec } = measurements;
+          if (leadingSilenceSec !== null && trailingSilenceSec !== null) {
+            input.boundarySilence = { leadingSec: leadingSilenceSec, trailingSec: trailingSilenceSec };
+          }
         }
       }
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
@@ -76,8 +95,8 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (!verified) {
           throw new Error("The return file is unavailable or changed. Restore the original file and review the take again.");
         }
-        exclusions.push(...pictureExclusions(review.picture.samples));
-        if (!exclusions.length) throw new Error("This return has no picture findings to exclude.");
+        exclusions.push(...retakeExclusions(review, production.returnSyncReviews));
+        if (!exclusions.length) throw new Error("This return has no current picture or dialogue findings for a retake.");
       }
       const prompt = [...references, direction, ...exclusions].join("\n");
       if (prompt.length > 20000) throw new Error("Split the group or shorten the direction to fit 20,000 characters.");

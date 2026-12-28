@@ -10,6 +10,7 @@ import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type Render
 import { linearizeSceneFlow } from "./scene-flow.js";
 import { basePictureTrack, orderedTrackClips, sceneStretches, type TimelineClip } from "./timeline.js";
 import { productionFrameRate } from "./world.js";
+import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
 
 interface Slot {
   clipId: string;
@@ -46,6 +47,26 @@ export interface AnimaticRange {
   readonly sources: readonly Readonly<Source>[];
   readonly cues: Readonly<Record<string, { label: string; sourceId: string | undefined }>>;
   readonly plan: RenderPlan;
+}
+
+/** Compare the two sides of actual cuts. The director can reorder Picture,
+ * split a clip, or run one uninterrupted piece of footage across two shots. */
+export function animaticContinuity(production: ProductionBundle, range: AnimaticRange) {
+  const scene = production.scenes.find(item => item.id === range.sceneId);
+  if (!scene) return [];
+  const flow = linearizeSceneFlow(scene);
+  if (flow.kind !== "linear") return [];
+  const notes = new Map(flow.shots.map(({ shot }) => [shot.id, shot.whereabouts]));
+  return range.slots.flatMap((after, index) => {
+    const before = range.slots[index - 1];
+    if (!before || before.shotId === after.shotId || before.endFrame !== after.startFrame) return [];
+    const opening = notes.get(after.shotId);
+    if (opening?.jump || !opening?.opens) return [];
+    const sourceEnd = before.sourceInSec + (before.endFrame - before.startFrame) / range.plan.frameRate;
+    if (!before.still && !after.still && before.path === after.path && Math.abs(sourceEnd - after.sourceInSec) < 1e-6) return [];
+    const { moved } = whereaboutsMoved(whereaboutsIn(notes.get(before.shotId)?.ends), whereaboutsIn(opening.opens));
+    return moved.length ? [{ before, after, moved }] : [];
+  });
 }
 
 type Refusal = { ok: false; reason: string };
@@ -142,13 +163,17 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     }
     const picture = pictures.get(clip.id);
     const selection = production.selections[shot.id];
-    const source = picture?.path && resolve(picture.path, selection?.startFrameArtifactId);
+    const source = picture?.path && resolve(picture.path, picture.still ? selection?.startFrameArtifactId : shot.staging?.playblast?.artifactId);
     if (picture?.path && source) {
       slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
-        : picture?.path ? "Check the selected picture source." : "Choose a drawing or footage for this shot.";
+        : picture?.path ? "Check the selected picture source."
+        : preview.choices?.get(clip.id)?.blockoutId ? "Select the Picture clip and choose Use new blockout."
+        : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))
+          ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
+          : "Choose a drawing or footage for this shot.";
       pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair });
     }
     next = end;

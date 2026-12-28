@@ -26,8 +26,7 @@ export function mutedReturnSwitch(production: ProductionBundle, take: Take, shot
   const clip = clips?.[0];
   if (!piece || pieces.length !== 1 || !clip || clips.length !== 1 || clip.id !== piece.clipId ||
     clip.durationFrames !== piece.takeEnd - piece.takeStart || clip.audio === "mute" ||
-    request.productionId !== production.meta.id || request.frameRate !== state.timeline.frameRate ||
-    request.sound !== "mute-return-keep-master") return null;
+    request.productionId !== production.meta.id || request.frameRate !== state.timeline.frameRate) return null;
   return [{ kind: "switch-take", shotId, takeId: take.id }, { kind: "set-clip-audio", clipId: clip.id, audio: "mute" }];
 }
 
@@ -104,7 +103,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   const changes = [];
   for (const { before, after, trackId } of entry.clips) {
     if (trackId !== base.id || !before || !after || before.source.kind !== "shot" || !switched.has(before.source.shotId)) return null;
-    const restoreSound = request.sound === "mute-return-keep-master" && before.audio !== "mute" && after.audio === "mute";
+    // Use muted only changes the sound of one clip and leaves its timing intact.
+    const restoreSound = switched.size === 1 && entry.clips.length === 1 && same(timing(before), timing(after)) &&
+      before.audio !== "mute" && after.audio === "mute";
     if (!same({ ...before, ...timing(after), ...(restoreSound ? { audio: "mute" } : {}) }, after)) return null;
     const id = before.source.shotId;
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);

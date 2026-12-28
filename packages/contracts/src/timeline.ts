@@ -89,6 +89,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("shot"),
       shotId: ShotIdSchema,
+      /** SPEC-069 R-69. Only the chosen Stage movie can override this shot’s drawing in rehearsal. */
+      animaticBlockoutId: ArtifactIdSchema.optional(),
       /** Kept only so a later story deletion remains a labelled gap instead of blocking the edited cut. */
       sceneNumber: z.number().int().min(1),
       shotNumber: z.number().int().min(1),
@@ -624,6 +626,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
+  z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout"]),
+    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
   z.object({ kind: z.literal("move-to-order"), clipId: TimelineClipIdSchema, index: WholeFrameSchema }).strict(),
   z.object({ kind: z.literal("move-to-frame"), clipId: TimelineClipIdSchema, startFrame: WholeFrameSchema }).strict(),
@@ -809,6 +813,8 @@ export function describeTimelineCommand(command: TimelineCommand): string {
       return `Place ${placedLabel(command.clip.source)} on ${command.trackId}`;
     case "set-performance-source":
       return `Change performance playback for ${command.clipId}`;
+    case "choose-animatic-picture":
+      return `Rehearse ${command.clipId} with the ${command.picture}`;
     case "set-clip-gain":
       return `Set ${command.clipId} to ${command.gainDb} dB`;
     case "detach-audio":
@@ -887,6 +893,18 @@ export function formatFrames(frames: number, frameRate: FrameRate): string {
 
 export const PICTURE_TRACK_ID: TimelineTrackId = "tr_picture";
 
+// The series picker and Lay out follow the episode lists. Leave the older
+// cut.json seed on its original clock so existing sound keeps its anchors.
+function cutSceneOrder(production: Pick<ProductionBundle, "scenes" | "episodes">) {
+  const scenes = sortScenes(production.scenes);
+  if (!production.episodes.length) return scenes;
+  const order = new Map<string, number>();
+  for (const episode of [...production.episodes].sort((a, b) => a.order - b.order)) {
+    for (const id of episode.scenes) if (!order.has(id)) order.set(id, order.size);
+  }
+  return scenes.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+}
+
 function orderedStoryShots(production: ProductionBundle) {
   return sortScenes(production.scenes).flatMap((scene) =>
     orderedShots(scene).map((shot) => ({ sceneNumber: scene.number, shot })),
@@ -906,13 +924,14 @@ function sourceFingerprint(value: string, clock: "story" | "spine" = "story"): s
   return `${clock}-picture-v1:${hash.toString(16).padStart(16, "0")}`;
 }
 
-/** Exactly the source fields that determine the first Picture assembly, in their effective order. */
+/** Cover both the original Picture seed and the order used to insert a scene. */
 export function storyTimelineFingerprint(production: ProductionBundle): string {
   const frameRate = productionFrameRate(production.meta);
   return sourceFingerprint(
     JSON.stringify([
       frameRate,
       orderedStoryShots(production).map(({ shot }) => [shot.id, shotDurationFrames(shot.durationSec, frameRate)]),
+      ...(production.episodes.length ? [cutSceneOrder(production).map(scene => scene.id)] : []),
     ]),
   );
 }
@@ -1225,11 +1244,7 @@ export function isAssemblyEntry(entry: TimelineHistoryEntry): entry is TimelineC
  */
 export function sceneInsertionFrame(production: Pick<ProductionBundle, "scenes" | "takes" | "episodes">, timeline: Pick<ProductionTimeline, "tracks">, sceneId: string): { frame: number; ripple: boolean } {
   const stretches = sceneStretches(production, timeline);
-  // Match the Cut picker (SPEC-039 R-59). A teaser can precede lower-numbered credits.
-  // Append unassigned scenes once, in production order, without renumbering the story.
-  const order = new Set([...production.episodes].sort((a, b) => a.order - b.order).flatMap((episode) => episode.scenes));
-  for (const scene of sortScenes(production.scenes)) order.add(scene.id);
-  const ids = [...order];
+  const ids = cutSceneOrder(production).map(scene => scene.id);
   const index = ids.indexOf(sceneId);
   const before = ids.slice(0, Math.max(0, index)).reverse().find((id) => stretches.has(id));
   if (before !== undefined) return { frame: stretches.get(before)!.endFrame, ripple: true };
@@ -1250,7 +1265,7 @@ function endOfBase(timeline: Pick<ProductionTimeline, "tracks">): { frame: numbe
 export interface SceneAssembly {
   // An assembly places shots and beds; it never changes words, so a request can carry what it makes (SPEC-065 R-25 is a person's command in slice 2).
   // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50), or anchor a sound (SPEC-043 R-23).
-  commands: Exclude<TimelineClipCommand, { kind: "detach-audio" } | { kind: "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
+  commands: Exclude<TimelineClipCommand, { kind: "choose-animatic-picture" | "detach-audio" | "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
   /** What the assembly does, in the lines the banner and the Arke pane say (SPEC-039 R-34). */
   notes: string[];
   placed: string[];
@@ -2402,6 +2417,20 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       replaceTrackClips(working, track.id, [...track.clips, clip]);
       return;
     }
+    case "choose-animatic-picture": {
+      const { track, clip, ordered } = findClip(working, command.clipId);
+      if (track.kind !== "picture" || clip.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture");
+      if (command.drawingId === null && (command.picture !== "blockout" || !clip.source.animaticBlockoutId ||
+        clip.source.animaticBlockoutId === command.blockoutId)) {
+        throw new TimelineOperationRefused("Choose a replacement blockout or add a drawing first");
+      }
+      const { animaticBlockoutId: _previous, ...source } = clip.source;
+      touch(working, track.id, clip.id, clip);
+      replaceTrackClips(working, track.id, ordered.map(candidate => candidate.id === clip.id
+        ? { ...clip, source: command.picture === "blockout" ? { ...source, animaticBlockoutId: command.blockoutId } : source }
+        : candidate));
+      return;
+    }
     case "set-performance-source": {
       const { track, clip, ordered } = findClip(working, command.clipId);
       if (track.kind !== "picture" || clip.source.kind !== "shot") throw new TimelineOperationRefused("Performance playback belongs to a shot on the Picture track");
@@ -3211,7 +3240,7 @@ export interface StoryOrderDrift {
 }
 
 export function storyOrderDrift(production: ProductionBundle, timeline: ProductionTimeline): StoryOrderDrift {
-  const story = orderedStoryShots(production).map(({ shot }) => shot.id);
+  const story = cutSceneOrder(production).flatMap(scene => orderedShots(scene).map(shot => shot.id));
   const base = basePictureTrack(timeline);
   const played = base === null ? [] : orderedTrackClips(base).flatMap((clip) => (clip.source.kind === "shot" ? [clip.source.shotId] : []));
   const counts = new Map<string, number>();

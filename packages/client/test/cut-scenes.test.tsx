@@ -5,10 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
-import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, ulid } from "@arke-studio/contracts";
+import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, sha256Hex,
+  STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
-import { happyWanEstimate, TakeRequestSchema } from "@arke-studio/contracts";
+import { happyWanEstimate, takeRequestChanges, TakeRequestSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
@@ -187,6 +188,32 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+it("shows a continuity change on the film clock with a seek and a link to the opening shot (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    page.shots[0]!.whereabouts = { ends: "@letter in the box" };
+    page.shots[1]!.whereabouts = { opens: "@letter in her hand" };
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = find('[aria-label="Continuity across cuts"] li');
+  assert.match(note.textContent!, /515–516.*@letter · in the box → in her hand/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /sc_04\/shots\/sh_13$/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.equal(all(".fy-taketiming button").find(item => item.textContent === "Approve animatic")?.hasAttribute("disabled"), false);
+  assert.deepEqual(sent, []);
+});
+
 it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -234,11 +261,15 @@ it("approves only a watched scene revision and inspects an approved group withou
   const baseline = find(".fy-taketiming__baseline video") as HTMLVideoElement;
   assert.match(baseline.src, /animatics/);
   assert.ok(baseline.muted);
+  baseline.dispatchEvent(new dom.window.Event("error"));
+  assert.match(find(".fy-taketiming__baseline [role=status]").textContent!, /Picture unavailable/);
+  assert.match(baseline.src, /animatics/, "a failed approval cannot fall back to today's source");
   let plays = 0, pauses = 0;
   Object.defineProperty(baseline, "readyState", { value: 2 });
   baseline.play = async () => { plays++; };
   baseline.pause = () => { pauses++; };
   baseline.dispatchEvent(new dom.window.Event("loadeddata"));
+  assert.equal(find(".fy-taketiming__baseline [role=status]"), null);
   assert.equal(plays, 1, "retained video plays natively while the approved mix runs");
   await click(button("Pause approval"));
   assert.ok(pauses > 0);
@@ -253,15 +284,21 @@ it("approves only a watched scene revision and inspects an approved group withou
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
     durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
+    promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
       { name: "Image1", digest, bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
     ], inputAudios: [
-      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
+      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2,
+        boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
+  const legacy = structuredClone(request);
+  delete legacy.promptOverrides;
+  assert.deepEqual(takeRequestChanges(legacy, request), ["Manual prompts or their cited sheets changed"]);
   assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
     `/w/${command.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12`);
   await click(button("Go to shot 12"));
@@ -271,6 +308,8 @@ it("approves only a watched scene revision and inspects an approved group withou
   });
   const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
   const confirm = () => change('input[name="referenceRights"]', { checked: true });
+  assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /1.25 s of silence at the end/);
+  assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
@@ -297,6 +336,7 @@ it("approves only a watched scene revision and inspects an approved group withou
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
     assert.equal(check.guideBasis, balanceMicros === 2000000 ? "self" : "licensed");
     assert.equal(check.reviewedRightsAndLikenesses, true);
+    assert.equal(check.acceptsGuideSilence, true);
     assert.equal(check.allowCastAsComposition, true);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
       result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
@@ -341,6 +381,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   const approval = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(approval.kind === "approve-topview-take" && approval.quoteId === quoteId && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1700000 && approval.budgetMicros === 2000000);
   assert.equal(approval.guideBasis, "licensed");
+  assert.equal(approval.acceptsGuideSilence, true);
   assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
@@ -454,6 +495,39 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   assert.ok(button("Approve animatic"));
   assert.ok(find(".fy-taketiming").textContent!.includes(reason));
   assert.equal(sent.length, 2);
+  assert.equal(button("Measure speech locally"), undefined);
+  const matched = structuredClone(next);
+  const comparison = matched.world!.productions[0]!.performanceWordChecks![0]!.comparison;
+  assert.ok(comparison.status === "compared");
+  comparison.observedText = text;
+  await act(async () => { __setStateForTest(matched); });
+  assert.ok(button("Approve animatic"));
+  await click(button("Measure speech locally"));
+  const measure = ClientMessageSchema.parse(sent[2]);
+  assert.ok(measure.kind === "check-performance-words" && measure.measureTiming && !measure.exception);
+  assert.equal(measure.expectedHash, hash);
+  assert.equal(measure.expectedTextHash, textHash);
+  const timed = structuredClone(matched);
+  timed.world!.productions[0]!.performanceWordChecks!.push({ ...saved, comparison, requestId: measure.requestId,
+    speech: { startSec: .25, endSec: 1.5, engine: { id: "whisper.cpp/dtw-word-boundaries-v1", version: "1", model: "test" } } });
+  await act(async () => { __setStateForTest(timed); });
+  const speech = button("Cut frames 438–467");
+  assert.ok(speech);
+  await click(speech);
+  assert.equal(sent.length, 3, "jumping to a measured word changes no edit or approval");
+  assert.ok(button("Approve animatic"));
+  assert.equal(button("Measure speech locally"), undefined);
+  const trimmed = structuredClone(timed);
+  const cut = trimmed.world!.productions[0]!.timeline;
+  assert.ok(cut?.status === "ready");
+  const clip = cut.timeline.tracks.find(track => track.id === "tr_dialogue")!.clips[0]!;
+  assert.ok(clip.source.kind === "performance");
+  clip.durationFrames = 35;
+  clip.source.timing.sourceRange = { inSec: 0, outSec: 35 / cut.timeline.frameRate };
+  await act(async () => { __setStateForTest(trimmed); });
+  assert.match(find(".fy-taketiming").textContent!, /Speech extends outside this cue/);
+  await click(button("Review cue at frame 432"));
+  assert.equal(sent.length, 3);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
@@ -486,6 +560,12 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
     if (!("shots" in scene)) throw new Error("Expected shot fixture");
     // The layout fixture includes two shots of the preceding scene on this page.
     scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    const pass = production.takes.find(take => take.id === "cut-take-13")!;
+    pass.provider = "topview";
+    pass.coversShots = ["sh_12", "sh_13"];
+    production.takes.push({ ...pass, id: "selected-segment", coversShots: ["sh_13"], media: undefined,
+      segment: { passTakeId: pass.id, inSec: 0, outSec: 6 } });
+    production.selections.sh_13!.acceptedTakeId = "selected-segment";
   });
   const before = structuredClone(mounted!.world!.productions[0]!.timeline);
   sent = [];
@@ -496,6 +576,10 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.match(panel.textContent!, /240 frames · 10.000 s/);
   assert.match(panel.textContent!, /Take 96–239/);
   assert.match(panel.textContent!, /Maren · “Listen.” from 0.000 s/);
+  const links = all('[aria-label="Shots in this take"] a');
+  assert.match(links[0]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_12&take=cut-take-12$/);
+  assert.match(links[1]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_13&take=selected-segment$/);
+  assert.match(panel.textContent!, /Topview return/);
   await act(async () => { find(".fy-taketiming input").click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
@@ -512,17 +596,121 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.deepEqual(sent, []);
 });
 
+function rehearsalPictures(state: ClientState) {
+  season(state);
+  const world = state.world!, production = world.productions[0]!;
+  production.meta.kind = "series";
+  const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
+    file: "verse-board.png", production: production.meta.id };
+  world.artifacts.push(board);
+  production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+  const scene = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  const shot = scene.shots.find(item => item.id === "sh_13")!;
+  const movie = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "rail.mp4", kind: "video" as const,
+    origin: { by: "system" as const, producedBy: "stage:" + shot.id },
+    mediaInfo: { durationSec: 6, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+  world.artifacts.push(movie);
+  shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+  shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 6, aspect: "16:9",
+    evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+  production.selections.sh_13 = { trimInSec: 0 };
+  return { board, movie };
+}
+
+it("names the working pictures in Take Score timing and opens the matching Stage (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    rehearsalPictures(state);
+    const scene = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const group = '[aria-label="Shots in this take"]';
+  const labels = all(group + " label");
+  assert.match(labels[0]!.textContent!, /Drawing · Provisional/);
+  assert.match(labels[1]!.textContent!, /Stage blockout · Provisional/);
+  assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
+    ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(sent, []);
+});
+
+it("changes one rehearsal picture in the inspector and opens the correct Stage (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const { board } = rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13!.startFrameArtifactId = board.id;
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_13"]'));
+  const group = '[aria-label="Animatic picture"]';
+  const option = (name: string) => all(group + " button").find(item => item.textContent === name)!;
+  assert.equal(option("Drawing").getAttribute("aria-pressed"), "true");
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  sent = [];
+  await click(option("Blockout"));
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_13", picture: "blockout",
+    drawingId: "ar_01J8G0000000000000000000ZY", blockoutId: "ar_01J8G0000000000000000000ZX" }]);
+  const next = structuredClone(mounted!);
+  const production = next.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(option("Blockout").getAttribute("aria-pressed"), "true");
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.equal(find('[data-clip="cl_12"]').getAttribute("data-source"), "drawing");
+  assert.equal(sent.length, 1);
+});
+
+it("opens Stage and explicitly replaces a chosen blockout without a drawing (#3822)", async () => {
+  const group = '[aria-label="Animatic picture"]';
+  await mount("/cut?episode=ep_two", state => {
+    rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
+    const saved = state.world!.productions[0]!.timeline;
+    if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+    const clip = saved.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_13")!;
+    if (clip.source.kind !== "shot") assert.fail("Expected a shot");
+    clip.source.animaticBlockoutId = "ar_01J8G0000000000000000000ZW";
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_13"]'));
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(all(group + " button").map(item => item.textContent), ["Use new blockout"]);
+  assert.equal(sent.length, 0);
+  await click(find(group + " button"));
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_13", picture: "blockout",
+    drawingId: null, blockoutId: "ar_01J8G0000000000000000000ZX" }]);
+  assert.ok(ClientMessageSchema.safeParse(command).success);
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+  saved.timeline = applyTimelineCommands(saved.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
+  const changed = structuredClone(next);
+  const scene = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots.find(item => item.id === "sh_13")!.staging!.version++;
+  await act(async () => { __setStateForTest(changed); });
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group).textContent!, /Check the shot length/);
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
+  assert.equal(sent.length, 1);
+});
+
 for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two", "Watch episode"]] as const) {
   it(`toggles Animatic alongside ${label} without writing the edit (#3822)`, async () => {
-    await mount("/cut?" + address, state => {
-      season(state);
-      const world = state.world!, production = world.productions[0]!;
-      production.meta.kind = "series";
-      const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
-        file: "verse-board.png", production: production.meta.id };
-      world.artifacts.push(board);
-      production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
-    });
+    await mount("/cut?" + address, rehearsalPictures);
     const button = (name: string) => all(".fy-cuthead .ui-btn").find(item => item.textContent === name)!;
     const before = structuredClone(mounted!.world!.productions[0]!.timeline);
     sent = [];
@@ -534,8 +722,21 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
       assert.match(find(".fy-episode-seek button").textContent!, /Episode frame 0 · Cut frame 420/);
     }
     assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
+    const drawing = find('.fy-pictclip[data-source="drawing"]');
+    assert.match(drawing.querySelector("img")?.getAttribute("src") ?? "", /verse-board\.png/);
+    assert.match(drawing.getAttribute("aria-label")!, /Drawing .*gap/);
+    assert.doesNotMatch(drawing.textContent!, /no accepted take/);
+    assert.ok(drawing.classList.contains("fy-cutseg--gap-warn"), "the drawing still needs footage");
+    assert.equal(all('.fy-pictclip[data-source="drawing"]').length, 1);
+    const blockout = find('.fy-pictclip[data-source="blockout"]');
+    assert.match(blockout.getAttribute("aria-label")!, /Blockout .*gap/);
+    assert.equal(blockout.getAttribute("data-in-sec"), "0");
+    assert.ok(blockout.classList.contains("fy-cutseg--gap-warn"));
     await click(button("Animatic"));
+    assert.equal(find('.fy-pictclip[data-source="blockout"]'), null);
     assert.equal(find(".fy-cutviewer img"), null);
+    assert.equal(find('.fy-pictclip[data-source="drawing"]'), null);
+    assert.ok(all(".fy-pictclip__gap").some(item => item.textContent?.includes("no accepted take")));
     assert.equal(button("Animatic").getAttribute("aria-pressed"), "false");
     assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
     assert.deepEqual(sent, []);
