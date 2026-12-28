@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   ConversationActionCardSchema, newId, ProductionCutExportModelActionSchema,
   MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, topviewReturnReview, ulid,
-  storyTimelineFingerprint, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
+  storyTimelineFingerprint, TimelineClipIdSchema, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
@@ -136,6 +136,24 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal((await deliver(8, first.takeEnd))?.status, "done");
   assert.equal(calls, 3);
+  const dialogue = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [
+      { kind: "switch-take", shotId: first.shotId, takeId: first.segmentId },
+      { kind: "set-clip-audio", clipId: TimelineClipIdSchema.parse(first.clipId), audio: "mute" },
+      { kind: "set-track", trackId: dialogue.id, muted: true },
+    ] });
+  assert.equal((await deliver(0, 12))?.status, "done");
+  const missing = await deliver(12, 13);
+  assert.equal(missing?.status, "failed");
+  assert.match(missing?.error ?? "", /Restore.*recording.*Cut frame 12/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, missing.error);
+  assert.equal(calls, 4);
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: dialogue.id, muted: false }] });
+  assert.equal((await deliver(13, first.takeEnd))?.status, "done", "a range can begin inside the recording");
+  for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   await coordinator["changeLog"].drain();
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
   ClientStateSchema,
-  happyWanEstimate, TopviewDecisionSchema, ulid,
+  buildRenderPlan, filmDialogueRefusal, happyWanEstimate, TopviewDecisionSchema, ulid,
   legacySceneView,
   orderedShots,
   seedEmptyPictureTimeline,
@@ -306,6 +306,8 @@ describe("export audio status (#908)", () => {
         pieces: [{ clipId: "one", shotId, startFrame: 0, endFrame: 96, takeStart: 0, takeEnd: 96, sceneStart: 0 }],
         inputImages: [], inputAudios: [{ name: "Audio1", digest: HASH, durationSec: 2,
           bindings: [{ role: "guide", subject: speakerSheetId, shotId, path: "guide.wav" }] }],
+        dialogueCues: [{ performanceId, speaker: "Maren", text: "Listen.", startFrame: 12, endFrame: 60, wholeReading: true,
+          guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }],
         sound: "mute-return-keep-master", prompt: "Listen." },
     });
     p.performances.push({ id: performanceId, kind: "scratch", file: "read.wav",
@@ -341,6 +343,37 @@ describe("export audio status (#908)", () => {
       assert.equal(primary(muted).disabled, false);
       assert.doesNotMatch(sheet(muted).textContent!, /Mute the take/);
     } finally { await unmount(muted); }
+    const rendered = buildRenderPlan({ production: p, artifacts: state.world!.artifacts, timeline: p.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(rendered.ok);
+    const { plan } = rendered;
+    const read = plan.audio.find(item => item.clipId === "cl_read")!;
+    const check = (audio: typeof plan.audio) => filmDialogueRefusal(p, { ...plan, audio });
+    assert.equal(check([read]), null);
+    assert.match(check([{ ...read, startSec: read.startSec + 1 / 24 }])!, /Cut frame 12/);
+    assert.match(check([{ ...read, sourceInSec: 1 / 48000 }])!, /Cut frame 12/);
+    const head = { ...read, endSec: 1.5 };
+    const tail = { ...read, startSec: 1.5, sourceInSec: 1 };
+    assert.equal(check([tail, head]), null, "two contiguous pieces play the same master");
+    assert.match(check([head, { ...tail, startSec: 1.5 + 1 / 48000, sourceInSec: 1 + 1 / 48000 }])!, /Cut frame 36/);
+    const hash = p.performances.at(-1)!.provenance.outputHash;
+    p.performances.at(-1)!.provenance.outputHash = "sha256:" + "9".repeat(64);
+    assert.match(check([read])!, /Cut frame 12/, "same file name with different bytes");
+    p.performances.at(-1)!.provenance.outputHash = hash;
+    const dialogue = timeline.tracks.find(track => track.id === "tr_read")!;
+    dialogue.muted = true;
+    const silent = await mountSheet(state);
+    try {
+      await chooseResolution(silent, "review");
+      assert.match(warnings(silent).join(" "), /Restore.*recording.*Cut frame 12/);
+      assert.equal(primary(silent).disabled, false);
+      await chooseResolution(silent, "master");
+      assert.equal(primary(silent).disabled, true);
+      assert.match(sheet(silent).querySelector(".fy-exsheet__episode")!.textContent!, /Restore.*recording/);
+      assert.match(sheet(silent).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.equal(dialogue.muted, true);
+      assert.ok(!silent.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(silent); }
   });
 
   it("names unmeasured legacy audio-only content instead of claiming nothing was placed", async () => {

@@ -5,7 +5,7 @@ import type { RenderPlan } from "./render-plan.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -63,6 +63,69 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
   return null;
 }
 
+// Splitting a line is harmless if both sides still play the same samples.
+function firstMissing(audio: RenderPlan["audio"], path: string | undefined, offset: number, start: number, end: number) {
+  const parts = audio.filter(item => item.path === path && Math.abs(item.sourceInSec - item.startSec - offset) < 1e-7);
+  let at = start;
+  for (const part of parts.sort((a, b) => a.startSec - b.startSec)) {
+    if (part.startSec > at + 1e-9) break;
+    at = Math.max(at, part.endSec);
+  }
+  return at < end - 1e-9 ? at : null;
+}
+
+// R-34. A muted return contributes no audio item. Start from the visible
+// pass instead. A picture slip never moves the master's scene clock.
+export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
+  const overlap = filmDialogueConflict(production, plan);
+  if (overlap || production.timeline?.status !== "ready") return overlap;
+  const root = "productions/" + production.meta.id;
+  const passes = new Map(production.takes.flatMap(take => take.provider === "topview" && !take.segment && take.media
+    ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
+  if (!passes.size) return null;
+  const scenes = sceneStretches(production, production.timeline.timeline);
+  const fps = plan.frameRate;
+  let cursor = 0;
+  for (const picture of plan.items) {
+    const start = cursor;
+    cursor += picture.durationSec;
+    if (picture.type !== "clip") continue;
+    const pass = passes.get(picture.path);
+    if (!pass) continue;
+    const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
+    if (!saved.success) continue;
+    const { request } = saved.data;
+    const scene = scenes.get(request.sceneId);
+    if (!scene || request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
+    // Do not reinstate an older reading over a later director decision.
+    if (latest && latest.requestId !== request.approvalId) continue;
+    // Take pieces can skip intervening shots. Scope the expected voice to
+    // the intersection of this piece, this picture and this export range.
+    for (const piece of request.pieces) {
+      const origin = scene.startFrame / fps + (piece.sceneStart - piece.takeStart) / request.frameRate - plan.range.startSec;
+      for (const cue of request.dialogueCues ?? []) {
+        const guide = cue.guide;
+        if (!guide) continue; // Old scores did not pin the source window.
+        const cueStart = origin + cue.startFrame / request.frameRate;
+        const from = Math.max(start, origin + piece.takeStart / request.frameRate, cueStart);
+        const end = Math.min(cursor, origin + piece.takeEnd / request.frameRate, cueStart + guide.sourceOutSec - guide.sourceInSec);
+        if (from >= end - 1e-9) continue;
+        const input = request.inputAudios.find(item => item.name === guide.name);
+        const read = production.performances.find(item => item.id === cue.performanceId && item.provenance.outputHash === input?.digest);
+        const path = read && root + "/performances/" + read.id + "/" + read.file;
+        const at = firstMissing(plan.audio, path, guide.sourceInSec - cueStart, from, end);
+        if (at !== null) {
+          const frame = Math.floor((plan.range.startSec + at) * fps + 1e-6);
+          return "Restore " + cue.speaker + "’s approved recording at Cut frame " + frame +
+            ". Check the Dialogue track, timing and source trim or choose a review cut.";
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueConflict(production, plan);
+  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan);
 }

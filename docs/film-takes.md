@@ -213,7 +213,7 @@ Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
 
-## When dialogue plays twice
+## When dialogue is missing or plays twice
 
 **Export film** warns when a take and its approved recording both play
 even though the Take Score says to mute the return. Go to the Cut frame
@@ -221,9 +221,17 @@ in the warning. Select the picture and set **Own sound** to **Muted**.
 If you placed the return separately on an audio track, check that track
 too. Leave the original Dialogue recording audible.
 
-A **review** copy lets you hear the overlap. For either master preset or
+If **Export film** asks you to restore a recording, go to the first Cut
+frame it names. Check for a muted Dialogue track, another track playing
+solo, a moved line or a changed source trim. Restore the approved recording
+at its original timing. A split is fine if the two pieces play the same
+samples without a gap. Keep the returned picture muted.
+
+A **review** copy lets you hear the problem. For either master preset or
 the vertical excerpt, resolve it first. Each episode or range is checked
-separately. Studio leaves your mix unchanged.
+separately. Studio leaves your mix unchanged. The missing-line check needs
+a Take Score with exact guide timing for the current approval. Always
+listen to the finished edit, especially for earlier scores.
 
 ## When a mouth misses the line
 

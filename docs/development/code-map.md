@@ -925,8 +925,13 @@ shows the delivered dimensions and production clock (issue #1252). Coverage incl
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `film-delivery.ts` compares the scoped render plan's active pass audio
-with the performances whose hashes match the sent guides. A review cut
-can play the overlap. The export sheet, Production Chat action and
+with the performances whose hashes match the sent guides. For visible
+returned footage, `filmDialogueWarning` also checks the master recording
+against the sealed guide window on the scene clock. Use the current scene
+start and scope the expected samples to the picture and delivery range.
+An older score without source offsets or a superseded approval cannot
+prescribe the current recording. Review copies warn without blocking.
+The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`
 and coordinator `test/productions/topview-dialogue.test.ts`.
