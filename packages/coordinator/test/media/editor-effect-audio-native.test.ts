@@ -95,6 +95,8 @@ test("native audible analysis hears the film's one mix format from any order of 
       const inputs: FrozenAudioInput[] = await Promise.all(paths.map(async (absolutePath, audioIndex) => ({ audioIndex, absolutePath, clipId: `clip-${audioIndex}`, sourceHash: await hashMediaFile(absolutePath, signal()) })));
       const descriptor = await host.describe({ plan, inputs, signal: signal() });
       assert.equal(descriptor.canonical.sampleRate, 48000); assert.equal(descriptor.canonical.channels, 2);
+      assert.equal(descriptor.canonical.limiter.latency, true);
+      assert.equal(descriptor.canonical.limiterDelaySamples, 0);
       // "stereo-first" observed 48 kHz stereo before R-51 too, with its one-channel sound 3 dB lower: only the
       // mix graph's revision in the identity tells an analysis of that mix from one of this.
       assert.equal(descriptor.decoder.versionConfigHash, createHash("sha256").update(version.stdout).update(`\nmix-graph:${MIX_GRAPH_REVISION}`).digest("hex"));

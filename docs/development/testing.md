@@ -2484,6 +2484,18 @@ the emitted worker under the built page's CSP and Electron sandbox; `ARKE_EFFECT
 optionally retains its report. This complements `node apps/desktop/scripts/smoke-editor-import.mjs`
 for the private transport/native file bridge.
 
+To check the Cut's sound against the export clock (#3828), put FFmpeg and FFprobe on PATH
+or set `ARKE_FFMPEG` and `ARKE_FFPROBE`. Run this from `packages/coordinator` and check for
+zero skips.
+
+```sh
+node --import tsx --test test/media/export-sound-format-native.test.ts test/media/editor-effect-audio-native.test.ts
+```
+
+The fixture places impulses at the first and last samples of a cue, starting at frame 0 or
+frame 1 at 24 fps. Both channels must preserve both samples through one limiter and through
+the second limiter on a raised master. The analysis test compares PCM with that same mix.
+
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,
 `test/editor-effect-analysis-transport.test.ts` and `test/media/editor-effect-audio-native.test.ts`,

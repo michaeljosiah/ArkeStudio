@@ -860,6 +860,11 @@ carries `fitsInMb`, and a card with it raises the world to schema 158. Start wit
 `test/send-copy.test.ts`, coordinator `test/takes/export-send-copy.test.ts` and client
 `test/exports.test.tsx`.
 
+`buildCanonicalAudioGraph` in contracts `src/cut.ts` places sounds on the 48 kHz sample clock.
+Mix graph revision 4 compensates lookahead in both the mix limiter and the extra limiter on a
+raised copy or master. Coordinator `media/node-effect-audio.ts` uses that same clock for effect
+analysis. Older manifests remain readable and the decoder identity changes with the graph.
+
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
 (`sendCopyMeasuredLufs`). A copy under `SEND_COPY.loudnessLufs` (−20) is raised in its second pass,

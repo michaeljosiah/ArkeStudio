@@ -234,7 +234,7 @@ describe("the arguments sound produces", () => {
 
   it("delays one sound to where it was placed and conforms it to the film", () => {
     const graph = graphOf(argsFor([], [{ path: "artifacts/bells.wav", startSec: 2, endSec: 4, gainDb: 0 }]));
-    assert.match(graph, /adelay=2000:all=1/, "placed at 2s means delayed by 2000ms");
+    assert.match(graph, /adelay=96000S:all=1/, "placed at 2s means delayed by 96000 samples");
     assert.match(
       graph,
       /apad=whole_dur=2,atrim=duration=2/,
