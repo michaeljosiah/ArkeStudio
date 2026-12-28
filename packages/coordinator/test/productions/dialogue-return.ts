@@ -198,7 +198,12 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal(calls(), 4);
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: dialogue.id, muted: false }] });
-  assert.equal((await deliver(13, first.takeEnd))?.status, "done", "a range can begin inside the recording");
+  const unchecked = await deliver(13, first.takeEnd);
+  assert.equal(unchecked?.status, "failed");
+  assert.match(unchecked?.error ?? "", /needs review at Cut frame 13/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.match(events.findLast(event => event.type === "export.progress")?.error ?? "", /needs review at Cut frame 12/);
+  assert.equal(calls(), 4, "restoring the recording cannot stand in for watching the return");
   for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   await coordinator["changeLog"].drain();
 }
@@ -282,9 +287,16 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     assert.equal((await deliver(0, 12))?.status, "done", "the silent lead is clear");
     assert.equal((await deliver(second.interval.sceneStart, second.interval.sceneStart + 1))?.status, "done", "deliberately off-screen");
     assert.equal(calls(), 2);
+    const revision = timeline().revision;
+    const again = { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId };
+    await reviewReturnSync(saved, again);
+    assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
+    assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
+    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: again.requestId, decision: { kind: "matched" } });
+    assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
+    assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
+    assert.equal(calls(), 3);
     await coordinator["changeLog"].drain();
     await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
-    await reviewReturnSync(saved, { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId });
-    assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
   } finally { await saved.close(); }
 }

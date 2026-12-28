@@ -1020,9 +1020,10 @@ An older score without source offsets or a superseded approval cannot
 prescribe the current recording. Review copies warn without blocking.
 The return monitor and delivery share `returnSpeechFrames` in
 `return-sync.ts`. A saved repair or reopened review holds the intersection
-of that passage with the delivery. Match the filed pass and recording by
-ID and hash, the approval, clip and the full passage before slicing it.
-An absent decision conveys no sync judgment.
+of that passage with the delivery. With the filed source hash and retained
+master, an absent decision also holds those frames. Match the filed pass
+and recording by ID and hash, the approval, clip and the full passage
+before slicing it. A decision on another passage cannot clear this one.
 The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`

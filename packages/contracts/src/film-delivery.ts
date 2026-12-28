@@ -175,17 +175,20 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
         }
         // A range can begin mid-word. Look up the director's decision on the
         // whole passage, then point to the first frame inside this export.
-        if (!production.returnSyncReviews?.length || !pass.mediaHash) continue;
+        if (!pass.mediaHash) continue;
         const frames = returnSpeechFrames({ sceneStart: piece.sceneStart, plannedIn: piece.takeStart,
           duration: piece.takeEnd - piece.takeStart }, line, request.frameRate);
         if (!frames) continue;
-        const decision = production.returnSyncReviews.findLast(({ interval: item }) =>
+        const decision = production.returnSyncReviews?.findLast(({ interval: item }) =>
           item.sourceId === pass.id && item.sourceHash === pass.mediaHash &&
           item.approvalId === latest.requestId && item.approvalDigest === latest.digest &&
           item.performanceId === id && item.masterHash === input?.digest && item.clipId === piece.clipId &&
           item.sceneStart === frames.sceneStart && item.sourceIn === frames.sourceIn && item.sourceEnd === frames.sourceEnd
         )?.decision.kind;
-        if (decision === "repair" || decision === "reopen") {
+        // Older approvals without the retained guide cannot offer this
+        // comparison. Keep their recording and overlap checks above.
+        if (!decision && !latest.media.some(file => file.path === path && file.hash === input?.digest)) continue;
+        if (!decision || decision === "repair" || decision === "reopen") {
           // The same pass can supply a cutaway, even in reverse. Only hold
           // samples of the unresolved footage under this line.
           const limit = Math.ceil(end * plan.frameRate - 1e-6);
@@ -193,7 +196,7 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
             const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
             if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
             const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
-            const reason = decision === "repair" ? "needs repair" : "review reopened";
+            const reason = decision === "repair" ? "needs repair" : decision === "reopen" ? "review reopened" : "needs review";
             return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
               ". Check the return with the master or choose a review cut.";
           }
