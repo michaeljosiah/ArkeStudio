@@ -6,6 +6,19 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Check which shots cover a line
+
+In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
+Choose a shot number under an action or line of dialogue to inspect that shot.
+Two views of one line share the same words. **No linked shot** means the
+line has no camera view assigned to it.
+
+After a rewrite, check each shot marked **Text changed**. Choose **Still
+covers this line** beside a shot only if it works with the new words. This
+updates that link alone. It doesn’t approve a performance or the animatic.
+Leave an uncertain link unchanged. If a link is ambiguous, you can inspect
+the shot but can’t confirm the link here.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.

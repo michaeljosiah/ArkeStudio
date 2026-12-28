@@ -717,6 +717,11 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In Score → Read, client `scene-workspace/score.tsx` asks contracts
+`arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
+against the script block before resolving mentions for display. Confirming one
+changed link sends a versioned `edit-shot` through `useSceneWriter`.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
