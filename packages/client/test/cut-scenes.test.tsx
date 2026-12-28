@@ -253,32 +253,49 @@ it("approves only a watched scene revision and inspects an approved group withou
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
     durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
-    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [] });
+    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [
+      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
+    ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
   assert.equal(sent.length, 2, "building a score never contacts Topview");
+  const change = (selector: string, target: object) => act(async () => {
+    (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
+  });
+  const confirm = () => change('input[type="checkbox"]', { checked: true });
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await change("select", { value: "self" });
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await confirm();
+  assert.equal(sent.length, 2, "rights review alone has no external effects");
   for (const balanceMicros of [2000000, 5000000]) {
-    await click(button(balanceMicros === 2000000 ? "Check live price and balance" : "Refresh price and balance"));
+    await click(button("Check live price and balance"));
     const check = ClientMessageSchema.parse(sent.at(-1));
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
+    assert.equal(check.guideBasis, balanceMicros === 2000000 ? "self" : "licensed");
+    assert.equal(check.reviewedRightsAndLikenesses, true);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
       result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
         balanceMicros, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
-    if (balanceMicros === 2000000) assert.match(find(".fy-taketiming").textContent!, /full balance/);
+    if (balanceMicros === 2000000) {
+      assert.match(find(".fy-taketiming").textContent!, /full balance/);
+      await change("select", { value: "licensed" });
+      assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+      assert.equal(button("Refresh price and balance"), undefined);
+      await confirm();
+    }
   }
   assert.match(find(".fy-taketiming").textContent!, /Topview estimate · 1.60 credits · Published API rate · 2.00 credits/);
   assert.match(find(".fy-taketiming").textContent!, /The prices differ/);
   const generate = button("Approve and generate · 2.00 credits");
   assert.ok(generate.hasAttribute("disabled"));
-  const change = (selector: string, target: object) => act(async () => {
-    (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
-  });
   await change('input[type="text"]', { value: "0.05" });
   assert.ok(generate.hasAttribute("disabled"));
-  await change('input[type="checkbox"]', { checked: true });
+  await change('[aria-label="Accept a variable final charge"]', { checked: true });
   assert.ok(!generate.hasAttribute("disabled"));
   await click(generate);
   const approval = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(approval.kind === "approve-topview-take" && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1600000 && approval.budgetMicros === 2000000);
+  assert.equal(approval.guideBasis, "licensed");
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
 });

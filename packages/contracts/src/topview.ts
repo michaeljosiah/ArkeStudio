@@ -5,14 +5,17 @@ import { happyWanPublishedMicros, InspectTakeSchema, TakeRequestSchema, type Tak
 const amount = z.number().int().nonnegative().safe();
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema };
+const rights = {
+  reviewedRightsAndLikenesses: z.literal(true),
+  guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
+};
 export const TopviewCheckSchema = InspectTakeSchema.extend({
-  kind: z.literal("quote-topview"), digest: hash,
+  kind: z.literal("quote-topview"), digest: hash, ...rights,
 }).strict();
 export const TopviewApprovalSchema = z.object({ ...base, kind: z.literal("approve-topview-take"),
   quoteId: UlidSchema, digest: hash, payableMicros: amount, budgetMicros: amount,
   microUsdPerCredit: z.number().int().positive().max(1_000_000_000),
-  guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
-  allowUploadAndSpend: z.literal(true), reviewedRightsAndLikenesses: z.literal(true),
+  ...rights, allowUploadAndSpend: z.literal(true),
   acceptsUnreservedPrice: z.literal(true),
 }).strict();
 
