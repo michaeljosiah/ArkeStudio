@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  buildAnimaticPreview,
+  buildAnimaticWithSlots,
   buildRenderPlan,
   defaultExportPreset,
   legacyArtifactScopeRefusal,
@@ -8,7 +8,6 @@ import {
   type ArtifactSidecar,
   type ProductionBundle,
   type ProductionTimeline,
-  type RenderPlanResult,
   type TimelineState,
   type TimelineTrackId,
 } from "@arke-studio/contracts";
@@ -33,7 +32,7 @@ export interface RenderPlanInputs {
   subtitleView: TimelineTrackId | null;
   /** The viewed track is muted: not asked for, or the plan would refuse and take the preview with it. */
   subtitleHidden: boolean;
-  /** Monitor only. The ordinary Cut and export never fill a missing shot with a drawing. */
+  /** The monitor and Picture lane share the preview. A drawing never fills an export gap. */
   animatic?: boolean;
 }
 
@@ -41,7 +40,7 @@ export interface EditorRenderPlan {
   /** The record the preview draws: the one the editor edits, or the timeline's own state while there is none. */
   previewState: TimelineState;
   /** Null while there is no production, or the song has not been opened on the timeline, or the record is blocked. */
-  renderPlan: RenderPlanResult | null;
+  renderPlan: ReturnType<typeof buildAnimaticWithSlots> | null;
 }
 
 /**
@@ -86,11 +85,11 @@ export function useRenderPlan({
     () => (timeline !== null ? { status: "ready", timeline } : timelineState),
     [timeline, timelineState],
   );
-  const renderPlan = useMemo((): RenderPlanResult | null => {
+  const renderPlan = useMemo((): EditorRenderPlan["renderPlan"] => {
     if (!production || (production.spine && timelineState.status !== "ready") || timelineError !== null) return null;
     const legacyRefusal = legacyArtifactScopeRefusal(production, artifacts ?? [], timelineState);
     if (legacyRefusal !== null) return { ok: false, reason: legacyRefusal };
-    const build = animatic ? buildAnimaticPreview : buildRenderPlan;
+    const build = animatic ? buildAnimaticWithSlots : buildRenderPlan;
     return build({
       production,
       artifacts: artifacts ?? [],
