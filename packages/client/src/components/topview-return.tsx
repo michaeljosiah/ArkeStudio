@@ -359,7 +359,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
     <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
-    {world && review.remake && <MakeFinal key={monitorKey} {...review.remake} worldId={world.meta.worldId}
+    {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}
       urlFor={path => mediaUrl(world.meta.slug, path)} />}
     {world && <ReturnRestoration key={[world.meta.worldId, production.meta.id, take.id, shotId].join("/")}
       worldId={world.meta.worldId} production={production} takeId={take.id} shotId={shotId} />}

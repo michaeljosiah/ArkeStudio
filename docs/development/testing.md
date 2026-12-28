@@ -307,6 +307,12 @@ Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
 
+Open Take diagnostics on a single returned shot that still offers a
+higher-resolution request. Start playback at frame 12. Selecting the
+playing take must leave one return player at that position. Check that
+the approved voice advances with the picture and pausing stops both.
+The `topview-return` regression repeats the parent render on Play.
+
 #### Apply a proposed picture cut
 
 With FFmpeg and FFprobe available, run
