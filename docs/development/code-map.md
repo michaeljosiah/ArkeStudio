@@ -966,6 +966,9 @@ In Take diagnostics, `components/return-sync-review.tsx` checks the video
 and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
 voices on the picture clock. A seek, interrupted voice or different
 decision invalidates the watch. Only a person can judge the mouth movement.
+When the current approval and the edit differ, `topview-return.ts` reports
+the changed scene. Take diagnostics links a speaking passage back to the
+scene on the Cut. The link leaves playback evidence and decisions alone.
 
 A retake opens the existing Take Score panel. In `return-sync.ts`,
 `retakeExclusions` combines unresolved picture findings, word differences

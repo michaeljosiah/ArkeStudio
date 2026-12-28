@@ -309,6 +309,11 @@ blocks a decision. After reopening, each shot has its own decision and a
 damaged history cannot uncover an older exception. The test supplies the
 review choices. It cannot establish whether a person’s mouth matches a voice.
 
+In client `topview-return.test.tsx`, change the scene under a speaking
+passage. Check that Take diagnostics points to the same scene on the Cut
+and keeps the watch unavailable. Remove the scene or supersede the
+approval and verify that the recovery link disappears.
+
 In that native test, place the returned segment on a separate audio track.
 The scene check must identify Cut frames 12 through 59 and the coordinator
 must refuse approval. Keep the saved version. Check the same overlap from

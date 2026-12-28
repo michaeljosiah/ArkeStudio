@@ -541,6 +541,15 @@ You can deliver a different range independently. Earlier projects may
 lack the retained recording for this comparison. Check the finished
 picture and sound even when there’s no warning.
 
+If you changed the edit before reviewing sync, **Watch with master**
+may be unavailable. In **Take diagnostics**, choose **Compare this
+scene in the Cut**. On a phone, move the playhead into that scene.
+Turn on **Animatic**, open **Take Score timing** and compare the edit
+with the approval. To review the original passage, restore the approved
+scene first. For example, undo a recent reaction trim if you want to
+reverse it. If you prefer the new edit, keep it and make a review copy
+while you decide. A watch of the old passage cannot approve a new edit.
+
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
 continues off screen. Keep the original reading. Review any repair or new
