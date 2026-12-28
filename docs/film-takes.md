@@ -132,6 +132,20 @@ the edit. This check leaves the recording, Cut and approval alone.
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 
+### Check a prompt you wrote
+
+Look for **Manual video prompt** beside a shot’s frame numbers. Read
+**Generation prompt** to check the exact words. A saved video prompt
+replaces the generated shot description and acting directions. The
+Take Score still supplies timing, references, continuity constraints
+and the approved dialogue guides. A storyboard-only prompt stays with
+the picture.
+
+If a cited sheet changed, compare its versions and check the wording
+before pricing. Use **Edit shot** to revise the prompt or return to
+the generated direction. Rebuild the Take Score and review the changes.
+An earlier price cannot authorize a changed prompt.
+
 ### Choose a group
 
 On a phone, turn on **Animatic**, move the playhead into the scene and
