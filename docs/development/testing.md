@@ -174,6 +174,12 @@ Watch and allow the change, place the take and undo. Reopen the finding
 and verify that Redo leaves the previous picture in place. A different
 return with identical bytes needs its own review.
 
+In the same return tests, approve another scene and verify that the
+original selection remains available. Approve a new version of this scene
+and try the older take from both the Cut and Takes. Check that neither
+action changes the selection, reviews, charges or timeline. With a manual
+recut, only the unique current segment is eligible.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the

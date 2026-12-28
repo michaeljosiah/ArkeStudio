@@ -534,24 +534,6 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);
-  timeline.revision++;
-  timeline.mix.speechFirst = !timeline.mix.speechFirst;
-  await save();
-  const [allowed, reopened] = production().findingReviews!.slice(-2);
-  const { format: _format, by: _by, ts: _ts, ...decision } = allowed!;
-  await assert.rejects(reviewReturnFinding(store, { ...decision, kind: "review-return-finding", worldId: store.worldId,
-    requestId: ulid(), previousId: reopened!.requestId }), /changed/);
-  const second = await request();
-  assert.equal((await inspectTakeScore(store, inspection)).ok, false);
-  await writeFile(file, "different bytes");
-  assert.deepEqual(await readFile(join(dir, copy)), drawing);
-  await assert.rejects(approveAnimatic(store, second), /changed on disk/);
-  await writeFile(file, drawing);
-  await approveAnimatic(store, second);
-  assert.equal((await inspectTakeScore(store, inspection)).ok, false);
-  assert.deepEqual(production().animaticApprovals?.map(entry => entry.digest), [first.expectedDigest, second.expectedDigest]);
-  await assert.rejects(approveAnimatic(store, { ...second, requestId: ulid() }), /Another approval/);
-
   await t.test("restores the exact previous picture through Cut history and preserves charges and review evidence", async () => {
     const takeId = cleanTakeId;
     const shotId = "sh_12";
@@ -597,5 +579,37 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(production().selections[shotId]?.acceptedTakeId, takeId);
     await assert.rejects(undo(), /changed/);
     assert.deepEqual(take().cost, original.cost);
+    await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: savedCut().revision });
+    assert.deepEqual(production().selections, previous);
   });
+
+  timeline.revision++;
+  timeline.mix.speechFirst = !timeline.mix.speechFirst;
+  await save();
+  const [allowed, reopened] = production().findingReviews!.slice(-2);
+  const { format: _format, by: _by, ts: _ts, ...decision } = allowed!;
+  await assert.rejects(reviewReturnFinding(store, { ...decision, kind: "review-return-finding", worldId: store.worldId,
+    requestId: ulid(), previousId: reopened!.requestId }), /changed/);
+  const second = await request();
+  assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+  await writeFile(file, "different bytes");
+  assert.deepEqual(await readFile(join(dir, copy)), drawing);
+  await assert.rejects(approveAnimatic(store, second), /changed on disk/);
+  await writeFile(file, drawing);
+  await approveAnimatic(store, second);
+  assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+  assert.deepEqual(production().animaticApprovals?.map(entry => entry.digest), [first.expectedDigest, second.expectedDigest]);
+  await assert.rejects(approveAnimatic(store, { ...second, requestId: ulid() }), /Another approval/);
+
+  const before = production();
+  await assert.rejects(acceptTake(store, before, { shotId: "sh_12", takeId: cleanTakeId, by: "user" }), /latest animatic/);
+  const state = before.timeline;
+  assert.ok(state?.status === "ready");
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: state.timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(before), commands: [{ kind: "switch-take", shotId: "sh_12", takeId: cleanTakeId }] }),
+    /latest animatic/);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(production().selections, before.selections);
+  assert.deepEqual(production().reviews, before.reviews);
+  assert.deepEqual(production().takes, before.takes);
 });

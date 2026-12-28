@@ -165,11 +165,24 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
  * manually cut segment. An independent part can still be used. */
 export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
-  if (source?.provider !== "topview" || source.params.topviewPicture === undefined) return null;
-  const decision = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
+  if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
+  if (source?.provider !== "topview") return null;
+  if (source.params.topviewDecision === undefined && source.params.topviewPicture === undefined) return null;
+  const request = TopviewDecisionSchema.safeParse(source.params.topviewDecision).data?.request;
+  if (!request || request.productionId !== production.meta.id) return "Check the original Take Score before using this footage.";
+  // A late result remains available to compare. It cannot take over a
+  // newer scene approval or restore a segment the director recut.
+  const current = latestAnimatic(production, request.sceneId);
+  if (!current || current.requestId !== request.approvalId || current.digest !== request.approvalDigest) {
+    return "This take needs its original scene approval. Compare it with the latest animatic.";
+  }
+  if (take.segment) {
+    const segments = currentPassSegments(production.takes, source.id).get(take.coversShots[0]!);
+    if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
+  }
+  if (source.params.topviewPicture === undefined) return null;
   const measurement = production.takeMediaInfo[source.id];
-  const request = decision.data?.request;
-  const picture = request && measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
+  const picture = measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
     ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
     : null;
   if (!picture) return "The original take or its picture check changed. Review the source file.";

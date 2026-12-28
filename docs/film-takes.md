@@ -263,6 +263,11 @@ can still use a separate segment that contains no flagged frames. **Reopen
 finding** keeps the current edit in place. If you undo a placement, check
 the reopened finding before you try **Redo**.
 
+If a take arrives after you approve a new version of the scene, you can
+still compare it with the version it was made for. It cannot replace the
+newer plan. After you recut a pass, use the latest segment for each shot.
+Approving a different scene leaves these choices alone.
+
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
 If all the sound checks finish and hear no words, you can request the missing
