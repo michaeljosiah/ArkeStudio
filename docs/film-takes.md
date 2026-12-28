@@ -60,6 +60,7 @@ The reason stays with this reading. You still approve the scene separately.
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
+   If the inspector shows a clip, press **Escape** to return to the scene.
    Open **Take Score timing**, review the scene and approve the animatic.
 2. Choose a group under **Suggested takes** or tick individual shots.
    In the Topview HappyWan preview, **Draft · 480p** builds
@@ -94,6 +95,12 @@ If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
 ### Before checking a live price
+
+Check which side of the room each shot shows. A shot’s chosen view takes
+priority over the scene plate. With neither selected, Studio uses the
+establishing view or the location’s main photo. You can use an accepted
+view without building a location sheet. If a chosen angle has been
+replaced, choose the view again on the shot and rebuild the Take Score.
 
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file

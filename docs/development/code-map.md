@@ -757,7 +757,9 @@ The animatic snapshot names any exception it used.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
-Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
+Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
+then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 `castCompositionMatches` finds composition and cast roles on an identical image
