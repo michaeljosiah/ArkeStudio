@@ -8,6 +8,7 @@ import {
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
+import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
@@ -70,6 +71,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     scene.script = { blocks: [action, ...blocks] };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
   }
+  if (series) scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
   if (sameShot) {
     scene.shots[0].durationSec = 6;
     scene.shots[0].covers.push(...scene.shots[1].covers);
@@ -160,6 +162,10 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
     clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
   const plan = await inspectTakeScore(fixture.store, inspection);
   if (!plan.ok) throw new Error(plan.reason);
+  assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
+  assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
+  assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
+  assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
   const jobs: EnqueueInput[] = [];
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
@@ -195,10 +201,19 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   const permit = await service.prepare({ ...jobs[0]!, id: ulid() } as Job);
   await permit.revalidate();
   assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
-  assert.doesNotMatch(JSON.stringify(happyWanBody(plan.request, () => "handle")), /boundarySilence|acceptsGuideSilence/);
+  const body = happyWanBody(plan.request, () => "handle");
+  assert.equal(body.prompt, plan.request.prompt);
+  assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets/);
   assert.equal(prices, 2, "approval rechecks the price");
   await writeFile(recordings[0]!.path, recordings[1]!.bytes);
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
+  await writeFile(recordings[0]!.path, recordings[0]!.bytes);
+  await permit.revalidate();
+  const page = production().scenes.find(item => item.id === sceneId)!;
+  await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
+    baseVersion: page.version, command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
+  await assert.rejects(permit.revalidate(), /changed|approved animatic/);
+  assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
   assert.equal(prices, 2);
   assert.equal(jobs.length, 1);
 });

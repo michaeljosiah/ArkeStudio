@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming } from "./scene.js";
@@ -26,6 +26,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const score = sceneScore({ scene, beats: shots.map(shot => [shot.id]), defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf });
   const lines = score.beats.flatMap(beat => beat.lines);
   const problems = new Set<string>();
+  const authored = new Set(shots.filter(shot => shot.promptOverride && shot.promptOverride.capability !== "image").map(shot => shot.id));
   // Read displays one copy of each line beside its first shot. A job can
   // start on a later angle, or show the action across several selected shots.
   const coverage = scoreCoverage(scene);
@@ -34,12 +35,17 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   for (const line of lines) {
     if (line.kind !== "action" || !line.blockId) continue;
     const byShot = new Map(coverage.get(line.blockId)?.map(link => [link.shot.id, link]));
-    const views = timing.pieces.filter(piece => byShot.has(piece.shotId));
-    if (views.length > 1) actionNumber++;
-    for (const [index, piece] of views.entries()) {
-      const { shot, status } = byShot.get(piece.shotId)!;
+    const views = timing.pieces.filter(piece => {
+      const link = byShot.get(piece.shotId);
+      if (!link) return false;
+      const { shot, status } = link;
       if (status === "ambiguous") problems.add(`Repair the ambiguous action link on shot ${shot.number} before building the take.`);
       if (status === "changed") problems.add(`Check the changed action on shot ${shot.number} in Score → Read → Shot coverage.`);
+      // A manual prompt cannot introduce the compiler's numbered action.
+      return !authored.has(shot.id);
+    });
+    if (views.length > 1) actionNumber++;
+    for (const [index, piece] of views.entries()) {
       const words = views.length === 1 ? line.text : index === 0 ? `Action ${actionNumber}. ${line.text}`
         : `Continue action ${actionNumber} from shot ${views[0]!.number}.`;
       const list = actions.get(piece.clipId) ?? [];
@@ -51,6 +57,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const guides = new Map<string, number>();
   const visible = new Map<string, Set<string>>();
   const directions: string[] = [];
+  const promptOverrides: NonNullable<TakeRequest["promptOverrides"]> = [];
   const sec = (frames: number) => (frames / fps).toFixed(3);
   const pieces = timing.pieces.map(piece => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
@@ -104,18 +111,27 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     }
     for (const prop of props) add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile);
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
+    const placement = { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
+    const boundary = `[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}.`;
+    // SPEC-012 R-14–16. The override owns the creative body. Keep the
+    // reference bindings, shot boundaries and timed voice guides outside it.
+    if (shot.promptOverride && authored.has(shotId)) {
+      promptOverrides.push({ clipId, staleSheets: overrideStaleAgainst(shot, world.sheets) });
+      directions.push(boundary, shot.promptOverride.text);
+      return placement;
+    }
     const setup = scene.score?.setUps?.find(entry => entry.letter === piece.setUp);
     const beat = score.beats.find(entry => entry.shotIds.includes(shotId));
     const framing = effectiveFraming(sceneUnderLook(scene, production.meta.look), shot);
     const camera = [shot.camera ?? setup?.camera, framing.size, framing.angle, shot.framing?.lens ?? setup?.lens ?? framing.lens,
       shot.framing?.focus ?? setup?.focus ?? framing.focus, shot.framing?.movement ?? setup?.movement ?? framing.movement,
       framing.pace, framing.lighting, framing.grade].filter(Boolean).join(", ");
-    directions.push(`[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}. ${camera} ${shot.description}`,
+    directions.push(`${boundary} ${camera} ${shot.description}`,
       ...[beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
         ...(actions.get(clipId) ?? [])].filter((line): line is string => !!line));
-    return { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
+    return placement;
   });
   const dialogueCues: TakeDialogueCue[] = [];
   // Name each distinct recording in binding order, before sorting by cue
@@ -144,12 +160,18 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       startFrame: Math.round(item.startSec * fps), endFrame: Math.round(item.endSec * fps),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
     bindings.push({ role: "guide", subject: who, shotId, path: item.path });
+    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playing = line.staves;
+    const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
+    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use ${happyWanReference(guide)} from ${guide.sourceInSec.toFixed(3)}s to ${guide.sourceOutSec.toFixed(3)}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
-      ...[playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word));
-    for (const piece of pieces) {
-      if (piece.takeStart / fps >= item.endSec || piece.takeEnd / fps <= item.startSec) continue;
-      directions.push(`In shot ${shots.find(shot => shot.id === piece.shotId)!.number}, ${who} ${visible.get(piece.clipId)?.has(speakerSheetId) ? "is in frame" : "speaks off screen. Do not add a face"}.`);
+      ...(automatic.length === speaking.length ? performance : []));
+    for (const piece of speaking) {
+      const number = shots.find(shot => shot.id === piece.shotId)!.number;
+      if (automatic.length !== speaking.length && automatic.includes(piece) && performance.length) {
+        directions.push(`In shot ${number} only · ${performance.join(" ")}`);
+      }
+      directions.push(`In shot ${number}, ${who} ${visible.get(piece.clipId)?.has(speakerSheetId) ? "is in frame" : "speaks off screen. Do not add a face"}.`);
     }
   }
   if (problems.size) throw new Error([...problems].join(" "));
@@ -157,10 +179,12 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const direction = [
     "Use composition frames only for blocking and framing. Do not copy drawn figures or lettering. Use cast references for likeness, build and clothing.",
     "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
-    scene.score?.goingIn, ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
+    promptOverrides.length === pieces.length ? undefined : scene.score?.goingIn,
+    ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
   dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
   return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames,
+    ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }
