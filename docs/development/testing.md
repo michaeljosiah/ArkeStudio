@@ -336,6 +336,13 @@ Provider references include the [price estimate](https://docs.topview.ai/referen
 [uploads](https://docs.topview.ai/reference/upload-api-usage) and
 [Omni Reference](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage).
 
+### Screenplay coverage
+
+From `packages/client`, run
+`node --import tsx --test ../contracts/test/arke-score.test.ts ../contracts/test/scene-operations.test.ts test/scene-score.test.tsx test/scene-score-direct.test.tsx`.
+Check that both shots open from one line, that only the selected link gets
+the current digest and that staged shots cannot confirm coverage.
+
 ### Dialogue across a picture cut
 
 To compare exact scene and episode seeks, run

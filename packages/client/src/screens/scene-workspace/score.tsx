@@ -1,10 +1,11 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
   characterLabels,
   planCast,
   sceneScore,
   sceneUnderLook,
+  scoreCoverage,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
@@ -19,6 +20,7 @@ import { Button } from "../../components/ui.js";
 import { usePopover } from "../../components/menu.js";
 import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
+import type { SceneWriter } from "./scene-writer.js";
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
@@ -79,6 +81,7 @@ export function SceneScoreRead({
   newShotIds,
   onOpenShot,
   onOpenBeat,
+  write,
   proposed = false,
 }: {
   world: WorldBundle;
@@ -91,12 +94,16 @@ export function SceneScoreRead({
   onOpenShot: (shotId: string) => void;
   /** Opens a beat on its clock, in Direct. */
   onOpenBeat?: (index: number) => void;
+  write?: SceneWriter["write"] | undefined;
   /** Arke's Score, waiting on its card: drawn on a dashed, hatched ground (turn 292f). */
   proposed?: boolean;
 }) {
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
+  const [showCoverage, setShowCoverage] = useState(false);
+  const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
+  const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const picture = (shotId: string): string | null => {
     const path = shotPicturePath(production, artifacts, shotId);
     return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
@@ -124,6 +131,7 @@ export function SceneScoreRead({
     );
   };
   const line = (entry: ScoreLine) => {
+    const links = entry.blockId && coverage?.get(entry.blockId);
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
@@ -137,12 +145,31 @@ export function SceneScoreRead({
         ) : (
           <p className="fy-score__act">{entry.text}</p>
         )}
+        {links ? (
+          <div className="fy-score__coverage">
+            {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
+              <div key={shot.id}>
+                <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+                {status === "ambiguous" ? <span>Ambiguous link</span> : null}
+                {confirm ? <>
+                  <span>Text changed</span>
+                  <Button size="sm" variant="outline" disabled={!write}
+                    aria-label={`Confirm shot ${shot.number} still covers this line`}
+                    onClick={() => write?.({ kind: "edit-shot", shotId: shot.id, change: confirm() })}>Still covers this line</Button>
+                </> : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </li>
     );
   };
   return (
     <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read" data-proposed={proposed || undefined}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
+      {canReview ? (
+        <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
+      ) : null}
       {score.beats.map((beat, index) => (
         <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
           <header className="fy-score__beathead">

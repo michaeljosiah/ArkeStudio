@@ -824,6 +824,7 @@ export function SceneWorkspace({
             <SceneScoreRead
               world={world}
               production={production}
+              write={locked || scoreProposed ? undefined : write}
               proposed={scoreProposed}
               scene={scoreScene}
               score={score}
