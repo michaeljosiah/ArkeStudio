@@ -624,6 +624,33 @@ it("compares moved picture cuts on scene time and seeks on film time before reap
   assert.deepEqual(sent, []);
 });
 
+it("jumps to new sound on the film clock and shows only the changed mix settings (#3823)", async () => {
+  const { next, capture, production } = await mountApprovedScene();
+  if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+  const timeline = production.timeline.timeline;
+  const id = "ar_" + ulid();
+  next.world!.artifacts.push({ ...next.world!.artifacts[0]!, id, kind: "audio", file: "latch.wav",
+    production: production.meta.id, mediaInfo: { durationSec: 1, hasAudio: true, audioSampleRateHz: 48000 } });
+  timeline.tracks.push({ id: "tr_latch", name: "Latch", order: 20, kind: "audio", muted: false, clips: [
+    { id: "cl_latch", startFrame: capture.range.startFrame + 66, durationFrames: 12, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: id, label: "Latch" }, gainDb: -6 },
+  ] });
+  timeline.mix.speechFirst = !timeline.mix.speechFirst;
+  timeline.revision++;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  assert.equal(all('[aria-label="Picture changes"]').length, 0);
+  const list = find('[aria-label="Sound changes"]');
+  assert.match(list.textContent!, /Added.*Latch.*Scene frames 66–77.*-6 dB.*Go to Cut frame 486/);
+  assert.match(list.textContent!, /Speech first.*(On → Off|Off → On)/);
+  assert.doesNotMatch(list.textContent!, /Limiter|Release/);
+  await click(list.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:06");
+  assert.deepEqual(sent, []);
+});
+
 it("shows outstanding orders and their current Cut frames before reapproval without sending another request (#3823)", async () => {
   const { next, production } = await mountApprovedScene();
   const world = next.world!;

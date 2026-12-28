@@ -776,7 +776,10 @@ stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
 `animaticPictureChanges` matches clip and shot IDs across the last approval
 and saved scene. It compares source identity, recorded digest, trims and
-scene-relative frames for display. Only the existing approval checks
+scene-relative frames for display. `animaticSoundChanges` pairs audible
+clips by ID in the scene-local render plans. It checks the filed source,
+window, level, role, processing and mix. The inspector adds the current
+scene offset only when seeking. Only the existing approval checks
 determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. The inspector seeks to those

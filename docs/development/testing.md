@@ -163,6 +163,12 @@ Check a changed image at the same path, a trim, a split and an older
 snapshot. An earlier scene moving the whole range should show no picture
 change here.
 
+In the same suites, add a latch at scene frame 66 after 420 earlier film
+frames and toggle Speech first. Sound changes should seek to frame 486
+and list only the changed setting. Check a replaced WAV at the same path,
+a one-sample tail, a fade and an unidentifiable cue. The comparison must
+leave the approval intact and send no command.
+
 Client `cut-scenes` changes an approved scene with a running job and an
 uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the

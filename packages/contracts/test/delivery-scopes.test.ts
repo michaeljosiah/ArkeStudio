@@ -19,6 +19,7 @@ import {
   stageSourceFingerprintInput,
   matchesAnimatic,
   animaticPictureChanges,
+  animaticSoundChanges,
   directTake,
   happyWanEstimate,
   takeSizes,
@@ -881,9 +882,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(moved.startFrame, before.startFrame + 7);
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), true);
     assert.deepEqual(animaticPictureChanges(record, moved), [], "an earlier edit changes no picture inside this scene");
+    assert.deepEqual(animaticSoundChanges(record, moved), { cues: [], mix: [] });
     moved.plan.mix.speechFirst = !moved.plan.mix.speechFirst;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), false);
     assert.deepEqual(animaticPictureChanges(record, moved), [], "a mix change is not a picture change");
+    assert.deepEqual(animaticSoundChanges(record, moved)?.mix.map(change => change.key), ["speechFirst"]);
     clips[2]!.durationFrames++;
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
@@ -893,6 +896,37 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(changes[0]!.after!.end, changes[0]!.before!.end + 1);
     assert.equal(changes[1]!.after!.start, changes[1]!.before!.start + 1);
     assert.equal(changes[1]!.after!.end, changes[1]!.before!.end);
+  });
+
+  it("compares only changed sound against the saved scene, including partial frames and changed bytes (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.meta.frameRate = 24;
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const scene = ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const source = { id: "pf_ade", path: "ade.wav", hash: board.hash, sampleRateHz: 48000, kind: "performance" as const };
+    const voice = { clipId: "cl_line", path: source.path, role: "dialogue" as const, startSec: 1, endSec: 2, sourceInSec: 0, gainDb: 0 };
+    const approved = { ...scene, sources: [...scene.sources, source], cues: { cl_line: { sourceId: source.id, label: "Ade" } },
+      plan: { ...scene.plan, audio: [voice] } };
+    const record = { snapshot: JSON.stringify(approved) };
+    const now = structuredClone(approved);
+    now.startFrame += 7;
+    now.plan.audio[0]!.startSec += 1e-12;
+    assert.deepEqual(animaticSoundChanges(record, now), { cues: [], mix: [] });
+    now.sources[now.sources.length - 1] = { ...source, hash: "sha256:" + "4".repeat(64) };
+    assert.deepEqual(animaticSoundChanges(record, now)?.cues[0]?.reasons, ["Recording"]);
+    Object.assign(now.plan.audio[0]!, { startSec: 18 / 24, endSec: 2 + 1 / 48000, sourceInSec: .25, gainDb: -3, fadeIn: { startSec: .75, durationSec: .1 } });
+    const change = animaticSoundChanges(record, now)!.cues[0]!;
+    assert.deepEqual(change.reasons, ["Timing", "Recording", "Trim", "Level", "Fade in"]);
+    assert.deepEqual([change.before?.start, change.before?.end, change.after?.start, change.after?.end], [24, 48, 18, 49]);
+    assert.deepEqual(animaticSoundChanges(record, scene)?.cues[0]?.reasons, ["Removed"]);
+    assert.deepEqual(animaticSoundChanges({ snapshot: JSON.stringify(scene) }, now)?.cues[0]?.reasons, ["Added"]);
+    assert.equal(animaticSoundChanges(record, { ...now, sceneId: "sc_a" }), null);
+    assert.equal(animaticSoundChanges({ snapshot: "{}" }, now), null);
+    assert.equal(animaticSoundChanges(record, { ...now, cues: {} }), null);
+    now.plan.audio.push(voice);
+    assert.equal(animaticSoundChanges(record, now), null, "uncertain pairing");
+    assert.equal(record.snapshot, JSON.stringify(approved));
   });
 
   it("compares drawing bytes, source trims and split clips without mutating the approval (#3823)", () => {

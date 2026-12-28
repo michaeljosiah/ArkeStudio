@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
-  animaticContinuity, animaticPictureChanges, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  animaticContinuity, animaticPictureChanges, animaticSoundChanges,
+  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
@@ -112,6 +113,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
+    {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
@@ -141,9 +143,49 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
   </section>;
 }
 
-function PictureChanges({ record, range, onSeek }: {
+type ChangeProps = {
   record: AnimaticApproval; range: AnimaticRange; onSeek: (seconds: number) => void;
-}) {
+};
+
+function SoundChanges({ record, range, onSeek }: ChangeProps) {
+  const changes = useMemo(() => animaticSoundChanges(record, range), [record, range]);
+  if (!changes) return <p>Sound details unavailable. Compare the previous approval before approving again.</p>;
+  const { cues, mix } = changes;
+  if (!cues.length && !mix.length) return null;
+  const settings = {
+    speechFirst: ["Speech first", ""], duckingDb: ["Ducking", " dB"], lookAheadMs: ["Look ahead", " ms"],
+    releaseMs: ["Release", " ms"], limiterCeilingDb: ["Limiter ceiling", " dB"], targetLufs: ["Target loudness", " LUFS"],
+  } as const;
+  const value = (item: boolean | number | undefined, unit: string) =>
+    item === undefined ? "Off" : typeof item === "number" ? item + unit : item ? "On" : "Off";
+  const describe = (item: NonNullable<(typeof cues)[number]["after"]>) => {
+    const file = item.path.split("/").at(-1);
+    const id = item.hash?.replace(/^sha256:/, "").slice(0, 8) ?? item.sourceId;
+    const trim = item.sourceInSec ? ` · From ${item.sourceInSec.toFixed(3)} s` : "";
+    return `${item.label} · ${item.role} · ${file} · ${id} · Scene frames ${item.start}–${item.end - 1} at ${item.fps} fps · ${item.gainDb} dB${trim}`;
+  };
+  return <details>
+    <summary>Sound changes since approval · {cues.length + mix.length}</summary>
+    <ul aria-label="Sound changes">
+      {cues.map(({ key, before, after, reasons }) => <li key={key}>
+        <strong>{reasons.join(" · ")}</strong>
+        {before && <p>Approved · {describe(before)}</p>}
+        {after && <>
+          <p>Now · {describe(after)}</p>
+          <Button variant="ghost" size="sm" onClick={() => onSeek((range.startFrame + after.start) / after.fps)}>
+            Go to Cut frame {range.startFrame + after.start}
+          </Button>
+        </>}
+      </li>)}
+      {mix.map(({ key, before, after }) => {
+        const [label, unit] = settings[key];
+        return <li key={key}>{label} · {value(before, unit)} → {value(after, unit)}</li>;
+      })}
+    </ul>
+  </details>;
+}
+
+function PictureChanges({ record, range, onSeek }: ChangeProps) {
   const changes = useMemo(() => animaticPictureChanges(record, range), [record, range]);
   if (!changes) return <p>Picture details unavailable. Compare the previous approval before approving again.</p>;
   if (!changes.length) return null;
