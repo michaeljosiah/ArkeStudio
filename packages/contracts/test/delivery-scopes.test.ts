@@ -15,6 +15,7 @@ import {
   takeSizes,
   takeInputs,
   castCompositionMatches,
+  returnConforms, returnPictureEdits, returnWindows, sourceLengthFramesFor, undoTimelineHistory,
   type WorldBundle,
   takeTiming,
   AudioQcReportSchema,
@@ -384,6 +385,36 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(delivery.audio, preview.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    // Two segments of one returned movie cut six frames away from the
+    // approved drawings. Keep the spoken line, click and reply in place.
+    const actual = cut === 72 ? 66 : 72;
+    const pass = { ...take("tk_01J8E0000000000000000000T5", "sh_1"), coversShots: ["sh_1", "sh_2"] };
+    const mapped = structuredClone(value);
+    mapped.takes.push(pass);
+    mapped.takeMediaInfo[pass.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 5, hasAudio: true } };
+    const selections = pair.pieces.map(({ shotId }) => ({ shotId, before: { startFrameArtifactId: value.selections[shotId]!.startFrameArtifactId, trimInSec: 0 },
+      after: mapped.selections[shotId]! }));
+    const filed = pair.pieces.map((piece, i) => {
+      const segment = mapped.takes[i]!;
+      const inSec = i ? actual / fps : 0, outSec = i ? 5 : actual / fps;
+      delete segment.media;
+      segment.segment = { passTakeId: pass.id, inSec, outSec };
+      return { ...piece, picture: piece.path, segmentId: segment.id, filed: { inSec, outSec,
+        cut: { planned: { inSec: piece.takeStart / fps, outSec: piece.takeEnd / fps }, in: "cut" as const, out: "cut" as const } } };
+    });
+    const { windows } = returnWindows(filed, { durationSec: 5, cuts: [actual / fps] }, fps, 5);
+    const [proposal] = returnConforms(windows);
+    assert.ok(proposal);
+    const commands = returnPictureEdits(timeline, filed, proposal);
+    assert.ok(commands);
+    const next = applyTimelineCommands(timeline, commands, { selections, sourceLength: sourceLengthFramesFor(mapped, input.artifacts) });
+    const applied = ok(buildRenderPlan({ ...input, production: mapped, timeline: { status: "ready", timeline: next } })).plan;
+    assert.deepEqual(applied.audio, preview.audio);
+    assert.equal(applied.totalSec, preview.totalSec);
+    const movie = `productions/bell-watch/takes/${pass.id}/clip.mp4`;
+    assert.deepEqual(applied.items.slice(0, 2).map(item => item.type === "clip" && item.path), [movie, movie]);
+    assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+    if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, applied, actual, cues);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });

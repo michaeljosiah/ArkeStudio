@@ -259,7 +259,7 @@ node --import tsx --test --test-name-pattern="holds the first voice" packages/co
 
 On macOS or Linux, prefix the Node command with `ARKE_TEST_FFMPEG=ffmpeg`.
 Without that variable the two tests check only the plans. With it they also make
-and decode two 9.5-second review MP4s in temporary folders. All media is generated
+and decode four 9.5-second review MP4s in temporary folders. All media is generated
 locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
@@ -267,8 +267,11 @@ The fixture retains the original audio IDs `ade`, `click` and `ife`.
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. It exercises the export graph with silent local takes and requires
-no account or network. It cannot establish lip sync or performance quality.
+the pauses. Each version also runs with two segments from a single movie whose
+actual cut is six frames earlier or later. The movie's own continuous tone must
+stay muted. Check that Undo restores the exact original tracks. These checks
+exercise the Cut commands and export graph offline. They cannot establish lip
+sync or performance quality.
 
 ### The Letter with local voices
 
