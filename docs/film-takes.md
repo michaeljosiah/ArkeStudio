@@ -19,6 +19,12 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+**Lay out** follows the episode list, even when a higher-numbered scene
+comes before a lower-numbered one. Unassigned scenes follow the episodes.
+Changing that list leaves the saved Cut in place. If the order changes
+while you’re reviewing a placement, check the new neighbours in the Cut
+or ask Arke for a fresh preview before you approve.
+
 ## Check the dialogue
 
 In **Animatic → Take Score timing**, a sound that prevents approval shows

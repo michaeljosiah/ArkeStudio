@@ -5560,6 +5560,27 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     assert.ok(commands.some(command => command.kind === "place" && command.clip.startFrame === 0));
   });
 
+  it("requires a new chat preview when an episode reorder changes a proposed ripple (#3834)", async () => {
+    const w = await setup({ kind: "production", productionId: PRODUCTION });
+    const [first, second] = production(w).scenes;
+    const card = await prepare(w, { operation: "assemble", sceneIds: [first!.id] });
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const before = structuredClone(production(w).timeline);
+    const pending = await prepare(w, { operation: "assemble", sceneIds: [second!.id] });
+    await w.store.commit({ kind: "episode-edit", source: "user", files: [{
+      path: `productions/${PRODUCTION}/episodes/first.json`, action: "create", baseHash: null,
+      content: JSON.stringify({ id: "ep_first", version: 1, order: 1, title: "First", scenes: [second!.id, first!.id] }),
+    }] });
+    assert.equal((await decide(w.lifecycle, w.log, pending)).status, "stale");
+    assert.deepEqual(production(w).timeline, before);
+    const fresh = await prepare(w, { operation: "assemble", sceneIds: [second!.id] });
+    const preview = fresh.shown.productionPreview;
+    assert.ok(preview?.kind === "timeline");
+    const opening = preview.after.tracks[0]!.clips.find(clip => clip.startFrame === 0)!;
+    assert.ok(opening.source.kind === "shot" && opening.source.sceneNumber === second!.number);
+    assert.equal((await decide(w.lifecycle, w.log, fresh)).status, "completed");
+  });
+
   it("assembles named scenes in supplied order only on approval, shows the strip, and restores them with exact history", async () => {
     const w = await setup({ kind: "production", productionId: PRODUCTION });
     const sceneIds = production(w).scenes.slice(0,2).map(s => s.id).reverse();
