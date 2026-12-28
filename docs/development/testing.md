@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For retakes, `animatic-approval.test.ts` replaces the source with a same-size
+file after the quote. Inspection, approval and a new price check must stop
+before any additional provider call. Take the file offline, check that no
+exception was recorded, then restore it and reopen the finding.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.

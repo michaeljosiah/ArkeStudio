@@ -104,6 +104,18 @@ in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
 
+## Review a picture change before a retake
+
+In **Take diagnostics** on the host, choose **Watch change**. If the change
+belongs in the shot, watch the full interval, explain why and choose
+**Allow exception**. For a fault, choose **Prepare retake** and check the
+exclusions in the new Take Score. Pricing and approval are separate for
+this job.
+
+If Studio reports that the return file changed or is missing, restore the
+original footage and check it again. A different video under the same
+filename cannot supply the earlier findings.
+
 ## Remake a take
 
 In Take diagnostics on the host, open the returned take and choose **Make
