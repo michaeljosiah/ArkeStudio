@@ -763,6 +763,52 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   }
 });
 
+it("offers a retake for checked word differences without copying the transcript or requiring a flash (#3827)", async () => {
+  const { world, production, review, take, second, word } = talkingPass();
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label);
+  const render = async () => {
+    const current = review();
+    for (const sample of current.picture!.samples) sample.finding = undefined;
+    current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
+    await act(async () => root.render(<ReturnPictureStrip review={current} worldId={world.meta.worldId}
+      slug={world.meta.slug} seek={() => {}} />));
+  };
+  try {
+    await render();
+    assert.equal(button("Prepare retake"), undefined);
+    const words = second.returnSpeech.words;
+    second.returnSpeech.words = [word("the", 3), { ...word("gate", 9), probability: .2 }];
+    await render();
+    assert.equal(button("Prepare retake"), undefined);
+    second.returnSpeech.words[1]!.probability = .94;
+    await render();
+    await act(async () => button("Prepare retake")!.click());
+    assert.match(container.textContent!, /Do not skip any words/);
+    assert.match(container.textContent!, /Do not repeat or add words/);
+    assert.doesNotMatch(container.textContent!, /gate|Avoid sudden flashes/);
+    assert.equal(sent.length, 0);
+    await act(async () => button("Build Take Score")!.click());
+    assert.ok(sent[0]?.kind === "inspect-take-score" && sent[0].retakeFor === take.id);
+    assert.doesNotMatch(JSON.stringify(sent), /gate|prompt/);
+    second.returnSpeech.words = words;
+    await render();
+    assert.doesNotMatch(container.textContent!, /retake|Take Score/i);
+    assert.equal(sent.length, 1);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
 it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async () => {
   const { world, production, review, take, decision } = returnedPass();
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
