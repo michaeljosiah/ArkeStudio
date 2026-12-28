@@ -29,6 +29,7 @@ import {
   episodeTimelineRange,
   serializeTimedText,
   pictureAtSec,
+  pictureWindows,
   PerformanceRecordSchema,
   DialogueTimingIntentSchema,
   seedEmptyPictureTimeline,
@@ -382,6 +383,59 @@ describe("one timeline, three delivery scopes (#682)", () => {
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
+  });
+
+  it("seeks to the same drawing, footage and sound on exact scene and episode frames (#3822)", () => {
+    const fps = 24;
+    const lengths = [97, 73, 109, 317, 97, 72, 48];
+    const page = scene("sc_c", 3, lengths.map((length, i) => ({ id: "sh_" + i, durationSec: length / fps })));
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_open", durationSec: 40001 / fps }]),
+      scene("sc_b", 2, [{ id: "sh_lead", durationSec: 4103 / fps }]), page],
+      episodes: [episode("ep_one", 1, ["sc_a"]), episode("ep_two", 2, ["sc_b", page.id])], selections: {}, takes: [] });
+    value.meta.kind = "series";
+    value.meta.frameRate = fps;
+    const paths = page.shots.map((shot, index) => {
+      if (index === 2) {
+        value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+        return "artifacts/drawing.png";
+      }
+      const id = TAKE_A.slice(0, -1) + index;
+      value.takes.push(take(id, shot.id));
+      value.selections[shot.id] = { trimInSec: 0, acceptedTakeId: id };
+      value.takeMediaInfo[id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 15, hasAudio: false } };
+      return "productions/bell-watch/takes/" + id + "/clip.mp4";
+    });
+    const timeline = seedStoryPictureTimeline(value);
+    const startFrame = 40001 + 4103;
+    const endFrame = startFrame + lengths.reduce((a, b) => a + b);
+    timeline.tracks.push({ id: "tr_voice", name: "Voices", kind: "dialogue", order: 1, muted: false,
+      clips: [{ id: "cl_voice", startFrame: startFrame + 101, durationFrames: 419, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Voices" } }] });
+    const input = { production: value, timeline: { status: "ready" as const, timeline }, preset: "review-cut" as const,
+      artifacts: [board, { ...board, id: BELLS, kind: "audio" as const, file: "voice.wav", mediaInfo: { durationSec: 20, hasAudio: true } }] };
+    const scenePlan = ok(buildAnimaticPreview({ ...input, scope: { kind: "range", startFrame, endFrame } })).plan;
+    const episodePlan = ok(buildAnimaticPreview({ ...input, scope: { kind: "episode", episodeId: "ep_two" } })).plan;
+    for (const [plan, offset] of [[scenePlan, 0], [episodePlan, 4103]] as const) {
+      const windows = [...pictureWindows(plan)];
+      let frame = offset;
+      for (const [i, length] of lengths.entries()) {
+        for (const at of [frame, frame + length - 1]) {
+          const sec = at / fps;
+          assert.equal(pictureAtSec(plan, sec)?.path, paths[i], "seek to frame " + at);
+          assert.equal(windows.find(span => span.startSec <= sec && sec < span.endSec)?.layers.at(-1)?.path, paths[i], "play frame " + at);
+        }
+        frame += length;
+      }
+      for (const at of [100, 101, 519, 520]) {
+        assert.equal(audioAtSec(plan, (at + offset) / fps).length, Number(at >= 101 && at < 520), "sound at frame " + at);
+      }
+    }
+    // A physical sound edge one sample beyond a frame must stay there.
+    const clip = episodePlan.audio[0]!;
+    const shifted = windowPlan({ ...episodePlan, audio: [{ ...clip, endSec: clip.endSec + 1 / 48000 }] },
+      4103 / fps, episodePlan.totalSec, scenePlan.scope);
+    assert.equal(audioAtSec(shifted, 520 / fps).length, 1);
+    assert.equal(Math.round(shifted.audio[0]!.endSec * 48000), 520 * 2000 + 1);
   });
 
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {

@@ -257,6 +257,9 @@ it("approves only a watched scene revision and inspects an approved group withou
       { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
     ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
+    `/w/${command.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12`);
+  await click(button("Go to shot 12"));
   assert.equal(sent.length, 2, "building a score never contacts Topview");
   const change = (selector: string, target: object) => act(async () => {
     (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });

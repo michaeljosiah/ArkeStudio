@@ -11,7 +11,12 @@ Bench take when you want to enlarge the frames you already have.
 2. Select the shots. In the Topview HappyWan preview, **Draft · 480p** builds
    a local estimate at the lowest available size. You can also choose a
    resolution and use **Build Take Score**. Neither action uploads files.
-3. Check the pictures, voices, prompt, timing and sound plan. **Check live
+3. Compare the take, scene and Cut frame numbers. **Go to shot** and
+   **Go to cue** move the animatic playhead. For a repeated camera set-up,
+   each shot lands at its own place in the film. **Excerpt** means only
+   part of the quoted line plays in this take. Use **Edit shot** to open
+   the source, then review any changes before generating.
+4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 

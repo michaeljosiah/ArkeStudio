@@ -715,6 +715,9 @@ The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
+`frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
+spans from `pictureWindows` when a scene or episode starts late in the film.
+It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
@@ -725,6 +728,9 @@ Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
+Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
+current slot by clip and shot ID. Seek on the film clock and open the existing shot
+route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.

@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
@@ -576,9 +577,26 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   const draft = { ...decision.request, resolution: 480 as const, ...happyWanEstimate(133, 24, 480) };
   const final = { ...draft, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080) };
   try {
-    await act(async () => root.render(<TakeRequestPanel {...props} clipIds={["one", "two"]} disabled={false} />));
+    const seeks: number[] = [];
+    const cut = { onSeek: (seconds: number) => seeks.push(seconds), slots: draft.pieces.map((piece, i) => ({
+      ...piece, number: 12 + i, startFrame: piece.startFrame + 7, endFrame: piece.endFrame + 7 })) };
+    await act(async () => root.render(<MemoryRouter><TakeRequestPanel {...props} clipIds={["one", "two"]} disabled={false} cut={cut} /></MemoryRouter>));
     await click("Draft · 480p");
-    assert.ok(sent[0]?.kind === "inspect-take-score" && sent[0].resolution === 480);
+    const inspection = sent[0];
+    assert.ok(inspection?.kind === "inspect-take-score" && inspection.resolution === 480);
+    const inspected = { ...draft, dialogueCues: [{ speaker: "Mira", text: "Has it arrived?", startFrame: 53, endFrame: 95,
+      performanceId: "read", wholeReading: false }] };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request: inspected } }));
+    assert.match(container.textContent!, /Take frames 50–132 · Scene frames 120–202/);
+    assert.match(container.textContent!, /Cut frames 427–509/);
+    assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
+    assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);
+    await click("Go to shot 13");
+    await click("Go to cue");
+    assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
+    assert.equal(sent.length, 1, "navigation never refreshes a quote or sends media");
+    assert.equal(draft.pieces[1]!.startFrame, 420, "the sealed request stays on its original clock");
     await act(async () => root.render(<MakeFinal {...props} request={draft} />));
     await click("Make final");
     await click("Close remake");
