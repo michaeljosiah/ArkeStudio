@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { checkDialogueExport } from "./dialogue-export.js";
 import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
@@ -369,6 +370,16 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
+    // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
+    value.takes = shots.map((shot, i) => take(TAKE_A.slice(0, -1) + (i + 1), shot.id));
+    for (const item of value.takes) {
+      value.selections[item.coversShots[0]!]!.acceptedTakeId = item.id;
+      value.takeMediaInfo[item.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 3, hasAudio: false } };
+    }
+    const delivery = ok(buildRenderPlan(input)).plan;
+    assert.deepEqual(delivery.audio, preview.audio);
+    assert.equal(delivery.totalSec, preview.totalSec);
+    if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });
