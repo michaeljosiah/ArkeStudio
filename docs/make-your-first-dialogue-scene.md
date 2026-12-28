@@ -25,9 +25,11 @@ You can stop here without a sign-in, upload or purchase.
 
 If Studio’s local English Whisper model is installed, add `--check-words`
 to compare each selected reading and both exports with the screenplay.
-This also rehearses approval and Undo on a temporary copy. Your practice
-scene opens on the drawings, ready for your own review. A recognizer can
-mishear a name or miss a reply, so listen if the transcript differs.
+This also rehearses approval and Undo on a temporary copy. An offline test
+changes the box and price, then returns the local wide shot through the
+job queue. The test uses a simulated balance and spends nothing. Your
+practice scene opens on the drawings, ready for your own review. A recognizer
+can mishear a name or miss a reply, so listen if the transcript differs.
 
 To try the edit, keep this terminal open. Set the root to the **new practice
 folder** printed above, replacing the example suffix. Use a fresh terminal if

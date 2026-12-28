@@ -201,7 +201,7 @@ try {
   await store.close();
 }
 
-await rehearseCut(world, (plan, copy, cut) => {
+await rehearseCut(world, { ffmpeg, ffprobe }, (plan, copy, cut) => {
   const path = join(profile, "supper-" + cut + ".mp4");
   run(buildFfmpegArgs(plan, copy, path, "", []));
   verify(path, cut);

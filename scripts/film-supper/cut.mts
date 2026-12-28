@@ -12,6 +12,7 @@ import { approveAnimatic } from "../../packages/coordinator/src/productions/anim
 import { inspectTakeScore } from "../../packages/coordinator/src/productions/take-request.js";
 import { applyHumanTimelineCommand } from "../../packages/coordinator/src/productions/timeline.js";
 import { supperScene } from "../../packages/contracts/test/supper-scene.js";
+import { checkPracticeReturn, practiceReturn } from "./return.mjs";
 
 // Only the disposable copy receives this rehearsal decision. No pricing or generation.
 async function reviewDrawings(store: WorldStore, range: AnimaticRange) {
@@ -68,7 +69,8 @@ async function reviewDrawings(store: WorldStore, range: AnimaticRange) {
 }
 
 /** Exercise Use and Undo on a disposable copy. Leave all four choices to the viewer in the tutorial. */
-export async function rehearseCut(original: string, exportFilm: (plan: RenderPlan, world: string, cut: 72 | 66) => void) {
+export async function rehearseCut(original: string, media: { ffmpeg: string; ffprobe: string },
+  exportFilm: (plan: RenderPlan, world: string, cut: 72 | 66) => void) {
   const temp = await mkdtemp(join(tmpdir(), "arke-supper-"));
   const world = join(temp, "supper");
   try {
@@ -107,9 +109,15 @@ export async function rehearseCut(original: string, exportFilm: (plan: RenderPla
         return { kind: "switch-take" as const, shotId: slot.shotId, takeId: candidate.id };
       });
       assert.equal(switches.length, 4);
+      if (checkApproval) {
+        const id = await practiceReturn(store, range.range.slots[0]!.clipId, media);
+        await reopen();
+        checkPracticeReturn(store, id);
+        switches[0]!.takeId = id;
+      }
       await apply([switches[0]!]);
       await reopen();
-      assert.match(pictureAtSec(preview(), 0)!.path!, /clip\.mp4$/);
+      assert.ok(pictureAtSec(preview(), 0)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
       assert.deepEqual(preview().audio, drawings.audio);
       await checkApproval?.(store, false);
       await applyHumanTimelineCommand(store, production().meta.id, { kind: "undo", baseRevision: timeline().revision });
@@ -132,6 +140,7 @@ export async function rehearseCut(original: string, exportFilm: (plan: RenderPla
         assert.equal(result.plan.unmeasuredAudio?.length ?? 0, 0);
         assert.deepEqual(result.plan.audio, drawings.audio);
         assert.equal(result.plan.totalSec * result.plan.frameRate, 228);
+        assert.ok(pictureAtSec(result.plan, 0)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
         exportFilm(result.plan, world, cut);
       }
     } finally {

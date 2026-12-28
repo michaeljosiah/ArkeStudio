@@ -333,6 +333,17 @@ Each diner’s seated silhouette doubles as a body and costume reference.
 Check all seven retained files after reopening, then Undo and
 reopen again. The same request digest must return. No live price or upload
 is involved. The practice profile itself keeps the readings and no approval.
+
+The copy also requests just the opening 72 frames through `TopviewTakes` and
+`JobQueue` with an offline double. The guide crosses the end of that shot.
+Replace the open box with the closed one under the same filename, then
+change the simulated price on a second attempt. Both decisions must fail
+before submission. A double press on a fresh decision yields one simulated
+charge. The double returns the local wide shot. After filing and reopening,
+check the picture scan, missing audio stream and unchanged selections.
+Both exports must use the filed take ID after the switch and Undo exercise.
+The test wallet, permissions and queue belong only to the disposable copy.
+
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 162–221 separately with the script using `compareReturnWords`. One transcription
 of the whole film missed the reply in both edits during rehearsal. Review
