@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router";
 import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { returnPictureHold } from "@arke-studio/contracts";
+import { DEFAULT_MIX, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
@@ -426,6 +426,79 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     await act(async () => root.unmount());
   }
   assert.equal(paused, true);
+});
+
+it("tries one crossing line in the retained scene mix without changing the Cut or granting a sync review (#3828)", async () => {
+  const { world, production, decision, review } = returnedPass();
+  const record = production.animaticApprovals![0]!;
+  const voice = "productions/film/performances/read/line.wav", room = "artifacts/room.wav";
+  const digest = "sha256:" + "1".repeat(64);
+  record.media.push({ path: voice, hash: digest, file: "1".repeat(64) + ".wav" },
+    { path: room, hash: "sha256:" + "2".repeat(64), file: "2".repeat(64) + ".wav" });
+  const audio = [
+    { role: "dialogue", clipId: "cl_read", path: voice, startSec: 1.5, endSec: 3.5, sourceInSec: 0, gainDb: -3 },
+    { role: "ambience", clipId: "cl_room", path: room, startSec: 0, endSec: 7, sourceInSec: 0, gainDb: -6 },
+  ];
+  record.snapshot = JSON.stringify({ cues: { cl_read: { sourceId: "read" } }, plan: {
+    frameRate: 24, totalSec: 7, items: [], overlays: [], speech: [], audio, mix: DEFAULT_MIX, subtitles: null,
+  } });
+  const { request } = decision;
+  request.pieces[0]!.sceneStart = 24;
+  request.pieces[1]!.sceneStart = 74;
+  const path = `productions/${record.productionId}/animatics/${"1".repeat(64)}.wav`;
+  request.inputAudios.push({ name: "Audio1", digest, bindings: [{ role: "guide", subject: "Maren", shotId: "sh_12", path }] });
+  request.dialogueCues = [{ performanceId: "read", speaker: "Maren", text: "Wait here", startFrame: 12, endFrame: 60,
+    wholeReading: true, guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }];
+  const current = review();
+  current.remake = { record, request };
+  current.dialogue = compareReturnWords(request.dialogueCues, [
+    { text: "Wait", frame: 16, endFrame: 24, probability: .95 }, { text: "here", frame: 46, endFrame: 58, probability: .95 },
+  ]);
+  const before = structuredClone(production);
+  const sound = returnDialogueAudition(current);
+  assert.ok(sound);
+  assert.equal(sound.sourceEnd, 133, "leave out the extra movie tail");
+  assert.deepEqual(sound.mix.audio.map(item => [item.path, item.startSec, item.sourceInSec, item.gainDb]),
+    [[current.sourcePath, .5, .5, -3], [room, 0, 1, -6]]);
+  assert.deepEqual(sound.mix.mix, DEFAULT_MIX);
+  for (const edit of ["uncertain", "late", "excerpt", "changed", "duplicate", "gap", "short"]) {
+    const copy = structuredClone(current);
+    if (edit === "uncertain") copy.dialogue.heard[0]!.probability = .4;
+    if (edit === "late") copy.dialogue.cues[0]!.lastWordEnd = 61;
+    if (edit === "excerpt") copy.dialogue.cues[0]!.wholeReading = false;
+    if (edit === "changed") copy.remake!.request.inputAudios[0]!.digest = "sha256:" + "3".repeat(64);
+    if (edit === "duplicate") copy.remake!.record.media.find(item => item.path === room)!.hash = digest;
+    if (edit === "gap") copy.slots[1]!.sceneStart++;
+    if (edit === "short") copy.sourceFrames = 132;
+    assert.equal(returnDialogueAudition(copy), null, edit);
+  }
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: string[] = [];
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) { sent.push(raw); } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
+  try {
+    await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
+    const video = container.querySelector("video")!;
+    let paused = true;
+    Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
+    await act(async () => button("Try return dialogue in mix")!.click());
+    assert.equal(video.currentTime, 0);
+    assert.equal(video.muted, true);
+    assert.match(container.textContent!, /Return audio during dialogue only · Master voices muted/);
+    await act(async () => button("Pause return")!.click());
+    assert.ok(button("Play with approved sound"));
+    assert.ok(button("Listen to return"));
+    assert.deepEqual(sent, []);
+    assert.deepEqual(production, before);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("previews a manual source interval at the approved scene slot and restores the plan without making an edit", async () => {
