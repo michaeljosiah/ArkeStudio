@@ -337,7 +337,11 @@ In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start
 the excerpt at sample 72,000. Check **Recorded for** and **Plays over**
-in `cut-scenes.test.tsx`. Provider `topview.test.ts` refuses a playback
+and the picture frames in `cut-scenes.test.tsx`. In the two-shot request,
+Image2 supplies the second composition and the first face. Check both
+time intervals and the sealed prompt after moving the earlier edit.
+In `topview-return.test.tsx`, the original frame ranges must survive
+removal of the live approval. Provider `topview.test.ts` refuses a playback
 shot outside the take before reading the balance or uploading a file.
 
 For room references run the contracts tests `delivery-scopes`, `shot-views`

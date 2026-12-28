@@ -164,6 +164,12 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   if (!plan.ok) throw new Error(plan.reason);
   assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
   assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
+  // One upload has two roles on opposite sides of the cut. Both refer to
+  // the same picture intervals as the automatic and handwritten directions.
+  assert.match(plan.request.prompt, /<<<Image2>>> composition for shot 13 \(\[3\.000–6\.000s\]\), face for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /wardrobe for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /<<<Audio2>>> guide for .* \(shot 13 \[3\.000–6\.000s\]\)/);
+  assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13/);
   assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
   assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
   const jobs: EnqueueInput[] = [];
@@ -258,8 +264,8 @@ it("names the reaction in the prompt and checks guide permission on the original
   const binding = request.inputAudios[0]!.bindings[0]!;
   assert.equal(binding.shotId, "sh_12");
   assert.deepEqual(binding.playsIn, ["sh_13"]);
-  assert.match(request.prompt, /<<<Audio1>>> guide for .*\(sh_13\)/);
-  assert.doesNotMatch(request.prompt, /sh_12/);
+  assert.match(request.prompt, /<<<Audio1>>> guide for .* \(shot 13 \[0\.000–3\.000s\]\)/);
+  assert.doesNotMatch(request.prompt, /sh_12|sh_13|shot 12/i);
   assert.match(request.prompt, /<<<Audio1>>> from 1\.500s to 2\.000s \(start sample 72000\)/);
   assert.match(request.prompt, /In shot 13, .*speaks off screen/);
   assert.equal(request.inputImages.some(item => item.bindings.some(b => b.role === "face")), false);

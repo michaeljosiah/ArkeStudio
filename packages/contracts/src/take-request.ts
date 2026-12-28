@@ -65,6 +65,13 @@ export const TakeRequestSchema = z.object({
 }).strict();
 export type TakeRequest = z.infer<typeof TakeRequestSchema>;
 
+/** SPEC-069 R-23–24. Keep the picture clock separate from a guide's
+ * source samples, including when the recording starts in another shot. */
+export function takeReferencePieces(pieces: TakeRequest["pieces"], binding: TakeBinding) {
+  const shots = new Set(binding.playsIn ?? [binding.shotId]);
+  return pieces.filter(piece => shots.has(piece.shotId));
+}
+
 // Topview Omni Reference, HappyWan without input video. Integer hundredths of
 // provider credits. A local estimate is never a binding quote or wallet reading.
 // https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage

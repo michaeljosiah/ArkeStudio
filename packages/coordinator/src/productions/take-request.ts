@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
-  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -74,9 +74,19 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
           }
         }
       }
+      const numbers = new Map(range.slots.map(slot => [slot.clipId, slot.number]));
+      const seconds = (frame: number) => (frame / range.plan.frameRate).toFixed(3);
+      const reference = (binding: TakeBinding) => {
+        const pictures = takeReferencePieces(timing.pieces, binding);
+        if (!pictures.length) throw new Error("Check where this reference belongs in the take.");
+        const shots = pictures.map(piece => {
+          const interval = `[${seconds(piece.takeStart)}–${seconds(piece.takeEnd)}s]`;
+          return binding.role === "composition" ? interval : `shot ${numbers.get(piece.clipId)} ${interval}`;
+        });
+        return `${binding.role} for ${binding.subject} (${shots.join(", ")})`;
+      };
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
-        `${happyWanReference(item)} ${item.bindings.map(binding =>
-          binding.role + " for " + binding.subject + " (" + (binding.playsIn?.join(", ") ?? binding.shotId) + ")").join(", ")}`);
+        `${happyWanReference(item)} ${item.bindings.map(reference).join(", ")}`);
       // Rebuild the exclusions from this world's measured source on every
       // inspection, quote and dispatch. No client-authored prompt fragment.
       const { retakeFor } = inspection;

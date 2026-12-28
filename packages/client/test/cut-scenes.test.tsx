@@ -350,7 +350,8 @@ it("approves only a watched scene revision and inspects an approved group withou
   const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
   const confirm = () => change('input[name="referenceRights"]', { checked: true });
   assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /1.25 s of silence at the end/);
-  assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /Recorded for sh_11 · Plays over sh_12/);
+  assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!,
+    /Recorded for sh_11 · Plays over sh_12 · Take picture frames 0–47, 48–95/);
   assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
