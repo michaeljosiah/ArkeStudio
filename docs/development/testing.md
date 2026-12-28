@@ -3,6 +3,11 @@
 Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
 offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
 
+When changing an exported contracts signature, run
+`npm run build -w @arke-studio/extension-sdk` to check declaration output.
+An inferred default parameter can expose a private type from another module
+even when `npm run typecheck` passes. The package test above includes this build.
+
 For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
 This checks the field reference, local links and the external workshop. Keep the
 [release checklist](../extensions/qualification.md) with the matching samples.
