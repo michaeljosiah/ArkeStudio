@@ -17,6 +17,7 @@ import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.
 import { rippleLine } from "../src/screens/cut.js";
 import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { previewLoaded } from "./take-preview-fixture.js";
 
 /*
  * The Cut by scene (design turn 293): the title is a scene picker, the scenes are a strip of
@@ -266,7 +267,7 @@ async function mountQuietScene() {
   return { production, capture, decision, digest };
 }
 
-it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async t => {
   const { production, capture, decision, digest } = await mountQuietScene();
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
@@ -327,15 +328,20 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
-      { name: "Image1", digest, bindings: [
+      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
     ], inputAudios: [
-      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2,
+      { name: "Audio1", digest: "sha256:" + sha256Hex("recording"), bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2,
         boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
+  t.mock.method(globalThis, "fetch", async (url: string) => new Response(url.endsWith("guide.wav") ? "recording" : "drawing"));
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  const rightsBox = () => find('input[name="referenceRights"]').hasAttribute("disabled");
+  await previewLoaded(dom.document, "img");
+  assert.ok(rightsBox());
+  await previewLoaded(dom.document, "audio");
   assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
   const legacy = structuredClone(request);
   delete legacy.promptOverrides;

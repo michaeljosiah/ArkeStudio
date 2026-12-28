@@ -850,6 +850,11 @@ recovery. The client never replays the approval.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.
+`take-previews.tsx` verifies ordered Take Score images and voice guides
+through `lib/review-media.ts`, shared with chapter review. Each player
+uses a local blob URL for the verified bytes. Rebuilding the score releases
+the previous previews. Pricing and approval wait for all inputs to load.
+The coordinator still checks files independently at quote and dispatch.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again

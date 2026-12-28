@@ -19,6 +19,7 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { previewLoaded } from "./take-preview-fixture.js";
 
 async function confirmTopviewRights(container: HTMLElement) {
   const checkbox = container.querySelector('[aria-label="Topview approval"] input[type="checkbox"]')!;
@@ -986,8 +987,10 @@ it("compares ordered bytes, bindings, voice guides and quote expiry without chan
   assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt) - 1), []);
 });
 
-it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async () => {
+it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async t => {
   const { world, production, decision } = returnedPass();
+  decision.request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
+  t.mock.method(globalThis, "fetch", async () => new Response("picture"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1003,7 +1006,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   } });
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label);
   const click = (label: string) => act(async () => { button(label)!.click(); });
-  const props = { record: production.animaticApprovals![0]!, worldId: world.meta.worldId, urlFor: () => null };
+  const props = { record: production.animaticApprovals![0]!, worldId: world.meta.worldId, urlFor: () => "/media/frame" };
   const draft = { ...decision.request, resolution: 480 as const, ...happyWanEstimate(133, 24, 480) };
   const final = { ...draft, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080) };
   try {
@@ -1029,7 +1032,11 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
     assert.equal(sent.length, 1, "navigation never refreshes a quote or sends media");
     assert.equal(draft.pieces[1]!.startFrame, 420, "the sealed request stays on its original clock");
+    const image = await previewLoaded(container, "img");
     await confirmTopviewRights(container);
+    assert.ok(!button("Check live price and balance")!.disabled);
+    await act(() => { image.dispatchEvent(new window.Event("error")); });
+    assert.ok(button("Check live price and balance")!.disabled);
     await click("Refresh Take Score");
     const retry = sent.at(-1)!;
     assert.ok(retry.kind === "inspect-take-score");
@@ -1038,6 +1045,10 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: retry.requestId, result: { ok: true, digest: newDigest, request: changed } }));
     assert.match(container.textContent!, /Image1 media changed/);
+    for (let i = 0; i < 100 && !container.textContent?.includes("Cannot verify Image1"); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.match(container.textContent!, /Cannot verify Image1/);
+    assert.equal(container.querySelector("figure img"), null, "do not fall back to the replaced picture");
+    assert.ok(container.querySelector<HTMLInputElement>('input[name="referenceRights"]')!.disabled);
     assert.match(container.textContent!, /Previous generation promptThey walk on\./);
     assert.ok(button("Check live price and balance")!.hasAttribute("disabled"), "rebuild resets rights");
     assert.equal(sent.length, 2, "refresh only inspects the local request");
@@ -1061,6 +1072,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
       }
     }
     assert.match(container.textContent!, /480p → 1080p · Estimated credits 1.80 → 6.00/);
+    await previewLoaded(container, "img");
     assert.ok(button("Check live price and balance")!.disabled);
     await confirmTopviewRights(container);
     await click("Check live price and balance");
@@ -1124,8 +1136,10 @@ it("offers a retake for checked word differences without copying the transcript 
   }
 });
 
-it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async () => {
+it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async t => {
   const { world, production, review, take, decision } = returnedPass();
+  const image = { ...decision.request.inputImages[0]!, digest: "sha256:" + sha256Hex("retake") };
+  t.mock.method(globalThis, "fetch", async () => new Response("retake"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1154,7 +1168,8 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
     assert.equal(inspection.resolution, 1080);
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
       worldId: inspection.worldId, productionId: inspection.productionId, requestId: inspection.requestId,
-      result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, retakeFor: take.id, resolution: 1080 } } }));
+      result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, inputImages: [image], retakeFor: take.id, resolution: 1080 } } }));
+    await previewLoaded(container, "img");
     assert.equal(sent.length, 1);
     await confirmTopviewRights(container);
     await click("Check live price and balance");

@@ -151,7 +151,14 @@ node --import tsx --test packages/coordinator/test/productions/animatic-approval
 node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts
 cd packages/client
 node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
+node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
+
+In the desktop app, build a local Take Score with a drawing and a voice.
+Verify that the drawing loads and the guide plays. In a disposable test
+copy, return different bytes at the same preview path. Refresh and check
+that the named reference fails and the live price check stays disabled.
+Restore the bytes and refresh again. No provider connection is needed.
 
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
