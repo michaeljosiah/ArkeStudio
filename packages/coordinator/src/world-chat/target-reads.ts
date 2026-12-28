@@ -3,6 +3,7 @@ import { dramaSoundRows } from "./drama-sound-reads.js";
 import { currentTakeLook, type TakeLookKits, type TakeLookRecord } from "@arke-studio/contracts";
 import {
   placedShotWindows,
+  isSceneBed,
   currentTakeChecks,
   cutChecks, cutChecksCount, CUT_CHECK_NAMES, type ProductionTimeline,
   migrateLegacyCut,
@@ -356,6 +357,10 @@ function referenceKitRows(bundle: WorldBundle, sheetId: string): Row[] {
     ...staged.map(([key, file]) => ({ key: `staged-reference:${key}`, value: { kind: "staged-reference", key, file, ...viewImageOf(file) } })),
   ];
 }
+
+// Keep the receipt under the semantic ID length limit even for a forty-scene edit.
+export const assemblyTargetId = (productionId: string, sceneIds: readonly string[]) =>
+  "assembly:" + conversationActionDigest({ productionId, sceneIds });
 
 export function artifactsFence(bundle: WorldBundle, artifactId?: string): string {
   return fence(artifactId ? bundle.artifacts.find(artifact => artifact.id === artifactId) ?? null : bundle.artifacts);
@@ -1417,6 +1422,21 @@ export class WorldChatTargetReads {
         break;
       }
       case "list_artifacts": {
+        if (args["productionId"] !== undefined || args["sceneIds"] !== undefined) {
+          assertArgs(args, ["productionId", "sceneIds"]);
+          const productionId = SlugSchema.parse(args["productionId"]);
+          const sceneIds = SceneIdSchema.array().min(1).max(40).parse(args["sceneIds"]);
+          const production = productionOf(bundle, productionId);
+          if (new Set(sceneIds).size !== sceneIds.length || !sceneIds.every(id => sceneOf(production, id))) {
+            throw new TargetReadError("Name each scene once in the production being assembled.");
+          }
+          readTarget = target("artifacts", assemblyTargetId(productionId, sceneIds));
+          rows = bundle.artifacts.filter(item => sceneIds.some(id => isSceneBed(item, productionId, id)))
+            .sort((a, b) => a.id.localeCompare(b.id)).map(item => ({ key: item.id, value: item }));
+          // Narrow the response only. Retain the existing full-inventory freshness check.
+          revisionOrDigest = artifactsFence(bundle);
+          break;
+        }
         assertArgs(args, ["artifactId"]);
         const artifactId = args["artifactId"] === undefined ? undefined : ArtifactIdSchema.parse(args["artifactId"]);
         readTarget = target("artifacts", artifactId ? `artifact:${artifactId}` : bundle.meta.worldId);

@@ -117,6 +117,7 @@ import {
   buildItemsFence,
   artDirectionFence,
   artifactsFence,
+  assemblyTargetId,
   bibleFence,
   canonFence,
   chaptersFence,
@@ -5519,8 +5520,8 @@ describe("cards one turn prepares for different scenes (issue 3149)", () => {
 
 
 describe("production whole cut from chat (SPEC-051 T-7)", () => {
-  async function prepare(w: Awaited<ReturnType<typeof setup>>, request: Record<string, unknown>) {
-    const receipts = (["timeline", "scenes", "takes", "artifacts"] as const).map(requirement => currentReceipt(w.store, requirement, requirement === "artifacts" ? undefined : PRODUCTION));
+  async function prepare(w: Awaited<ReturnType<typeof setup>>, request: Record<string, unknown>, artifactTarget?: string) {
+    const receipts = (["timeline", "scenes", "takes", "artifacts"] as const).map(requirement => currentReceipt(w.store, requirement, requirement === "artifacts" ? artifactTarget : PRODUCTION));
     const action = ModelWorldChatActionSchema.parse({ kind: "production-timeline-operation", productionId: PRODUCTION, request, checkReceiptIds: receipts.map(r => r.id) });
     const one = turn(w.conversationId, w.entryContext, { actions: [action], receipts });
     const prepared = prepareWorldChatActions(w.store, w.lifecycle, one, w.actionDeps);
@@ -5529,6 +5530,17 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     return (await loaded(w.log)).actions.find(a => a.actionId === prepared[0]!.intent.actionId)!;
   }
   const production = (w: Awaited<ReturnType<typeof setup>>) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+  it("accepts the ordered assembly read only for that production, scene sequence and operation (#3838)", async () => {
+    const w = await setup({ kind: "production", productionId: PRODUCTION });
+    const sceneIds = production(w).scenes.slice(0, 2).map(scene => scene.id);
+    const scope = assemblyTargetId(PRODUCTION, sceneIds);
+    const request = { operation: "assemble", sceneIds };
+    await assert.rejects(prepare(w, request, assemblyTargetId("another-film", sceneIds)), /scoped inventory|artifacts/);
+    await assert.rejects(prepare(w, { ...request, sceneIds: [...sceneIds].reverse() }, scope), /scoped inventory|artifacts/);
+    await assert.rejects(prepare(w, { operation: "undo" }, scope), /scoped inventory|artifacts/);
+    const card = await prepare(w, request, scope);
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+  });
   it("places one series scene at its episode position on the reviewed card (#3837)", async () => {
     const w = await setup({ kind: "production", productionId: PRODUCTION });
     const [first, second] = production(w).scenes;

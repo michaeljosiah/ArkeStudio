@@ -2311,6 +2311,21 @@ native human review and timing fences, production music ownership, denied cue de
 separate editor acceptance, typed audio edits and named SFX refusal. Typecheck after test edits.
 An installed-app audition and real provider qualification remain separate acceptance work.
 
+For a Production Chat assembly (#3838), ask for the sound files linked to the
+scenes in the order the card will place them. For example, use this input to
+`list_artifacts` for the fourth scene in Saltlight.
+
+```json
+{ "productionId": "saltlight", "sceneIds": ["sc_04"] }
+```
+
+Follow every cursor with those same arguments. Cite the final receipt alongside
+the timeline, scenes and takes reads. An empty result is valid for a silent scene.
+Changing the order or the production requires another read. Other timeline actions
+still need the complete inventory. Run the focused checks from the root with
+`node --import tsx --test --test-name-pattern=3838 packages/coordinator/test/world-chat/actions.test.ts packages/coordinator/test/world-chat/retrieval.test.ts`.
+They cover a 7,520-record library, scoped receipts and invalidation after a change.
+
 Production whole-cut chat (#1420, SPEC-051 T-7) is covered by coordinator
 `test/world-chat/actions.test.ts` (the `production whole cut` suite), contracts
 `test/timeline-commands.test.ts`, and client `test/timeline-card-history.test.ts`.
