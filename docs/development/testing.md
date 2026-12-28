@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For retakes, `animatic-approval.test.ts` replaces the source with a same-size
+file after the quote. Inspection, approval and a new price check must stop
+before any additional provider call. Take the file offline, check that no
+exception was recorded, then restore it and reopen the finding.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.
@@ -161,6 +166,13 @@ approves the scene and reopens it. Doubles supply the transcripts and provider.
 Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
+
+With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
+also files a six-second MP4 from the provider double. Check that the native
+subtest ran. It reopens the world, checks the saved Take Score and cost, finds
+the cut at three seconds and measures each tone in the audio sent to the local
+recognizer. The recognizer double repeats the question in place of the reply
+and then supplies the correct words. Neither result may edit the Cut.
 
 #### Seek within an episode
 
@@ -200,6 +212,15 @@ film. **Go to shot** seeks to the start of the gap. **Open shot** opens the
 shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
+
+#### Choose shots for a take
+
+In the offline supper scene, open **Animatic** and **Take Score timing**.
+On a phone, clear the clip selection and open **Details** first. Use the
+arrow keys in **Suggested takes** to choose shots 3 and 4. Check 108 frames,
+a five-second request and a 12-frame trim. Select a different shot manually
+and return to a suggestion. No edit or quote should be sent. Run the client
+tests above with `test/cut-layout.test.tsx` for the phone sheet.
 
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
@@ -253,6 +274,19 @@ from the repository root. The fixture starts well into a 24 fps series. It check
 the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
+
+To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+an FFmpeg executable with H.264 and AAC support. From the root run
+`node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
+Without the variable only the plan checks run.
+
+The four-second fixture uses grey cards with white trim handles. Frame 72
+is a single-frame insert with an effect. Different tones mark the two voices
+on the Dialogue tracks and on the takes. They overlap on frames 48–59.
+Both valid exports must retain room tone and the music track through frame
+95. A third export deliberately plays both sets of voices and must fail at
+frame 12. The test decodes both channels. It checks the mix after a sound
+choice, independent of speech recognition and provider sync.
 
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
