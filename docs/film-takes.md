@@ -17,6 +17,15 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+## Check the dialogue
+
+In **Animatic → Take Score timing**, a sound that prevents approval shows
+its Cut frames. Choose **Go to scene frame** to listen from that point.
+**Open shot** takes you to a line that needs a reading. If you brought in a
+single track for the whole conversation, keep it for rehearsal. For a Take
+Score, link the spoken lines to their shots, select their readings and place
+each once on Dialogue. Mute the rehearsal mix before comparing them.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.

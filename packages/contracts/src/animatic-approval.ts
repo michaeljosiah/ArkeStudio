@@ -36,15 +36,32 @@ export function latestAnimatic(production: ProductionBundle, sceneId: string) {
   return production.animaticApprovals?.findLast(record => record.sceneId === sceneId);
 }
 
+/** Half-open film frames so review can seek on the same clock as Picture. */
+interface AnimaticIssue {
+  reason: string;
+  startFrame: number;
+  endFrame: number;
+  shotId?: string;
+}
+
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
  * audible edit. No second approval is needed for a chosen read or picture. */
 export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
   const scene = production.scenes.find(item => item.id === range.sceneId);
   if (!scene || !scene.version || range.productionId !== production.meta.id || range.sceneVersion !== scene.version) {
-    return { ok: false as const, reason: "Reopen the saved scene before reviewing it." };
+    return { ok: false as const, reason: "Reopen the saved scene before reviewing it.", issues: [] as AnimaticIssue[] };
   }
   const shots = orderedShots(scene);
-  const problems: string[] = [];
+  const issues: AnimaticIssue[] = [];
+  const { startFrame, endFrame } = range;
+  const soundIssue = (cue: { startSec: number; endSec: number }, reason: string) => {
+    // The range plan is scene-local. Include partial frames on either edge,
+    // without adding a frame for a rounding error at an exact boundary.
+    const fps = range.plan.frameRate;
+    const first = Math.floor(cue.startSec * fps + 1e-7);
+    const after = Math.ceil(cue.endSec * fps - 1e-7);
+    issues.push({ reason, startFrame: startFrame + first, endFrame: startFrame + Math.max(first + 1, after) });
+  };
   const reads = new Set<string>();
   const voices = range.plan.audio.filter(item => item.role === "dialogue");
   const lines = scene.script?.blocks.length
@@ -63,21 +80,38 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     });
     const read = choices[0];
     const label = line.text?.trim().slice(0, 65) || line.blockId || "Unwritten dialogue";
+    const shotId = read?.target.shotId ?? line.covered[0]?.id;
+    const slot = range.slots.find(item => item.shotId === shotId);
+    const placement = slot ? { startFrame: slot.startFrame, endFrame: slot.endFrame, shotId } : { startFrame, endFrame };
     if (!read || !line.text?.trim() || choices.length !== 1 || reads.has(read.id)) {
-      problems.push(`Choose one master reading for “${label}”.`);
+      const reason = !line.covered.length ? `Link “${label}” to a shot before choosing its reading.`
+        : !line.speaker || !line.text?.trim() ? `Check the words and speaker for “${label}”.`
+        : `Choose one master reading for “${label}”.`;
+      issues.push({ ...placement, reason });
       continue;
     }
     reads.add(read.id);
     const played = voices.filter(item => item.clipId && range.cues[item.clipId]?.sourceId === read.id);
-    if (played.length !== 1) problems.push(`Place the selected reading once on Dialogue for “${label}”.`);
+    if (!played.length) issues.push({ ...placement, reason: `Place the selected reading for “${label}” on Dialogue from the Cut Library.` });
+    if (played.length > 1) {
+      for (const cue of played) soundIssue(cue, `“${label}” plays more than once. Keep one placement on Dialogue.`);
+    }
   }
   for (const cue of voices) {
     const id = cue.clipId && range.cues[cue.clipId]?.sourceId;
-    if (!id || !reads.has(id)) problems.push(`Check the extra Dialogue at scene frame ${Math.round(cue.startSec * range.plan.frameRate)}.`);
+    if (!id || !reads.has(id)) {
+      const name = cue.clipId && range.cues[cue.clipId]?.label || "Dialogue";
+      soundIssue(cue, lines.length
+        ? `“${name}” is extra Dialogue. Check it against the selected readings or correct its sound role.`
+        : `“${name}” plays on Dialogue but this scene has no spoken lines. Add the lines and choose their readings, or correct the sound role.`);
+    }
   }
-  if (range.plan.unmeasuredAudio?.length) problems.push("Measure the missing sound or mute it before approval.");
-  if (range.plan.effectRender?.issues.length) problems.push("Resolve the pending picture effects before approval.");
-  if (problems.length) return { ok: false as const, reason: problems.join(" ") };
+  for (const cue of range.plan.unmeasuredAudio ?? []) soundIssue(cue, `Measure “${cue.label}” or mute it before approval.`);
+  if (range.plan.effectRender?.issues.length) issues.push({ startFrame, endFrame, reason: "Resolve the pending picture effects before approval." });
+  if (issues.length) {
+    issues.sort((a, b) => a.startFrame - b.startFrame);
+    return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues };
+  }
 
   // Timeline revisions and unrelated scenes can move without changing these frames.
   const { revision: _revision, ...plan } = range.plan;

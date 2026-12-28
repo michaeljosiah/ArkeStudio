@@ -611,6 +611,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
       sources: [...original.sources, { kind: "performance" as const, id, path, hash: board.hash, sampleRateHz: 48000 }],
       plan: { ...original.plan, audio: [{ clipId: "cl_ade", role: "dialogue" as const, path, startSec: .5, endSec: 4.5, sourceInSec: 0, gainDb: 0 }] } };
     assert.equal(animaticDecision(value, range).ok, true);
+    const repeat = animaticDecision(value, { ...range, plan: { ...range.plan, audio: [...range.plan.audio,
+      { ...range.plan.audio[0]!, startSec: 4.5, endSec: 5 }], unmeasuredAudio: [
+        { clipId: "cl_temp", label: "Temporary score", startSec: 5 / 24 + 1e-12, endSec: 6 / 24 + 1 / 48000 },
+      ] } });
+    assert.ok(!repeat.ok);
+    assert.deepEqual(repeat.issues.map(issue => [issue.startFrame, issue.endFrame]), [[5, 7], [12, 108], [108, 120]]);
+    assert.match(repeat.issues[0]!.reason, /Measure.*Temporary score/);
+    assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
