@@ -363,6 +363,17 @@ and one drawing. Replace the drawing with its measured return. The same
 Take Score should remain available. Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
 
+#### Review a turn in the Score
+
+Give two beats a shared shot and record a turn on the second. Open
+**Shot coverage**, then **Animatic → Take Score timing**. Check that
+**Direct beat** opens the second beat and that the shot button seeks on
+the film clock. Link a second shot to the turn alone and leave it off the
+Cut. Only the animatic should still suggest a shot. Place it and check
+again. Neither suggestion should prevent approval. Run
+`test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
+and `test/cut-scenes.test.tsx` in the client.
+
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.
