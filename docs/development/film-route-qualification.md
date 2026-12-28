@@ -1,0 +1,86 @@
+# Checking dialogue in a generated take
+
+Use this record for [#3816](https://github.com/michaeljosiah/ArkeStudio/issues/3816)
+and SPEC-069 R-1–R-3. Keep a separate result for each provider, model revision
+and request mode. The question is whether the actor visibly speaks the
+supplied recording at the approved times.
+
+## What the evidence supports
+
+| Route and mode | Speech verdict | Evidence and limits |
+|---|---|---|
+| Topview HappyWan, December 2026 pilot with voice guides, revision and exact mode unknown | Voice guidance only, provisional | The [pilot report](https://github.com/michaeljosiah/ArkeStudio/issues/3816) describes similar voices landing up to a second off cue. Photographic boards influenced appearance. Camera guides sometimes transferred stiff movement. |
+| Topview HappyWan, Omni Reference `auto`, still only, 720p, revision unconfirmed | Supplied speech untested | [One visual run](https://github.com/michaeljosiah/ArkeStudio/issues/3816) returned 145 pictures for 144 requested frames. The silent review copy kept 144. No guide was supplied. |
+| Topview HappyWan, Studio Take Score with audio guides, revision unconfirmed | Supplied speech untested for this exact mode | Offline doubles verify the request and authorization. Use guides for direction only. |
+| Local H3, camera reference, revision unconfirmed | Supplied speech untested | Camera observations only. No comparison against approved visible lines. |
+
+No row qualifies visible speech. An upload, similar timbre, correct transcript
+or good composition alone cannot establish alignment. Recheck after changing
+the model revision, audio mode, reference handling or timing behavior.
+
+## Reproduce the offline checks
+
+Run from the repository root with the locked dependencies installed.
+
+```sh
+node --import tsx --test packages/providers/test/topview.test.ts packages/providers/test/manifest.test.ts
+node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts packages/coordinator/test/productions/animatic-approval.test.ts
+```
+
+The [Take Score compiler](../../packages/contracts/src/take-request.ts) and
+[route catalogue](../../packages/providers/src/manifest-data.ts) describe the
+Studio preview. It requests one 480p, 720p or 1080p output lasting 2–45 whole
+seconds. It accepts up to 50 images and 10 guides of 2–45 seconds each, at
+most 45 seconds of guide audio in total. This path accepts no reference video.
+These are Studio’s checks. Record the actual provider result separately.
+
+The doubles cover ordered uploads, stale inputs, changed prices, expired
+approval, insufficient funds, duplicate submission and recovery. A lost
+response can leave a charge uncertain. Reconcile the original task before
+considering another submission. With a known task ID, resume polling or
+retrieve that result. The [visual example](https://github.com/michaeljosiah/ArkeStudio/issues/3816)
+reported 3.00 credits against a 2.40 estimate. Treat these as historical
+figures. Save the quote and actual charge separately for every run.
+
+## Compare a return with the approved edit
+
+Use cleared material. The [offline reference exercise](testing.md#dialogue-across-a-picture-cut) uses a
+24 fps clock and 48 kHz audio. Frame numbers start at zero. End frames below
+are exclusive.
+
+| Event | Approved frames | Compare in the return |
+|---|---|---|
+| Question | 12–108 | Match the speaker, opening and closing mouth and heard words. |
+| Reaction | 72–120 or 66–120 | The question continues under the listener. Check that the listener does not speak it. |
+| Hands insert | 120–156 | Check the prop state and the latch at 144. |
+| Reply close-up | 156–228 | Leave six frames before the reply at 162. End speech by 222. |
+
+The two cuts use the same audio. A recording can contain lead-in silence.
+Measure actual speech inside the recording before comparing mouth movement.
+At the reaction cut the first reading has advanced 120,000 or 108,000 samples.
+The question ends at source sample 192,000 in both cuts.
+
+1. Keep the approved animatic, exact Take Score, input identities and original
+   return together locally. Record the date, reviewer, provider, revision,
+   mode, settings, rates and any missing facts. Obtain specific approval for
+   the material, destination and cost before any live transfer or charge.
+2. Watch the muted picture with the original readings at speed. Step through
+   cuts, first and last visible speech and pauses. Log the approved frame,
+   observed frame and difference for each event. Positive means late. Record
+   occluded or off-screen speech separately.
+3. Listen to the return alone. Record dropped, repeated or added words,
+   spoken directions and speaker changes. Compare the time of each spoken
+   cue with the original. Check identity, costume, placement, pose, framing
+   and drift. Compare featureless drawings with other approved references.
+   Record any copied appearance, drawing style or rigid movement.
+4. Record costs, retries, repairs, remaining defects and omissions. Keep
+   footage, identifiers, signed URLs and private notes in the authorized
+   workspace. Share only evidence cleared for the intended audience.
+
+Leave missing tests **untested**. Mark a failed use **unsuitable** and note
+whether an insert or cutaway still works. Choose **voice guidance** for a
+useful influence on the performance with unproven timing. Reserve **verified
+supplied-speech playback** for repeatable visible alignment documented by a
+reviewer. Keep a mistimed return as a candidate while comparing a picture
+trim, cutaway, explicit repair or separately approved retake. Preserve the
+approved recording and the earlier edit.

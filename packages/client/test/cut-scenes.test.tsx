@@ -334,6 +334,101 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(generate.hasAttribute("disabled"));
 });
 
+it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const tracks = production.timeline.timeline.tracks;
+    for (const clip of tracks.find(track => track.id === "tr_dialogue")!.clips) clip.role = "dialogue";
+    for (const clip of tracks.find(track => track.id === "tr_ambience")!.clips) clip.role = "ambience";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = find('[aria-label="Animatic checks"]');
+  assert.ok(list, find(".fy-taketiming").textContent!);
+  assert.match(list.textContent!, /Go to scene frame 60.*Cut frames 480–539.*Maren.*no spoken lines/);
+  assert.equal(list.querySelectorAll("li").length, 3, "room tone is allowed");
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  await click(list.querySelector("button")!);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture");
+  page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: "Listen." };
+  await act(async () => { __setStateForTest(next); });
+  const check = find('[aria-label="Animatic checks"] li');
+  assert.match(check.textContent!, /420–515.*Choose one master reading/);
+  assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(next.world!.productions[0]!.timeline, before);
+});
+
+it("checks a reading on the Cut and sends only a reason bound to the displayed transcript (#3819)", async () => {
+  const id = "pf_" + ulid(), hash = await animaticDigest("recording"), text = "Listen, Bray.";
+  const textHash = await animaticDigest(text), observedText = "Listen, Ray.";
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: text };
+    const target = { sceneId: page.id, productionId: production.meta.id, sceneVersion: 1, shotId: "sh_12",
+      speakerSheetId: "maren-kest", authoredTextHash: textHash };
+    production.performances.push({ id, target, kind: "scratch", file: "read.wav",
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number]);
+    production.performanceReview.selections["sc_04/sh_12/legacy"] = { target, performanceId: id, selectedBy: "user", selectedAt: new Date().toISOString() };
+    const tracks = production.timeline.timeline.tracks;
+    const track = tracks.find(item => item.id === "tr_dialogue")!;
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 48,
+      source: { kind: "performance", performanceId: id, shotId: "sh_12", label: text, sourceHash: hash,
+        leadInSec: .5, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+    tracks.find(item => item.id === "tr_ambience")!.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
+  assert.match(find(".fy-taketiming").textContent!, /432–479.*Check words locally/);
+  await click(button("Check words locally"));
+  const check = ClientMessageSchema.parse(sent[0]);
+  assert.ok(check.kind === "check-performance-words" && !check.exception && check.performanceId === id);
+  const next = structuredClone(mounted!);
+  const saved = { requestId: check.requestId, ts: new Date().toISOString(), performanceId: id, comparison: {
+    status: "compared" as const, audioHash: hash, targetTextHash: textHash, observedText,
+    transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
+    differences: [], boundaryAlignment: "unavailable" as const } };
+  next.world!.productions[0]!.performanceWordChecks = [saved];
+  await act(async () => { __setStateForTest(next); });
+  assert.match(find(".fy-taketiming").textContent!, /Missing “bray”. Extra “ray”/);
+  assert.equal(button("Approve animatic"), undefined);
+  const keep = button("Keep with exception");
+  const explain = (value: string) => act(async () => {
+    (props(find('[aria-label="Animatic checks"] input')) as { onChange(e: unknown): void }).onChange({ currentTarget: { value } });
+  });
+  await explain(" ");
+  assert.ok(keep.hasAttribute("disabled"));
+  const reason = "I hear Bray on the Cut.";
+  await explain(reason);
+  await act(async () => { await props(keep).onClick!({}); });
+  const review = ClientMessageSchema.parse(sent[1]);
+  assert.ok(review.kind === "check-performance-words");
+  assert.deepEqual(review.exception, { reason, expectedTranscriptHash: await animaticDigest(observedText) });
+  const approved = structuredClone(next);
+  approved.world!.productions[0]!.performanceWordChecks!.push({ ...saved, requestId: review.requestId, reason });
+  await act(async () => { __setStateForTest(approved); });
+  assert.ok(button("Approve animatic"));
+  assert.ok(find(".fy-taketiming").textContent!.includes(reason));
+  assert.equal(sent.length, 2);
+});
+
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;

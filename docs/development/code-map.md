@@ -733,9 +733,18 @@ frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
-Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
+Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
+`animaticDecision` returns the affected film intervals for missing or repeated
+readings, extra dialogue and unmeasured sources. The inspector seeks to those
+frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+For dialogue, contracts `performance-words.ts` checks the recording and line
+hashes and uses the same spoken words and in-order matching as returned sound.
+Coordinator `audio/performance-words.ts` runs missing checks through local speech
+outside the write gate. It rechecks the selected file and line under the gate
+and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
+The animatic snapshot names any exception it used.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot

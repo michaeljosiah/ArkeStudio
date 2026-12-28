@@ -197,6 +197,7 @@ export * from "./voice-sample.js";
 export * from "./audio-reference.js";
 
 export * from "./performance.js";
+export * from "./performance-words.js";
 
 export * from "./cadence.js";
 export * from "./direction-tags.js";

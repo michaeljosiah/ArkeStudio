@@ -1,4 +1,4 @@
-import { it } from "node:test";
+import { it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import {
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
+import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
 import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
@@ -25,14 +26,14 @@ import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
-it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
+async function dialogue(t: TestContext, unchecked = false) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
   const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
   const scene = JSON.parse(await readFile(sceneFile, "utf8"));
   const blocks = [
-    { id: "blk_ask", kind: "dialogue", speaker: "maren-kest", text: "Can you see the light?" },
+    { id: "blk_ask", kind: "dialogue", speaker: "maren-kest", text: "Bray, can you see the light?" },
     { id: "blk_reply", kind: "dialogue", speaker: "bray-half-hitch", text: "Only in the water." },
   ];
   delete scene.inherits;
@@ -81,7 +82,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     } });
     const read = await keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
       requestId: ulid(), sceneId, shotId: scene.shots[i].id, blockId: block.id, expectedSceneVersion: scene.version,
-      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, async () => block.text);
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, unchecked && !i ? undefined : async () => block.text);
     recordings.push({ path: join(root, "performances", read.id, read.file), bytes, id: read.id });
     const before = production().performanceReview;
     await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
@@ -95,12 +96,75 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   }
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
   if (!cut.ok) throw new Error(cut.reason);
+  return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
+    async reopen() { await store.close(); store = await WorldStore.open(dir); } };
+}
+
+it("checks a missing transcript locally and keeps a misheard name only by reviewed exception after reopen (#3819)", async t => {
+  const fixture = await dialogue(t, true);
+  const { store, production, base, cut, recordings, blocks, sceneId } = fixture;
+  const before = structuredClone(production());
+  const decide = () => animaticDecision(production(), cut.range);
+  const request = { ...base, kind: "check-performance-words", requestId: ulid(),
+    performanceId: recordings[0]!.id, expectedHash: sha256(recordings[0]!.bytes),
+    expectedTextHash: sha256(blocks[0]!.text) } satisfies ClientMessage;
+  assert.equal(decide().ok, false);
+  await assert.rejects(checkPerformanceWords(store, request), /Start local/);
+  const observed = "Ray, can you see the light?";
+  let calls = 0;
+  const local = { id: "test", version: "1", async transcribe(bytes: Uint8Array) {
+    calls++;
+    assert.equal(sha256(bytes), request.expectedHash);
+    return observed;
+  } };
+  await assert.rejects(checkPerformanceWords(store, { ...request, expectedTextHash: sha256("New") }, local), /changed/);
+  await assert.rejects(checkPerformanceWords(store, request, { ...local, async transcribe() {
+    await writeFile(recordings[0]!.path, recordings[1]!.bytes);
+    return observed;
+  } }), /changed on disk/);
+  await writeFile(recordings[0]!.path, recordings[0]!.bytes);
+  assert.equal(production().performanceWordChecks, undefined);
+  await checkPerformanceWords(store, request, local);
+  await checkPerformanceWords(store, request, local);
+  assert.equal(calls, 1);
+  const mismatch = decide();
+  assert.ok(!mismatch.ok && mismatch.issues[0]?.words?.transcript === observed);
+  assert.match(mismatch.reason, /Missing “bray”. Extra “ray”/);
+  const approval = { ...base, kind: "approve-animatic", requestId: ulid(), sceneId,
+    previousId: null, expectedDigest: sha256("unchecked") } satisfies ClientMessage;
+  await assert.rejects(approveAnimatic(store, approval), /Missing “bray”/);
+  const exception = { expectedTranscriptHash: sha256(observed), reason: "I hear Bray clearly on the Cut." };
+  const review = { ...request, requestId: ulid(), exception };
+  await assert.rejects(checkPerformanceWords(store, { ...review, exception: { ...exception, expectedTranscriptHash: sha256("Old") } }), /differences/);
+  await assert.rejects(checkPerformanceWords(store, { ...review, exception: { ...exception, reason: " " } }));
+  await checkPerformanceWords(store, review);
+  await checkPerformanceWords(store, review);
+  await fixture.reopen();
+  assert.deepEqual(production().performanceWordChecks?.map(item => item.reason), [undefined, exception.reason]);
+  for (const key of ["performances", "performanceReview", "timeline", "scenes", "selections"] as const) {
+    assert.deepEqual(production()[key], before[key]);
+  }
+  const accepted = decide();
+  assert.ok(accepted.ok);
+  assert.deepEqual(accepted.wordExceptions, [review.requestId]);
+  await approveAnimatic(fixture.store, { ...approval, expectedDigest: sha256(accepted.snapshot) });
+  await fixture.reopen();
+  const plan = await inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
+    approvalId: approval.requestId, clipIds: cut.range.slots.map(slot => slot.clipId) });
+  assert.ok(plan.ok);
+  assert.equal(plan.request.dialogueCues?.[0]?.text, blocks[0]!.text);
+  assert.doesNotMatch(JSON.stringify(plan.request), /I hear Bray|Ray, can you/);
+});
+
+it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
+  const fixture = await dialogue(t);
+  const { production, base, sceneId, cut, dir, recordings, blocks } = fixture;
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
-  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: ulid(), sceneId,
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: ulid(), sceneId,
     previousId: null, expectedDigest: sha256(decision.snapshot) });
-  await store.close();
-  store = await WorldStore.open(dir);
+  await fixture.reopen();
+  const { store } = fixture;
   const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
     approvalId: latestAnimatic(production(), sceneId)!.requestId, clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
   const plan = await inspectTakeScore(store, inspection);

@@ -136,7 +136,7 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
 
-For film approval, Take Score inspection and Topview (SPEC-069 R-20–R-30, R-67), run
+For film approval, Take Score inspection and Topview (SPEC-069 R-20–R-30, R-65, R-67), run
 these offline checks from the repository root, then the client tests from its workspace.
 
 ```sh
@@ -195,6 +195,25 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+
+#### Find dialogue that prevents approval
+
+Open **Animatic → Take Score timing** for a scene after the opening scene.
+With a combined recording on Dialogue and no linked spoken lines, check the
+reported interval. **Go to scene frame** seeks to that point in the film.
+For a line without a chosen reading, **Open shot** should select the shot in
+Storyboard. No action should move a clip, create an approval or start a job.
+Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
+The contracts delivery scope fixture also checks both occurrences of a repeated
+reading and an unmeasured source that extends one sample into the next frame.
+
+For a placed reading, test a missing transcript, silence, a dropped word, a
+repeated line, a spoken direction and an incorrect name. In `cut-scenes`, a
+blank reason cannot authorize an exception. In `topview-dialogue`, change
+the audio during local transcription and check that the result is refused.
+Restore the file, record an exception for the name and reopen the world.
+Verify that the Take Score uses the screenplay words. The transcript and
+review note stay out of the request. The fixture uses a transcriber double.
 
 #### Find a missing picture
 
@@ -299,6 +318,17 @@ at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
 known local waveforms, including the pause. Selected performance approval, retained
 comparison and live provider verification remain separate checks in #3853 and #3816.
+
+For a local transcript of each exported line, run
+`node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
+requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
+`whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
+`ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
+162–221 separately with the script using `compareReturnWords`. One transcription
+of the whole film missed the reply in both edits during rehearsal. Review
+differences against the audio. The separate waveform check covers silence,
+level and the click. Neither check establishes visible speech sync.
 
 ### Cut picture stacking
 

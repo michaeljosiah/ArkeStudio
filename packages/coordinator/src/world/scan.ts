@@ -7,7 +7,7 @@ import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedba
 import { TakeLookRecordSchema } from "@arke-studio/contracts";
 import { RehearsalSessionSchema, deriveRehearsalLines, PerformanceBibleEventSchema, foldPerformanceBible } from "@arke-studio/contracts";
 import { AnimaticApprovalSchema, parseFindingReviews, parseReturnSyncReviews } from "@arke-studio/contracts";
-import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema } from "@arke-studio/contracts";
+import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema, PerformanceWordCheckSchema } from "@arke-studio/contracts";
 import { PerformanceRecordSchema } from "@arke-studio/contracts";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { readTraversalFromDirectory } from "../productions/interactive.js";
@@ -1236,6 +1236,11 @@ export async function scanWorld(
         return record;
       });
     }) : null;
+    const wordsPath = `productions/${id}/performance-words.jsonl`;
+    const performanceWordChecks = (await exists(join(pdir, "performance-words.jsonl"))) ? await tryParse(wordsPath, raw => {
+      if (!raw.endsWith("\n")) throw new Error("Incomplete performance word check.");
+      return raw.split("\n").filter(Boolean).map(line => PerformanceWordCheckSchema.parse(JSON.parse(line)));
+    }) : null;
     const performanceReviewPath = `productions/${id}/performance-reviews.jsonl`;
     const performanceSelectionPath = `productions/${id}/performance-selections.json`;
     const performanceReviews = (await exists(join(pdir, "performance-reviews.jsonl"))) ? await tryParse(performanceReviewPath, raw => {
@@ -1303,6 +1308,7 @@ export async function scanWorld(
       ...(episodeTakes.length > 0 ? { episodeTakes } : {}),
       rehearsals, rehearsalHashes, feedback,
       ...(animaticApprovals ? { animaticApprovals } : {}),
+      ...(performanceWordChecks ? { performanceWordChecks } : {}),
       ...(findingReviews ? { findingReviews } : {}),
       ...(returnSyncReviews ? { returnSyncReviews } : {}),
       performanceReview: { reviews: performanceReviews ?? [], selections: performanceSelections ?? {},

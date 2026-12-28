@@ -121,6 +121,7 @@ import { preparePerformanceGeneration, readPerformanceGenerationQuote, validateP
   finalizeGeneratedPerformance, finalizePerformanceGenerationJob } from "./audio/performance-generation.js";
 import { reviewPerformance, clearPerformanceSelection, selectKeptPerformance, choosePerformance } from "./audio/performance-review.js";
 import { purgePerformance } from "./audio/performance-purge.js";
+import { checkPerformanceWords } from "./audio/performance-words.js";
 import { keepPerformanceRecording, performanceConversionRequest, readPerformanceConversionInputs, finalizePerformanceConversion } from "./audio/performances.js";
 import { readCharacterAudioInputs, resolveCastVoices, resolveSubjectCastVoices, preparePerformanceAudioRange, prepareMasterAudioReference, resolveMasterAudioReferences } from "./audio/reference-inputs.js";
 import { resolveSongSlices } from "./audio/song-slices.js";
@@ -18009,6 +18010,26 @@ export class Coordinator {
         } catch (error) {
           this.emit({ type: "performance.result", at: this.nowIso(), requestId: msg.requestId, worldId: msg.worldId,
             productionId: msg.productionId, status: "refused", reason: describeCoordinatorError(error) });
+        }
+        return;
+      }
+      case "check-performance-words": {
+        const { worldId, requestId, productionId } = msg;
+        try {
+          const store = this.opts.provider.openStore?.();
+          if (!store || store.worldId !== worldId) throw new Error("Open the recording’s world first.");
+          const voice = this.voiceService;
+          const local = !msg.exception && voice?.localSpeechConfigured && localTranscriberAvailable(this.providerService.list());
+          await checkPerformanceWords(store, msg, local ? {
+            ...await voice.transcriptionIdentity(store.closingSignal) ?? { id: "voxa-whisper", version: "runtime-unreported" },
+            transcribe: (audio, type, signal) => voice.transcribe(audio, type, signal),
+          } : undefined);
+          await this.refreshWorldSnapshot(worldId);
+          this.emit({ type: "performance.result", at: this.nowIso(), worldId, requestId, productionId, status: "reviewed",
+            reason: msg.exception ? "Word exception recorded." : "Words checked locally." });
+        } catch (error) {
+          this.emit({ type: "performance.result", at: this.nowIso(), worldId, requestId, productionId, status: "refused",
+            reason: describeCoordinatorError(error) });
         }
         return;
       }

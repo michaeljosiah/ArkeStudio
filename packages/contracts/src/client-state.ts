@@ -14,6 +14,7 @@ import { TakeDialogueFeedbackSchema } from "./take-feedback.js";
 import { FindingReviewSchema } from "./return-picture.js";
 import { ReturnSyncReviewSchema } from "./return-sync.js";
 import { TakeChecksRecordSchema } from "./take-checks.js";
+import { PerformanceWordCheckSchema } from "./performance-words.js";
 import { JoinKeySchema, JoinVerdictRecordSchema } from "./join-verdicts.js";
 import { TakeLookKeySchema, TakeLookRecordSchema } from "./take-looks.js";
 import { RehearsalSessionSchema } from "./rehearsal.js";
@@ -185,6 +186,7 @@ export const ProductionBundleSchema = valueSchema(z
     rehearsalHashes: z.record(z.string(), z.string()).optional(),
     performances: z.array(PerformanceRecordSchema).default([]),
     animaticApprovals: z.array(AnimaticApprovalSchema).optional(),
+    performanceWordChecks: z.array(PerformanceWordCheckSchema).optional(),
     findingReviews: z.array(FindingReviewSchema).optional(),
     returnSyncReviews: z.array(ReturnSyncReviewSchema).optional(),
     performanceReview: PerformanceReviewStateSchema.default(emptyPerformanceReviewState),
