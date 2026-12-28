@@ -136,7 +136,7 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
 
-For film approval, Take Score inspection and Topview (SPEC-069 R-21–R-30, R-67), run
+For film approval, Take Score inspection and Topview (SPEC-069 R-20–R-30, R-67), run
 these offline checks from the repository root, then the client tests from its workspace.
 
 ```sh
@@ -150,6 +150,16 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+#### Find a missing picture
+
+In a copied film, leave two shots without pictures in a scene after the opening
+scene. Keep sound under a three-second gap. In the Cut, enable **Animatic** and
+open **Take Score timing**. Both shots should show their frame ranges in the
+film. **Go to shot** seeks to the start of the gap. **Open shot** opens the
+shot editor. Supply a drawing and return to the scene. Only the remaining gap
+should be listed. Verify the sound still plays at the same time and approval
+stays unavailable until the gaps are resolved.
 
 #### Optional Topview check outside CI
 

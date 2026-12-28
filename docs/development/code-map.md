@@ -715,6 +715,9 @@ The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPr
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
+frame intervals together. The inspector seeks on the Cut clock and links to each
+shot. These findings are derived from the preview and never saved in an approval.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
 Contracts `animatic-approval.ts` derives the reviewed material. Coordinator
