@@ -1,6 +1,32 @@
+import { z } from "zod";
+import { animaticDecision, latestAnimatic, sceneMaterial } from "./animatic-approval.js";
+import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
 import { retimedSourceFrames } from "./editor-clip-speed.js";
-import type { AnimaticRange } from "./take-timing.js";
+import { filmDeliveryRefusal } from "./film-delivery.js";
+import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
+import { buildRenderPlan } from "./render-plan.js";
+import { sha256Hex } from "./sha256.js";
+import { animaticLayers, type AnimaticRange } from "./take-timing.js";
+import { approvedTakeRange } from "./topview-return.js";
+
+export const FinalSceneReviewSchema = z.object({
+  format: z.literal(1), requestId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+  approvalId: UlidSchema, digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  by: z.literal("user"), ts: z.string().datetime(),
+  startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive(),
+}).strict().refine(item => item.startFrame < item.endFrame);
+
+export function parseFinalSceneReviews(raw: string, productionId: string) {
+  if (raw && !raw.endsWith("\n")) throw new Error("Incomplete final scene review.");
+  const ids = new Set<string>();
+  return raw.split("\n").filter(Boolean).map(line => {
+    const record = FinalSceneReviewSchema.parse(JSON.parse(line));
+    if (record.productionId !== productionId || ids.has(record.requestId)) throw new Error("Invalid final scene review.");
+    ids.add(record.requestId);
+    return record;
+  });
+}
 
 /** SPEC-069 R-33, R-36. Check the working shots, never the retained drawings
  * used for another Take Score. A renderer can hold the last available frame
@@ -32,4 +58,47 @@ export function sceneFootageIssue(production: ProductionBundle, range: AnimaticR
     }
   }
   return null;
+}
+
+/** SPEC-069 R-36, R-47, R-66. Only the working picture and actual mix can be
+ * watched for delivery. Never substitute an approved drawing for a movie. */
+export function finalSceneForReview(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange) {
+  const refuse = (reason: string) => ({ ok: false as const, reason });
+  const { sceneId, startFrame, endFrame } = range;
+  const approval = latestAnimatic(production, sceneId);
+  const gap = sceneFootageIssue(production, range);
+  if (gap) return refuse(`Shot ${gap.number} · ${gap.reason}`);
+  const current = approval && approvedTakeRange(production, artifacts, range, approval);
+  if (!current) return refuse("Compare this edit with the approved animatic before final review.");
+  const decision = animaticDecision(production, current.range);
+  if (!decision.ok) return refuse(decision.reason);
+  const clipped = decision.readings.find(item => item.measured?.clipped);
+  if (clipped) return refuse(`Restore the full spoken line “${clipped.label}” before final review.`);
+  const result = buildRenderPlan({ production, artifacts, timeline: production.timeline,
+    scope: { kind: "range", startFrame, endFrame }, preset: range.aspect === "9:16" ? "vertical-master" : "master" });
+  if (!result.ok) return result;
+  const { plan } = result;
+  if (plan.effectRender) plan.effectRender = animaticLayers(plan.effectRender);
+  if (plan.items.some(item => item.type !== "clip")) return refuse("Check the missing footage on Picture.");
+  const refusal = filmDeliveryRefusal(production, plan);
+  if (refusal) return refuse(refusal);
+  // Use full measured identities, including layers beneath an insert. An
+  // older short hash can be completed by the retained approval of that file.
+  const media = new Map<string, string>();
+  for (const item of [...plan.items, ...plan.audio, ...plan.overlays, ...plan.effectRender?.pictureLayers ?? []]) {
+    if (!("path" in item) || !item.path || media.has(item.path)) continue;
+    const hashes = new Set(range.sources.filter(source => source.path === item.path).map(source => source.hash));
+    const hash = hashes.size === 1 && [...hashes][0];
+    const full = hash && (/^sha256:[a-f0-9]{64}$/.test(hash) ? hash :
+      approval.media.find(file => file.path === item.path && file.hash.startsWith(hash))?.hash);
+    if (!full) return refuse("Check the source media before final review.");
+    media.set(item.path, full);
+  }
+  const { revision: _revision, ...render } = plan;
+  const material = sceneMaterial(JSON.stringify({ ...range, plan: render, sources: [...media], approvalId: approval.requestId,
+    approvalDigest: approval.digest }));
+  const digest = "sha256:" + sha256Hex(material);
+  const previous = production.finalSceneReviews?.findLast(item => item.sceneId === sceneId);
+  return { ok: true as const, plan, digest, media, approvalId: approval.requestId, previousId: previous?.requestId ?? null,
+    reviewed: previous?.approvalId === approval.requestId && previous.digest === digest };
 }

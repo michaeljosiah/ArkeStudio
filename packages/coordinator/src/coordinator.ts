@@ -112,6 +112,7 @@ import { inspectTakeScore } from "./productions/take-request.js";
 import { applyReturnConform } from "./productions/return-conform.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
+import { reviewFinalScene } from "./productions/final-scene.js";
 import { reviewReturnFinding } from "./productions/return-finding.js";
 import { reviewReturnSync } from "./productions/return-sync.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
@@ -8620,6 +8621,21 @@ export class Coordinator {
           status: "saved", reason: msg.decision.kind === "allow" ? "Exception recorded." : "Finding reopened." });
       } catch (error) {
         this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
+      return;
+    }
+    if (msg.kind === "review-final-scene") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the scene’s world before reviewing.");
+        await reviewFinalScene(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "final-scene.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "saved", reason: "Final scene review saved." });
+      } catch (error) {
+        this.emit({ type: "final-scene.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });
       }
       return;

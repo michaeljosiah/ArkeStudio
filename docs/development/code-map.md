@@ -784,6 +784,16 @@ Contracts `final-scene.ts` checks footage on the working shot clips.
 when the next request still uses the approved drawings. The first missing
 frame is on the film clock. A missing probe uses `SourceMeasurement`.
 
+For final scene review, `finalSceneForReview` projects the working Cut
+at the master preset and checks the latest animatic and delivery findings.
+`sceneMaterial` compares the scene on its own clock. The approval ID and
+full source hashes bind the review to a specific edit. Client
+`editor-final-scene.tsx` uses the Cut monitor and its audio graph. Only
+the director can send `review-final-scene`. Coordinator
+`productions/final-scene.ts` rebuilds the range under the world gate,
+checks the physical sources and journals the decision in
+`productions/<id>/final-scene-reviews.jsonl`. The world scan restores it.
+
 In animatic review, `animatic-approval.ts` maps the measured first and last
 words through each cue’s source offset onto the Cut. It checks trims before
 rounding to frames. Only complete measurements for every line can establish

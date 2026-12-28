@@ -445,8 +445,24 @@ local movie. For a short take, check the trim and speed or **Open shot**
 to choose another take. A segment ends at its own cut even when the
 original movie runs longer.
 
-When footage covers every shot, watch the scene with its sound. The frame
-count alone can’t tell you whether the words and picture agree.
+## Review the finished scene
+
+When footage covers every shot and the approved scene is current, choose
+**Watch final scene** and **Play scene**. Check the cuts, the words you
+hear, the faces you see and the pauses between lines. Listen through the
+last frame. You can pause and resume.
+
+If playback misses picture or sound, close the review, check the source
+and play again. If the timing feels wrong, close the review and go back
+to the Cut or Take diagnostics. When the whole scene looks and sounds
+right, choose **Confirm final review**. Studio checks the local files
+again before saving.
+
+**Final review saved** applies to this picture and mix. Changing a trim,
+source or sound cue can call for another viewing. Moving the whole scene
+later in the film keeps its review when the scene itself plays the same.
+The approved animatic stays available for comparison. Confirming final
+review leaves the Cut unchanged and starts no export or generation.
 
 ## When a picture won’t load
 

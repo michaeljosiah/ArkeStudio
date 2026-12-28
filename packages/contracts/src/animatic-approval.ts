@@ -183,7 +183,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
 
 // Keep the signed snapshot and its original place in the film intact. Only the
 // comparison runs on scene time, including for approvals made before this change.
-function sceneMaterial(snapshot: string) {
+export function sceneMaterial(snapshot: string) {
   const value = JSON.parse(snapshot) as AnimaticRange;
   const origin = value.startFrame;
   const { plan } = value;

@@ -13,6 +13,8 @@ import {
   redoTimelineHistory,
   captureAnimaticRange,
   sceneFootageIssue,
+  finalSceneForReview,
+  ulid,
   animaticContinuity,
   animaticDecision,
   sha256Hex,
@@ -904,6 +906,49 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(rooms, /room image/);
     kit.mainPhoto = { file: "original.jpg", source: "legacy" };
     assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+  });
+
+  it("keeps a final review on its scene through a ripple but rechecks the visible fade, voice mix and footage (#3828)", () => {
+    const value = production();
+    value.meta.frameRate = 24;
+    const fourth = take("tk_01J8E0000000000000000000T4", "sh_4");
+    value.takes.push(fourth);
+    value.selections.sh_4 = { acceptedTakeId: fourth.id, trimInSec: 4 };
+    const info = value.takeMediaInfo[TAKE_C]!;
+    info.mediaInfo.hasVideo = true;
+    value.takeMediaInfo[fourth.id] = structuredClone(info);
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = basePictureTrack(timeline)!.clips;
+    clips[2]!.fade = { inFrames: 12 };
+    const capture = () => ok(captureAnimaticRange(value, [], "sc_b")).range;
+    const range = capture();
+    const review = () => finalSceneForReview(value, [], capture());
+    assert.equal(review().ok, false, "an unapproved scene cannot have a delivery review");
+    const { snapshot } = ok(animaticDecision(value, range));
+    const approvalId = ulid();
+    value.animaticApprovals = [{ format: 1, requestId: approvalId, productionId: value.meta.id, sceneId: range.sceneId,
+      sceneVersion: range.sceneVersion, revision: timeline.revision, approvedAt: AT, digest: "sha256:" + sha256Hex(snapshot),
+      snapshot, media: range.slots.map(slot => ({ path: slot.path, hash: info.sourceHash, file: info.sourceHash.slice(7) + ".mp4" })) }];
+    const first = ok(review());
+    assert.equal(first.reviewed, false);
+    assert.equal(first.plan.preset, "master");
+    value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
+      approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
+    clips[0]!.durationFrames += 7;
+    for (const clip of clips.slice(1)) clip.startFrame += 7;
+    timeline.revision++;
+    assert.equal(ok(review()).reviewed, true);
+    assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    clips[2]!.fade = { inFrames: 13 };
+    assert.equal(review().ok, false);
+    clips[2]!.fade = { inFrames: 12 };
+    timeline.mix.speechFirst = !timeline.mix.speechFirst;
+    assert.equal(review().ok, false);
+    timeline.mix.speechFirst = !timeline.mix.speechFirst;
+    assert.equal(ok(review()).reviewed, true);
+    info.sourceHash = "sha256:" + "d".repeat(64);
+    assert.equal(review().ok, false);
   });
 
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
