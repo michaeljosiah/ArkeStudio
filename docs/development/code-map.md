@@ -927,8 +927,10 @@ For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `film-delivery.ts` compares the scoped render plan's active pass audio
 with the performances whose hashes match the sent guides. For visible
 returned footage, `filmDialogueWarning` also checks the master recording
-against the sealed guide window on the scene clock. Use the current scene
-start and scope the expected samples to the picture and delivery range.
+against the exact scene-local audio window in the matching approval.
+Use the current scene start and scope the expected samples to the delivery
+range and the visible base clip or upper Picture insert. The rounded frame
+in the Take Score cannot recover a subframe recording start.
 An older score without source offsets or a superseded approval cannot
 prescribe the current recording. Review copies warn without blocking.
 The export sheet, Production Chat action and

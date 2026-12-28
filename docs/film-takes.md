@@ -225,12 +225,13 @@ If **Export film** asks you to restore a recording, go to the first Cut
 frame it names. Check for a muted Dialogue track, another track playing
 solo, a moved line or a changed source trim. Restore the approved recording
 at its original timing. A split is fine if the two pieces play the same
-samples without a gap. Keep the returned picture muted.
+samples without a gap. Keep the returned picture muted. This also applies
+to a returned shot used as an insert on an upper Picture track.
 
 A **review** copy lets you hear the problem. For either master preset or
 the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
-a Take Score with exact guide timing for the current approval. Always
+a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
 
 ## When a mouth misses the line

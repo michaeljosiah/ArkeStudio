@@ -183,7 +183,9 @@ Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
 Restore the track and start inside the line. The counting encoder should
 run again. Client `exports.test.tsx` also covers a split, a one-sample
-gap, a shifted source, replaced bytes and an unaffected episode.
+gap, a shifted source, replaced bytes and an unaffected episode. At 24 fps
+keep a 0.51-second lead even though its cue shows frame 12. A muted return
+on an upper Picture track alone must still report missing dialogue.
 
 The same subtest records and reopens a timed sync exception on the muted
 pass. Check that replacing either the approved WAV or the returned video

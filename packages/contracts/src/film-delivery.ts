@@ -74,8 +74,26 @@ function firstMissing(audio: RenderPlan["audio"], path: string | undefined, offs
   return at < end - 1e-9 ? at : null;
 }
 
-// R-34. A muted return contributes no audio item. Start from the visible
-// pass instead. A picture slip never moves the master's scene clock.
+// R-34. A muted return contributes no audio item. Include both the base
+// picture and inserts, already windowed to the requested delivery range.
+function pictureWindows(plan: RenderPlan) {
+  let at = 0;
+  const base = plan.items.flatMap(item => {
+    const startSec = at;
+    at += item.durationSec;
+    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at }] : [];
+  });
+  return [...base, ...plan.overlays.filter(item => !item.still)].sort((a, b) => a.startSec - b.startSec);
+}
+
+const approvedSound = z.object({
+  cues: z.record(z.string(), z.object({ sourceId: z.string().optional() })),
+  plan: z.object({ audio: z.array(z.object({
+    role: z.string(), clipId: z.string().optional(), startSec: z.number().finite(),
+    endSec: z.number().finite(), sourceInSec: z.number().finite(),
+  })) }),
+});
+
 export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
   const overlap = filmDialogueConflict(production, plan);
   if (overlap || production.timeline?.status !== "ready") return overlap;
@@ -84,12 +102,7 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
   if (!passes.size) return null;
   const scenes = sceneStretches(production, production.timeline.timeline);
-  const fps = plan.frameRate;
-  let cursor = 0;
-  for (const picture of plan.items) {
-    const start = cursor;
-    cursor += picture.durationSec;
-    if (picture.type !== "clip") continue;
+  for (const picture of pictureWindows(plan)) {
     const pass = passes.get(picture.path);
     if (!pass) continue;
     const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
@@ -97,26 +110,33 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     const { request } = saved.data;
     const scene = scenes.get(request.sceneId);
     if (!scene || request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
-    const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     // Do not reinstate an older reading over a later director decision.
-    if (latest && latest.requestId !== request.approvalId) continue;
-    // Take pieces can skip intervening shots. Scope the expected voice to
-    // the intersection of this piece, this picture and this export range.
-    for (const piece of request.pieces) {
-      const origin = scene.startFrame / fps + (piece.sceneStart - piece.takeStart) / request.frameRate - plan.range.startSec;
-      for (const cue of request.dialogueCues ?? []) {
-        const guide = cue.guide;
-        if (!guide) continue; // Old scores did not pin the source window.
-        const cueStart = origin + cue.startFrame / request.frameRate;
-        const from = Math.max(start, origin + piece.takeStart / request.frameRate, cueStart);
-        const end = Math.min(cursor, origin + piece.takeEnd / request.frameRate, cueStart + guide.sourceOutSec - guide.sourceInSec);
+    const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
+    if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
+    let approved;
+    try { approved = approvedSound.parse(JSON.parse(latest.snapshot)); }
+    catch { continue; }
+    const origin = scene.startFrame / plan.frameRate - plan.range.startSec;
+    // Take cues round to picture frames. The approved mix retains the
+    // exact voice start and source trim, including a subframe lead-in.
+    for (const line of approved.plan.audio) {
+      if (!line.clipId || line.role !== "dialogue") continue;
+      const id = approved.cues[line.clipId]?.sourceId;
+      const cue = request.dialogueCues?.find(item => item.performanceId === id);
+      const name = cue?.guide?.name;
+      if (!cue || !name) continue;
+      const input = request.inputAudios.find(item => item.name === name);
+      const read = production.performances.find(item => item.id === id && item.provenance.outputHash === input?.digest);
+      const path = read && root + "/performances/" + read.id + "/" + read.file;
+      // A take may skip intervening shots. A picture slip never moves the master.
+      for (const piece of request.pieces) {
+        const start = origin + piece.sceneStart / request.frameRate;
+        const from = Math.max(picture.startSec, start, origin + line.startSec);
+        const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
-        const input = request.inputAudios.find(item => item.name === guide.name);
-        const read = production.performances.find(item => item.id === cue.performanceId && item.provenance.outputHash === input?.digest);
-        const path = read && root + "/performances/" + read.id + "/" + read.file;
-        const at = firstMissing(plan.audio, path, guide.sourceInSec - cueStart, from, end);
+        const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {
-          const frame = Math.floor((plan.range.startSec + at) * fps + 1e-6);
+          const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
           return "Restore " + cue.speaker + "’s approved recording at Cut frame " + frame +
             ". Check the Dialogue track, timing and source trim or choose a review cut.";
         }
