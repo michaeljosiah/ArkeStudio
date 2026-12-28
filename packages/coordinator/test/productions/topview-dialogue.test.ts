@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -252,6 +252,12 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.match(request.prompt, /<<<Audio1>>> from 1\.500s to 2\.000s \(start sample 72000\)/);
   assert.match(request.prompt, /In shot 13, .*speaks off screen/);
   assert.equal(request.inputImages.some(item => item.bindings.some(b => b.role === "face")), false);
+  const speaker = request.dialogueCues![0]!.speaker;
+  assert.deepEqual(request.inputImages[0]?.guidePortraits, [{ sheetId: "maren-kest", subject: speaker }]);
+  assert.deepEqual(castCompositionMatches(request)[0]?.cast, [{ subject: speaker, role: "speaker’s main photo" }]);
+  const body = happyWanBody(request, () => "handle");
+  assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "handle" }]);
+  assert.doesNotMatch(JSON.stringify(body), /guidePortraits|face\.png|main photo|face for /);
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
     pricing: () => async () => {
@@ -260,8 +266,21 @@ it("names the reaction in the prompt and checks guide permission on the original
     }, enqueue: async () => { throw new Error("No order expected"); } });
   const check = { ...inspection, kind: "quote-topview", digest, reviewedRightsAndLikenesses: true,
     guideBasis: "authorized" } satisfies ClientMessage;
-  const outcome = await service.run(check);
+  const missing = await service.run(check);
+  assert.equal(missing.kind, "refused", "the reaction drawing is an exact copy of the off-screen speaker’s main photo");
+  assert.match(missing.reason, /composition/);
+  assert.equal(prices, 0);
+  const outcome = await service.run({ ...check, allowCastAsComposition: true });
   assert.equal(outcome.kind, "quote", JSON.stringify(outcome));
+  assert.equal(prices, 1);
+  await writeFile(join(fixture.dir, "references", "maren-kest", "face.png"),
+    encodePng(solidImage(64, 36, [45, 15, 30, 255])));
+  const updated = await inspectTakeScore(fixture.store, inspection);
+  if (!updated.ok) throw new Error(updated.reason);
+  assert.deepEqual(castCompositionMatches(updated.request), []);
+  assert.deepEqual(happyWanBody(updated.request, () => "handle"), body, "local comparison must not change the provider body");
+  assert.notEqual(updated.digest, digest);
+  assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");
   assert.equal(prices, 1);
 });
 

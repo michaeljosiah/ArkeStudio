@@ -260,7 +260,7 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
-      { name: "Image1", digest, bindings: [
+      { name: "Image1", digest, guidePortraits: [{ sheetId: "reader", subject: "Reader" }], bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
@@ -287,6 +287,7 @@ it("approves only a watched scene revision and inspects an approved group withou
     /Recorded for sh_11 · Plays over sh_12 · Take picture frames 0–47, 48–95/);
   assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Reader · speaker’s main photo/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
