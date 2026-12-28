@@ -188,6 +188,32 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+it("shows a continuity change on the film clock with a seek and a link to the opening shot (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    page.shots[0]!.whereabouts = { ends: "@letter in the box" };
+    page.shots[1]!.whereabouts = { opens: "@letter in her hand" };
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = find('[aria-label="Continuity across cuts"] li');
+  assert.match(note.textContent!, /515–516.*@letter · in the box → in her hand/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /sc_04\/shots\/sh_13$/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.equal(all(".fy-taketiming button").find(item => item.textContent === "Approve animatic")?.hasAttribute("disabled"), false);
+  assert.deepEqual(sent, []);
+});
+
 it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);

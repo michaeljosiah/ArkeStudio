@@ -174,6 +174,19 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+For a picture finding, run client `topview-return` and coordinator
+`animatic-approval`, `return-conform` and `timeline-selection`. Check the
+flagged segment before and after moving its boundary across the finding.
+Watch and allow the change, place the take and undo. Reopen the finding
+and verify that Redo leaves the previous picture in place. A different
+return with identical bytes needs its own review.
+
+In the same return tests, approve another scene and verify that the
+original selection remains available. Approve a new version of this scene
+and try the older take from both the Cut and Takes. Check that neither
+action changes the selection, reviews, charges or timeline. With a manual
+recut, only the unique current segment is eligible.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
@@ -182,6 +195,12 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+For a shared action, `delivery-scopes.test.ts` takes both angles, the reverse
+alone and the angles in a changed order. Check the first selected shot gets
+the full action and further views continue it. A stale or duplicate link on
+a selected action needs repair. The two-voice `topview-dialogue.test.ts` case
+checks the approved prompt through the provider double.
 
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
@@ -203,7 +222,10 @@ In that fixture the second shot has a two-line video prompt. Check the
 line break, off-screen words and guide in the sealed request. The mock
 provider body must keep that prompt and omit the local sheet notices.
 After restoring the recording, edit the video prompt and check that
-the queue refuses the old decision before sending media. Exercise
+the queue refuses the old decision before sending media. Reopen the
+project. The full group should keep its animatic approval ID but get
+a new request digest. Inspecting just the unchanged opening shot
+should return the original request and digest for that shot. Exercise
 legacy prompts, reset, a newer cited sheet, image-only prompts and a
 line crossing into an authored reaction in `delivery-scopes.test.ts`.
 
@@ -229,6 +251,14 @@ on an upper Picture track alone must still report missing dialogue.
 At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
+
+Restore Dialogue before making a sync decision. A master starting inside
+the first line should stop at frame 13. Production Chat should stop at
+frame 12 for the full Cut. Neither should call the encoder. Check the
+same warning on a playable review copy and keep the other episode clear.
+In `exports.test.tsx`, cover frames 12–59 with the hands still and mark
+the passage deliberately off-screen. Keep Dialogue audible and the master
+can export. Mute it and expect a missing recording at frame 12.
 
 Reopen the two-voice fixture after marking the first passage for repair
 and the second deliberately off-screen. With both muted segments on
@@ -278,6 +308,12 @@ and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
 picture for a video request.
+
+For continuity at a picture cut, run contracts `delivery-scopes` and
+`before-shot` and client `cut-scenes`. Reverse two shots and compare the
+named person and prop notes. Skip an intentional jump and a continuous
+source. Trim one source frame and check the warning returns. From an
+episode, verify the seek uses the film frame and opens the right shot.
 
 #### Seek within an episode
 

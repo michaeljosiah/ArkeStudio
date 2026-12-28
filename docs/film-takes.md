@@ -26,6 +26,12 @@ Leave uncertain links unchanged. The action picker cannot assign a reading.
 If two script blocks share the same ID, you can inspect
 the shot but can’t confirm the link here.
 
+When two shots cover the same action, check the prompt under **Take Score**.
+The first selected angle without a manual prompt describes the action.
+Later automatic angles continue it. A manual prompt keeps your own words.
+If you take the reverse alone, it gets the full action. After confirming
+a changed link, review the scene again before rebuilding the take.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -65,6 +71,20 @@ comes before a lower-numbered one. Unassigned scenes follow the episodes.
 Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
+
+## Check continuity at a cut
+
+Turn on **Animatic**, clear the clip selection and open **Take Score timing**.
+If one shot ends with the letter in the box and the next opens with it in
+someone’s hand, **Check continuity** shows both notes. Use **Go to frame**
+to see the opening frame, then **Edit shot** to check the **opens** note.
+Match the previous shot’s **ends** note or mark the jump in time or place
+if it’s intentional.
+
+Use the same `@name` for each person or prop on both sides of a cut.
+Studio compares the notes in Picture order. It skips uninterrupted footage
+and deliberate jumps. A wording change can trigger a reminder even if the
+pictures match. You can leave the reminder in place and approve the scene.
 
 ## Check the dialogue
 
@@ -145,6 +165,11 @@ If a cited sheet changed, compare its versions and check the wording
 before pricing. Use **Edit shot** to revise the prompt or return to
 the generated direction. Rebuild the Take Score and review the changes.
 An earlier price cannot authorize a changed prompt.
+
+If you change just one shot’s prompt, the approved animatic stays
+available. Check the new prompt and price for takes using that shot.
+Other takes keep the same request when their inputs are unchanged.
+A change to the screenplay, picture or mix still needs a scene review.
 
 ### Choose a group
 
@@ -258,6 +283,17 @@ belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+An unresolved picture change stops you from using that part of the take.
+The Cut shows the frame to check. If the return covers several shots, you
+can still use a separate segment that contains no flagged frames. **Reopen
+finding** keeps the current edit in place. If you undo a placement, check
+the reopened finding before you try **Redo**.
+
+If a take arrives after you approve a new version of the scene, you can
+still compare it with the version it was made for. It cannot replace the
+newer plan. After you recut a pass, use the latest segment for each shot.
+Approving a different scene leaves these choices alone.
 
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
@@ -417,12 +453,22 @@ Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
 
-If **Export film** names a sync repair or a reopened review, go to the
-Cut frame it shows. Check that return with the approved recording. The
-latest decision on that passage follows the footage when you reopen
-the film. You can still make a review copy or export a different range.
-Resolve the review before delivering the affected frames. An export
-without a warning is no guarantee that the mouths match.
+If **Export film** says **Sync needs review**, go to the Cut frame it
+shows. Open the return and choose **Watch with master** for that passage.
+Save your decision on the host computer. Restoring the voice alone
+doesn’t confirm that it fits the picture.
+
+For a cutaway to the listener’s hands, play the edit and check the
+whole line. If the speaker stays out of view, choose **Deliberately
+off-screen** after watching the passage with the master. Keep Dialogue
+audible through the cutaway. A still can hide a mouth while the audience
+still needs to hear the words.
+
+A passage awaiting its first decision, a repair or a reopened review
+can still go in a review copy. Resolve it before delivering those frames.
+You can deliver a different range independently. Earlier projects may
+lack the retained recording for this comparison. Check the finished
+picture and sound even when there’s no warning.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker
