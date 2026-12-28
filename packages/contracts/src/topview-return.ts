@@ -6,7 +6,7 @@ import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { returnWindows, type ReturnSlot } from "./return-mapping.js";
-import { returnPicture } from "./return-picture.js";
+import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
@@ -181,27 +181,34 @@ export function returnPictureHold(production: ProductionBundle, take: Take): str
     if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
   }
   if (source.params.topviewPicture === undefined) return null;
-  const measurement = production.takeMediaInfo[source.id];
-  const picture = measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
-    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
-    : null;
+  const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
   const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
-  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
   return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+}
+
+/** SPEC-069 R-29. The filed pass owns the original decision for all its
+ * segments. Do not rebuild a historical request from the current Score. */
+export function topviewSentTake(production: ProductionBundle, take: Take, shotId: string) {
+  if (take.provider !== "topview") return null;
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
+  if (!source || !decision.success || source.provider !== "topview") return null;
+  const { request } = decision.data;
+  const pieces = request.pieces.filter(piece => piece.shotId === shotId);
+  if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
+  return { source, decision: decision.data, piece: pieces[0]! };
 }
 
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
 export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
-  if (take.provider !== "topview") return null;
-  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
-  const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
-  if (!source || !decision.success || source.provider !== "topview") return null;
-  const { request, approval, quote } = decision.data;
-  const pieces = request.pieces.filter(piece => piece.shotId === shotId);
-  if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
-  const piece = pieces[0]!;
+  const sent = topviewSentTake(production, take, shotId);
+  if (!sent) return null;
+  const { source, decision, piece } = sent;
+  const { request, approval, quote } = decision;
   const fps = request.frameRate;
   const latest = latestAnimatic(production, request.sceneId);
   const approved = production.animaticApprovals?.find(record => record.sceneId === request.sceneId &&
@@ -245,9 +252,12 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved,
+  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
+    // Placement can make the Cut differ from the approved drawing. Withdrawing
+    // an exception must remain possible without approving that changed edit.
+    reopenFinding: current ? { record: latest, sourceId: source.id } : null,
     remake: matches && !superseded ? { record: latest, request } : null,
     retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
     ...comparison, sourceHash: info ? source.mediaHash : null,

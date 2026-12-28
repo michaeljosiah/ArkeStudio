@@ -6,6 +6,7 @@ import {
   sceneUnderLook,
   scorePromptFor,
   takeLines,
+  topviewSentTake,
   type ProductionBundle,
   type SceneRecord,
   type Shot,
@@ -17,6 +18,7 @@ import { mediaUrl } from "../lib/media.js";
 import { shotPicturePath } from "../screens/scene-workspace/boards.js";
 import { SheetPicture } from "../screens/scene-workspace/cast-picker.js";
 import { scoreColours } from "../screens/scene-workspace/score.js";
+import { SentTakeScore } from "../screens/editor-take-request.js";
 
 /*
  * What a take was sent (design turn 292d, epic 3511 slice 5), on Generate's bench under the shot's
@@ -25,7 +27,7 @@ import { scoreColours } from "../screens/scene-workspace/score.js";
  * opens the exact prompt in mono: the take's own, as it went, or the Score's translation before any
  * take is made. A prompt written by hand shows Written by hand where the Score would be.
  */
-export function ScoreSent({ world, production, scene, shot, take, family, onOpenScore }: {
+type ScoreSentProps = {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -33,7 +35,18 @@ export function ScoreSent({ world, production, scene, shot, take, family, onOpen
   take: Take | null;
   family: string;
   onOpenScore: (beatNumber: number | null) => void;
-}) {
+};
+
+export function ScoreSent(props: ScoreSentProps) {
+  const { production, scene, shot, take } = props;
+  if (take?.provider !== "topview") return <CurrentScore {...props} />;
+  const sent = topviewSentTake(production, take, shot.id);
+  return sent?.decision.request.sceneId === scene.id
+    ? <SentTakeScore decision={sent.decision} />
+    : <p>Sent Take Score unavailable for this take.</p>;
+}
+
+function CurrentScore({ world, production, scene, shot, take, family, onOpenScore }: ScoreSentProps) {
   const [open, setOpen] = useState(false);
   const aspect = production.meta.aspect ?? "16:9";
   const byHand = shot.promptOverride !== undefined && shot.promptOverride.capability !== "image";

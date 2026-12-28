@@ -35,9 +35,10 @@ export async function reviewReturnFinding(store: WorldStore, input: Request) {
     }
     const source = production.takes.find(take => take.id === request.sourceId && !take.segment);
     const shot = source?.coversShots[0];
-    const review = source && shot && topviewReturnReview(production, source, shot, world.artifacts);
-    if (!review || !review.picture || !review.retake || review.picture.sourceHash !== request.sourceHash ||
-      review.retake.record.requestId !== request.approvalId || review.retake.record.digest !== request.approvalDigest) {
+    const review = source && shot ? topviewReturnReview(production, source, shot, world.artifacts) : null;
+    const target = request.decision.kind === "reopen" ? review?.reopenFinding : review?.retake;
+    if (!review?.picture || !target || review.picture.sourceHash !== request.sourceHash ||
+      target.record.requestId !== request.approvalId || target.record.digest !== request.approvalDigest) {
       throw new Error("The source or approved scene changed. Review the current take.");
     }
     const sample = review.picture.samples.find(item => item.at === request.at && item.finding === request.finding);

@@ -21,7 +21,7 @@ import {
   duckingEnvelope,
   detachAudioCommands,
   effectiveAudioRole,
-  filmDialogueRefusal,
+  filmDeliveryRefusal,
   migrateLegacyCut,
   playsWholeAudioSource,
   redoTimelineHistory,
@@ -473,8 +473,8 @@ describe("typed audio tracks and the speech-first mix (#681)", () => {
         scope: { kind: "range", startFrame, endFrame }, preset: "master" });
       if (!result.ok) throw new Error(result.reason);
       const { plan } = result;
-      assert.equal(filmDialogueRefusal(film, { ...plan, preset: "review-cut" }), null);
-      return { held: filmDialogueRefusal(film, plan), audio: plan.audio };
+      assert.equal(filmDeliveryRefusal(film, { ...plan, preset: "review-cut" }), null);
+      return { held: filmDeliveryRefusal(film, plan), audio: plan.audio };
     };
     assert.match(render(rehearsal, 50, 51).held!, /Temporary.*Dialogue.*Cut frame 50/);
     assert.match(render(rehearsal, 78, 120).held!, /Cut frame 78/);

@@ -643,7 +643,7 @@ function stagePicture(production: ProductionBundle, scene: SceneRecord, shot: Sh
 }
 
 type RehearsalPicture = { still: true; path: string } | NonNullable<ReturnType<typeof stagePicture>>;
-export type AnimaticPictureChoice = { sceneId: string; blockoutId: string; drawingId: string };
+export type AnimaticPictureChoice = { sceneId: string; blockoutId: string | null; drawingId: string | null };
 
 /**
  * SPEC-069 R-17–R-19, R-69. The monitor may show a shot's own drawing or blockout for its authored
@@ -696,12 +696,20 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
     if (selection?.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction) continue;
     const drawing = activeShotFrame(production, artifacts, shot.id, index);
     if (drawing) frames.set(clip.id, { still: true, path: drawing.path });
-    else if (accepted || selection?.startFrameArtifactId !== undefined) continue;
+    else if (accepted || selection?.startFrameArtifactId) continue;
+    // Clearing a drawing saves null. Respect a movie already chosen on this
+    // clip, but never turn the clear itself into a choice of Stage footage.
+    else if (selection?.startFrameArtifactId === null && !clip.source.animaticBlockoutId) continue;
     const pin = shot.staging?.playblast;
+    if (!pin && !clip.source.animaticBlockoutId) continue;
+    // Keep Edit Stage reachable when the chosen movie no longer fits. A
+    // replacement stays out of playback until the director selects it.
+    const choice: AnimaticPictureChoice = { sceneId: scene.id, blockoutId: null, drawingId: drawing?.id ?? null };
+    choices.set(clip.id, choice);
     if (!pin || index.superseded.has(pin.artifactId) || clipRetimed(clip) || clip.sourceInFrames) continue;
     const stage = stagePicture(production, scene, shot, index.artifacts.get(pin.artifactId));
     if (!stage || clip.durationFrames !== secondsToFrames(stage.durationSec, timeline.frameRate)) continue;
-    if (drawing) choices.set(clip.id, { sceneId: scene.id, blockoutId: pin.artifactId, drawingId: drawing.id });
+    choice.blockoutId = pin.artifactId;
     if (clip.source.animaticBlockoutId === pin.artifactId || (!drawing && !clip.source.animaticBlockoutId)) {
       frames.set(clip.id, stage);
     }
