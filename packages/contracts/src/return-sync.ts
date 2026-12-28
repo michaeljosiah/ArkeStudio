@@ -2,6 +2,7 @@ import { z } from "zod";
 import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
+import { pictureExclusions } from "./return-picture.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -81,4 +82,28 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });
+}
+
+/** Only approved words belong in a new prompt. Local transcripts and
+ * the director's notes stay here, even when they describe the fault. */
+export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  history: readonly ReturnSyncReview[] = []) {
+  const { picture, dialogue, fps } = review;
+  if (!picture) return [];
+  const lines: string[] = pictureExclusions(picture.samples);
+  // Completed checks can hear no words at all. Incomplete checks set unavailable.
+  if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
+    dialogue.heard.every(word => word.probability >= .5)) {
+    if (dialogue.differences.some(word => word.kind === "missing")) lines.push("Do not skip any words in the approved lines.");
+    if (dialogue.differences.some(word => word.kind === "extra")) lines.push("Do not repeat or add words or speak the stage directions.");
+  }
+  if (history.length) {
+    const sec = (frame: number) => (frame / fps).toFixed(3);
+    for (const { latest, interval } of returnSyncIntervals(review, history)) {
+      if (latest?.decision.kind === "repair") {
+        lines.push(`[${sec(interval.sourceIn)}–${sec(interval.sourceEnd)}s] Keep visible mouth movements in time with the dialogue guide.`);
+      }
+    }
+  }
+  return [...new Set(lines)];
 }

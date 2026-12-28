@@ -723,8 +723,11 @@ same four shots and three cues as contracts `test/supper-scene.ts`.
 exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
 temporary copy so the practice profile opens on the drawings.
 
-The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
-`render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
+The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
+`render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
+shot, `stagePicture` checks the Stage pin, source fingerprint and measured movie.
+Only an unchanged shot window can play that movie. `editor-timeline.tsx`
+uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
@@ -747,6 +750,10 @@ readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+In animatic review, `animatic-approval.ts` maps the measured first and last
+words through each cue’s source offset onto the Cut. It checks trims before
+rounding to frames. Only complete measurements for every line can establish
+a pause. These display values stay outside the approval snapshot.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
@@ -824,11 +831,10 @@ ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
 Otherwise the monitor labels the guide gap separately, since a guide can
 contain silence. No preview writes a trim, moves a pause or changes the mix.
-
-In animatic review, `animatic-approval.ts` maps the measured first and last
-words through each cue’s source offset onto the Cut. It checks trims before
-rounding to frames. Only complete measurements for every line can establish
-a pause. These display values stay outside the approval snapshot.
+Single-shot slips and neighbouring cuts share `returnTiming`. Compare every
+line with its measured first word when possible. With no measurements,
+retain the guide comparison. A mix of reference types cannot suggest a slip.
+Changing the offset invalidates the old first-word preview.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
@@ -872,9 +878,12 @@ approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,
 the interval and the previous decision before saving to the production’s
 `return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
-leave placement, retakes, billing and delivery approval unchanged.
+leave placement, billing and delivery approval unchanged.
 
-A retake opens the existing Take Score panel. Only the
+A retake opens the existing Take Score panel. In `return-sync.ts`,
+`retakeExclusions` combines unresolved picture findings, word differences
+and the intervals currently marked for repair. It uses fixed directions
+and job times so transcripts and reviewer notes stay local. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
 them to a new request digest, price check and explicit approval. In
@@ -900,6 +909,9 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
+The layer renderer reports image and video load errors in the affected viewer.
+Changing files or decoding the source clears that layer’s warning without moving the
+playhead. The shared transport and mix continue across the failed picture.
 `editor-library.tsx` lists each covered dialogue block under its selected
 shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.

@@ -623,7 +623,8 @@ function CutEditorScreen() {
   // the same planner; the authoritative plan still owns exports and proposal review.
   const { renderPlan: draftRenderPlan } = useRenderPlan({ production: draft ? production : null,
     artifacts: world?.artifacts, timelineState, timeline: draft, timelineError, subtitleView, subtitleHidden, animatic });
-  const previewPlan = draftRenderPlan?.ok ? draftRenderPlan.plan : boardPlan?.ok ? boardPlan.plan : effectProjection.canonicalPlan;
+  const previewResult = draftRenderPlan?.ok ? draftRenderPlan : boardPlan;
+  const previewPlan = previewResult?.ok ? previewResult.plan : effectProjection.canonicalPlan;
   /*
    * A plan the projection refuses — a placed artifact the world no longer has, say — blocks the
    * preview and the export by name, and nothing else (SPEC-039 R-39, R-40): the editor stays
@@ -734,7 +735,10 @@ function CutEditorScreen() {
       shownCut = cut;
     }
   }
-  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf) : [];
+  // Use only the monitor's own slots. A proposed edit can show another clip under the same ID.
+  const rehearsalPictures = animatic && previewResult?.ok && shownTimeline === (draftRenderPlan?.ok ? draft : editableTimeline)
+    ? previewResult.basePictures : undefined;
+  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf, rehearsalPictures) : [];
   /*
    * The Cut by scene (design turn 293). The scenes in story order, each its stretch of the record
    * the Cut edits; a scene opened by its address is that stretch of the one film timeline. Read
@@ -1727,7 +1731,7 @@ function CutEditorScreen() {
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
-    title="Preview storyboard pictures in unfilmed shots with the Cut’s sound. Export stays unchanged."
+    title="Preview drawings and Stage blockouts with the Cut’s sound. Export stays unchanged."
     onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;

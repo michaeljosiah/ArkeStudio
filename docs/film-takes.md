@@ -14,6 +14,21 @@ inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
 beginning.
 
+In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
+The dashed edge means the shot still needs footage for export. Turn off
+**Animatic** to see the gaps.
+
+To rehearse a camera move on an unfilmed shot without a drawing, open
+**Stage** and choose **Export playblast**. Return to the Cut and turn on
+**Animatic**. The blockout plays silently under the Cut’s sound. Keep the
+shot at its original length and speed. If the camera, staging, lens or
+aspect changed, export a new playblast.
+
+A selected drawing stays in place. A missing accepted take needs repair.
+You can approve a scene that plays a blockout. For the current image route,
+choose a drawing for that shot and approve the revised scene before building
+its Take Score. Other shots can still use their own drawings.
+
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
@@ -163,13 +178,21 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
-## Review a picture change before a retake
+## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+You can also prepare a retake when the checked dialogue misses, repeats
+or adds words, or when you marked a passage **Needs repair**. Listen first.
+If all the sound checks finish and hear no words, you can request the missing
+lines. Incomplete or uncertain checks alone won’t suggest a retake. The new directions
+describe the problem and give the timing of any passage marked for repair.
+Your local transcript and review notes stay out of the prompt. The Cut
+keeps the approved voice while you decide.
 
 If Studio reports that the return file changed or is missing, restore the
 original footage and check it again. A different video under the same
@@ -213,6 +236,13 @@ gap**, Studio could only compare the file edges with the returned words.
 Listen for silence inside the recordings. Neither comparison moves a cut
 or confirms lip sync.
 
+If a reply starts late, try **Compare first word with master** in **Slot
+preview**. Studio uses the first spoken frame, so five frames of silence at
+the start of a guide do not shift an on-time performance. If no master has
+word timing, **Compare first word at cue** uses the start of the guide.
+Measure the remaining lines if only some have timing. If the lines need
+different offsets, one trim cannot align them all.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
@@ -229,6 +259,14 @@ If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
+
+## When a picture won’t load
+
+**Picture unavailable** means Studio couldn’t open a picture in the Cut
+or the saved version you’re comparing. Sound and timing continue. Pause
+and check the named shot, even if you can see another layer above it.
+Restore the missing file from a good copy and reopen the scene. For a
+saved approval, restore its retained copy from the project backup.
 
 ## When an earlier scene changes
 

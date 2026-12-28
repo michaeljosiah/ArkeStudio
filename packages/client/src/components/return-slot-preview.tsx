@@ -49,8 +49,10 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
         </>}
       </>}
       {cue?.kind === "fits" && cue.shift !== 0 && <p>
-        <Button size="sm" variant="outline" onClick={() => compare({ clipId, start: cue.start, origin: "First word" })}>Compare first word at cue</Button>
-        {" "}Try source frame {cue.start}. The guide can include leading silence.
+        <Button size="sm" variant="outline" onClick={() => compare({ clipId, start: cue.start, origin: "First word" })}>
+          {cue.measured ? "Compare first word with master" : "Compare first word at cue"}
+        </Button>
+        {" "}Try source frame {cue.start}.{!cue.measured && " The guide can include leading silence."}
       </p>}
       {cue?.kind === "short" && <p>Aligning the first word would need
         {cue.before > 0 && " " + frames(cue.before) + " more before"}

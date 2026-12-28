@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  creditText, findingWindow, previewReturnSlot, returnConforms, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
+  creditText, findingWindow, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
   type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
-import { gapChange, ReturnConformPreview } from "./return-conform-preview.js";
+import { pauseComparison, ReturnConformPreview } from "./return-conform-preview.js";
 import { ReturnConformAction } from "./return-conform-action.js";
 import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
@@ -47,8 +47,7 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
         {jump(cues[cue]!.firstWordFrame!, "Next line")} {cues[cue]!.speaker}
         {masterFrames === undefined
           ? <> · Guide gap {count(guideFrames)} · Words {wordFrames < 0 ? "overlap by " : "apart by "}{count(Math.abs(wordFrames))}</>
-          : <> · Master pause {count(masterFrames)} · {wordFrames < 0 ? "Return overlaps by " + count(-wordFrames)
-            : "Return pause " + count(wordFrames) + " · " + gapChange(masterFrames, wordFrames)}</>}
+          : <> · {pauseComparison(masterFrames, wordFrames)}</>}
       </p>)}
     </>}
     {heard.length > 0 && <>
@@ -100,7 +99,14 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const group = compared && proposals.find(item => item.id === compared.id && JSON.stringify(item) === JSON.stringify(compared));
   const previewEnd = useRef<number | null>(null);
   const selected = review.mapping?.windows.find(slot => slot.clipId === preview?.clipId);
-  const mapped = useMemo(() => preview && selected ? previewReturnSlot(selected, preview.start) : null, [preview, selected]);
+  const mapped = useMemo(() => {
+    if (!preview || !selected) return null;
+    if (preview.origin === "First word") {
+      const slip = review.info?.hasAudio && returnCueSlip(selected, review.dialogue);
+      if (!slip || slip.kind !== "fits" || slip.start !== preview.start) return null;
+    }
+    return previewReturnSlot(selected, preview.start);
+  }, [preview, selected, review]);
   // Both sides must show the same scene time, even when a different
   // source in point was chosen to cover a neighbouring shot.
   const approvedFrame = group ? group.plannedIn + frame - group.sourceIn
@@ -322,6 +328,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id} disabled={playing} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
+      syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
     <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} seek={seek} />
   </section>;

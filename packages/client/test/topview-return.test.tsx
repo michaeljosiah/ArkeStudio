@@ -424,14 +424,22 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.equal(video.muted, true);
     await click("sh_13 · 50");
     assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
+    await click("Compare first word at cue");
+    assert.equal(video.currentTime, 55 / 24);
+    assert.match(container.textContent!, /First word source frames 55–137/);
     dialogue.cues[0]!.master = { firstWordFrame: 61, lastWordEnd: 65 };
     dialogue.cues[1]!.master = { firstWordFrame: 95, lastWordEnd: 99 };
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible }} />));
     assert.match(container.textContent!, /Master pause 30 frames · Return pause 26 frames · 4 frames shorter/);
     assert.match(container.textContent!, /Master starts at 61/);
-    await click("Compare first word at cue");
-    assert.equal(video.currentTime, 55 / 24);
-    assert.match(container.textContent!, /First word source frames 55–137/);
+    assert.match(container.textContent!, /One slip cannot align them all/);
+    assert.doesNotMatch(container.textContent!, /First word source frames/);
+    assert.equal(button("Compare first word at cue"), undefined);
+    dialogue.cues[1]!.master.firstWordFrame = 91;
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible }} />));
+    await click("Compare first word with master");
+    assert.equal(video.currentTime, 54 / 24);
+    assert.match(container.textContent!, /First word source frames 54–136/);
     await click("Next line · 95");
     assert.equal(video.currentTime, 95 / 24);
     assert.equal(button("Restore plan"), undefined);
@@ -566,6 +574,16 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     await click("Return to approved plan");
     assert.equal(video.currentTime, 0);
     assert.doesNotMatch(container.textContent!, /Return to approved plan/);
+    const measured = structuredClone(current.dialogue);
+    measured.cues[0]!.master = { firstWordFrame: 14, lastWordEnd: 20 };
+    measured.cues[1]!.master = { firstWordFrame: 92, lastWordEnd: 99 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, dialogue: measured }} />));
+    assert.match(container.textContent!, /sh_13 would start 13 frames earlier/);
+    assert.match(container.textContent!, /Master 92 · on cue/);
+    assert.match(container.textContent!, /Master pause 72 frames · Return pause 74 frames · 2 frames longer/);
+    await click("Proposed cut · 37");
+    assert.equal(video.currentTime, 40 / 24);
+    await click("Return to approved plan");
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
     assert.deepEqual(production, before);
@@ -762,6 +780,52 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.equal(sent.length, 5, "reconnection never retries the quote");
     await act(async () => root.render(<MakeFinal {...props} request={final} />));
     assert.equal(container.textContent, "");
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
+it("offers a retake for checked word differences without copying the transcript or requiring a flash (#3827)", async () => {
+  const { world, production, review, take, second, word } = talkingPass();
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label);
+  const render = async () => {
+    const current = review();
+    for (const sample of current.picture!.samples) sample.finding = undefined;
+    current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
+    await act(async () => root.render(<ReturnPictureStrip review={current} worldId={world.meta.worldId}
+      slug={world.meta.slug} seek={() => {}} />));
+  };
+  try {
+    await render();
+    assert.equal(button("Prepare retake"), undefined);
+    const words = second.returnSpeech.words;
+    second.returnSpeech.words = [word("the", 3), { ...word("gate", 9), probability: .2 }];
+    await render();
+    assert.equal(button("Prepare retake"), undefined);
+    second.returnSpeech.words[1]!.probability = .94;
+    await render();
+    await act(async () => button("Prepare retake")!.click());
+    assert.match(container.textContent!, /Do not skip any words/);
+    assert.match(container.textContent!, /Do not repeat or add words/);
+    assert.doesNotMatch(container.textContent!, /gate|Avoid sudden flashes/);
+    assert.equal(sent.length, 0);
+    await act(async () => button("Build Take Score")!.click());
+    assert.ok(sent[0]?.kind === "inspect-take-score" && sent[0].retakeFor === take.id);
+    assert.doesNotMatch(JSON.stringify(sent), /gate|prompt/);
+    second.returnSpeech.words = words;
+    await render();
+    assert.doesNotMatch(container.textContent!, /retake|Take Score/i);
+    assert.equal(sent.length, 1);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
