@@ -25,7 +25,7 @@ import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDeliverySound, checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function unfinishedSeries(root: string, sceneId: string) {
   const meta = join(root, "production.json");
@@ -482,6 +482,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.equal(returnLineGaps(actual.slots, different)[0]?.masterFrames, undefined);
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      await checkDeliverySound(reopened, actual);
       await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }
   });
