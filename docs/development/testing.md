@@ -207,6 +207,11 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
 
+In the same Cut fixture, disconnect the bridge during a price check and
+again after approval. Ignore the late price. Verify one approval, no retry
+and an uncertain outcome until a matching queue entry arrives. A job for
+another production or quote cannot confirm it.
+
 #### Optional Topview check outside CI
 
 1. In Settings → Providers → Topview, enter the account owner's UID and API key

@@ -279,6 +279,18 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await confirm();
   assert.equal(sent.length, 2, "rights review alone has no external effects");
+  await click(button("Check live price and balance"));
+  const lost = ClientMessageSchema.parse(sent.at(-1));
+  assert.equal(lost.kind, "quote-topview");
+  assert.ok(button("Refresh Take Score").hasAttribute("disabled"));
+  await act(async () => __connectionStatusForTest("closed"));
+  await act(async () => __connectionStatusForTest("open"));
+  await act(async () => emitEvent({ ...base, type: "topview.result", requestId: lost.requestId,
+    result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1000000, payableMicros: 1000000,
+      balanceMicros: 9000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+  assert.equal(button("Refresh price and balance"), undefined, "a late quote cannot restore a lost check");
+  assert.ok(!button("Check live price and balance").hasAttribute("disabled"));
+  assert.equal(sent.filter(item => item.kind === "quote-topview").length, 1, "no automatic price check");
   for (const balanceMicros of [2000000, 5000000]) {
     await click(button("Check live price and balance"));
     const check = ClientMessageSchema.parse(sent.at(-1));
@@ -332,6 +344,21 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
+  assert.ok(button("Refresh Take Score").hasAttribute("disabled"));
+  await act(async () => __connectionStatusForTest("closed"));
+  await act(async () => __connectionStatusForTest("open"));
+  assert.match(find(".fy-taketiming").textContent!, /Could not confirm.*Activity/);
+  assert.equal(button("Approve and generate · 2.00 credits"), undefined);
+  assert.equal(button("Check live price and balance"), undefined);
+  const job = { id: "jb_" + ulid(), provider: "topview", idempotencyKey: quoteId, worldId: command.worldId,
+    productionId: production.meta.id, model: "topview-happywan", status: "queued" } as ClientState["app"]["jobs"][number];
+  const refreshedState = structuredClone(next);
+  refreshedState.app.jobs.push({ ...job, productionId: "other" }, { ...job, idempotencyKey: ulid() });
+  await act(async () => __setStateForTest(refreshedState));
+  assert.ok(!find(".fy-taketiming").textContent!.includes(job.id));
+  await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [job] } }));
+  assert.ok(find(".fy-taketiming").textContent!.includes(job.id));
+  assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
 
 it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
