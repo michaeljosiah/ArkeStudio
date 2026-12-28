@@ -4,7 +4,8 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { verifiedVoiceClips } from "./return-voices.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
-import { pictureSourceSec } from "./editor-clip-speed.js";
+import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
+import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
@@ -93,7 +94,7 @@ function pictureWindows(plan: RenderPlan) {
       const startSec = (Math.max(startFrame, layer.startFrame) - startFrame) / plan.frameRate;
       const endSec = (Math.min(endFrame, layer.endFrame) - startFrame) / plan.frameRate;
       const sourceAt = (frame: number) => pictureSourceSec(layer, startFrame + frame, plan.frameRate);
-      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt }] : [];
+      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt, sourceOutSec: layer.sourceOutSec }] : [];
     }).sort((a, b) => a.startSec - b.startSec);
   }
   // Plain clips and inserts have already been trimmed to this export.
@@ -102,10 +103,12 @@ function pictureWindows(plan: RenderPlan) {
   const base = plan.items.flatMap(item => {
     const startSec = at;
     at += item.durationSec;
-    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec) }] : [];
+    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec),
+      sourceOutSec: item.outSec }] : [];
   });
   const inserts = plan.overlays.filter(item => !item.still).map(item =>
-    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec) }));
+    // Plain overlays pass through at EOF. Only the base and compositor hold the last picture.
+    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec), sourceOutSec: Infinity }));
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
 }
 
@@ -119,7 +122,7 @@ const approvedSound = z.object({
   })) }),
 });
 
-export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
+export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
   const overlap = filmDialogueConflict(production, plan);
   if (overlap || production.timeline?.status !== "ready") return overlap;
   const root = "productions/" + production.meta.id;
@@ -136,9 +139,30 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   for (const picture of pictureWindows(plan)) {
     const pass = passes.get(picture.path);
     if (!pass) continue;
-    const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
-    if (!saved.success) continue;
-    const { request } = saved.data;
+    const request = TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
+    // A finding can reopen after the footage is already on Picture. Follow
+    // the frames this export samples, including a reversed or slipped insert.
+    if (pass.params.topviewPicture !== undefined) {
+      const strip = request?.productionId === production.meta.id && measuredReturnPicture(production, pass, request);
+      const start = Math.round(picture.startSec * plan.frameRate);
+      const origin = Math.round(plan.range.startSec * plan.frameRate);
+      if (!strip) return "The picture check changed at Cut frame " + (origin + start) + ". Review the source file or choose a review cut.";
+      const open = strip.samples.filter(item => item.finding && !item.excepted);
+      if (open.length) {
+        const out = picture.sourceOutSec ?? strip.durationSec;
+        const rate = production.takeMediaInfo[pass.id]?.mediaInfo.frameRate || request.frameRate;
+        const end = Math.round(picture.endSec * plan.frameRate);
+        for (let i = start; i < end; i++) {
+          // Apply the renderer's tolerance before clamping to the exclusive
+          // segment end. A native frame can straddle two Cut frame numbers.
+          const shown = Math.min(picture.sourceAt(i) + PICTURE_SAMPLE_TOLERANCE_SEC, out - 1e-9);
+          const hit = open.find(item => item.at <= shown && shown < (item.endSec ?? item.at + 1 / rate));
+          if (hit) return "Check the picture at Cut frame " + (origin + i) +
+            ". Open Take diagnostics at source frame " + hit.frame + " (" + hit.at.toFixed(3) + " s) or choose a review cut.";
+        }
+      }
+    }
+    if (!request) continue;
     const scene = scenes.get(request.sceneId);
     if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
@@ -217,6 +241,6 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   return null;
 }
 
-export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
-  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan, artifacts);
+export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
+  return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan, artifacts);
 }

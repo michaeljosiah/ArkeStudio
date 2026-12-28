@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDialogueRefusal, latestAnimatic, newId, ProductionCutExportModelActionSchema,
+  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   storyTimelineFingerprint, TimelineClipIdSchema, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -124,7 +124,7 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
 }
 
 /** Count the attempts that reach the encoder. Use the real runner for the dialogue switch. */
-function deliveryProbe(store: WorldStore, encode = false) {
+export function deliveryProbe(store: WorldStore, encode = false) {
   const productionId = "saltlight";
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
   const timeline = () => {
@@ -191,7 +191,7 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   ]);
   const { plan } = captured.range;
   const incomplete = { ...production(), takeChecks: {} };
-  assert.match(filmDialogueRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
+  assert.match(filmDeliveryRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
   assert.equal(returnVoiceChange(incomplete, store.getBundle().artifacts, pass.id)?.sound, "master");
   const pcm = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);
   assert.equal(pcm.length, 6 * 16000);

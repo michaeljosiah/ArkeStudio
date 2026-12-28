@@ -629,7 +629,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
   z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout"]),
-    drawingId: z.string().min(1), blockoutId: ArtifactIdSchema }).strict(),
+    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
   z.object({ kind: z.literal("move-to-order"), clipId: TimelineClipIdSchema, index: WholeFrameSchema }).strict(),
   z.object({ kind: z.literal("move-to-frame"), clipId: TimelineClipIdSchema, startFrame: WholeFrameSchema }).strict(),
@@ -2422,6 +2422,10 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
     case "choose-animatic-picture": {
       const { track, clip, ordered } = findClip(working, command.clipId);
       if (track.kind !== "picture" || clip.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture");
+      if (command.drawingId === null && (command.picture !== "blockout" || !clip.source.animaticBlockoutId ||
+        clip.source.animaticBlockoutId === command.blockoutId)) {
+        throw new TimelineOperationRefused("Choose a replacement blockout or add a drawing first");
+      }
       const { animaticBlockoutId: _previous, ...source } = clip.source;
       touch(working, track.id, clip.id, clip);
       replaceTrackClips(working, track.id, ordered.map(candidate => candidate.id === clip.id

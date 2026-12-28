@@ -9,7 +9,7 @@ import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate,
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { returnPictureHold } from "@arke-studio/contracts";
+import { buildRenderPlan, filmDeliveryRefusal, filmReturnWarning, returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
@@ -93,6 +93,75 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);
   delete take.params.topviewPicture;
   assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
+});
+
+it("checks only flagged frames used in the export, including a reversed insert (#3828)", () => {
+  const { production, world, first, probe } = returnedPass(false);
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  state.timeline.tracks.push({ id: "tr_insert", kind: "picture", name: "Return", order: 5, muted: false, clips: [
+    { id: "cl_insert", startFrame: 30, durationFrames: 6, sourceInFrames: 1, audio: "mute",
+      source: { kind: "take", takeId: first.id, label: "Insert" } },
+  ] });
+  const layer = state.timeline.tracks.at(-1)!.clips[0]!;
+  const plan = (frame: number, preset: "master" | "review-cut" = "master") => {
+    const result = buildRenderPlan({ production, artifacts: world.artifacts, timeline: state, preset,
+      scope: { kind: "range", startFrame: frame, endFrame: frame + 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    return result.plan;
+  };
+  const held = (frame: number) => filmDeliveryRefusal(production, plan(frame));
+  assert.equal(held(31), null);
+  assert.match(held(32)!, /Cut frame 32.*Take diagnostics.*frame 3/);
+  assert.equal(held(33), null);
+  const review = plan(32, "review-cut");
+  assert.match(filmReturnWarning(production, review)!, /Cut frame 32/);
+  assert.equal(filmDeliveryRefusal(production, review), null);
+  layer.reverse = true;
+  assert.equal(held(32), null);
+  assert.match(held(33)!, /Cut frame 33.*Take diagnostics.*frame 3/);
+  layer.visual = { opacity: 0 };
+  assert.equal(held(33), null);
+  delete layer.visual;
+  probe.sourceHash = "sha256:" + "b".repeat(64);
+  assert.match(held(33)!, /picture check changed/);
+  assert.equal(held(40), null, "another range needs no review of this insert");
+});
+
+it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
+  const { production, world, first, take } = returnedPass(false);
+  const state = production.timeline;
+  if (state?.status !== "ready") throw new Error("Expected a saved Cut");
+  const base = state.timeline.tracks.find(track => track.id === "tr_picture")!;
+  base.clips = [{ id: "cl_short", startFrame: 0, durationFrames: 12, sourceInFrames: 0, audio: "mute",
+    source: { kind: "take", takeId: first.id, label: "Short segment" } }];
+  const held = (frame: number) => {
+    const result = buildRenderPlan({ production, artifacts: world.artifacts, timeline: state, preset: "master",
+      scope: { kind: "range", startFrame: frame, endFrame: frame + 1 } });
+    if (!result.ok) throw new Error(result.reason);
+    return filmDeliveryRefusal(production, result.plan);
+  };
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(3), null, "a flash starting at the out-point is excluded");
+  first.segment!.outSec = 4 / 24;
+  assert.match(held(10)!, /Cut frame 10.*source frame 3/, "the last displayed frame is still held");
+  base.clips[0]!.reverse = true;
+  assert.match(held(0)!, /Cut frame 0.*source frame 3/);
+  first.segment!.outSec = 3 / 24;
+  assert.equal(held(8), null);
+  delete base.clips[0]!.reverse;
+  first.segment!.outSec = .5;
+  const strip = take.params.topviewPicture as { samples: { at: number; endSec?: number }[] };
+  Object.assign(strip.samples[1]!, { at: .12, endSec: .16 });
+  assert.equal(held(2), null, "the preceding Cut frame is clear");
+  assert.match(held(3)!, /Cut frame 3.*source frame 2/, "at 125 ms the 120 ms native frame is visible");
+  assert.equal(held(4), null);
+  first.segment!.inSec = .125;
+  assert.match(returnPictureHold(production, first)!, /frame 2/, "the segment opens inside the same flash");
+  strip.samples[1]!.endSec = .124;
+  assert.equal(returnPictureHold(production, first), null);
+  first.segment!.inSec = 0;
+  assert.equal(held(3), null, "a shorter native frame has already ended");
 });
 
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
@@ -898,6 +967,8 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(returnPictureHold(production, first), null);
     assert.match(container.textContent!, /Exception allowed · Planned lightning/);
     assert.equal(button("Prepare retake"), undefined);
+    await act(async () => root.render(<ReturnMonitor world={world} review={review()} />));
+    assert.equal(review().retake, null);
     await click("Reopen finding");
     assert.deepEqual(sent[1], { ...command, requestId: (sent[1] as typeof command).requestId,
       previousId: command.requestId, decision: { kind: "reopen" } });

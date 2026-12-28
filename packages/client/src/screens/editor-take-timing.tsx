@@ -5,6 +5,7 @@ import {
   type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { takesForShot } from "../lib/selectors.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 
@@ -37,6 +38,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
+            production={production} worldId={review.worldId}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />}
@@ -54,10 +56,26 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
   );
 }
 
-function Group({ range, onSeek, request, readLabels }: Pick<Props, "onSeek" | "readLabels"> & {
+// A saved approval can still contain the drawing after footage replaces it on Picture.
+// Follow the working slot. A segment opens in Takes by its own ID, not the pass owning the file.
+function workingPicture(production: ProductionBundle, scene: string, slot: AnimaticRange["slots"][number]) {
+  if (slot.still) return { name: "Drawing · Provisional" };
+  const shot = slot.shotId;
+  if (slot.path.startsWith("artifacts/")) return { name: "Stage blockout · Provisional",
+    action: "Edit Stage", path: `scenes/${scene}/shots/${shot}?view=stage` };
+  const accepted = production.selections[shot]?.acceptedTakeId;
+  const take = takesForShot(production, shot).find(item => item.id === accepted);
+  if (!take || (take.segment?.passTakeId ?? take.id) !== slot.sourceId) return { name: "Footage" };
+  return { name: take.provider === "topview" ? "Topview return" : "Footage · " + take.provider,
+    action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
+}
+
+function Group({ range, onSeek, request, readLabels, production, worldId }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
   range: AnimaticRange; request: (ids: string[]) => React.ReactNode;
 }) {
   const { slots, plan } = range;
+  const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
+    [slots, range.sceneId, production]);
   const groups = useMemo(() => suggestTakeGroups(range), [range]);
   const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
@@ -80,17 +98,22 @@ function Group({ range, onSeek, request, readLabels }: Pick<Props, "onSeek" | "r
         </select>
       </label>
       <div role="group" aria-label="Shots in this take">
-        {slots.map(slot => (
-          <label key={slot.clipId}>
-            <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
-              const next = new Set(selection);
-              if (next.has(slot.clipId)) next.delete(slot.clipId);
-              else next.add(slot.clipId);
-              setSelection(next);
-            }} />
-            {slot.number} · {slot.title} · Set-up {slot.setUp}
-          </label>
-        ))}
+        {slots.map((slot, index) => {
+          const picture = pictures[index]!;
+          return <div className="fy-taketiming__piece" key={slot.clipId}>
+            <label>
+              <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
+                const next = new Set(selection);
+                if (next.has(slot.clipId)) next.delete(slot.clipId);
+                else next.add(slot.clipId);
+                setSelection(next);
+              }} />
+              <span>{slot.number} · {slot.title} · Set-up {slot.setUp}<br />{picture.name}</span>
+            </label>
+            {picture.path && <Link to={`/w/${worldId}/p/${production.meta.id}/${picture.path}`}
+              aria-label={`${picture.action} for shot ${slot.number}`}>{picture.action}</Link>}
+          </div>;
+        })}
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
