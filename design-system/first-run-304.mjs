@@ -7,11 +7,18 @@ import { clientStyles, urlAssets } from '../scripts/lib/client-page.mjs';
 const here = path => new URL(path, import.meta.url);
 const read = path => readFileSync(here(path), 'utf8');
 const poster = 'data:image/webp;base64,' + readFileSync(here('../packages/client/public/launch-creation.webp')).toString('base64');
+// The artwork belongs to the controls. A blank world does not have a cast or key art yet.
+const art = (file, type) => 'data:image/' + type + ';base64,' + readFileSync(here(file)).toString('base64');
+const firstSteps = [
+  art('assets/export-jpg/char-maren.jpg', 'jpeg'),
+  art('../packages/client/public/doors/write.webp', 'webp'),
+  art('../packages/client/public/doors/watch.webp', 'webp'),
+];
 const result = await build({
   stdin: { resolveDir: fileURLToPath(here('../packages/client/src')), loader: 'tsx',
     contents: (await clientStyles()) + '\n' + read('first-run-304.tsx') },
   bundle: true, write: false, platform: 'browser', format: 'esm', jsx: 'automatic', minify: true,
-  define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"' },
+  define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"production"', firstStepArt: JSON.stringify(firstSteps) },
   external: ['/*.webp','/*.png'], loader: { '.woff':'dataurl', '.woff2':'dataurl' }, outfile:'review.js',
   plugins: [urlAssets, { name: 'still-launch', setup(builder) {
     // The proposed handoff carries the name into the existing form. Only the initial value changes.

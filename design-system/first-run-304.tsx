@@ -7,7 +7,7 @@ import { LaunchFrame } from "./screens/launch.js";
 import { NewWorldScreen } from "./screens/new-world.js";
 import { OnboardingScreen } from "./screens/onboarding.js";
 import { Button, Input } from "./components/ui.js";
-import { ArrowRight, Book, Check, ChevronLeft, Cpu, Film, Folder, Laptop, Mic, Pencil, Sparkle, Upload, User } from "./components/icons.js";
+import { ArrowRight, Book, Check, ChevronLeft, Cpu, Folder, Laptop, Mic, Sparkle, Upload } from "./components/icons.js";
 import { __setBridgeForTest, __setStateForTest } from "./lib/store.js";
 import { FIXTURE_STATE } from "../test/fixture-state.js";
 
@@ -16,7 +16,8 @@ const names = {
   "304d": "Optional tools", "304e": "While you work", "304f": "Folder unavailable",
   "advanced": "Existing advanced setup", "full": "Existing creator",
 };
-const example = "Na Love or Juju";
+const example = "My first world";
+declare const firstStepArt: string[];
 const choices = [
   { key:"write", title:"Writing help on this computer", detail:"Local writer and its runtime", mb:5887, Icon:Laptop },
   { key:"voice", title:"Read aloud and dictate", detail:"Speech and English dictation", mb:541, Icon:Mic },
@@ -68,7 +69,18 @@ function Demo(){
   const start=<button className="ij-button ij-primary begin" onClick={()=>go("304b")}>Start creating <ArrowRight size={18}/></button>;
   const handoff=(title,detail)=>show(title+" · "+detail);
   const bar=<header className="library"><strong>Arke Studio</strong><button className="plain" onClick={setup}><Sparkle size={16}/> Set up AI</button></header>;
-  const next=(Icon,title,subtitle,action)=><button className="route" onClick={action}><Icon size={23}/><span><b>{title}</b><small>{subtitle}</small></span><ArrowRight size={17}/></button>;
+  // Keep the same print, caption and action as the production picker (turns 113 and 166).
+  const next=(index,eyebrow,title,body,link,action)=>(
+    <button className={"fy-door fy-door--"+index} type="button" onClick={action}>
+      <span className="fy-door__print"><img src={firstStepArt[index]} alt="" aria-hidden="true"/></span>
+      <span className="fy-door__pad">
+        <span className="fy-mono" style={{letterSpacing:"0.14em"}}>{eyebrow}</span>
+        <span className="fy-door__name">{title}</span>
+        <span className="fy-door__body">{body}</span>
+        <span className="fy-door__go">{link} →</span>
+      </span>
+    </button>
+  );
   const destination=accepted.map(k=>choices.find(c=>c.key===k).title).join(" · ");
   return <div className="turn304">
     <nav aria-label="Design review">
@@ -115,7 +127,7 @@ function Demo(){
       </>}
     </div></LaunchFrame></div>:<div className="fy-app fy-home-welcome">
       {bar}
-      <div className="fy-content"><div className="page">
+      <div className="fy-content"><div className={id==="304c"?"page first-save":"page"}>
         {id==="304b"?<>
           <div className="fy-hero__eyebrow">WORLDS</div>
           <h1 className="fy-hero__title">Your first world starts here.</h1>
@@ -147,10 +159,10 @@ function Demo(){
           </>:<>
             {accepted.length>0&&<small role="status">{progress} · {destination}</small>}
             <h2 className="question">Where would you like to begin?</h2>
-            <div className="routes">
-              {next(User,"Add a character","Give someone a name and a first line.",()=>handoff("New character","Continue to the existing character form. Add Ade or Ife as a manual sketch."))}
-              {next(Pencil,"Start writing","Put your first idea into words.",()=>go("304e"))}
-              {next(Film,"Start a production","Make a film, book or audio series.",()=>handoff("Production setup","Choose Film, then a series and eight episodes for Na Love or Juju. No production has been created by this preview."))}
+            <div className="fy-production-doors">
+              {next(0,"CAST","Add a character","Describe someone in a sentence.","Begin with a name",()=>handoff("New character","Continue to the character form to create a sketch in your own words."))}
+              {next(1,"WRITE","Start writing","Capture an idea or draft a scene.","Open a blank page",()=>go("304e"))}
+              {next(2,"MAKE","Start a production","Create a film, book, album or audio drama.","Choose a format",()=>handoff("Production setup","Continue to the full production picker. You choose the format and scope."))}
             </div>
             <button className="plain" onClick={()=>handoff("World overview","Continue in the normal world overview with the first-use prompt dismissed.")}>Explore on my own</button>
           </>}

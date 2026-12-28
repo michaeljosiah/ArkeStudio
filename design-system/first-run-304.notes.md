@@ -18,11 +18,20 @@ one example machine, and the paths and progress are fixtures.
 | Frame | What to try | What implementation must preserve |
 | --- | --- | --- |
 | 304a · Welcome | Start creating. AI and Advanced are optional. | Continue intent, launch art, reduced motion, workspace and host checks, paired devices, returning users, resumable setup, running builds. |
-| 304b · Empty Worlds | Type Na Love or Juju and press Enter or Create. Try Add story details with the name filled in. | Existing library, import validation, Open publication, sample availability and acquisition. Carry the name into the complete creator. No sample name in an actual blank input. |
-| 304c · Saved | Choose a character, writing or production, or dismiss. | The existing overview and all navigation remain. Show the prompt once for the matching successful creation. Keep all existing production formats. Never infer eight episodes or create a production without asking. |
+| 304b · Empty Worlds | Enter a name of your own and press Enter or Create. Try Add story details with the name filled in. | Existing library, import validation, Open publication, sample availability and acquisition. Carry the name into the complete creator. No sample name in an actual blank input. |
+| 304c · Saved | Choose a character, writing or production, or dismiss. | The existing overview and all navigation remain. Show the prompt once for the matching successful creation. Keep all existing production formats. Never assume a particular project, format or episode count. |
 | 304d · Optional tools | Select writing alone, check the total, then add or remove voice. | Real per-destination free space, dependencies, retained bytes, peak space, existing assistants, ownership and explicit account selection. Keep detailed review and Settings. No downloads until accepted. |
 | 304e · While you work | Type while the example advances from downloading through checking. Pause and resume. | Continue in the current editor with text intact. The coordinator owns progress. Expose retry and resume. Installed files, healthy service and usable model are distinct. Media requires a recipe. |
 | 304f · Folder unavailable | Use the picker to open this frame. Recheck or select another folder. | Use the existing host chooser and real write test. Preserve existing libraries, credentials and prior transfers. Never choose an alternate folder automatically. |
+
+## 304c · Artwork and layout
+
+Use the existing production picker cards from turns 113 and 166. Keep the tilted prints,
+caption hierarchy, focus treatment, full button targets and compact phone layout. The cast
+card shows Maren from The Undersong. Writing and production reuse the harbour desk and
+lighthouse camera from Studio's Write and Watch cards. Keep these generic illustrations
+consistent across all worlds. They never become a world's cast, cover, sample text or media.
+No project lookup, generation, sign-in or download is needed to display them.
 
 ## Implementation order and acceptance
 
