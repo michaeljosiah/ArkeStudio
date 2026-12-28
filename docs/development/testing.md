@@ -136,15 +136,6 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
 
-### Choose shots for a take
-
-In the offline supper scene, open **Animatic** and **Take Score timing**.
-On a phone, clear the clip selection and open **Details** first. Use the
-arrow keys in **Suggested takes** to choose shots 3 and 4. Check 108 frames,
-a five-second request and a 12-frame trim. Select a different shot manually
-and return to a suggestion. No edit or quote should be sent. Run the client
-tests below with `test/cut-layout.test.tsx` for the phone sheet.
-
 For film approval, Take Score inspection and Topview (SPEC-069 R-20–R-30, R-67), run
 these offline checks from the repository root, then the client tests from its workspace.
 
@@ -190,6 +181,15 @@ film. **Go to shot** seeks to the start of the gap. **Open shot** opens the
 shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
+
+#### Choose shots for a take
+
+In the offline supper scene, open **Animatic** and **Take Score timing**.
+On a phone, clear the clip selection and open **Details** first. Use the
+arrow keys in **Suggested takes** to choose shots 3 and 4. Check 108 frames,
+a five-second request and a 12-frame trim. Select a different shot manually
+and return to a suggestion. No edit or quote should be sent. Run the client
+tests above with `test/cut-layout.test.tsx` for the phone sheet.
 
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
