@@ -39,6 +39,12 @@ from the Cut title or the scene strip.
 
 ## Check the dialogue
 
+On **Dialogue**, find a reading by the speaker and the opening words.
+Select it to see the recording ID in **Inspector → Source**. For a generated
+reading the label follows the words used to make it. If you rewrite the
+scene, you can still tell which version is on the Cut. A recorded voice
+uses its own transcript when available. Listen before relying on the text.
+
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
 **Open shot** takes you to a line that needs a reading. If you brought in a
@@ -74,8 +80,11 @@ The reason stays with this reading. You still approve the scene separately.
 3. Compare the take, scene and Cut frame numbers. **Go to shot** and
    **Go to cue** move the animatic playhead. For a repeated camera set-up,
    each shot lands at its own place in the film. **Excerpt** means only
-   part of the quoted line plays in this take. Use **Edit shot** to open
-   the source, then review any changes before generating.
+   part of the quoted line plays in this take. Match the guide name, such
+   as **Audio1**, to the player below. The seconds and samples refer to
+   that recording. For a reaction shot, listen from the displayed offset
+   to check where the line continues. Use **Edit shot** to open the source,
+   then review any changes before generating.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
@@ -130,6 +139,11 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
+Studio checks permission again before each file and before placing the order.
+If permission changes or the quote expires, Studio stops. Files already sent
+may still be with Topview. Check Activity and review the request again before
+making another attempt.
+
 ### Review a change
 
 Keep the same group open and choose **Refresh Take Score** to compare it
@@ -142,6 +156,18 @@ the live price. It costs nothing.
 in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
+
+### If you lose the connection
+
+If you were checking a price, reconnect and check the price and balance
+again. For **Make final**, rebuild the inspection first. Review the new
+terms before approving.
+
+If you already chose **Approve and generate**, leave the Take Score open.
+Studio looks for that job in the queue when it reconnects. It never repeats
+the approval. If the job is still unconfirmed, check **Activity** and the
+Topview account before starting another take. Closing the panel ends this
+lookup. A missing response leaves the charge uncertain.
 
 ## Review a picture change before a retake
 
@@ -184,6 +210,23 @@ Playback continues through adjoining shots. It stops before a skipped part
 of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
+
+### Move a cut between two drawings
+
+If the first shot ends early, compare **Approved cut** and **Proposed cut**
+in Take diagnostics. For example, a turn that happens six frames early can
+give those six frames to the reaction. **Play proposed cuts** to see both
+shots together. Pause and check the change against the approved sound.
+
+Choose **Use proposed cuts muted** to replace the indicated drawings with
+the filed footage. The scene starts and ends on the same frames. The
+original mix plays once. In the Cut, **Undo** restores the drawings and
+timing together, even after you reopen the world.
+
+If you see **Preview only**, check the findings and missing frames first.
+Studio leaves existing footage and manual trims in place. A changed source
+or scene needs a fresh comparison. Watch the result and check visible
+speech before delivery.
 
 ## When an earlier scene changes
 

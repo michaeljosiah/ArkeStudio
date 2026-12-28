@@ -769,11 +769,17 @@ model routing. Coordinator `productions/topview.ts` owns expiring quotes, permis
 and single-use queue grants. Before fetching a price it checks the director's
 rights declaration and uses `audio/reference-inputs.ts` to verify guides without
 writing upload rights. A different permission basis requires a fresh quote.
+On disconnect, the open Take Score drops a pending price check. For a sent
+approval, it can recover the job ID from `app.jobs` by world, production,
+provider and quote ID (`idempotencyKey`). The queue owns submission and
+recovery. The client never replays the approval.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
 before upload. The client checks the wallet and then the estimate before upload and
-again immediately before the task POST. Contracts `topviewBudget` takes the higher
+again before the task POST. After receiving each upload URL and after the last price
+check, it calls the coordinator's local `revalidate` again. A refusal here stops
+the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
 of the published API total and the live estimate for approval, wallet checks and the
 ledger estimate (SPEC-069 R-29, R-67). Keep both amounts. A changed live estimate
 invalidates approval even when the budget would stay the same. Settlement uses the
@@ -783,6 +789,8 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+Filing consumes one landed file. Only an empty job folder under the production's
+`incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
 including unmatched cuts and single-shot results. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
@@ -820,6 +828,12 @@ Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
 neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
+After comparison, `components/return-conform-action.tsx` can request a
+muted picture change for still-unselected footage. The local editor sends
+the source, group and comparison digest. Coordinator
+`productions/return-conform.ts` rebuilds the proposal and checks media
+and the actual batch inside the timeline write gate. The ordinary Cut
+history owns the selection changes, mute and timing together.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
@@ -837,6 +851,14 @@ after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
+
+For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
+approved Dialogue at each verified picture boundary. Coordinator
+`productions/return-sync.ts` checks the source and retained master bytes,
+the interval and the previous decision before saving to the production’s
+`return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
+leave placement, retakes, billing and delivery approval unchanged.
+
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
@@ -847,8 +869,10 @@ Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
 digest and quote can authorize a job.
-For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
-in the local Take Score. `happyWanBody` omits that metadata. The existing local
+For dialogue, `take-direction.ts` freezes each guide's words, speaker, take frames
+and source interval in the local Take Score. Inspection checks the named input
+against the recording hash. The timed prompt names that input and the portion
+to use. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment
 measurements on the source clock and compares complete lines in order. The
@@ -1007,6 +1031,9 @@ world's write gate: `measureTimelineSound` for a person's command, and
 `measureEditorRequestSound` ahead of a turn's validation in `world-chat/run.ts`, so Arke's card
 shows what Accept will apply. Compatibility floors 153 to 155 are read from the raw record in
 `productions/timeline-record.ts`. The Inspector's rows are in client `screens/editor-audio.tsx`.
+Its `dialogueLabels` function supplies the lane, Inspector and Take Score
+timing with speaker and line labels for matching placed recordings. It
+leaves custom names, stored clip labels and approval digests intact.
 Two things under it: a delayed sound's chain counts its timestamps again from its samples
 (`asetpts=N/SR/TB` in `cut.ts`), without which a clip cut from partway into a take's own file
 played at the film's start; and `takes/export.ts` `graphInFile` hands a long filter graph to

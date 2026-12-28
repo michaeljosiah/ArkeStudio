@@ -150,15 +150,8 @@ export function WorldPickerScreen() {
         {featured && (
           <div className="fy-home-feature">
             <div className="fy-home-label">Last opened</div>
-            <div
-              className="fy-homefeature"
-              role="button"
-              tabIndex={0}
-              onClick={() => navigate(`/w/${featured.worldId}`)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") navigate(`/w/${featured.worldId}`);
-              }}
-            >
+            <div className="fy-homefeature">
+              <OpenWorld world={featured} />
               <div className="fy-homefeature__art">
                 {featured.keyArt ? <Portrait worldSlug={featured.slug} path={featured.keyArt} label={featured.name} radius={0} /> :
                   <img className="fy-portrait fy-portrait--plate" src="./worlds/new-world.webp" alt="" />}
@@ -167,11 +160,7 @@ export function WorldPickerScreen() {
                   type="button"
                   className="fy-worldcard__archive"
                   aria-label={`Archive ${featured.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirming(featured.worldId);
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
+                  onClick={() => setConfirming(featured.worldId)}
                 >
                   <span className="fy-worldcard__glyph fy-worldcard__glyph--hover"><Archive size={13} /></span>
                   <span className="fy-worldcard__glyph fy-worldcard__glyph--touch"><More size={16} /></span>
@@ -202,8 +191,8 @@ export function WorldPickerScreen() {
                   // The lean is a variable rather than a transform, so a phone can stand the card
                   // up straight and a touch can leave it where it is (design turn 159).
                   style={{ "--lean": `${ROT[i % ROT.length]}deg` } as React.CSSProperties}
-                  onClick={() => navigate(`/w/${w.worldId}`)}
                 >
+                  {(confirming !== w.worldId || phone) && <OpenWorld world={w} />}
                   <div className="fy-worldcard__frame">
                     {w.keyArt ? <Portrait worldSlug={w.slug} path={w.keyArt} label={w.name} radius={10} /> :
                       <img className="fy-portrait fy-portrait--plate" src="./worlds/new-world.webp" alt="" style={{ borderRadius: 10 }} />}
@@ -211,7 +200,7 @@ export function WorldPickerScreen() {
                   {/* Archiving is two clicks and no dialog: the second click is the consent,
                       and the words say what actually happens to the folder. */}
                   {confirming === w.worldId && !phone ? (
-                    <div className="fy-worldcard__confirm" onClick={(e) => e.stopPropagation()}>
+                    <div className="fy-worldcard__confirm">
                       <span>Move {w.name} to the archive folder? Nothing is deleted.</span>
                       <span className="fy-worldcard__confirmacts">
                         <button
@@ -235,10 +224,7 @@ export function WorldPickerScreen() {
                       className="fy-worldcard__archive"
                       aria-label={`Archive ${w.name}`}
                       title="Archive — moves the folder, deletes nothing"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirming(w.worldId);
-                      }}
+                      onClick={() => setConfirming(w.worldId)}
                     >
                       {/* Without hover there is nothing to reveal it, so it shows as ⋯ (design turn 159). */}
                       <span className="fy-worldcard__glyph fy-worldcard__glyph--hover"><Archive size={13} /></span>
@@ -291,6 +277,13 @@ function WelcomeWorldCards() {
 }
 
 type WorldCardSummary = NonNullable<ReturnType<typeof useStore>["state"]>["worlds"][number];
+
+/** One target across the card, below its separate Archive control. */
+function OpenWorld({ world }: { world: WorldCardSummary }) {
+  const navigate = useNavigate();
+  return <button className="fy-worldcard__open" type="button" aria-label={`Open ${world.name}`}
+    title={shortDateTime(world.updated)} onClick={() => navigate(`/w/${world.worldId}`)} />;
+}
 
 /** The card's last band: the attention dot, the counts, and an age. */
 function WorldMeta({ world: w }: { world: WorldCardSummary }) {

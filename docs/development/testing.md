@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+In `providers/test/topview.test.ts`, withdraw permission while the first or
+second upload URL is in flight, then during the last price check. Expect zero,
+one and two files respectively and no task submission in any case. Also check
+expiry and changed bytes while waiting for the first URL.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
@@ -173,6 +178,11 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+The same subtest records and reopens a timed sync exception on the muted
+pass. Check that replacing either the approved WAV or the returned video
+blocks a decision. After reopening, each shot has its own decision and a
+damaged history cannot uncover an older exception. The test supplies the
+review choices. It cannot establish whether a person’s mouth matches a voice.
 
 Repeat with two identical lines on one shot. In `library.test.tsx`, locate
 the first and place the second after it. In `dialogue-timing.test.ts`, check
@@ -180,6 +190,12 @@ adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`
 move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
+
+Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
+2.5 seconds into the recording starts at sample 120,000. The Take Score shows
+the last included sample. Its prompt must name the same audio input as the
+cue, including when two lines share one input. Earlier sealed scores keep
+their original prompt. If a remake reports a change, review a new score.
 
 #### Seek within an episode
 
@@ -235,6 +251,11 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
 
+In the same Cut fixture, disconnect the bridge during a price check and
+again after approval. Ignore the late price. Verify one approval, no retry
+and an uncertain outcome until a matching queue entry arrives. A job for
+another production or quote cannot confirm it.
+
 #### Compare a muted return with the approved mix
 
 In `packages/client` run
@@ -243,6 +264,16 @@ Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
+
+#### Apply a proposed picture cut
+
+With FFmpeg and FFprobe available, run
+`node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
+in `packages/coordinator`. The offline return cuts six frames early.
+Check the two filed segments, original room track, unchanged scene length
+and one Undo after reopening. Changing either the returned MP4 or the retained
+room track must leave the Cut alone. In the client test above, compare first,
+pause and double-click **Use proposed cuts muted**. Expect one editor request.
 
 #### Optional Topview check outside CI
 

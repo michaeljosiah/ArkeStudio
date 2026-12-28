@@ -1,0 +1,84 @@
+import { z } from "zod";
+import { retainedMediaPath } from "./animatic-approval.js";
+import { canonicalJson } from "./canonical-json.js";
+import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
+import type { AnimaticRange } from "./take-timing.js";
+import type { topviewReturnReview } from "./topview-return.js";
+
+const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const frame = z.number().int().nonnegative();
+const intervalSchema = z.object({
+  approvalId: UlidSchema, approvalDigest: digest, sourceId: TakeIdSchema, sourceHash: digest,
+  takeId: TakeIdSchema, clipId: z.string().min(1), performanceId: z.string().min(1), masterHash: digest,
+  sourceIn: frame, sourceEnd: frame, sceneStart: frame,
+}).strict().refine(item => item.sourceIn < item.sourceEnd);
+
+const review = {
+  requestId: UlidSchema, productionId: SlugSchema, previousId: UlidSchema.nullable(), interval: intervalSchema,
+  decision: z.discriminatedUnion("kind", [
+    z.object({ kind: z.enum(["matched", "repair", "offscreen", "reopen"]) }).strict(),
+    z.object({ kind: z.literal("exception"), reason: z.string().trim().min(1).max(500) }).strict(),
+  ]),
+};
+export const ReviewReturnSyncSchema = z.object({
+  kind: z.literal("review-return-sync"), worldId: UlidSchema, ...review,
+}).strict();
+export const ReturnSyncReviewSchema = z.object({
+  format: z.literal(1), ts: IsoDateTimeSchema, by: z.literal("user"), ...review,
+}).strict();
+export type ReturnSyncReview = z.infer<typeof ReturnSyncReviewSchema>;
+
+export function parseReturnSyncReviews(raw: string, productionId: string): ReturnSyncReview[] {
+  if (raw && !raw.endsWith("\n")) throw new Error("Incomplete sync review history.");
+  const seen = new Set<string>();
+  const latest = new Map<string, ReturnSyncReview>();
+  return raw.split("\n").filter(line => line.trim()).map(line => {
+    const row = ReturnSyncReviewSchema.parse(JSON.parse(line));
+    const key = canonicalJson(row.interval);
+    const prior = latest.get(key);
+    const decided = !!prior && prior.decision.kind !== "reopen";
+    if (row.productionId !== productionId || seen.has(row.requestId) ||
+      row.previousId !== (prior?.requestId ?? null) || (row.decision.kind === "reopen") !== decided) {
+      throw new Error("Invalid sync review history.");
+    }
+    seen.add(row.requestId);
+    latest.set(key, row);
+    return row;
+  });
+}
+
+/** R-35. Split the approved master at every picture boundary. Include
+ * reactions and overlapping voices. Only a viewer can say who is visible.
+ * A shortened slot or a slip preview cannot qualify the planned frames. */
+export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  history: readonly ReturnSyncReview[] = []) {
+  const { remake, retake, sourceHash, mapping, slots, fps } = review;
+  if (!remake || !retake || !sourceHash || !mapping?.windows.length) return [];
+  const { record } = remake;
+  const { plan, cues, sources } = JSON.parse(record.snapshot) as AnimaticRange;
+  if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
+  const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
+  return mapping.windows.flatMap((slot, i) => {
+    if (slot.suggestedIn !== slot.plannedIn) return [];
+    const takeId = slots.length === 1 ? retake.sourceId : slots[i]?.segmentId;
+    if (!takeId) return [];
+    return plan.audio.flatMap(item => {
+      if (item.role !== "dialogue" || !item.clipId) return [];
+      const cue = cues[item.clipId];
+      const performanceId = cue?.sourceId;
+      const voice = sources.find(source => source.kind === "performance" && source.id === performanceId && source.path === item.path);
+      const retained = record.media.find(media => media.path === item.path);
+      const masterPath = retainedMediaPath(record, item.path);
+      if (!performanceId || !voice?.hash || !masterPath || !retained || retained.hash !== voice.hash) return [];
+      const sceneStart = Math.max(slot.sceneStart, Math.floor(item.startSec * fps + 1e-6));
+      const end = Math.min(slot.sceneStart + slot.duration, Math.ceil(item.endSec * fps - 1e-6));
+      if (sceneStart >= end) return [];
+      const sourceIn = slot.plannedIn + sceneStart - slot.sceneStart;
+      const interval = { sourceId: retake.sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
+        takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
+      const line = remake.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
+      return [{ interval, masterPath, label: line ? line.speaker + " · " + line.text : cue.label,
+        shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
+    });
+  });
+}
