@@ -297,9 +297,10 @@ before preparing a new take.
 
 ## When dialogue plays twice
 
-**Export film** warns when a take and its approved recording both play
-even though the Take Score says to mute the return. Go to the Cut frame
-in the warning. Select the picture and set **Own sound** to **Muted**.
+If the Take Score says to mute the return, playing it over its approved
+recording stops scene approval. Choose **Go to scene frame** in the
+animatic checks to hear the overlap. **Export film** also gives you the
+Cut frame. Select the picture and set **Own sound** to **Muted**.
 If you placed the return separately on an audio track, check that track
 too. Leave the original Dialogue recording audible.
 

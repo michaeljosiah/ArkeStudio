@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  ConversationActionCardSchema, newId, ProductionCutExportModelActionSchema,
+  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, topviewReturnReview, ulid,
   storyTimelineFingerprint, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
+import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
@@ -144,6 +145,20 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
       { kind: "place", trackId: "tr_return", clip: { id: "cl_return", startFrame: 0, durationFrames: first.takeEnd,
         sourceInFrames: 0, source: { kind: "take", takeId: first.segmentId, label: "Return" } } },
     ] });
+  const sceneId = review.remake!.request.sceneId;
+  const approval = latestAnimatic(production(), sceneId)!;
+  const reviewMix = () => {
+    const captured = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+    if (!captured.ok) throw new Error(captured.reason);
+    return animaticDecision(production(), captured.range);
+  };
+  const mix = reviewMix();
+  assert.ok(!mix.ok, "a returned voice playing over its master cannot be approved");
+  assert.deepEqual(mix.issues.map(issue => [issue.startFrame, issue.endFrame]), [[12, 60]]);
+  assert.match(mix.reason, /Mute the take/);
+  await assert.rejects(approveAnimatic(store, { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId,
+    productionId, sceneId, previousId: approval.requestId, expectedDigest: approval.digest }), /Mute the take/);
+  assert.deepEqual(latestAnimatic(production(), sceneId), approval);
   const blocked = await deliver(8, first.takeEnd);
   assert.equal(blocked?.status, "failed");
   assert.match(blocked?.error ?? "", /recording overlap at Cut frame 12/);
@@ -159,6 +174,7 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal((await deliver(0, 12))?.status, "done", "touching the master start is safe");
   assert.equal((await deliver(first.takeEnd, first.takeEnd * 2))?.status, "done", "the next shot uses just its own guide");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  assert.ok(reviewMix().ok, "Undo restores an approvable mix");
   assert.equal((await deliver(8, first.takeEnd))?.status, "done");
   assert.equal(calls, 3);
   await coordinator["changeLog"].drain();
