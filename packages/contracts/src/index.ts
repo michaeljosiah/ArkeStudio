@@ -154,6 +154,7 @@ export * from "./topview.js";
 export * from "./topview-return.js";
 export * from "./spoken-words.js";
 export * from "./return-dialogue.js";
+export * from "./return-sound.js";
 export * from "./return-mapping.js";
 export * from "./return-conform.js";
 export * from "./return-picture-edit.js";
