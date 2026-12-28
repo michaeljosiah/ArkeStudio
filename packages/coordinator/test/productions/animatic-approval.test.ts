@@ -575,13 +575,13 @@ it("persists silent scene approval with media, fences edits and keeps the previo
         if (!capture.ok) throw new Error(capture.reason);
         return finalSceneForReview(production(), store.getBundle().artifacts, capture.range);
       };
-      const review = final();
-      if (!review.ok) throw new Error(review.reason);
-      assert.equal(review.reviewed, false, "placement and approval cannot stand in for final review");
-      assert.equal(review.plan.items[0]?.type, "clip");
-      assert.equal(review.media.get(played.range.slots[0]!.path), sha256("clean silent return"));
+      const initialReview = final();
+      if (!initialReview.ok) throw new Error(initialReview.reason);
+      assert.equal(initialReview.reviewed, false, "placement and approval cannot stand in for final review");
+      assert.equal(initialReview.plan.items[0]?.type, "clip");
+      assert.equal(initialReview.media.get(played.range.slots[0]!.path), sha256("clean silent return"));
       const confirm = { kind: "review-final-scene", worldId: store.worldId, productionId: "saltlight",
-        requestId: ulid(), sceneId: "sc_04", expectedDigest: review.digest, previousId: null } satisfies ClientMessage;
+        requestId: ulid(), sceneId: "sc_04", expectedDigest: initialReview.digest, previousId: null } satisfies ClientMessage;
       await assert.rejects(reviewFinalScene(store, { ...confirm, previousId: ulid() }), /changed/);
       await assert.rejects(reviewFinalScene(store, { ...confirm, expectedDigest: saved.digest }), /changed/);
       await writeFile(path, "other silent return");
@@ -605,7 +605,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history + history, "saltlight"), /Invalid/);
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
-      assert.ok(watched.ok && watched.reviewed && watched.digest === review.digest);
+      assert.ok(watched.ok && watched.reviewed && watched.digest === initialReview.digest);
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);
