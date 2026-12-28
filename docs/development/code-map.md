@@ -766,6 +766,9 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+It maps script actions to selected clips in Cut order using `scoreCoverage`.
+The first selected clip gets the words. Other angles refer to the same action.
+Dialogue timing still comes from the selected recordings on the Cut.
 For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
 then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,

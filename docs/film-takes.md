@@ -19,6 +19,11 @@ updates that link alone. It doesn’t approve a performance or the animatic.
 Leave an uncertain link unchanged. If a link is ambiguous, you can inspect
 the shot but can’t confirm the link here.
 
+When two shots cover the same action, check the prompt under **Take Score**.
+The first selected angle describes the action. Later angles continue it.
+If you take the reverse alone, it gets the full action. After confirming
+a changed link, review the scene again before rebuilding the take.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
