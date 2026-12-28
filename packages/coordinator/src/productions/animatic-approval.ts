@@ -53,6 +53,7 @@ export async function approveAnimatic(store: WorldStore, request: Request) {
     const files: CommitFileInput[] = [];
     const paths = new Set([...range.plan.audio, ...range.plan.overlays].map(item => item.path));
     for (const slot of range.slots) paths.add(slot.path);
+    for (const layer of range.plan.effectRender?.pictureLayers ?? []) if (layer.path) paths.add(layer.path);
     for (const path of paths) {
       const candidates = range.sources.filter(item => item.path === path);
       const selected = candidates.filter(item => range.slots.some(slot => slot.sourceId === item.id) ||

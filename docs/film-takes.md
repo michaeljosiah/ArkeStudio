@@ -50,3 +50,14 @@ does not reserve the price.
 generation, both candidates remain available in the shot’s takes. Review
 the new acting, dialogue and timing before using it. If the approval is
 outdated or no higher size is available, the shortcut is absent.
+
+## When an earlier scene changes
+
+Lengthening the previous scene can move an approved scene later in the
+episode. A fade that moves with the same picture keeps its timing within
+the scene. If a crossfade brings in a neighbouring picture, that picture
+also belongs to the approval. Changing it calls for another review.
+
+Effects such as simulated dust use film time. Moving a scene can change
+which part of the effect plays. Compare the scene with its earlier approval
+before preparing a new take.

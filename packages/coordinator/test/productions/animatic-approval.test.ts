@@ -21,6 +21,54 @@ import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { makeTempWorld } from "../world/helpers.js";
 
+it("keeps the previous scene's picture only when its crossfade reaches this approval (#3823)", async t => {
+  const dir = await makeTempWorld();
+  const root = join(dir, "productions", "saltlight");
+  const file = join(root, "scenes", "04-the-verse-rises.json");
+  const scene = JSON.parse(await readFile(file, "utf8"));
+  scene.shots = [{ id: "sh_12", number: 12, title: "The gate", description: "Empty gate", durationSec: 4 }];
+  await writeFile(file, JSON.stringify(scene));
+  const selections: Record<string, unknown> = {};
+  for (const shot of ["sh_06", "sh_07", "sh_12"]) {
+    const id = "ar_" + ulid();
+    const path = join(dir, "artifacts", shot + ".png");
+    await writeFile(path, shot);
+    await writeFile(path + ".json", JSON.stringify({ id, kind: "image", file: shot + ".png", hash: sha256(shot),
+      origin: { by: "user" }, links: [], created: "2026-08-01T00:00:00Z" }));
+    selections[shot] = { trimInSec: 0, startFrameArtifactId: id };
+  }
+  await writeFile(join(root, "selections.json"), JSON.stringify(selections));
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
+  const timeline = seedStoryPictureTimeline(production());
+  const track = timeline.tracks.find(item => item.kind === "picture")!;
+  const clip = (id: string) => track.clips.find(c => c.source.kind === "shot" && c.source.shotId === id)!;
+  timeline.transitions = [{ type: "crossfade", trackId: track.id, leftClipId: clip("sh_07").id,
+    rightClipId: clip("sh_12").id, durationFrames: 12, protectJoin: false, protectDuration: false }];
+  await store.gateOp(() => store.commitUnserialised({ kind: "edit-timeline", source: "user", files: [{
+    path: "productions/saltlight/timeline.json", content: JSON.stringify(timeline) + "\n", action: "create", baseHash: null,
+  }] }));
+  const cut = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  assert.deepEqual(cut.range.plan.effectRender!.pictureLayers.map(p => p.path), ["artifacts/sh_07.png", "artifacts/sh_12.png"]);
+  const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
+    sceneId: "sc_04", expectedDigest: await animaticDigest(decision.snapshot), previousId: null } satisfies ClientMessage;
+  const neighbour = join(dir, "artifacts", "sh_07.png");
+  await writeFile(neighbour, "replacement");
+  await assert.rejects(approveAnimatic(store, request), /changed on disk/);
+  await writeFile(neighbour, "sh_07");
+  await approveAnimatic(store, request);
+  await store.close();
+  store = await WorldStore.open(dir);
+  const saved = latestAnimatic(production(), "sc_04")!;
+  assert.equal(saved.media.length, 2);
+  assert.equal(retainedMediaPath(saved, "artifacts/sh_06.png"), null);
+  assert.equal(await readFile(join(dir, retainedMediaPath(saved, "artifacts/sh_07.png")!), "utf8"), "sh_07");
+});
+
 it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
   const dir = await makeTempWorld();
   const root = join(dir, "productions", "saltlight");
