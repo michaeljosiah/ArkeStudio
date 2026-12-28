@@ -1054,6 +1054,8 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
     productionId: SlugSchema, status: z.enum(["saved", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("return-finding.result"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, status: z.enum(["saved", "refused"]), reason: z.string() }).strict(),
+  z.object({ ...base, type: z.literal("return-conform.result"), requestId: UlidSchema, worldId: UlidSchema,
+    productionId: SlugSchema, status: z.enum(["applied", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("return-restoration.result"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, status: z.enum(["restored", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("animatic.result"), requestId: UlidSchema, worldId: UlidSchema,

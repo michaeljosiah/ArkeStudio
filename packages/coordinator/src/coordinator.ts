@@ -109,6 +109,7 @@ import { proposeShotVisualFacts } from "./productions/visual-facts.js";
 import { KeyArtPromptReviews, keyArtReviewContext } from "./references/prompt-review.js";
 import { reviewPrompt } from "@arke-studio/contracts";
 import { inspectTakeScore } from "./productions/take-request.js";
+import { applyReturnConform } from "./productions/return-conform.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
 import { reviewReturnFinding } from "./productions/return-finding.js";
@@ -8560,6 +8561,21 @@ export class Coordinator {
       const { worldId, requestId, productionId } = msg;
       const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);
       this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
+      return;
+    }
+    if (msg.kind === "apply-return-conform") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store) throw new Error("Open the return’s world first.");
+        await applyReturnConform(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "applied", reason: "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
+      } catch (error) {
+        this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
       return;
     }
     if (msg.kind === "restore-topview-return") {

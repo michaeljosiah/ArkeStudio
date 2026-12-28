@@ -265,6 +265,16 @@ Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
 
+#### Apply a proposed picture cut
+
+With FFmpeg and FFprobe available, run
+`node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
+in `packages/coordinator`. The offline return cuts six frames early.
+Check the two filed segments, original room track, unchanged scene length
+and one Undo after reopening. Changing either the returned MP4 or the retained
+room track must leave the Cut alone. In the client test above, compare first,
+pause and double-click **Use proposed cuts muted**. Expect one editor request.
+
 #### Optional Topview check outside CI
 
 1. In Settings → Providers → Topview, enter the account owner's UID and API key

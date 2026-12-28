@@ -822,6 +822,12 @@ Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
 neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
+After comparison, `components/return-conform-action.tsx` can request a
+muted picture change for still-unselected footage. The local editor sends
+the source, group and comparison digest. Coordinator
+`productions/return-conform.ts` rebuilds the proposal and checks media
+and the actual batch inside the timeline write gate. The ordinary Cut
+history owns the selection changes, mute and timing together.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut

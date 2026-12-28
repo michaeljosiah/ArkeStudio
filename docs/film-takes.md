@@ -173,6 +173,23 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+### Move a cut between two drawings
+
+If the first shot ends early, compare **Approved cut** and **Proposed cut**
+in Take diagnostics. For example, a turn that happens six frames early can
+give those six frames to the reaction. **Play proposed cuts** to see both
+shots together. Pause and check the change against the approved sound.
+
+Choose **Use proposed cuts muted** to replace the indicated drawings with
+the filed footage. The scene starts and ends on the same frames. The
+original mix plays once. In the Cut, **Undo** restores the drawings and
+timing together, even after you reopen the world.
+
+If you see **Preview only**, check the findings and missing frames first.
+Studio leaves existing footage and manual trims in place. A changed source
+or scene needs a fresh comparison. Watch the result and check visible
+speech before delivery.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the
