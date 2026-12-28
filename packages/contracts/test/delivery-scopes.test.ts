@@ -406,6 +406,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    // An imported voice moved in after placement must meet the same overlap rule.
+    const later: typeof timeline.tracks[number] = { id: "tr_later", name: "Imported reply", kind: "dialogue", order: 4, muted: false,
+      clips: [{ id: "cl_later", startFrame: 107, durationFrames: 12, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: sources[2]!.id, label: "Reply" } }] };
+    timeline.tracks.push(later);
+    for (const result of [buildAnimaticPreview(input), buildRenderPlan(input)]) {
+      assert.ok(!result.ok);
+      assert.match(result.reason, /Dialogue already plays/);
+    }
+    later.muted = true;
+    assert.deepEqual(ok(buildRenderPlan(input)).plan.audio, delivery.audio);
+    later.muted = false;
+    later.clips[0]!.startFrame = 108;
+    assert.ok(buildRenderPlan(input).ok);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });

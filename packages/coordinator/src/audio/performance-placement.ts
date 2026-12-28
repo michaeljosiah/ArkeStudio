@@ -1,7 +1,7 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { calculateDialogueTiming, dialogueIntersects, dialogueSlots, dialogueTimingProblems, effectiveAudioRole, performanceLineKey, framesToSeconds, secondsToFrames,
+import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
@@ -27,13 +27,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const result = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, choice.leadInSec, choice.timing);
     if (!result.ok) throw new Error(result.reason);
     const t = result.timing;
-    if (t.intent.overflow.mode === "across-cuts") {
-      if (slots[0]!.sceneId !== performance.target.sceneId) throw new Error("Place the read in its original scene.");
-      if (timeline.tracks.some(track => track.clips.some(clip => clip.source.kind !== "performance" &&
-        effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, t)))) {
-        throw new Error("Dialogue already plays here. Review the overlap in the Cut.");
-      }
-    }
+    if (t.intent.overflow.mode === "across-cuts" && slots[0]!.sceneId !== performance.target.sceneId) throw new Error("Place the read in its original scene.");
     placements.push({ performance, calculated: t, leadInSec: choice.leadInSec, timing: choice.timing });
     const current = timeline.tracks.flatMap(track => track.clips.filter(c => c.source.kind === "performance" && c.source.shotId === performance.target.shotId));
     if (current.length > 1) throw new Error("Remove duplicate dialogue placements for this shot first.");
@@ -86,7 +80,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     }
     const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed => placed.calculated.shotId === p.shotId));
     const allSlots = dialogueSlots(latest);
-    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)));
+    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),timeline);
     if (problems.length) throw new Error(problems.join(" "));
   });
 }

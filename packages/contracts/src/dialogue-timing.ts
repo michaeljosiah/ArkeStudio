@@ -2,7 +2,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js";
 import { orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
-import { basePictureTrack, clipSceneIds, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, effectiveAudioRole, framesToSeconds, orderedTrackClips, type ProductionTimeline, type TimelineClip } from "./timeline.js";
 import { productionShape } from "./production-shape.js";
 import type { FrameRate } from "./world.js";
 import type { PerformanceRecord } from "./performance.js";
@@ -103,15 +103,23 @@ export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: 
     framesToSeconds(clip.startFrame + clip.durationFrames, rate) > timing.speechStartSec;
 }
 
-export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots: readonly DialogueSlot[], timelineEndSec: number): string[] {
+export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots: readonly DialogueSlot[], timelineEndSec: number,
+  mix?: Pick<ProductionTimeline, "tracks" | "frameRate">): string[] {
   const problems: string[] = [];
   for (const timing of timings) {
     const own = slots.filter(s => s.shotId === timing.shotId);
     if (own.length !== 1) problems.push(`${timing.shotId}: choose one unambiguous picture placement.`);
     if (timing.speechEndSec > timelineEndSec) problems.push(`${timing.shotId}: speech exceeds the production timeline by ${timing.speechEndSec-timelineEndSec}s.`);
     if (timing.audioOverflowSec > 0 && timing.intent.overflow.mode === "forbid") problems.push(`${timing.shotId}: speech exceeds its slot by ${timing.audioOverflowSec}s; review an overlap or extend picture.`);
-    if (timing.intent.overflow.mode === "across-cuts" && !continuousDialoguePicture(timing, slots)) {
-      problems.push("The read needs continuous Picture in this scene. Adjust the lead-in or extend Picture first.");
+    if (timing.intent.overflow.mode === "across-cuts") {
+      if (!continuousDialoguePicture(timing, slots)) {
+        problems.push("The read needs continuous Picture in this scene. Adjust the lead-in or extend Picture first.");
+      }
+      // A later Cut edit can move an imported voice under an already placed reading.
+      if (mix?.tracks.some(track => track.clips.some(clip => clip.source.kind !== "performance" &&
+        effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, mix.frameRate, timing)))) {
+        problems.push("Dialogue already plays here. Review the overlap in the Cut.");
+      }
     }
     if (timing.intent.overflow.mode === "overlap") {
       const partnerId = timing.intent.overflow.withShotId;
