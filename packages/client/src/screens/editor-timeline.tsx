@@ -12,6 +12,7 @@ import {
   formatFrames,
   orderedShots,
   orderedTrackClips,
+  returnPictureHold,
   rippledEdit,
   type FrameRate,
   type ProductionBundle,
@@ -821,6 +822,7 @@ export function TakePicker({
       {candidates.length === 0 && <p className="fy-cutinspect__note">No footage covers this shot yet.</p>}
       {candidates.map((take) => {
         const inUse = take.id === current;
+        const hold = returnPictureHold(production, take);
         const decision = decisionFor(take.id);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (
@@ -835,12 +837,13 @@ export function TakePicker({
             <button
               type="button"
               className="fy-takepick__use"
-              disabled={disabled || inUse}
+              disabled={disabled || inUse || !!hold}
               aria-pressed={inUse}
               onClick={() => onSwitch(take.id)}
             >
               {inUse ? "In use" : "Use"}
             </button>
+            {hold && <span className="fy-takepick__hold">{hold}</span>}
           </div>
         );
       })}

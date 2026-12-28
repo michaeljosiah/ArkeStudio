@@ -176,6 +176,11 @@ before pricing. Use **Edit shot** to revise the prompt or return to
 the generated direction. Rebuild the Take Score and review the changes.
 An earlier price cannot authorize a changed prompt.
 
+If you change just one shot’s prompt, the approved animatic stays
+available. Check the new prompt and price for takes using that shot.
+Other takes keep the same request when their inputs are unchanged.
+A change to the screenplay, picture or mix still needs a scene review.
+
 ### Choose a group
 
 On a phone, turn on **Animatic**, move the playhead into the scene and
@@ -267,6 +272,17 @@ belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+An unresolved picture change stops you from using that part of the take.
+The Cut shows the frame to check. If the return covers several shots, you
+can still use a separate segment that contains no flagged frames. **Reopen
+finding** keeps the current edit in place. If you undo a placement, check
+the reopened finding before you try **Redo**.
+
+If a take arrives after you approve a new version of the scene, you can
+still compare it with the version it was made for. It cannot replace the
+newer plan. After you recut a pass, use the latest segment for each shot.
+Approving a different scene leaves these choices alone.
 
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
