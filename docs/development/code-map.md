@@ -715,8 +715,10 @@ The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
-exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
-temporary copy so the practice profile opens on the drawings.
+exports. Its sibling `readings.mts` uses the local performance, selection and
+placement commands. With `--check-words`, `cut.mts` also checks the approval,
+retained media and Take Score across replacement and Undo. These edits run
+in a temporary copy so the practice profile opens on the drawings.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved

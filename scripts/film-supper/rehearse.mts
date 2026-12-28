@@ -16,6 +16,7 @@ import { ffprobeArgs, parseFfprobeJson } from "../../packages/coordinator/src/me
 import { sha256 } from "../../packages/coordinator/src/world/text-files.js";
 import { supperScene } from "../../packages/contracts/test/supper-scene.js";
 import { rehearseCut } from "./cut.mjs";
+import { placeReadings } from "./readings.mjs";
 import { supperPicture } from "./pictures.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -89,7 +90,9 @@ from engines import Kokoro
 voice = Kokoro(Path(sys.argv[2]), Path(sys.argv[3]))
 sys.stdout.buffer.write(voice.synthesize(sys.argv[4], sys.argv[5], float(sys.argv[6])))
 `;
-const sounds: string[] = [];
+const recordings = new Map<string, Buffer>();
+let latch: string;
+const check = process.argv.includes("--check-words");
 const originals: Buffer[] = [];
 for (const [i, [name, start, end]] of cues.entries()) {
   const line = lines.find(item => item.cue === i);
@@ -108,7 +111,9 @@ for (const [i, [name, start, end]] of cues.entries()) {
   const file = (line?.speaker ?? name) + ".wav";
   originals.push(pcm);
   run(["-f", "s16le", "-ar", "48000", "-ac", "1", "-i", "pipe:0", join(profile, file)], pcm);
-  sounds.push(await artifact(file, await readFile(join(profile, file)), end - start));
+  const bytes = await readFile(join(profile, file));
+  if (line) recordings.set(line.speaker, bytes);
+  else latch = await artifact(file, bytes, end - start);
 }
 const selections: Record<string, unknown> = {};
 const localTakes: string[] = [];
@@ -145,21 +150,27 @@ try {
   const timeline = seedStoryPictureTimeline(production());
   // The reaction has six frames of headroom. Use them when pulling the cut earlier.
   timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.sourceInFrames = 6;
-  for (const [i, [name, start, end]] of cues.entries()) {
-    const label = lines.find(line => line.cue === i)?.name ?? "Latch";
-    timeline.tracks.push({ id: `tr_${name}`, name: label, kind: name === "click" ? "audio" : "dialogue", order: i + 1, muted: false,
-      clips: [{ id: `cl_${name}`, startFrame: start, durationFrames: end - start, sourceInFrames: 0,
-        source: { kind: "artifact", artifactId: sounds[i]!, label } }] });
-  }
+  const [, start, end] = cues[1];
+  timeline.tracks.push({ id: "tr_dialogue", name: "Dialogue", kind: "dialogue", order: 1, muted: false, clips: [] });
+  timeline.tracks.push({ id: "tr_click", name: "Latch", kind: "audio", order: 2, muted: false,
+    clips: [{ id: "cl_click", startFrame: start, durationFrames: end - start, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: latch!, label: "Latch" } }] });
   await store.gateOp(() => store.commitUnserialised({ kind: "edit-timeline", source: "system", files: [{
     path: "productions/" + productionId + "/timeline.json", baseHash: null, action: "create",
     content: JSON.stringify(ProductionTimelineSchema.parse(timeline), null, 2) + "\n" }] }));
+  await placeReadings(store, recordings, check ? {
+    id: "whisper.cpp", version: "base.en", async transcribe(bytes) {
+      return hear(run(["-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"], Buffer.from(bytes))).text;
+    },
+  } : undefined);
   await store.close();
   store = await WorldStore.open(world);
   const bundle = WorldBundleSchema.parse(store.getBundle());
   assert.deepEqual(bundle.problems, []);
   assert.deepEqual(bundle.sheets.map(sheet => sheet.id).sort(), ["mira", "niko"]);
-  assert.equal(bundle.artifacts.filter(item => item.kind === "audio").length, 3);
+  assert.equal(bundle.artifacts.filter(item => item.kind === "audio").length, 1);
+  assert.equal(production().performances.length, 2);
+  assert.equal(production().animaticApprovals?.length ?? 0, 0);
   assert.equal(bundle.artifacts.filter(item => item.kind === "image").length, 4);
   const p = production();
   assert.deepEqual(p.scenes[0]?.script?.blocks, blocks);
@@ -181,25 +192,29 @@ await rehearseCut(world, (plan, copy, cut) => {
   const path = join(profile, "supper-" + cut + ".mp4");
   run(buildFfmpegArgs(plan, copy, path, "", []));
   verify(path, cut);
-  if (process.argv.includes("--check-words")) checkWords(path);
+  if (check) checkWords(path);
   console.log("Verified 228 pictures and three sound cues", path);
 });
 
 // A single pass over the film can miss the reply after the pause. Check each
 // decoded cue independently. checkSound still covers the gaps and both channels.
-function checkWords(path: string) {
+function hear(input: Buffer) {
   const helper = join(resources, "speech/alignment/Arke.LocalAlignment.exe");
   const whisper = resolve(process.env.ARKE_SUPPER_WHISPER ?? join(model, "../whisper-base-en/ggml-base.en.bin"));
+  const result = JSON.parse(execFileSync(helper, ["--model", whisper], {
+    input, windowsHide: true, timeout: 60000, encoding: "utf8",
+  }));
+  assert.equal(result.status, 200, result.detail);
+  return AcousticWordsSchema.parse(result.data);
+}
+
+function checkWords(path: string) {
   const pcm = run(["-i", path, "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]);
   const offset = (frame: number) => 2 * Math.round(frame * 16000 / fps);
   for (const line of lines) {
     const [performanceId, startFrame, endFrame] = cues[line.cue]!;
     const input = pcm.subarray(offset(startFrame), offset(endFrame));
-    const result = JSON.parse(execFileSync(helper, ["--model", whisper], {
-      input, windowsHide: true, timeout: 60000, encoding: "utf8",
-    }));
-    assert.equal(result.status, 200, result.detail);
-    const heard = AcousticWordsSchema.parse(result.data);
+    const heard = hear(input);
     const cue = { performanceId, speaker: line.speaker, text: line.text, startFrame, endFrame, wholeReading: true };
     const comparison = compareReturnWords([cue], heard.words.map(word => ({
       text: word.text, probability: word.probability,

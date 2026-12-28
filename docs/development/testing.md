@@ -316,14 +316,20 @@ undoes, reopens and compares the drawings, selections and sound. It saves all fo
 switches and the two trims as Cut edits. Both exports must match the source pictures
 at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
-known local waveforms, including the pause. Selected performance approval, retained
-comparison and live provider verification remain separate checks in #3853 and #3816.
+known local waveforms, including the pause. Both voices are selected performances
+placed with the editor command. Without recognition, both word checks stay open.
 
 For a local transcript of each exported line, run
 `node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
 requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
 `whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
 `ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+With this flag the script checks the original performances locally. A temporary
+copy approves the scene and inspects a single Take Score with both guides, the
+box in shots 1 and 3 and 12 tail frames. Replacing one drawing must invalidate
+the request. Check all seven retained files after reopening, then Undo and
+reopen again. The same request digest must return. No live price or upload
+is involved. The practice profile itself keeps the readings and no approval.
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 162–221 separately with the script using `compareReturnWords`. One transcription
 of the whole film missed the reply in both edits during rehearsal. Review
