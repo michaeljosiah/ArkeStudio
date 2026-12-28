@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ProductionBundle } from "./client-state.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
+import { pictureSourceSec } from "./editor-clip-speed.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
@@ -84,16 +85,21 @@ function pictureWindows(plan: RenderPlan) {
       if (!layer.path || layer.still || layer.opacity === 0) return [];
       const startSec = (Math.max(startFrame, layer.startFrame) - startFrame) / plan.frameRate;
       const endSec = (Math.min(endFrame, layer.endFrame) - startFrame) / plan.frameRate;
-      return startSec < endSec ? [{ path: layer.path, startSec, endSec }] : [];
+      const sourceAt = (frame: number) => pictureSourceSec(layer, startFrame + frame, plan.frameRate);
+      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt }] : [];
     }).sort((a, b) => a.startSec - b.startSec);
   }
+  // Plain clips and inserts have already been trimmed to this export.
+  const source = (start: number, offset = 0) => (frame: number) => offset + frame / plan.frameRate - start;
   let at = 0;
   const base = plan.items.flatMap(item => {
     const startSec = at;
     at += item.durationSec;
-    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at }] : [];
+    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec) }] : [];
   });
-  return [...base, ...plan.overlays.filter(item => !item.still)].sort((a, b) => a.startSec - b.startSec);
+  const inserts = plan.overlays.filter(item => !item.still).map(item =>
+    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec) }));
+  return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
 }
 
 const approvedSound = z.object({
@@ -175,10 +181,17 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
           item.sceneStart === frames.sceneStart && item.sourceIn === frames.sourceIn && item.sourceEnd === frames.sourceEnd
         )?.decision.kind;
         if (decision === "repair" || decision === "reopen") {
-          const frame = Math.floor((plan.range.startSec + from) * plan.frameRate + 1e-6);
-          const reason = decision === "repair" ? "needs repair" : "review reopened";
-          return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
-            ". Check the return with the master or choose a review cut.";
+          // The same pass can supply a cutaway, even in reverse. Only hold
+          // samples of the unresolved footage under this line.
+          const limit = Math.ceil(end * plan.frameRate - 1e-6);
+          for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
+            const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
+            if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
+            const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+            const reason = decision === "repair" ? "needs repair" : "review reopened";
+            return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
+              ". Check the return with the master or choose a review cut.";
+          }
         }
       }
     }

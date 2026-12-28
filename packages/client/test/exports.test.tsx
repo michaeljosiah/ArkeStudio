@@ -370,6 +370,25 @@ describe("export audio status (#908)", () => {
     };
     mark({ kind: "repair" });
     assert.match(check([read])!, /Maren.*needs repair.*Cut frame 12/);
+    const slipped = structuredClone(p);
+    if (slipped.timeline?.status !== "ready") throw new Error("Expected the saved Cut.");
+    delete slipped.selections[shotId];
+    const patch = { id: "cl_patch" as const, startFrame: 12, durationFrames: 3, sourceInFrames: 84, audio: "mute" as const,
+      source: { kind: "take" as const, takeId: take.id, label: "Another part of the pass" } };
+    slipped.timeline.timeline.tracks.push({ id: "tr_patch", kind: "picture", name: "Cutaway", order: 4, muted: false, clips: [patch] });
+    const excerpt = (endFrame: number) => {
+      const result = buildRenderPlan({ production: slipped, artifacts: state.world!.artifacts, timeline: slipped.timeline,
+        scope: { kind: "range", startFrame: 12, endFrame }, preset: "master" });
+      assert.ok(result.ok);
+      return filmDialogueRefusal(slipped, result.plan);
+    };
+    assert.equal(excerpt(13), null, "frame 84 is outside the unresolved passage");
+    patch.sourceInFrames = 10;
+    assert.equal(excerpt(14), null, "ending exactly at the repair is safe");
+    assert.match(excerpt(15)!, /needs repair at Cut frame 14/);
+    Object.assign(patch, { sourceInFrames: 59, reverse: true, visual: { opacity: .5 } });
+    assert.equal(excerpt(14), null, "reversed frames 61 and 60 are clear");
+    assert.match(excerpt(15)!, /needs repair at Cut frame 14/, "frame 59 still needs review");
     const warned = await mountSheet(state);
     try {
       await chooseResolution(warned, "review");
