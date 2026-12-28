@@ -234,11 +234,15 @@ it("approves only a watched scene revision and inspects an approved group withou
   const baseline = find(".fy-taketiming__baseline video") as HTMLVideoElement;
   assert.match(baseline.src, /animatics/);
   assert.ok(baseline.muted);
+  baseline.dispatchEvent(new dom.window.Event("error"));
+  assert.match(find(".fy-taketiming__baseline [role=status]").textContent!, /Picture unavailable/);
+  assert.match(baseline.src, /animatics/, "a failed approval cannot fall back to today's source");
   let plays = 0, pauses = 0;
   Object.defineProperty(baseline, "readyState", { value: 2 });
   baseline.play = async () => { plays++; };
   baseline.pause = () => { pauses++; };
   baseline.dispatchEvent(new dom.window.Event("loadeddata"));
+  assert.equal(find(".fy-taketiming__baseline [role=status]"), null);
   assert.equal(plays, 1, "retained video plays natively while the approved mix runs");
   await click(button("Pause approval"));
   assert.ok(pauses > 0);

@@ -2751,6 +2751,13 @@ the audio context on unmount. The client tests also verify source inpoints and t
 gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
 loads on demand, so cache and storage speed can affect seek latency.
 
+For a picture that fails after planning, run client `test/cut-preview.test.tsx`
+and `test/cut-scenes.test.tsx`. On a temporary copy, make one movie unavailable
+while a title covers it. Check for the shot warning and uninterrupted sound.
+Play into the next shot, then compare an approval with a missing retained
+picture. The comparison should report that failure even when the current
+file is readable.
+
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,
 `editor-effect-review-transport.test.tsx` and `editor-effect-preview.test.ts`. Run them from

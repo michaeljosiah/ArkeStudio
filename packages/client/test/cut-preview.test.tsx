@@ -33,6 +33,7 @@ it("mounts stills only with a source and switches them on the frame clock, befor
       { layer: 0, path: "artifacts/video.mp4", sourceSec: 0, still: false, label: "video" },
       { layer: 1, path: "artifacts/overlay.png", sourceSec: 0, still: true, label: "overlay" },
     ] },
+    { startSec: 4, endSec: 5, path: "artifacts/next.mp4", mediaInSec: 0, label: "next" },
   ];
   const host = dom.document.createElement("div") as unknown as HTMLElement;
   dom.document.body.append(host);
@@ -44,12 +45,24 @@ it("mounts stills only with a source and switches them on the frame clock, befor
     await act(async () => { for (const callback of callbacks) callback(time * 1000); });
   };
   try {
-    await act(async () => root.render(<CutPreview slug="test-world" spans={spans} totalSec={4} restartToken={0} transport={transport} />));
+    await act(async () => root.render(<CutPreview slug="test-world" spans={spans} totalSec={5} restartToken={0} transport={transport} />));
     assert.equal(host.querySelector(".fy-playbtn"), null, "playback leaves the picture unobscured");
     assert.equal(host.querySelector("img"), null, "video-only playback has no empty image");
+    const problem = () => host.querySelector('[role="status"]')?.textContent;
+    const first = host.querySelector("video")!;
+    first.dispatchEvent(new dom.window.Event("error"));
+    await tick(.5);
+    assert.match(problem()!, /Picture unavailable · video/);
+    assert.ok(first.hidden);
     await tick(1.01);
+    first.dispatchEvent(new dom.window.Event("error"));
+    assert.equal(problem(), undefined, "a late event cannot cover the next picture");
     const still = host.querySelector("img")!;
     assert.ok(still.getAttribute("src")?.endsWith("artifacts/still.png"));
+    still.dispatchEvent(new dom.window.Event("error"));
+    assert.match(problem()!, /Picture unavailable · still/);
+    still.dispatchEvent(new dom.window.Event("load"));
+    assert.equal(problem(), undefined);
     await tick(1.1);
     assert.equal(host.querySelector("img"), still, "the same still retains its decoded element");
     await tick(2.01);
@@ -57,10 +70,18 @@ it("mounts stills only with a source and switches them on the frame clock, befor
     await tick(3.01);
     assert.ok(host.querySelector("img")?.getAttribute("src")?.endsWith("artifacts/overlay.png"));
     assert.ok(host.querySelector("video")?.src.endsWith("artifacts/video.mp4"), "an overlay leaves the base video visible");
+    const base = host.querySelector("video")!;
+    base.dispatchEvent(new dom.window.Event("error"));
+    assert.match(problem()!, /Picture unavailable · video/, "an overlay cannot hide the failed source");
+    assert.ok(!host.querySelector("img")!.hidden);
+    await tick(4.01);
+    assert.equal(base, host.querySelector("video"));
+    assert.ok(!base.hidden && base.src.endsWith("next.mp4"));
+    assert.equal(problem(), undefined, "the same decoder can play the next file");
     await tick(0.2);
     assert.equal(host.querySelector("img"), null, "returning to video removes the overlay");
     assert.equal(transport.time, 0, "none of the transitions needed the throttled render clock");
-    await act(async () => root.render(<CutPreview slug="test-world" spans={spans} totalSec={4} restartToken={0} transport={{ ...transport, playing: false }} />));
+    await act(async () => root.render(<CutPreview slug="test-world" spans={spans} totalSec={5} restartToken={0} transport={{ ...transport, playing: false }} />));
     assert.equal(host.querySelector(".fy-playbtn")?.getAttribute("aria-label"), "Play", "paused preview offers Play again");
   } finally {
     await act(async () => root.unmount());
