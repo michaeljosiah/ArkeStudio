@@ -59,8 +59,15 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
-        if (!input || input.digest !== read?.provenance.outputHash) {
+        if (!input || !read || input.digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
+        }
+        const { checks, measurements } = read.provenance.qualityReport;
+        if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
+          const { leadingSilenceSec, trailingSilenceSec } = measurements;
+          if (leadingSilenceSec !== null && trailingSilenceSec !== null) {
+            input.boundarySilence = { leadingSec: leadingSilenceSec, trailingSec: trailingSilenceSec };
+          }
         }
       }
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>

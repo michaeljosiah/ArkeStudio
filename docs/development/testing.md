@@ -187,6 +187,11 @@ the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
 
+Only the second guide ends with 1.25 seconds of silence. Check the duration
+beside the guide in `cut-scenes.test.tsx`. Without review the price lookup
+must stop locally. With review, verify the unchanged WAV at dispatch and
+check that the provider body omits the warning and the director’s decision.
+
 With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
 also files a six-second MP4 from the provider double. Check that the native
 subtest ran. It reopens the world, checks the saved Take Score and cost, finds

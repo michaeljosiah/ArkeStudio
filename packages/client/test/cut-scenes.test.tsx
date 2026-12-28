@@ -259,7 +259,8 @@ it("approves only a watched scene revision and inspects an approved group withou
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
     ], inputAudios: [
-      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
+      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2,
+        boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
   assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
@@ -271,6 +272,8 @@ it("approves only a watched scene revision and inspects an approved group withou
   });
   const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
   const confirm = () => change('input[name="referenceRights"]', { checked: true });
+  assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /1.25 s of silence at the end/);
+  assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
@@ -297,6 +300,7 @@ it("approves only a watched scene revision and inspects an approved group withou
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
     assert.equal(check.guideBasis, balanceMicros === 2000000 ? "self" : "licensed");
     assert.equal(check.reviewedRightsAndLikenesses, true);
+    assert.equal(check.acceptsGuideSilence, true);
     assert.equal(check.allowCastAsComposition, true);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
       result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
@@ -341,6 +345,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   const approval = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(approval.kind === "approve-topview-take" && approval.quoteId === quoteId && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1700000 && approval.budgetMicros === 2000000);
   assert.equal(approval.guideBasis, "licensed");
+  assert.equal(approval.acceptsGuideSilence, true);
   assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));

@@ -19,6 +19,10 @@ export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
   name: z.string(), digest: hash, bindings: z.array(binding).min(1),
   durationSec: z.number().positive().optional(),
+  // Local QC on the complete guide, independent of how much plays in the edit.
+  boundarySilence: z.object({
+    leadingSec: z.number().nonnegative(), trailingSec: z.number().nonnegative(),
+  }).strict().optional(),
 }).strict();
 export type TakeInput = z.infer<typeof input>;
 
