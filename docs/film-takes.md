@@ -26,6 +26,12 @@ Leave uncertain links unchanged. The action picker cannot assign a reading.
 If two script blocks share the same ID, you can inspect
 the shot but can’t confirm the link here.
 
+When two shots cover the same action, check the prompt under **Take Score**.
+The first selected angle without a manual prompt describes the action.
+Later automatic angles continue it. A manual prompt keeps your own words.
+If you take the reverse alone, it gets the full action. After confirming
+a changed link, review the scene again before rebuilding the take.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -265,6 +271,20 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+## Check what you sent
+
+On a returned Topview take, open **Sent Take Score** in **Take
+diagnostics** or **Generate**. Each shot from the same job shows the
+whole order. Compare the original prompt, timed lines and references
+with the approved Cut frames. These positions stay fixed if you later
+move the scene. Sheet versions beside a manual prompt are the ones
+shown when you reviewed it. The quote and budget describe the order.
+Check Activity for the recorded cost.
+
+If the saved request is missing or no longer matches its approval,
+Studio marks it unavailable. Opening this record costs nothing and
+cannot submit another job.
+
 ## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
@@ -442,12 +462,22 @@ Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
 
-If **Export film** names a sync repair or a reopened review, go to the
-Cut frame it shows. Check that return with the approved recording. The
-latest decision on that passage follows the footage when you reopen
-the film. You can still make a review copy or export a different range.
-Resolve the review before delivering the affected frames. An export
-without a warning is no guarantee that the mouths match.
+If **Export film** says **Sync needs review**, go to the Cut frame it
+shows. Open the return and choose **Watch with master** for that passage.
+Save your decision on the host computer. Restoring the voice alone
+doesn’t confirm that it fits the picture.
+
+For a cutaway to the listener’s hands, play the edit and check the
+whole line. If the speaker stays out of view, choose **Deliberately
+off-screen** after watching the passage with the master. Keep Dialogue
+audible through the cutaway. A still can hide a mouth while the audience
+still needs to hear the words.
+
+A passage awaiting its first decision, a repair or a reopened review
+can still go in a review copy. Resolve it before delivering those frames.
+You can deliver a different range independently. Earlier projects may
+lack the retained recording for this comparison. Check the finished
+picture and sound even when there’s no warning.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker

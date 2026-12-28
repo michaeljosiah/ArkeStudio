@@ -7,13 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
+import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
-import { applyTimelineCommands, returnRestoration, takeRequestChanges, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
+import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -242,6 +243,57 @@ function talkingPass() {
   production.takeChecks = { [first.id]: record(first, [word("Open", 21)]), [segment.id]: second };
   return { ...pass, cue, second, word };
 }
+
+it("reads the same Sent Take Score from a segment or the original after the scene changes (#3826)", async () => {
+  const { world, production, segment, take, decision } = talkingPass();
+  const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  const shot = scene.shots.find(item => item.id === "sh_13")!;
+  delete scene.score;
+  delete production.animaticApprovals;
+  shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
+  segment.prompt = "A segment note.";
+  decision.request.prompt = "Keep still.\nThey walk on.";
+  decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
+    staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
+  decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+  const before = structuredClone(production);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const render = async (item: Take) => act(async () => root.render(<ScoreSent world={world} production={production}
+    scene={scene} shot={shot} take={item} family="wan" onOpenScore={() => {}} />));
+  try {
+    await render(segment);
+    const sent = container.querySelector('[aria-label="Sent Take Score"]');
+    assert.ok(sent);
+    assert.equal(sent.querySelector("pre")?.textContent, decision.request.prompt);
+    assert.match(sent.textContent!, /HappyWan.*720p.*24 fps.*2.40 credits.*3.00 credits/);
+    assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
+    assert.match(sent.textContent!, /Image1.*composition.*shot 13/);
+    assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
+    assert.doesNotMatch(sent.textContent!, /before pricing/);
+    assert.ok(sent.textContent!.includes(decision.quote.digest));
+    assert.doesNotMatch(sent.textContent!, /Today's direction|segment note|balance|animatics\//i);
+    assert.equal(sent.querySelector("input, button, img, audio, video"), null);
+    const text = sent.textContent;
+    await render(take);
+    assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
+    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId={shot.id} />));
+    container.querySelectorAll("video").forEach(player => { player.pause = () => {}; });
+    assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
+    assert.deepEqual(production, before);
+    decision.request.prompt = "A later edit.";
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/);
+    assert.doesNotMatch(container.textContent!, /A later edit/);
+    delete take.params.topviewDecision;
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/);
+    assert.doesNotMatch(container.textContent!, /Today's direction|segment note/);
+  } finally { await act(async () => root.unmount()); }
+});
 
 it("compares one line over a shot change and identifies missing, wrong and repeated words on source time", () => {
   const { review, second, word, cue } = talkingPass();
