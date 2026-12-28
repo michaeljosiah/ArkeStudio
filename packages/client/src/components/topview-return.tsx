@@ -208,10 +208,14 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     sync.current = mix && watchSync(item, mix);
     if (!mix || !sync.current) { setMixFailed(true); return; }
     video.current.scrollIntoView?.({ block: "nearest" });
+    setMixFailed(false);
     previewEnd.current = mix.sourceEnd;
     setSound(mix);
-    play(true);
   };
+  const playPrepared = useCallback(() => {
+    if (sync.current && video.current?.paused) play(true);
+  }, [play]);
+  const preparing = !!sound && !!sync.current && !playing;
   const playApproved = () => {
     const player = video.current;
     if (!approvedSound || !player?.paused || watching.current || previewEnd.current !== null) return;
@@ -323,8 +327,10 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
           onError={() => { setFailed(true); setSound(null); }} />}</div>
     </div>
     {sound && <ReturnApprovedSound sound={sound} video={video} slug={slug} running={running}
+      prepareVoice={sync.current?.voice} onPrepared={playPrepared}
       onVoicePlaying={(item, at, audio) => sync.current?.sample(item, at, audio)} onMediaError={() => {
       sync.current = null;
+      previewEnd.current = null;
       video.current?.pause();
       setSound(null);
       setMixFailed(true);
@@ -336,8 +342,9 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     </label>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       {!failed && !sound && (review.info.hasAudio || playing) && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
-      {!failed && (sound || (approvedSound && !playing)) && <Button size="sm" onClick={sound ? () => video.current?.pause() : playApproved}>
-        {sound ? "Pause return" : "Play with approved sound"}
+      {!failed && (sound || (approvedSound && !playing)) && <Button size="sm"
+        onClick={preparing ? () => seek(frame) : sound ? () => video.current?.pause() : playApproved}>
+        {preparing ? "Cancel watch" : sound ? "Pause return" : "Play with approved sound"}
       </Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => step(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => step(frame + 1)}>Next frame</Button>
@@ -350,11 +357,11 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the return.</p>}
     {mixFailed && <p role="status">Could not play the approved sound. Check the saved media and try again.</p>}
-    {sound && <p role="status">Approved mix · Return muted · Through source frame {sound.sourceEnd - 1}</p>}
+    {sound && <p role="status">{preparing ? "Loading the approved voice…" : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
-      worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing} />}
+      worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing} />}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}

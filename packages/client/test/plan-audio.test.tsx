@@ -38,7 +38,7 @@ interface FakeAudio {
 }
 const made: FakeAudio[] = [];
 
-class FakeAudioElement implements FakeAudio {
+class FakeAudioElement extends EventTarget implements FakeAudio {
   src: string;
   preload = "";
   crossOrigin: string | null = null;
@@ -48,6 +48,7 @@ class FakeAudioElement implements FakeAudio {
   plays = 0;
   pauses = 0;
   constructor(url: string) {
+    super();
     this.src = url;
     made.push(this);
   }
@@ -231,6 +232,41 @@ describe("the monitor mix survives a re-render", () => {
       assert.equal(errors, 1);
     } finally { await act(async () => root.unmount()); }
     assert.ok(made[0]!.paused);
+  });
+
+  it("holds the picture until the retained master can play at the exact in-point (#3828)", async () => {
+    const plan = bedPlan(), master = plan.audio[0]!;
+    master.role = "dialogue";
+    master.sourceInSec = 3;
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    let starts = 0, errors = 0;
+    function Watch() {
+      usePlanAudio({ plan, timeRef, urlFor, playing: false, prepareVoice: master,
+        onPrepared: () => starts++, onMediaError: () => errors++ });
+      return null;
+    }
+    try {
+      await act(async () => root.render(<Watch />));
+      const track = Object.assign(made[0]! as FakeAudioElement, { readyState: 1, seeking: false });
+      track.dispatchEvent(new Event("loadedmetadata"));
+      assert.equal(track.currentTime, 3);
+      assert.equal(starts, 0);
+      track.readyState = 4;
+      track.seeking = true;
+      track.dispatchEvent(new Event("canplay"));
+      assert.equal(starts, 0);
+      track.seeking = false;
+      track.dispatchEvent(new Event("seeked"));
+      track.dispatchEvent(new Event("canplay"));
+      assert.equal(starts, 1);
+      assert.equal(track.plays, 0, "the picture still owns the playback clock");
+      await act(async () => root.render(null));
+      await act(async () => root.render(<Watch />));
+      const missing = made.at(-1)! as FakeAudioElement;
+      missing.dispatchEvent(new Event("error"));
+      assert.equal(errors, 1);
+      assert.equal(starts, 1);
+    } finally { await act(async () => root.unmount()); }
   });
 
   it("requires the selected master to play throughout the muted video interval (#3828)", async () => {

@@ -34,7 +34,7 @@ export function watchSync(passage: Passage, sound: ApprovedSound) {
   let audio: HTMLAudioElement | null = null;
   let last = voice.startSec;
   return {
-    start: sound.sourceIn / fps,
+    voice, start: sound.sourceIn / fps,
     sample(item: RenderAudioItem, at: number, element: HTMLAudioElement) {
       if (item !== voice || at - last > 2 / fps || at < last) return;
       last = at;

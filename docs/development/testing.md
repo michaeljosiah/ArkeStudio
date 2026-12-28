@@ -181,6 +181,8 @@ Use the keyboard to jump to a passage and watch it. Pause, seek or mute
 the master and confirm no decision is offered. Finish a clean watch and
 record an exception with a reason. Reopen it and confirm a new watch is
 needed. Repeat on a narrow screen and with the retained WAV unavailable.
+Delay the WAV response. The picture should wait at the start of the
+passage. **Cancel watch** must keep it paused when the WAV arrives.
 Check `plan-audio.test.tsx` and `topview-return.test.tsx` for the master
 clock, independent background audio, exact frames and command history.
 

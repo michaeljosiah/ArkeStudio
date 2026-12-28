@@ -90,6 +90,9 @@ export function usePlanAudio(opts: {
   discontinuityRef?: MutableRefObject<number>;
   urlFor: (path: string) => string | null;
   onMediaError?: () => void;
+  /** Hold the picture until this exact voice can play at its in-point. */
+  prepareVoice?: RenderAudioItem | undefined;
+  onPrepared?: (() => void) | undefined;
   /** A reviewer can check the actual voice against the picture clock. */
   onVoicePlaying?: ((item: RenderAudioItem, at: number, element: HTMLAudioElement) => void) | undefined;
 }): void {
@@ -203,6 +206,45 @@ export function usePlanAudio(opts: {
     reconcile(timeRef.current);
     return () => { reconcileRef.current = null; };
   }, [plan, urlFor, timeRef]);
+
+  const { prepareVoice, onPrepared } = opts;
+  useEffect(() => {
+    if (!prepareVoice || !onPrepared) return;
+    const voice = [...voices.current.values()].find(entry => entry.item === prepareVoice);
+    if (!voice) { mediaError.current?.(); return; }
+    const { element } = voice;
+    let done = false;
+    const fail = () => {
+      if (done) return;
+      done = true;
+      mediaError.current?.();
+    };
+    const check = () => {
+      if (done || element.seeking || !element.readyState) return;
+      if (Math.abs(element.currentTime - prepareVoice.sourceInSec) > .001) {
+        element.currentTime = prepareVoice.sourceInSec;
+        return;
+      }
+      if (element.readyState < 3) return;
+      done = true;
+      onPrepared();
+    };
+    const timer = setTimeout(fail, 15000);
+    element.addEventListener("error", fail);
+    element.addEventListener("loadedmetadata", check);
+    element.addEventListener("canplay", check);
+    element.addEventListener("seeked", check);
+    if (element.error) fail();
+    else check();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      element.removeEventListener("error", fail);
+      element.removeEventListener("loadedmetadata", check);
+      element.removeEventListener("canplay", check);
+      element.removeEventListener("seeked", check);
+    };
+  }, [prepareVoice, onPrepared]);
 
   // A scrub while paused warms the destination before Play; the cached range makes ordinary renders cheap.
   useEffect(() => { reconcileRef.current?.(timeRef.current); });
