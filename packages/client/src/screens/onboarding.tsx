@@ -6,7 +6,7 @@ import { ArrowRight, Check, Cloud, Cpu, Folder, Laptop, Mic, Sliders, TriangleAl
 import { LaunchFrame } from "./launch.js";
 import { EnvironmentWarnings } from "../components/environment-warnings.js";
 import { VendorSignInRow } from "./settings.js";
-import { checkOnboarding, saveOnboarding, useStore, subscribeCommandFailures,
+import { acceptInstalledWriter, checkOnboarding, saveOnboarding, useStore, subscribeCommandFailures,
   refreshVendorAuth, listHarnessModels, chooseClaudeExecutable, chooseCodexExecutable,
   setOllamaUrl, useManagedOllama, chooseComfyUiPath, setComfyUiUrl, clearComfyUiEngine,
   chooseComfyUiModelsDir, setupRetry, setupPause, setupResume, setupCancel } from "../lib/store.js";
@@ -79,7 +79,9 @@ export function OnboardingScreen() {
     if (!connected || pending || saved?.plan.step === "done") return;
     const next = { ...plan, ...patch, ...(action === "finish" ? { step: "done" as const } : action === "install" ? { step: "progress" as const } : {}) }; setError(null); if (action !== "finish") setPlan(next); setPending(true);
     expectedPlan.current = JSON.stringify(next);
-    finishing.current = action === "finish"; saveOnboarding(next, action, verifyLocal);
+    finishing.current = action === "finish";
+    if (verifyLocal) acceptInstalledWriter(next);
+    else saveOnboarding(next, action);
   };
   const localModels = app ? onboardingLocalModels(app) : [];
   const components = app?.setup?.components ?? [];

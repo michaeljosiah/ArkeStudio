@@ -39,22 +39,6 @@ async function acknowledge() {
     onboarding: { plan: command.plan, workspace: { path: "C:/Test/Arke", ready: true, detail: null }, localModel: null } } }); await flush(); });
 }
 
-it("explicitly accepts verification of an already-present local writer without queuing an install (#3966)", async () => {
-  const { element, state, unmount } = await mount({ ...NEW_ONBOARDING, persona: "guided", step: "review", writing: "local", modelId: "writer" });
-  try {
-    state.app.setup = { running: false, diskFreeMb: 100000, diskCheckedAt: null, components: [{
-      id: "model", engine: "ollama", provides: ["writer"], displayName: "Writer", purpose: "Text", sizeMb: 100,
-      installLocation: "models", state: "present", bytesDone: 0, bytesTotal: 0, bytesPerSecond: null, pauseSupported: false,
-    }] };
-    await act(async () => { __setStateForTest(state); await flush(); });
-    await click(element, "Start using Arke");
-    const saves = commands.filter(c => c.kind === "save-onboarding");
-    assert.equal(saves.length, 1);
-    assert.equal(saves[0]?.action, "finish");
-    assert.equal(saves[0]?.verifyLocal, true);
-  } finally { await unmount(); }
-});
-
 it("Lightweight enters Worlds with no installation command or account requirement", async () => {
   const { element, unmount } = await mount();
   try {
@@ -172,5 +156,21 @@ it("keeps environment warnings visible on lightweight setup (#2790)", async () =
     assert.match(element.textContent!, /Search is unavailable/);
     await click(element, "Start using Arke"); await acknowledge();
     assert.equal(where, "/worlds", "a search problem does not block manual writing");
+  } finally { await unmount(); }
+});
+
+it("explicitly accepts verification of an already-present local writer without queuing an install (#3966)", async () => {
+  const { element, state, unmount } = await mount({ ...NEW_ONBOARDING, persona: "guided", step: "review", writing: "local", modelId: "writer" });
+  try {
+    state.app.setup = { running: false, diskFreeMb: 100000, diskCheckedAt: null, components: [{
+      id: "model", engine: "ollama", provides: ["writer"], displayName: "Writer", purpose: "Text", sizeMb: 100,
+      installLocation: "models", state: "present", bytesDone: 0, bytesTotal: 0, bytesPerSecond: null, pauseSupported: false,
+    }] };
+    await act(async () => { __setStateForTest(state); await flush(); });
+    await click(element, "Start using Arke");
+    const saves = commands.filter(c => c.kind === "save-onboarding");
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0]?.action, "finish");
+    assert.equal(saves[0]?.verifyLocal, true);
   } finally { await unmount(); }
 });
