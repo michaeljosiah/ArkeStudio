@@ -141,6 +141,10 @@ export type ModelEditorRequestInput = z.input<typeof ModelEditorRequestSchema>;
 /** Checked again at acceptance: a persisted generic card cannot inherit later effect authority. */
 export function genericEditorRequestRefusal(base: ProductionTimeline, commands: readonly TimelineCommand[]): string | null {
   for (const command of commands) {
+    if (command.kind === "choose-animatic-picture" ||
+      (command.kind === "place" && command.clip.source.kind === "shot" && command.clip.source.animaticBlockoutId)) {
+      return "Choose the drawing or blockout in the Cut’s Animatic inspector.";
+    }
     if (!genericEditorCommandKinds.has(command.kind)) return "Effects require Review in timeline and Apply reviewed version; generic Accept cannot apply effects or release protection.";
     if (command.kind === "place" && (command.clip.visual || command.clip.visualOriginId)) return "Picture appearance requires Review in timeline and Apply reviewed version. Place the clip first, then propose its appearance.";
     if (command.kind === "add-track" && command.trackKind === "effect") return "Effect tracks require the effects arrangement review flow.";
