@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkDialogueExport } from "./dialogue-export.js";
+import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
+  AudioTranscriptComparisonSchema,
   buildAnimaticPreview,
   captureAnimaticRange,
   animaticDecision,
+  sha256Hex,
   matchesAnimatic,
   directTake,
   happyWanEstimate,
   takeSizes,
   takeInputs,
+  castCompositionMatches,
   type WorldBundle,
+  suggestTakeGroups,
   takeTiming,
   AudioQcReportSchema,
   audioAtSec,
@@ -23,6 +28,7 @@ import {
   CUT_RANGE_NEEDS_TIMELINE,
   cutEndFrame,
   DEFAULT_MIX,
+  defaultEffectClip,
   VideoPublicationRequestSchema,
   cueAtSec,
   episodePictureClips,
@@ -308,9 +314,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
 
   // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
   // This proves the reference clock only. It says nothing about a provider's sync.
-  for (const cut of [72, 66]) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
-    const lengths = [cut, 120 - cut, 36, 72];
-    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / 24 }));
+  for (const cut of [72, 66] as const) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
+    const { lengths, cues, fps } = supperScene(cut);
+    const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / fps }));
     const page = scene("sc_a", 1, shots);
     const value = production({ scenes: [page], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
     value.meta.kind = "series";
@@ -320,7 +326,6 @@ describe("one timeline, three delivery scopes (#682)", () => {
       value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: id };
       return { ...board, id, file: `board-${i}.png` };
     });
-    const cues = [["ade", 12, 108], ["click", 144, 145], ["ife", 162, 222]] as const;
     const sources = cues.map(([name, start, end], i) => ({ ...board, id: PLATE.slice(0, -1) + (i + 5),
       file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true, audioSampleRateHz: 48000 } }));
     const timeline = seedStoryPictureTimeline(value);
@@ -351,6 +356,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const suggestions = suggestTakeGroups(pinned);
+    assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
+    assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
     const pair = ok(takeTiming(pinned, ids.slice(0, 2)));
     assert.equal(pair.durationFrames, 120);
     assert.deepEqual(pair.pieces.map(piece => [piece.takeStart, piece.takeEnd]), [[0, cut], [cut, 120]]);
@@ -373,8 +381,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
       const clip = timeline.tracks.find(track => track.id === "tr_" + speaker)!.clips[0]!;
       const id = "pf_01J8G0000000000000000000P" + index;
       const target = { productionId: value.meta.id, sceneId: "sc_a", sceneVersion: 1, shotId: shot.id,
-        speakerSheetId: speaker, authoredTextHash: board.hash };
+        speakerSheetId: speaker, authoredTextHash: "sha256:" + sha256Hex(text) };
       value.performances.push({ id, target, kind: "scratch", file: speaker + ".wav",
+        transcript: AudioTranscriptComparisonSchema.parse({ status: "compared", observedText: text, audioHash: board.hash, targetTextHash: target.authoredTextHash,
+          transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact",
+          differences: [], boundaryAlignment: "unavailable" }),
         provenance: { outputHash: board.hash, outputTechnical: { durationSec: clip.durationFrames / 24, sampleRateHz: 48000 } },
       } as ProductionBundle["performances"][number]);
       value.performanceReview.selections["sc_a/" + shot.id + "/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
@@ -498,6 +509,35 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(Math.round(shifted.audio[0]!.endSec * 48000), 520 * 2000 + 1);
   });
 
+  it("picks neighbouring groups on the scene clock and keeps every shot, even one over the route limit (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const slots = range.slots.map((slot, i) => ({ ...slot, setUp: i < 2 ? "A" : "B" }));
+    const sizes = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.length);
+    assert.deepEqual(sizes(), [2, 3], "keep a shared set-up together");
+    const line = { path: "guide.wav", startSec: 1.5, endSec: 2, sourceInSec: 0, role: "dialogue" as const, gainDb: 0 };
+    range.plan.audio.push(line);
+    assert.deepEqual(sizes(), [2, 3], "a reading can finish on the cut");
+    line.endSec += 1 / 48000;
+    assert.deepEqual(sizes(), [3, 2], "one more sample crosses the boundary");
+    const fps = range.plan.frameRate;
+    range.plan.audio.pop();
+    slots[1]!.endFrame -= 1;
+    slots[2]!.startFrame -= 1;
+    assert.deepEqual(sizes(), [3, 2], "save one whole billed second when the first pair would leave a longer second request");
+    let frame = range.startFrame;
+    for (const [i, length] of [1, 44, 46, 43, 3].entries()) {
+      slots[i]!.startFrame = frame;
+      slots[i]!.endFrame = frame += length * fps;
+    }
+    const groups = suggestTakeGroups({ ...range, slots, endFrame: frame });
+    assert.deepEqual(groups.map(group => group.seconds), [45, null, 43, 3]);
+    assert.deepEqual(groups.flatMap(group => group.slots), slots);
+  });
+
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
     const gate = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
     gate.shots.forEach((shot, i) => { shot.camera = i % 2 === 0 ? "Wide at gate" : "Inside the house"; });
@@ -542,6 +582,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => takeInputs([voice, { ...voice, digest: "sha256:" + "e".repeat(64) }]), /45/);
     assert.throws(() => takeInputs([{ ...voice, durationSec: 1 }]), /2–45/);
     assert.throws(() => takeInputs(Array.from({ length: 51 }, (_, i) => ({ binding, digest: String(i) }))), /50/);
+  });
+
+  it("flags a cast reference used as a composition by content, including across shots (#3824)", () => {
+    const frame = { role: "composition" as const, subject: "shot 1", shotId: "sh_1", path: "one.png" };
+    for (const role of ["face", "body", "wardrobe"] as const) {
+      const cast = { role, subject: "Ade", shotId: "sh_2", path: "other.png" };
+      const match = takeInputs([{ binding: frame, digest: board.hash }, { binding: cast, digest: board.hash }]);
+      assert.deepEqual(castCompositionMatches(match), [{ name: "Image1", compositions: [frame], cast: [cast] }]);
+      assert.deepEqual(match.inputImages[0]!.bindings, [frame, cast]);
+      assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+        { binding: cast, digest: "sha256:" + "e".repeat(64) }])), []);
+    }
+    assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
+      { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
   });
 
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {
@@ -594,6 +648,61 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
   });
 
+  it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.meta.frameRate = 24;
+    for (const id of ["sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+    clips[2]!.fade = { inFrames: 12 };
+    clips[3]!.fade = { outFrames: 8 };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const signed = record.snapshot;
+    const old = JSON.parse(signed);
+    old.plan.effectRender.pictureLayers = ok(buildAnimaticPreview({ production: value, timeline: value.timeline,
+      artifacts: [board], scope: { kind: "production" }, preset: before.plan.preset })).plan.effectRender!.pictureLayers;
+    const legacy = { snapshot: JSON.stringify(old) };
+    value.selections.sh_1 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    clips[0]!.durationFrames += 7;
+    for (const clip of clips.slice(1)) clip.startFrame += 7;
+    timeline.revision++;
+    const moved = capture();
+    assert.equal(moved.startFrame, before.startFrame + 7);
+    const current = ok(animaticDecision(value, moved));
+    assert.ok(matchesAnimatic(record, current.snapshot));
+    assert.ok(matchesAnimatic(legacy, current.snapshot));
+    assert.deepEqual(moved.plan.effectRender!.pictureLayers.map(p => p.clipId), clips.slice(2).map(c => c.id));
+    assert.equal(moved.plan.effectRender!.pictureLayers[0]!.fadeIn!.startFrame, moved.startFrame);
+    assert.equal(record.snapshot, signed);
+    clips[2]!.fade = { inFrames: 13 };
+    assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("ignores pending effects outside the scene but keeps active effects on the film clock (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+    const start = clips[2]!.startFrame;
+    const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42, startFrame: 0, durationFrames: start });
+    effect.reaction.enabled = true;
+    timeline.tracks.push({ id: "tr_fx", kind: "effect", name: "Dust", order: 4, muted: false, clips: [], effects: [effect] });
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const decision = () => animaticDecision(value, capture());
+    assert.ok(decision().ok, "the earlier effect ends exactly at this scene");
+    effect.durationFrames += 24;
+    assert.equal(decision().ok, false, "a crossing effect still needs analysis");
+    effect.reaction.enabled = false;
+    const approved = ok(decision());
+    clips[0]!.durationFrames++;
+    for (const clip of clips.slice(1)) clip.startFrame++;
+    assert.equal(matchesAnimatic(approved, ok(decision()).snapshot), false, "the scene now sees a different phase");
+  });
+
   it("requires a selected master, retains a crossing read and adds no face for off-screen speech (#3823, #3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
     page.shots[0]!.audio = { kind: "vo", line: "The gate is open.", speaker: "ade" };
@@ -606,7 +715,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, original).ok, false);
     const id = "pf_01J8G0000000000000000000P1";
     const target = { sceneId: page.id, productionId: value.meta.id, shotId: "sh_1", sceneVersion: 1,
-      speakerSheetId: "ade", authoredTextHash: board.hash };
+      speakerSheetId: "ade", authoredTextHash: "sha256:" + sha256Hex("The gate is open.") };
     value.performances.push({ id, target, kind: "scratch", file: "ade.wav",
       provenance: { outputHash: board.hash, outputTechnical: { durationSec: 4, sampleRateHz: 48000 } } } as ProductionBundle["performances"][number]);
     value.performanceReview.selections["sc_a/sh_1/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
@@ -614,7 +723,47 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const range = { ...original, cues: { cl_ade: { label: "Ade", sourceId: id } },
       sources: [...original.sources, { kind: "performance" as const, id, path, hash: board.hash, sampleRateHz: 48000 }],
       plan: { ...original.plan, audio: [{ clipId: "cl_ade", role: "dialogue" as const, path, startSec: .5, endSec: 4.5, sourceInSec: 0, gainDb: 0 }] } };
+    const unchecked = animaticDecision(value, range);
+    assert.ok(!unchecked.ok && unchecked.issues[0]?.words?.performanceId === id);
+    const read = value.performances[0]!;
+    const transcript = (observedText: string) => ({
+      status: "compared" as const, observedText, audioHash: board.hash, targetTextHash: target.authoredTextHash,
+      transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
+      differences: [], boundaryAlignment: "unavailable" as const,
+    });
+    for (const [heard, reason] of [
+      ["The gate is open. The gate is open.", /Extra “the gate is open”/],
+      ["The gate open", /Missing “is”/],
+      ["Quietly, the gate is open", /Extra “quietly”/],
+      ["The open gate is", /Missing “open”. Extra “open”/],
+      ["", /No usable word comparison/],
+    ] as const) {
+      read.transcript = transcript(heard);
+      const checked = animaticDecision(value, range);
+      assert.ok(!checked.ok);
+      assert.match(checked.reason, reason);
+      assert.deepEqual(checked.issues.map(issue => [issue.startFrame, issue.endFrame]), [[12, 108]]);
+    }
+    read.transcript = { ...transcript("The gate is open."), audioHash: "sha256:" + "9".repeat(64) };
+    assert.equal(animaticDecision(value, range).ok, false);
+    read.transcript = { ...transcript("The gate is open."), targetTextHash: "sha256:" + "9".repeat(64) };
+    assert.equal(animaticDecision(value, range).ok, false);
+    read.transcript = transcript("THE gate is open!");
     assert.equal(animaticDecision(value, range).ok, true);
+    page.shots[0]!.audio!.line = "The gate was open.";
+    assert.equal(animaticDecision(value, range).ok, false);
+    page.shots[0]!.audio!.line = "The gate is open.";
+    value.performanceReview.reviews.push({ requestId: "01J8G0000000000000000000P2", target, performanceId: id, decision: "reject", by: "user", ts: AT });
+    assert.equal(animaticDecision(value, range).ok, false);
+    value.performanceReview.reviews = [];
+    const repeat = animaticDecision(value, { ...range, plan: { ...range.plan, audio: [...range.plan.audio,
+      { ...range.plan.audio[0]!, startSec: 4.5, endSec: 5 }], unmeasuredAudio: [
+        { clipId: "cl_temp", label: "Temporary score", startSec: 5 / 24 + 1e-12, endSec: 6 / 24 + 1 / 48000 },
+      ] } });
+    assert.ok(!repeat.ok);
+    assert.deepEqual(repeat.issues.map(issue => [issue.startFrame, issue.endFrame]), [[5, 7], [12, 108], [108, 120]]);
+    assert.match(repeat.issues[0]!.reason, /Measure.*Temporary score/);
+    assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",

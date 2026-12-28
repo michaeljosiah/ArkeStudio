@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, orderedShots, TopviewApprovalSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
+  canonicalJson, castCompositionMatches, orderedShots, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
@@ -41,6 +41,9 @@ export class TopviewTakes {
     const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" });
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
+    if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
+      throw new Error("Review the cast references used as composition frames before checking the price.");
+    }
     return { store, request: result.request };
   }
 
@@ -52,21 +55,23 @@ export class TopviewTakes {
   }
 
   private async quote(check: Check): Promise<Outcome> {
-    const { request } = await this.current(check);
+    const { store, request } = await this.current(check);
+    const id = ulid();
+    await this.rights(store, request, check.guideBasis, id, "review");
     const terms = await this.terms(request);
     const now = this.now();
     for (const [id, held] of this.quotes) {
       if (Date.parse(held.quote.expiresAt) <= now || (held.check.worldId === check.worldId && held.check.digest === check.digest)) this.quotes.delete(id);
     }
-    const quote = { ...terms, id: ulid(), digest: check.digest, expiresAt: new Date(now + 120000).toISOString() };
+    const quote = { ...terms, id, digest: check.digest, expiresAt: new Date(now + 120000).toISOString() };
     this.quotes.set(quote.id, { quote, request, check });
     return { kind: "quote", quote };
   }
 
-  private async rights(store: WorldStore, decision: TopviewDecision, stage: "review" | "record" | "verify") {
-    const { request, approval, quote } = decision;
+  private async rights(store: WorldStore, request: TakeRequest, guideBasis: Check["guideBasis"], quoteId: string,
+    stage: "review" | "record" | "verify", approvedAt?: string) {
     if (!request.inputAudios.length) return;
-    if (!approval.guideBasis) throw new Error("Confirm cloud rights for the single-speaker guides.");
+    if (!guideBasis) throw new Error("Confirm cloud rights for the single-speaker guides.");
     const production = store.getBundle().productions.find(item => item.meta.id === request.productionId)!;
     const items: PerformanceAudioRequest[] = [];
     for (const input of request.inputAudios) {
@@ -79,16 +84,16 @@ export class TopviewTakes {
         const review = production.performanceReview.reviews.findLast(item => item.performanceId === read.id);
         if (review?.decision !== "accept") throw new Error("Select a reviewed master before sending a guide.");
         items.push({ performanceId: read.id, hash: input.digest, acceptedReviewAt: review.ts, intent: "voice-reference",
-          warningCodes: [], singleSpeaker: true, noMusic: true, cloudBasis: approval.guideBasis, source: "explicit" });
+          warningCodes: [], singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
       }
     }
-    const cleared = await resolvePerformanceAudioReferences(store, request.productionId, request.sceneId, items, quote.id, false,
-      { acknowledge: stage === "record", at: decision.approvedAt });
+    const cleared = await resolvePerformanceAudioReferences(store, request.productionId, request.sceneId, items, quoteId, false,
+      { acknowledge: stage === "record", at: approvedAt });
     if (stage !== "review") {
       const rights = await readAudioRights(store);
       for (const item of cleared) {
         const active = effectiveAudioRights(rights, item.performance.provenance.outputHash, "cloud-reference-upload");
-        if (!active.some(row => row.id === item.acknowledgementId && row.basis === approval.guideBasis)) {
+        if (!active.some(row => row.id === item.acknowledgementId && row.basis === guideBasis)) {
           throw new Error("Voice permission is missing or withdrawn. Review the Take Score.");
         }
       }
@@ -101,13 +106,15 @@ export class TopviewTakes {
         held.quote.digest !== approval.digest || held.quote.payableMicros !== approval.payableMicros) throw new Error(expired);
     this.quotes.delete(held.quote.id); // consume before any await, including a simultaneous second press
     const { quote, request, check } = held;
+    if (approval.guideBasis !== check.guideBasis) throw new Error("Voice permissions changed. Review a new quote.");
+    if (approval.allowCastAsComposition !== check.allowCastAsComposition) throw new Error("Composition choice changed. Review a new quote.");
     const budget = topviewBudget(request, quote);
     if (approval.budgetMicros !== budget) throw new Error(expired);
     const problem = topviewRefusal(request, quote, quote, this.now());
     if (problem) throw new Error(problem);
     const { store } = await this.current(check);
     const decision = { quote, request, approval, approvedAt: new Date(this.now()).toISOString() };
-    await this.rights(store, decision, "review");
+    await this.rights(store, request, approval.guideBasis, quote.id, "review", decision.approvedAt);
     const changed = topviewRefusal(request, await this.terms(request), quote, this.now());
     if (changed) throw new Error(changed);
     const world = store.getBundle();
@@ -159,7 +166,8 @@ export class TopviewTakes {
       const { store } = await this.current(held.check);
       const key = await this.host.key();
       if (!key || sha256(key.split(":")[0]!) !== decision.quote.account) throw new Error("Topview connection changed. Review a new quote.");
-      await this.rights(store, decision, acknowledge ? "record" : "verify");
+      await this.rights(store, decision.request, decision.approval.guideBasis, decision.quote.id,
+        acknowledge ? "record" : "verify", decision.approvedAt);
       return store;
     };
     const store = await validate(true);
@@ -175,7 +183,7 @@ export class TopviewTakes {
 
   async run(message: Check | Approval): Promise<Outcome> {
     try {
-      return await (message.kind === "quote-topview" ? this.quote(message) : this.approve(TopviewApprovalSchema.parse(message)));
+      return await (message.kind === "quote-topview" ? this.quote(TopviewCheckSchema.parse(message)) : this.approve(TopviewApprovalSchema.parse(message)));
     } catch (error) {
       const reason = error instanceof Error && error.name === "Error" && !("code" in error)
         ? error.message : "Cannot verify the approved media and upload rights. Review the Take Score.";

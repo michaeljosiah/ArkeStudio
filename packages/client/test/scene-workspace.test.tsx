@@ -3647,6 +3647,9 @@ describe("Flow is a canvas (the prototype's §11)", () => {
 describe("shot authoring and the season length (#931)", () => {
   it("sends title and duration edits through the scene command and rejects empty or nonpositive values", async () => {
     const sent: ClientMessage[] = [];
+    // The workspace also requests plans and frame runs. Check every
+    // scene write in order, regardless of when those reads arrive.
+    const changes = () => sent.filter(message => message.kind === "scene-command").map(message => message.command);
     __setBridgeForTest(capture(sent));
     const mounted = await mount();
     const row = q(mounted, '[data-testid="workspace-row-sh_13"]')!;
@@ -3660,18 +3663,17 @@ describe("shot authoring and the season length (#931)", () => {
     await edit("title", " ");
     await edit("duration", "0");
     await edit("duration", "-1");
-    assert.equal(sent.filter((message) => message.kind === "scene-command").length, 0);
+    assert.deepEqual(changes(), []);
     await edit("title", "The end of the room");
-    assert.deepEqual((sent.at(-1) as Extract<ClientMessage, { kind: "scene-command" }>).command,
-      { kind: "edit-shot", shotId: "sh_13", change: { title: "The end of the room" } });
+    const title = { kind: "edit-shot", shotId: "sh_13", change: { title: "The end of the room" } };
+    assert.deepEqual(changes(), [title]);
     const next = structuredClone(FIXTURE_STATE) as ClientState;
     const scene = next.world!.productions.find((p) => p.meta.id === "saltlight")!.scenes.find((s) => s.id === "sc_04")!;
     scene.version++;
     orderedShots(scene).find((s) => s.id === "sh_13")!.title = "The end of the room";
     await act(async () => __setStateForTest(next));
     await edit("duration", "9");
-    assert.deepEqual((sent.at(-1) as Extract<ClientMessage, { kind: "scene-command" }>).command,
-      { kind: "edit-shot", shotId: "sh_13", change: { durationSec: 9 } });
+    assert.deepEqual(changes(), [title, { kind: "edit-shot", shotId: "sh_13", change: { durationSec: 9 } }]);
   });
 
   it("shows one episode length note at authoring time and clears it when the shots fit", async () => {

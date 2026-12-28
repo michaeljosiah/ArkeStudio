@@ -24,11 +24,13 @@ export const EffectAudioNativeDescriptorSchema = z.object({
   decoder: z.object({ versionConfigHash: hash, executableHash: hash }).strict(),
   canonical: z.object({ sampleRate: z.number().int().min(8000).max(192000), channels: z.union([z.literal(1), z.literal(2)]),
     channelLayout: z.enum(["mono", "stereo"]), sampleFormat: z.literal("dbl"), limiterDelaySamples: frame,
-    limiter: z.object({ attackMs: z.literal(5), releaseMs: z.literal(50), level: z.literal(false), asc: z.literal(false), latency: z.literal(false),
+    limiter: z.object({ attackMs: z.literal(5), releaseMs: z.literal(50), level: z.literal(false), asc: z.literal(false), latency: z.boolean(),
       levelIn: z.literal(1), levelOut: z.literal(1), ceiling: z.number().finite().min(0.0625).max(1) }).strict(),
   }).strict().superRefine((value, ctx) => {
     if ((value.channels === 1) !== (value.channelLayout === "mono")) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "canonical channel layout does not match its channel count" });
-    if (value.limiterDelaySamples !== Math.floor(value.sampleRate * 0.005) - 1) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "canonical limiter delay does not match its observed sample rate" });
+    // Manifests before mix graph 4 recorded the uncompensated lookahead.
+    const delay = value.limiter.latency ? 0 : Math.floor(value.sampleRate * 0.005) - 1;
+    if (value.limiterDelaySamples !== delay) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "canonical limiter delay does not match its observed sample rate" });
   }),
   analysis: z.object({ sampleRate: z.literal(48000), channels: z.literal(2), sampleFormat: z.literal("f32le"),
     monoPolicy: z.literal("duplicate-unity"), resamplerProfile: z.literal("swr-v1") }).strict(),

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -7,19 +7,24 @@ import { onEvent } from "../lib/store/events.js";
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
-export function TopviewApproval({ score, worldId, digest, disabled }: {
+export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
+  lastQuote: RefObject<TopviewQuote | null>;
 }) {
   const [result, show] = useState<Result>();
+  const [changes, setChanges] = useState<string[]>([]);
   const [now, tick] = useState(Date.now);
   const [rate, setRate] = useState("");
   const [basis, setBasis] = useState<Basis | "">("");
+  const [rights, setRights] = useState(false);
+  const [allowCast, setAllowCast] = useState(false);
   const [consent, setConsent] = useState(false);
   const pending = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
   const audio = score.inputAudios.length;
+  const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
   const budgetMicros = quote ? topviewBudget(score, quote) : 0;
   const blocked = quote && topviewRefusal(score, quote, quote, now);
@@ -29,9 +34,19 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     pending.current = null;
     setBusy(false);
     setConsent(false);
-    tick(Date.now());
+    const receivedAt = Date.now();
+    tick(receivedAt);
+    if (event.result.kind === "quote") {
+      const next = event.result.quote;
+      if (next.digest !== digest) {
+        show({ kind: "refused", reason: "This price is for a different Take Score. Check the live price again." });
+        return;
+      }
+      setChanges(lastQuote.current ? topviewQuoteChanges(lastQuote.current, next, receivedAt) : []);
+      lastQuote.current = next;
+    }
     show(event.result);
-  }), [worldId, productionId]);
+  }), [worldId, productionId, digest, lastQuote]);
   useEffect(() => {
     if (!quote || blocked) return;
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -39,17 +54,25 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   }, [quote, blocked]);
 
   const locked = busy || disabled;
-  const ready = !!quote && !locked && !blocked && consent && rateMicros > 0 && (!audio || !!basis);
+  const canQuote = !locked && rights && (!audio || !!basis) && (!matches.length || allowCast);
+  const ready = !!quote && canQuote && !blocked && consent && rateMicros > 0;
+  const reviewRights = (checked: boolean) => {
+    show(undefined);
+    setConsent(false);
+    setRights(checked);
+  };
   const act = (approve: boolean) => {
-    if (pending.current || locked || (approve && (!ready || !quote || topviewRefusal(score, quote, quote)))) return;
+    if (pending.current || !canQuote || (approve && (!ready || !quote || topviewRefusal(score, quote, quote)))) return;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
-    const base = { requestId, worldId, productionId, digest };
+    setConsent(false);
+    const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
+      ...(matches.length && allowCast ? { allowCastAsComposition: true as const } : {}),
+      ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
       ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
-      microUsdPerCredit: rateMicros, ...(audio && basis ? { guideBasis: basis } : {}),
-      allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true,
+      microUsdPerCredit: rateMicros, allowUploadAndSpend: true, acceptsUnreservedPrice: true,
     } : {
       ...base, kind: "quote-topview", sceneId, approvalId, resolution, clipIds: score.pieces.map(piece => piece.clipId),
       ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
@@ -62,10 +85,36 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   if (result?.kind === "queued") return <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>;
   return <section aria-label="Topview approval">
     <p>Topview · HappyWan · Preview integration. Camera clips are unavailable. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
-    <Button size="sm" disabled={locked} onClick={() => act(false)}>{quote ? "Refresh price and balance" : "Check live price and balance"}</Button>
+    {!!audio && <label>Permission for all voice guides
+      <select value={basis} disabled={locked} onChange={event => { setBasis(event.target.value as Basis | ""); reviewRights(false); }}>
+        <option value="">Choose the basis for cloud use</option>
+        <option value="self">My voice</option><option value="authorized">Speaker permission</option><option value="licensed">Licensed</option>
+      </select>
+    </label>}
+    {matches.length > 0 && <>
+      <strong>Cast image used for composition</strong>
+      {matches.map(({ name, compositions, cast }) => <p key={name}>
+        {name} · {compositions.map(item => item.subject).join(", ")} · Same image as{" "}
+        {[...new Set(cast.map(item => item.subject + " · " + item.role))].join(", ")}.
+      </p>)}
+      <p>The model may copy a face, build or costume. Replace the picture in the shot with featureless figures, or keep this choice for this request.</p>
+      <label><input type="checkbox" name="castComposition" disabled={locked} checked={allowCast} onChange={event => {
+        setAllowCast(event.target.checked);
+        reviewRights(false);
+      }} />Keep the listed cast images as composition frames</label>
+    </>}
+    <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
+      onChange={event => reviewRights(event.target.checked)} />
+      I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
+    </label>
+    <Button size="sm" disabled={!canQuote} onClick={() => act(false)}>{quote ? "Refresh price and balance" : "Check live price and balance"}</Button>
     {busy && <p role="status">Waiting for confirmation…</p>}
     {result?.kind === "refused" && <p role="alert">{result.reason}</p>}
     {quote && <>
+      {changes.length > 0 && <div role="status">
+        <strong>Since the previous live check</strong>
+        <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
+      </div>}
       <p><strong>Budget · {creditText(budgetMicros)} credits</strong> · API balance {quote.balanceMicros === null ? "unavailable" : creditText(quote.balanceMicros) + " credits"}</p>
       <p>Topview estimate · {creditText(quote.payableMicros)} credits · Published API rate · {creditText(published)} credits for {score.duration} s</p>
       {quote.payableMicros !== published && <p role="alert">The prices differ. Arke uses the higher amount for approval, balance checks and the ledger estimate. Topview may charge more.</p>}
@@ -77,14 +126,8 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
         </label>
         {rateMicros > 0 ? <p>Ledger estimate · ${(topviewLedgerCost(budgetMicros, rateMicros) / 1e6).toFixed(6)}</p>
           : <p>Enter your plan’s positive unit cost in USD, up to six decimal places.</p>}
-        {!!audio && <label>Permission for all voice guides
-          <select value={basis} disabled={locked} onChange={event => { setBasis(event.target.value as Basis | ""); setConsent(false); }}>
-            <option value="">Choose the basis for cloud use</option>
-            <option value="self">My voice</option><option value="authorized">Speaker permission</option><option value="licensed">Licensed</option>
-          </select>
-        </label>}
-        <label><input type="checkbox" disabled={locked} checked={consent} onChange={event => setConsent(event.target.checked)} />
-          I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview. I accept that the final charge can change.
+        <label><input type="checkbox" aria-label="Accept a variable final charge" disabled={locked} checked={consent} onChange={event => setConsent(event.target.checked)} />
+          I accept that the final charge can change.
         </label>
         <Button size="sm" disabled={!ready} onClick={() => act(true)}>Approve and generate · {creditText(budgetMicros)} credits</Button>
       </>}

@@ -85,8 +85,8 @@ function canonicalDescriptor(observed: ReturnType<typeof observe>[number], ceili
     throw new Error("Audio reaction supports canonical mono or stereo mixes; conform this channel layout before analysing it.");
   }
   return { sampleRate: observed.rate, channels: observed.channels as 1 | 2, channelLayout: observed.layout as "mono" | "stereo", sampleFormat: "dbl",
-    limiterDelaySamples: Math.floor(observed.rate * 0.005) - 1,
-    limiter: { attackMs: 5, releaseMs: 50, level: false, asc: false, latency: false, levelIn: 1, levelOut: 1, ceiling } };
+    limiterDelaySamples: 0,
+    limiter: { attackMs: 5, releaseMs: 50, level: false, asc: false, latency: true, levelIn: 1, levelOut: 1, ceiling } };
 }
 
 /** R-10: analyze the selected contribution after the shared mix's limiter, never solo/re-limit it. */
@@ -181,7 +181,7 @@ function audibleGraph(plan: ExportPlan, inputs: readonly FrozenAudioInput[], des
   const count = Math.round(plan.totalSec * sampleRate), analysisCount = Math.round(plan.totalSec * 48000);
   const stereo = channels === 1 ? ",pan=stereo|c0=c0|c1=c0" : "";
   graph.filters.pop();
-  const limiter = `${graph.limiter}:level_in=1:level_out=1:attack=5:release=50:asc=0:latency=0`;
+  const limiter = `${graph.limiter}:level_in=1:level_out=1:attack=5:release=50:asc=0`;
   if (selected === null) {
     graph.filters.push(`${graph.preLimiter},${limiter},ashowinfo@arke_limiter${stereo}[audible]`);
   } else {

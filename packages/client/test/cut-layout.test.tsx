@@ -357,6 +357,23 @@ it("phone Library places and appends shots through explicit actions", async () =
   assert.equal(find('.fy-artrow').getAttribute("draggable"), "false");
 });
 
+it("opens the current scene's take suggestions on a phone without entering scene trim mode (#3824)", async () => {
+  const state = await mount(320);
+  const before = structuredClone(state.world!.productions[0]!.timeline);
+  const details = () => [...document.querySelectorAll<HTMLElement>(".fy-cut-tools button")].find(item => item.textContent === "Details");
+  assert.equal(details(), undefined);
+  sent = [];
+  await click(find(".fy-cut-back [aria-pressed]"));
+  await click(details()!);
+  await click(find(".fy-taketiming button"));
+  assert.match(find(".fy-cut-trim-sheet").textContent!, /Scene 3 · At the harbour/);
+  assert.match(find('[aria-label="Suggested takes"]').textContent!, /Shots 6, 7 · 18 s/);
+  assert.match(find(".fy-taketiming").textContent!, /Trim 12 frames from the end/);
+  assert.equal(find(".fy-scenecap--out"), null);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(state.world!.productions[0]!.timeline, before);
+});
+
 it("phone Split cuts the picture at the held playhead before a clip is picked", async () => {
   await mount(); await click(find('[aria-label="Next frame"]'));
   assert.equal(find('[data-clip][aria-pressed="true"]'), null);
