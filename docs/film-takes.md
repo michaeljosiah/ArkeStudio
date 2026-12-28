@@ -254,6 +254,23 @@ word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
 
+### Review a voice against the muted picture
+
+In **Review sync with the master**, choose **Go to frame** to inspect a
+passage or **Watch with master** to play it. A line that crosses a cut
+appears once on each side. If voices overlap, check each speaker separately.
+The review uses the approved timing. A slip preview or a shot that runs
+short needs a separate decision about the edit.
+
+After uninterrupted playback, choose **Matched**, **Needs repair** or
+**Deliberately off-screen**. To keep a visible mismatch, enter a reason
+and choose **Allow sync exception**. The reason stays with those frames.
+If the voice stops, check the saved files and watch the passage again.
+
+Save decisions on the host computer. **Reopen sync review** keeps the
+previous choice in the project history and lets you watch again.
+This review leaves your edit, original voice and delivery approval alone.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**

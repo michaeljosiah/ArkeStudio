@@ -8,10 +8,11 @@ import { MemoryRouter } from "react-router";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
+import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, takeRequestChanges, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
-import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
+import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
@@ -592,6 +593,70 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     await act(async () => root.unmount());
     __setBridgeForTest(null);
   }
+});
+
+it("saves only the reviewed voice and frames and requires another watch after reopening (#3828)", async () => {
+  const { world, production, review, take, decision, scan } = returnedPass(false);
+  const record = production.animaticApprovals![0]!;
+  const path = "line.wav", hash = "sha256:" + "b".repeat(64);
+  record.media.push({ path, hash, file: hash.slice(7) + ".wav" });
+  record.snapshot = JSON.stringify({ plan: { frameRate: 24,
+    audio: [{ path, role: "dialogue", clipId: "cl_voice", startSec: 5, endSec: 6 }] },
+    cues: { cl_voice: { sourceId: "voice", label: "Answer" } }, sources: [{ kind: "performance", id: "voice", path, hash }] });
+  const current = review();
+  current.retake = { record, sourceId: take.id, resolution: 720 };
+  current.remake = { record, request: decision.request };
+  current.mapping = returnWindows(current.slots, scan, 24, scan.durationSec);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
+  const click = (label: string) => act(async () => button(label)!.click());
+  let frame = -1, watched: string | null = null;
+  const render = () => act(async () => root.render(<ReturnSyncReviewPanel worldId={world.meta.worldId}
+    productionId={production.meta.id} playing={false} passages={returnSyncIntervals(current, production.returnSyncReviews)}
+    watched={watched} seek={at => { frame = at; }} watch={item => { watched = canonicalJson([item.interval, null]); }} />));
+  try {
+    await render();
+    await click("Go to frame 50");
+    assert.equal(frame, 50);
+    assert.equal(button("Matched"), undefined);
+    await click("Watch with master");
+    await render();
+    assert.ok(button("Matched") && button("Needs repair") && button("Deliberately off-screen"));
+    assert.ok(button("Allow sync exception")!.disabled);
+    const reason = container.querySelector("textarea")!;
+    await act(async () => { reason.value = "  Cut to hands  "; reason.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await click("Allow sync exception");
+    const command = sent[0]!;
+    assert.ok(command.kind === "review-return-sync");
+    assert.deepEqual(command.decision, { kind: "exception", reason: "Cut to hands" });
+    assert.equal(command.interval.sceneStart, 120);
+    assert.equal(command.interval.sourceEnd, 74);
+    const { kind: _kind, worldId, ...row } = command;
+    const at = new Date().toISOString();
+    production.returnSyncReviews = [{ ...row, format: 1, ts: at, by: "user" }];
+    await act(async () => emitEvent({ type: "return-sync.result", at, worldId, requestId: command.requestId,
+      productionId: command.productionId, status: "saved", reason: "Saved." }));
+    await render();
+    assert.match(container.textContent!, /Reviewed exception.*Cut to hands/);
+    await click("Reopen sync review");
+    const reopen = sent[1]!;
+    assert.ok(reopen.kind === "review-return-sync");
+    assert.equal(reopen.previousId, command.requestId);
+    assert.equal(reopen.decision.kind, "reopen");
+    production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: reopen.requestId,
+      decision: reopen.decision, previousId: reopen.previousId });
+    await render();
+    assert.equal(button("Matched"), undefined);
+    assert.equal(sent.length, 2);
+  } finally { await act(async () => root.unmount()); }
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {

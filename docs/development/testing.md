@@ -312,6 +312,15 @@ another production or quote cannot confirm it.
 
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+
+Open a current measured pass with approved Dialogue in Take diagnostics.
+Use the keyboard to jump to a passage and **Watch with master**. Pause,
+seek or mute the master and confirm no decision is offered. Finish a clean
+watch and record an exception with a reason. Reopen it and confirm a new
+watch is needed. Repeat on a narrow screen and with the retained WAV
+unavailable. Delay the WAV response. The picture should wait at the start
+of the passage. **Cancel watch** must keep it paused when the WAV arrives.
+
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
