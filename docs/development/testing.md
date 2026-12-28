@@ -345,6 +345,10 @@ coordinator `audio/performances`. Check a one-sample overrun, a longer
 directed hold, existing dialogue, changed words, a damaged recording,
 restoration, reopening, duplicate application and Undo. An accepted movie
 on the spoken shot must be muted and the selected reading must play once.
+Check the scene notice at desktop width and the inspector at 860 px.
+At 390 px, open **Details** on an empty Cut with Animatic on. Check the
+scene name in the review, cancel and reopen. Apply once and check that the
+phone still edits the whole film. Without Animatic the action stays hidden.
 
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast

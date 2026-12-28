@@ -766,6 +766,9 @@ For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
 the full measured reads as minimum picture lengths in the same planner.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.
+`cut.tsx` offers the same review from the scene notice or compact
+inspector. On phones, Details lists unplaced scenes with selected readings
+without entering the scene trim mode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.

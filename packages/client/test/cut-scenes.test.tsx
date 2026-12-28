@@ -24,7 +24,7 @@ import { cutLayoutFixture } from "./cut-layout-fixture.js";
  */
 
 const dom = parseHTML("<!doctype html><html><head></head><body></body></html>");
-const width = 1360;
+let width = 1360;
 Object.assign(dom.window, {
   innerWidth: width, innerHeight: 850, location: { origin: "http://fixture.test" }, getComputedStyle: () => ({ direction: "ltr" }),
   matchMedia: (query: string) => ({
@@ -148,7 +148,9 @@ it("opens the Inspector on the scene, over the film's own settings (293c)", asyn
   assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
 });
 
-it("offers a measured layout separately from ordinary Lay out for a new scene (#3822)", async () => {
+for (const size of [1360, 860, 390]) it(`offers a measured layout for a new scene at ${size}px (#3822)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
   await mount("/cut?scene=sc_05", state => {
     season(state);
     const production = state.world!.productions[0]!;
@@ -166,12 +168,20 @@ it("offers a measured layout separately from ordinary Lay out for a new scene (#
     production.performanceReview = { reviews: [{ performanceId: id, decision: "accept" }],
       selections: { "sc_05/sh_90/legacy": { performanceId: id, target } } } as never;
   });
-  const offer = () => all("[data-testid=scene-notice] button").find(item => item.textContent === "Review layout with reads");
+  const phone = size === 390;
+  const offer = () => all(size < 1100 ? "#cut-inspector-panel button" : "[data-testid=scene-notice] button")
+    .find(item => item.textContent?.includes("Review layout with reads"));
   assert.equal(offer(), undefined);
   sent = [];
-  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  if (phone) {
+    assert.equal(find("[data-testid=scene-notice]"), null, "no scene trim scope on phones");
+    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
+  }
+  if (size < 1100) assert.match(offer()?.textContent ?? "", /5 · The ebb/);
   await click(offer()!);
   assert.deepEqual([...sent], []);
+  assert.match(find('[role="dialog"]').textContent!, /5 · The ebb/);
   assert.match(find('[role="dialog"]').textContent!, /maren-kest · Listen\. · frames 1608–1715/);
   assert.match(find('[role="dialog"]').textContent!, /hold 12 extra frames for dialogue/);
   await click(all('[role="dialog"] button').find(item => item.textContent === "Apply layout")!);

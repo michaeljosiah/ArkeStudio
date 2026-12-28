@@ -99,8 +99,13 @@ or ask Arke for a fresh preview before you approve.
 
 ### Lay out a new scene with its readings
 
-In a saved Cut, open an unplaced scene and turn on **Animatic**. If you
-have selected recordings, choose **Review layout with reads**. Each read
+In a saved Cut, turn on **Animatic**. Open an unplaced scene with selected
+recordings and choose **Review layout with reads**. On a smaller screen,
+clear the clip selection and find the scene by number and title in the
+inspector. On a phone, tap **Details** to see the list. The phone keeps
+the whole film open.
+
+Check the scene name at the top of the review. Each read
 starts with its shot. A longer recording holds the picture for the extra
 frames shown. A shorter reading leaves the rest of the shot in place.
 The screenplay and source files stay as they were.
