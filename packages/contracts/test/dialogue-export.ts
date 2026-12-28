@@ -20,6 +20,18 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       assert.ok(item.type === "clip");
       const color = grey[i]!.toString(16).repeat(3);
       assert.match(item.path, /^productions\/bell-watch\/takes\/tk_\w+\/clip\.mp4$/);
+      // A conformed pass uses two filed segments of one movie. Its loud
+      // soundtrack must stay muted under the original three cues.
+      const second = plan.items[1]!;
+      if (i < 2 && plan.items[0]!.type === "clip" && second.type === "clip" && plan.items[0]!.path === second.path) {
+        if (i === 1) continue;
+        mkdirSync(join(world, dirname(item.path)), { recursive: true });
+        run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=${cut / 24}`,
+          "-f", "lavfi", "-i", `color=0x606060:s=64x36:r=24:d=${(120 - cut) / 24}`,
+          "-f", "lavfi", "-i", "sine=frequency=2304:sample_rate=48000:duration=5",
+          "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a", item.path);
+        continue;
+      }
       mkdirSync(join(world, dirname(item.path)), { recursive: true });
       run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, item.path);
     }

@@ -810,6 +810,10 @@ shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
 approved drawing at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
+Contracts `return-picture-edit.ts` translates a measured proposal into
+ordinary Cut commands. Shorten before moving and lengthen last to keep
+neighbours clear. The planner needs matching filed segments and rejects
+unavailable tail frames. It has no write authority.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
