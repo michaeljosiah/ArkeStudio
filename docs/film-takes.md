@@ -145,6 +145,11 @@ can still use a separate segment that contains no flagged frames. **Reopen
 finding** keeps the current edit in place. If you undo a placement, check
 the reopened finding before you try **Redo**.
 
+If a take arrives after you approve a new version of the scene, you can
+still compare it with the version it was made for. It cannot replace the
+newer plan. After you recut a pass, use the latest segment for each shot.
+Approving a different scene leaves these choices alone.
+
 If Studio reports that the return file changed or is missing, restore the
 original footage and check it again. A different video under the same
 filename cannot supply the earlier findings.

@@ -169,6 +169,12 @@ Watch and allow the change, place the take and undo. Reopen the finding
 and verify that Redo leaves the previous picture in place. A different
 return with identical bytes needs its own review.
 
+In the same return tests, approve another scene and verify that the
+original selection remains available. Approve a new version of this scene
+and try the older take from both the Cut and Takes. Check that neither
+action changes the selection, reviews, charges or timeline. With a manual
+recut, only the unique current segment is eligible.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.

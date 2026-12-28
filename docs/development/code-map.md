@@ -853,6 +853,9 @@ segment. The Cut and Takes show the same reason as coordinator
 `takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
 board batches and chat edits. Timeline Redo rechecks the finding when
 restoring a switch. Undo preserves the previous choice.
+The same check compares the Take Score’s approval ID and digest with the
+latest approval for its scene. `currentPassSegments` resolves a recut within
+the original pass and shot. Older footage remains in the comparison history.
 
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator

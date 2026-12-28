@@ -292,14 +292,36 @@ it("separates missing, ambiguous, moved and superseded segments and ignores scan
   const replacement = { ...segment, id: "tk_" + ulid() };
   production.takes.push(replacement);
   assert.ok(review().findings.some(item => item.message.includes("Conflicting")));
+  assert.match(returnPictureHold(production, segment)!, /current cut/);
+  assert.match(returnPictureHold(production, replacement)!, /current cut/);
   replacement.params = { segmentCut: { planned: { inSec: 50 / 24, outSec: 133 / 24 }, in: "cut", replaces: segment.id } };
   assert.equal(review().slots[1]!.segmentId, replacement.id);
+  assert.equal(returnPictureHold(production, replacement), null);
+  assert.match(returnPictureHold(production, segment)!, /current cut/);
   assert.match(review().issues.join(" "), /no longer the unique current/);
   production.takes = production.takes.filter(item => item.id !== first.id);
   assert.match(review().findings[0]!.message, /Missing segment/);
   scan.sourceHash = "sha256:" + "b".repeat(64);
   assert.equal(review().cuts, null);
   assert.match(review().issues.join(" "), /scan unavailable/);
+});
+
+it("keeps a late return visible but out of a newer scene approval (#3827)", () => {
+  const { production, segment, review, take } = returnedPass();
+  const saved = production.animaticApprovals![0]!;
+  const later = { ...saved, requestId: ulid() };
+  production.animaticApprovals!.push({ ...later, sceneId: "sc_05" });
+  assert.equal(returnPictureHold(production, segment), null, "independent approvals can advance");
+  production.animaticApprovals!.push(later);
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  assert.equal(review().approved?.requestId, saved.requestId);
+  delete take.params.topviewPicture;
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  production.animaticApprovals!.pop();
+  saved.digest = "sha256:" + "c".repeat(64);
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  production.takes = production.takes.filter(item => item.id !== take.id);
+  assert.match(returnPictureHold(production, segment)!, /Restore the original pass/);
 });
 
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
