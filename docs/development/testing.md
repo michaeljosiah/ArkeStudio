@@ -164,6 +164,29 @@ and Take diagnostics. Check exact line breaks, the approved frames, quote,
 budget and ordered references. Change a word in the saved request, then
 remove the record. Neither case should display a reconstructed prompt.
 
+For temporary sound run contracts `timeline-audio.test.ts`, client
+`cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
+`topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
+and a range touching either edge. The animatic must play the same mix.
+Check a one-frame delivery and a Production Chat export. Both should
+name the first affected frame and leave the encoder idle. A review copy
+and an unaffected episode remain available.
+
+In the same native fixture, leave the approved drawings on Picture.
+Try a master from the Cut and Production Chat. Both should identify the
+slate before encoding. Check the draft filename and persisted receipt.
+Place footage, then export the same range and check the draft mark clears.
+Contracts `production-readiness.test.ts` checks that a draft at frame zero
+cannot satisfy the export check even when the source fingerprint matches.
+Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
+slate, an unaffected episode and a placed still. Client `exports.test.tsx`
+also checks that an existing film without an animatic approval can still
+export gaps at all resolutions.
+
+Run coordinator `world-chat/action-guide.test.ts` when editing command
+descriptions. The combined world and production guide must still fit
+the large context window and switch to compact mode on a small one.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
@@ -520,6 +543,13 @@ sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
+
+For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
+the coordinator’s `takes/export-range`. Open the second placed scene in the
+Cut. Check frames 420–1607 in the layout fixture and an exclusive end of 1608
+on the request. Compare the first and last frames and crossing sound with
+**Watch scene**. Check a temporary track inside and outside the range,
+an approved slate, the size limit and the separate whole-film action.
 
 To compare exact scene and episode seeks, run
 `node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`

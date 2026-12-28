@@ -127,6 +127,89 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
 });
 
+const openExportSheet = () => click(all(".fy-cuthead button").find(button => button.textContent?.trim() === "Export film")!);
+
+it("exports only the open scene at its saved Cut frames, with the selected size and resolution (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    state.world!.productions[0]!.meta.kind = "series";
+  });
+  sent = [];
+  await openExportSheet();
+  const scene = '[aria-label="Export open scene"]';
+  assert.match(find(scene)?.textContent ?? "", /Scene 4 · The verse rises.*Cut frames 420–1607/);
+  assert.ok(all(".fy-exsheet__episode button").some(item => item.textContent === "Export episode"));
+  assert.ok(find(".fy-exsheet__foot [data-primary]"));
+  await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.includes("review"))!);
+  await click(all('[aria-label="Size"] button').find(item => item.textContent === "Fits in")!);
+  assert.equal(sent.length, 0);
+  const action = find(scene + " button");
+  assert.equal(action.textContent, "Export scene");
+  assert.equal(action.hasAttribute("disabled"), false);
+  await click(action);
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "export-cut");
+  assert.deepEqual(message.range, { startFrame: 420, endFrame: 1608 });
+  assert.equal(message.episodeId, undefined);
+  assert.equal(message.preset, "review-cut");
+  assert.equal(message.fitsInMb, 30);
+  const saved = mounted!.world!.productions[0]!.timeline;
+  assert.ok(saved?.status === "ready");
+  assert.equal(message.timelineRevision, saved.timeline.revision);
+});
+
+for (const own of [false, true]) {
+  it("scene export checks temporary sound only inside its frames · " + (own ? "inside" : "outside"), async () => {
+    await mount("/cut?scene=" + (own ? "sc_04" : "sc_03"), state => {
+      const saved = state.world!.productions[0]!.timeline;
+      assert.ok(saved?.status === "ready");
+      saved.timeline.tracks.find(track => track.kind === "dialogue")!.temporary = true;
+    });
+    await openExportSheet();
+    await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.endsWith(" · master"))!);
+    const scene = find('[aria-label="Export open scene"]');
+    assert.ok(find(".fy-exsheet__foot [data-primary]").hasAttribute("disabled"));
+    if (own) {
+      assert.match(scene.textContent!, /Temporary track.*Dialogue.*Cut frame 480/);
+      assert.equal(scene.querySelector("button"), null);
+      await click(all('[aria-label="Resolution"] button').find(item => item.textContent?.includes("review"))!);
+      assert.match(find('[aria-label="Export open scene"]').textContent!, /Cut frame 480.*Export scene/);
+    } else {
+      assert.doesNotMatch(scene.textContent!, /Temporary track/);
+      await click(scene.querySelector("button")!);
+      const message = sent.find(item => item.kind === "export-cut")!;
+      assert.deepEqual(message.range, { startFrame: 0, endFrame: 420 });
+    }
+  });
+}
+
+it("scene export checks the delivered slate even when Animatic plays a drawing (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    rehearsalPictures(state);
+    const production = state.world!.productions[0]!;
+    const saved = production.timeline;
+    assert.ok(saved?.status === "ready");
+    production.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: production.meta.id, sceneId: "sc_04",
+      revision: saved.timeline.revision, sceneVersion: 1, approvedAt: new Date().toISOString(),
+      digest: sha256Hex("{}"), snapshot: "{}", media: [] }];
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export draft · slate at frame 420");
+  assert.equal(sent.some(item => item.kind === "export-cut"), false);
+});
+
+for (const address of ["/cut", "/cut?episode=ep_two", "/cut?scene=sc_05"]) {
+  it("does not offer an open scene export at " + address, async () => {
+    await mount(address, season);
+    await openExportSheet();
+    assert.ok(find(".fy-exsheet__foot [data-primary]"));
+    assert.equal(all('[aria-label="Export open scene"]').length, 0);
+    assert.equal(sent.some(item => item.kind === "export-cut"), false);
+  });
+}
+
 it("opens the Inspector on the scene, over the film's own settings (293c)", async () => {
   await mount("/cut?scene=sc_04");
   const panel = find("[data-testid=scene-panel]");
@@ -351,7 +434,7 @@ it("shows a continuity change on the film clock with a seek and a link to the op
   assert.deepEqual(sent, []);
 });
 
-it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+async function mountQuietScene() {
   await mount("/cut?scene=sc_04", state => {
     season(state);
     const production = state.world!.productions[0]!;
@@ -371,6 +454,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   const decision = animaticDecision(production, capture.range);
   if (!decision.ok) throw new Error(decision.reason);
   const digest = await animaticDigest(decision.snapshot);
+  return { production, capture, decision, digest };
+}
+
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+  const { production, capture, decision, digest } = await mountQuietScene();
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
@@ -544,6 +632,33 @@ it("approves only a watched scene revision and inspects an approved group withou
   await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [job] } }));
   assert.ok(find(".fy-taketiming").textContent!.includes(job.id));
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
+});
+
+it("allows explicitly temporary music in the approved animatic and locates it on the Cut (#3823, #3828)", async () => {
+  await mountQuietScene();
+  const next = structuredClone(mounted!);
+  const film = next.world!.productions[0]!;
+  if (film.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+  const track = film.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+  track.name = "Guide music";
+  track.muted = false;
+  for (const clip of track.clips) clip.role = "music";
+  track.temporary = true;
+  const clip = track.clips.find(item => item.startFrame === 480)!;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound.*Guide music.*Approve animatic/);
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Guide music · Go to Cut frame 480")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:00");
+  assert.equal(sent.length, 0);
+  await click(find(`[data-clip="${clip.id}"]`));
+  const toggle = props(find('[aria-label="Temporary track"]')) as { checked: boolean; onChange(event: unknown): void };
+  assert.equal(toggle.checked, true);
+  await act(async () => toggle.onChange({ target: { checked: false } }));
+  assert.deepEqual(sent.find(message => message.kind === "timeline-command")?.commands,
+    [{ kind: "set-track", trackId: track.id, temporary: false }]);
 });
 
 it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {

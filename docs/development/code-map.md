@@ -798,6 +798,22 @@ In animatic review, `animatic-approval.ts` maps the measured first and last
 words through each cue’s source offset onto the Cut. It checks trims before
 rounding to frames. Only complete measurements for every line can establish
 a pause. These display values stay outside the approval snapshot.
+
+For temporary sound (SPEC-069 R-19–20, R-36), the Cut inspector sends
+`set-track`. Contracts `timeline.ts` keeps the optional audio track mark
+in history. Clearing the mark omits the field. The sound itself stays in
+the mix. `temporaryAudio` in `film-delivery.ts` matches clips to the
+scoped render plan after mute, solo and trimming. Animatic shows their
+Cut frames. Review copies warn. The export sheet, Production Chat and
+the coordinator check other presets before encoding.
+`draftSlateFrame` in the same module matches slates in the scoped plan to
+current base Picture clips via `clipSceneIds` for scenes with an animatic
+approval. Black under a placed still stays eligible. The export sheet and
+Production Chat card identify the draft. The coordinator repeats the check
+for the encoder, naming the file and recording the frame in `filmDelivery`.
+`deriveProductionReadiness` keeps the receipt visible and the export check
+open until a finished film replaces it.
+
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
@@ -1130,7 +1146,10 @@ frames), so readiness and Arke's measures never take a stretch for the whole fil
 its strict shape. Arke's `production-cut-export` asks for one with scope `range`, its frames read
 from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
 cut is refused on the card in the export's words, and a card holding one raises the world to schema
-166 (`CUT_RANGE_SCHEMA_VERSION`). The Cut has no marked stretch for the export sheet to offer. Start
+166 (`CUT_RANGE_SCHEMA_VERSION`). `cut.tsx` passes the open scene to `editor-export.tsx`.
+Its saved Picture stretch supplies the same frames as Watch scene. The sheet
+checks that window with the episode controls and sends just the two frame
+bounds through `store/takes.ts`. No in or out markers are needed. Start
 with contracts `test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, coordinator
 `test/takes/export-range.test.ts` and `test/world-chat/actions.test.ts`.
 

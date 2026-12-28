@@ -347,6 +347,19 @@ describe("export audio status (#908)", () => {
       assert.ok(!mounted.sent.some(item => item.kind === "export-cut"));
     } finally { await unmount(mounted); }
     timeline.tracks[0]!.clips[0]!.audio = "mute";
+    const voice = timeline.tracks.find(track => track.id === "tr_read")!;
+    voice.temporary = true;
+    const rehearsal = await mountSheet(state);
+    try {
+      await chooseResolution(rehearsal, "review");
+      assert.match(warnings(rehearsal).join(" "), /Temporary track.*Dialogue.*Cut frame 12/);
+      assert.equal(primary(rehearsal).disabled, false);
+      await chooseResolution(rehearsal, "master");
+      assert.equal(primary(rehearsal).disabled, true);
+      assert.match(sheet(rehearsal).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.ok(!rehearsal.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(rehearsal); }
+    delete voice.temporary;
     const muted = await mountSheet(state);
     try {
       await chooseResolution(muted, "master");
@@ -604,6 +617,24 @@ describe("export audio status (#908)", () => {
 });
 
 describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
+  it("offers a labelled draft at each resolution while an approved scene has a slate (#3828)", async () => {
+    const state = structuredClone(FIXTURE_STATE);
+    const p = state.world!.productions[0]!;
+    const timeline = seedStoryPictureTimeline(p);
+    p.timeline = { status: "ready", timeline };
+    p.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: p.meta.id, sceneId: p.scenes[0]!.id,
+      revision: timeline.revision, sceneVersion: 1, approvedAt: AT, digest: HASH, snapshot: "{}", media: [] }];
+    const mounted = await mountSheet(state);
+    try {
+      for (const label of ["master", "vertical master", "vertical", "review"]) {
+        await chooseResolution(mounted, label);
+        assert.match(warnings(mounted).join(" "), /Draft only.*slate.*Cut frame.*still on Picture/);
+        assert.deepEqual(action(mounted), { text: "Export draft", disabled: false });
+      }
+      assert.deepEqual(exportsSent(mounted), []);
+    } finally { await unmount(mounted); }
+  });
+
   it("refuses a story with nothing saved, then exports its timeline with the gap as a slate at every resolution", async () => {
     const empty = await mountSheet(structuredClone(FIXTURE_STATE) as ClientState);
     try {

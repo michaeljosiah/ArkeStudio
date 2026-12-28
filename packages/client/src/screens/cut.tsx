@@ -2355,6 +2355,7 @@ function CutEditorScreen() {
             siblings or the browser confines them to the timeline instead of the viewport. */}
         <ExportSheet
           open={exportOpen}
+          openScene={openScene}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}
           {...(edited.error || editableTimeline?.tracks.some(track => track.clips.length > 0) ? {} : {
@@ -2451,6 +2452,7 @@ function CutEditorScreen() {
               artifacts={world?.artifacts ?? []}
               selection={activeSelection}
               selectedClip={shownSelected?.clip ?? null}
+              animaticAudio={animatic && !draft}
               animaticChoice={rehearsalPictures && previewResult?.ok && shownSelected && !draft
                 ? previewResult.choices?.get(shownSelected.clip.id) : undefined}
               selectedRead={selectedRead}

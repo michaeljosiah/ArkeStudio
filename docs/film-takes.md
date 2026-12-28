@@ -97,6 +97,22 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+## Rehearse with temporary sound
+
+Turn on **Animatic**, select a sound clip and check **Temporary track**
+beside the track settings. The mark applies to every clip on that track.
+Give a temporary music bed its own track if other sounds are final.
+
+Open **Temporary sound** in **Take Score timing** to jump to each place
+you hear it. You can approve the scene and export a review copy with
+the track playing. **Export film** shows the first affected Cut frame.
+
+Before delivering those frames, mute the track or replace the music
+and clear **Temporary track**. If you decide to keep the same recording,
+clear the mark. That leaves the sound, timing and scene approval intact.
+Undo restores the previous setting. A range where the track doesn’t
+play can still be delivered.
+
 ## Check continuity at a cut
 
 Turn on **Animatic**, clear the clip selection and open **Take Score timing**.
@@ -491,6 +507,35 @@ you approve generation.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## Export just the scene
+
+On desktop, open the scene from the Cut title. Turn off **Animatic** and
+choose **Watch scene** to check the footage and sound. Open **Export film**
+and pick a resolution. Under the scene title, check the first and last Cut
+frames and choose **Export scene**. The button at the bottom still exports
+the entire film.
+
+The scene runs from its first Picture clip through its last. Everything
+between them plays, including inserts. The file cuts sound and subtitles
+at those edges. To keep a longer tail, include it in the picture timing
+or export the film. A scene that hasn’t been placed has no range to export.
+
+## When a drawing plays in Animatic but the export shows a slate
+
+Approving the animatic keeps your timing and the pictures you reviewed.
+Where a shot still needs footage, the exported film shows a labelled slate.
+**Export draft** makes a workprint at the resolution you choose. Even at
+master resolution, the filename and export record identify it as a draft.
+
+Check the Cut frame named in **Export film** or the Production Chat card.
+Place footage or a still you want in the finished film on the base Picture
+track. A drawing or blockout shown only in Animatic cannot fill that gap.
+Export again to update readiness. You can still export a finished episode
+while another has slates.
+
+The check applies to scenes with an approved animatic. Other scenes keep
+the existing **Export with gaps** option.
 
 ## When dialogue is missing or plays twice
 
