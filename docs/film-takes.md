@@ -275,6 +275,16 @@ terms before generating. Closing the panel ends this comparison.
 
 ### Before approving an edited scene
 
+Open **Picture changes since approval** in **Take Score timing**. Compare
+the approved and current scene frames for each changed clip. Moving a cut
+changes both neighbours. **Go to Cut frame** lands on the current clip in
+the film. A removed clip has only its approved position.
+
+For a changed picture, check the filename and short file fingerprint.
+If a drawing was overwritten under the same name, the fingerprint can
+still tell the versions apart. Use **Compare a previous approval…** to
+watch the retained version. This list covers Picture clips only.
+
 If the animatic changed while a Topview take was running, check **Topview
 work for this scene** in **Take Score timing**. Each job lists its shots
 and where they are now on the Cut. The original order keeps the timing

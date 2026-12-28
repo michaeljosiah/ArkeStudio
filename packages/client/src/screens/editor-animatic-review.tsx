@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
-  animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  animaticContinuity, animaticPictureChanges, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
@@ -111,6 +111,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
+    {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
@@ -138,6 +139,32 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     </select>}
     {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
   </section>;
+}
+
+function PictureChanges({ record, range, onSeek }: {
+  record: AnimaticApproval; range: AnimaticRange; onSeek: (seconds: number) => void;
+}) {
+  const changes = useMemo(() => animaticPictureChanges(record, range), [record, range]);
+  if (!changes) return <p>Picture details unavailable. Compare the previous approval before approving again.</p>;
+  if (!changes.length) return null;
+  const windowText = (item: NonNullable<(typeof changes)[number]["after"]>, picture: boolean) => {
+    const file = picture ? ` · ${item.path.split("/").at(-1)} · ${item.hash?.replace(/^sha256:/, "").slice(0, 8) ?? item.sourceId}` : "";
+    const trim = item.sourceInSec ? ` · From ${item.sourceInSec.toFixed(3)} s` : "";
+    return `Shot ${item.number} · ${item.kind}${file} · Scene frames ${item.start}–${item.end - 1} at ${item.fps} fps${trim}`;
+  };
+  return <details>
+    <summary>Picture changes since approval · {changes.length}</summary>
+    <ul aria-label="Picture changes">{changes.map(({ key, before, after, reasons }) => <li key={key}>
+      <strong>{reasons.join(" · ")}</strong>
+      {before && <p>Approved · {windowText(before, reasons.includes("Picture"))}</p>}
+      {after && <>
+        <p>Now · {windowText(after, reasons.includes("Picture"))}</p>
+        <Button variant="ghost" size="sm" onClick={() => onSeek((range.startFrame + after.start) / after.fps)}>
+          Go to Cut frame {range.startFrame + after.start}
+        </Button>
+      </>}
+    </li>)}</ul>
+  </details>;
 }
 
 /** Reapproval cannot cancel an order or settle an uncertain charge. The

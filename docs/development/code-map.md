@@ -773,7 +773,11 @@ onto a take. `editor-animatic-review.tsx` offers approval and comparison in the 
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
 The reminder uses Cut frames and links to the opening shot. These notes
 stay out of the provider prompt.
-Contracts `animatic-approval.ts` derives the reviewed material. On refusal,
+Contracts `animatic-approval.ts` derives the reviewed material.
+`animaticPictureChanges` matches clip and shot IDs across the last approval
+and saved scene. It compares source identity, recorded digest, trims and
+scene-relative frames for display. Only the existing approval checks
+determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
