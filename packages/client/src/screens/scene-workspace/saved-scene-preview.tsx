@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   animaticLayers, basePictureTrack, buildAnimaticPreview, cueAtSec, defaultExportPreset, orderedTrackClips,
   timelineUsesCompositor, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type RenderPlan, type SceneStretch,
@@ -24,7 +24,7 @@ interface Props {
 
 /** SPEC-069 R-19. Keep the authored Preview and its strip intact. The
  * saved scene owns one range of the Cut, with its own zero for seeking. */
-export function SavedScenePreview(props: Props) {
+export default function SavedScenePreview(props: Props) {
   const { production, artifacts, range: { startFrame, endFrame }, timeline, close } = props;
   const preview = useMemo(() => {
     const result = buildAnimaticPreview({ production, timeline: production.timeline, artifacts,
@@ -40,16 +40,19 @@ export function SavedScenePreview(props: Props) {
     if (status === "playing" && playbackSnapshot().status === "playing") togglePlayback();
   }, [status]);
   return <CutDialog open title="Saved Cut" width={820} onClose={close}>
-    {preview.ok ? <Player {...props} plan={preview.plan} /> : <p role="alert">{preview.reason}</p>}
+    {preview.ok ? <SavedScenePlayer {...props} plan={preview.plan} /> : <p role="alert">{preview.reason}</p>}
   </CutDialog>;
 }
 
-function Player({ plan, range, production, artifacts, timeline, slug, worldId, close }: Props & { plan: RenderPlan }) {
+export function SavedScenePlayer({ plan, range, production, artifacts, timeline, slug, worldId, close }: Props & { plan: RenderPlan }) {
   const transport = useCutTransport(plan.totalSec);
   const { playing, setPlaying, seek, timeRef, discontinuityRef } = transport;
   const urlFor = useCallback((path: string) => mediaUrl(slug, path), [slug]);
   const [missing, setMissing] = useState(false);
-  usePlanAudio({ plan, playing, timeRef, discontinuityRef, urlFor, onMediaError: () => setMissing(true) });
+  usePlanAudio({ plan, playing, timeRef, discontinuityRef, urlFor, onMediaError: () => {
+    setPlaying(false);
+    setMissing(true);
+  } });
   const spans = useMemo(() => planSpans(plan), [plan]);
   const shots = useMemo(() => {
     const picture = basePictureTrack(timeline);
@@ -59,7 +62,8 @@ function Player({ plan, range, production, artifacts, timeline, slug, worldId, c
   const last = range.endFrame - range.startFrame - 1;
   const frame = Math.min(last, Math.floor(transport.time * plan.frameRate + 1e-7));
   const label = `Scene frame ${frame} · Cut frame ${frame + range.startFrame}`;
-  return <div className="fy-saved-scene">
+  const aspect = (production.meta.aspect ?? "16:9").replace(":", "/");
+  return <div className="fy-saved-scene" style={{ "--cut-aspect": aspect } as CSSProperties}>
     <CutPreview slug={slug} plan={plan} spans={spans} totalSec={plan.totalSec} transport={transport} restartToken={0}
       cueStyle={plan.subtitles?.style ?? null} cueAt={at => cueAtSec(plan, at)} hidePlay
       analysisContext={{ production, artifacts, timeline, worldId }} />
@@ -68,7 +72,7 @@ function Player({ plan, range, production, artifacts, timeline, slug, worldId, c
       onChange={event => seek(Number(event.target.value) / plan.frameRate)} />
     {missing && <p role="alert">Sound unavailable. Check the files on the Cut and reopen this preview.</p>}
     <div>
-      <Button onClick={() => {
+      <Button disabled={missing} onClick={() => {
         if (!playing && timeRef.current >= plan.totalSec) seek(0);
         setPlaying(!playing);
       }}>{playing ? "Pause" : "Play"}</Button>

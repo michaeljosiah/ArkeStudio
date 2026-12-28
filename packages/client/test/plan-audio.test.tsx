@@ -190,6 +190,33 @@ describe("the monitor mix survives a re-render", () => {
     contexts.length = 0;
   });
 
+  it("stops the saved scene and its other voice when one file fails (#3822)", async () => {
+    const { SavedScenePlayer } = await import("../src/screens/scene-workspace/saved-scene-preview.js");
+    const { FIXTURE_STATE } = await import("./fixture-state.js");
+    const { seedStoryPictureTimeline } = await import("@arke-studio/contracts");
+    const production = FIXTURE_STATE.world!.productions[0]!;
+    const plan = bedPlan();
+    plan.audio.push({ ...plan.audio[0]!, clipId: "cl_voice", path: "artifacts/line.wav", role: "dialogue" });
+    const host = dom.document.createElement("div") as unknown as HTMLElement;
+    const root = createRoot(host);
+    const play = () => host.querySelector<HTMLButtonElement>(".fy-saved-scene button")!;
+    try {
+      await act(async () => root.render(<SavedScenePlayer production={production} timeline={seedStoryPictureTimeline(production)}
+        artifacts={[]} range={{ sceneId: production.scenes[0]!.id, clipIds: [], startFrame: 0, endFrame: 288 }}
+        worldId={FIXTURE_STATE.world!.meta.worldId} slug="test" close={() => {}} plan={plan} />));
+      await act(async () => play().click());
+      await act(async () => runFrame(10));
+      assert.equal(made.length, 2);
+      assert.ok(made.every(item => !item.paused));
+      made[0]!.error = { code: 4 };
+      await act(async () => runFrame(20));
+      assert.match(host.textContent!, /Sound unavailable/);
+      assert.equal(play().textContent, "Play");
+      assert.ok(play().disabled);
+      assert.ok(made.every(item => item.paused));
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it("plays only the retained mix on the muted return clock and resumes a trimmed line after buffering (#3828)", async () => {
     const plan = bedPlan();
     plan.audio[0]!.role = "dialogue";

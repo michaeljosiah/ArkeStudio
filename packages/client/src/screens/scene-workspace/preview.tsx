@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SHOT_SEC,
   deriveCut,
@@ -30,8 +30,9 @@ import { onMediaReady, syncMediaElement, useTransport } from "../../lib/playback
 import { ShotLightbox, shotFramePath } from "./lightbox.js";
 import { useWorkspaceSelection } from "./selection.js";
 import { useTableReadPlan } from "./table-read.js";
-import { SavedScenePreview } from "./saved-scene-preview.js";
 import { useStore } from "../../lib/store.js";
+
+const SavedScenePreview = lazy(() => import("./saved-scene-preview.js"));
 
 interface PreviewSpan {
   shot: Shot;
@@ -476,9 +477,11 @@ export function ScenePreview({
           onClick={() => { setPlaying(false); setWatchCut(true); }}>Watch saved Cut</button>}
       </div>
       {watchCut && saved && worldSlug && production.timeline?.status === "ready" &&
-        <SavedScenePreview key={production.timeline.timeline.revision} production={production}
-          timeline={production.timeline.timeline} artifacts={artifacts} range={saved}
-          slug={worldSlug} worldId={worldId} close={() => setWatchCut(false)} />}
+        <Suspense fallback={<span role="status">Opening saved Cut…</span>}>
+          <SavedScenePreview key={production.timeline.timeline.revision} production={production}
+            timeline={production.timeline.timeline} artifacts={artifacts} range={saved}
+            slug={worldSlug} worldId={worldId} close={() => setWatchCut(false)} />
+        </Suspense>}
       <ShotLightbox
         worldId={worldId}
         scene={scene}

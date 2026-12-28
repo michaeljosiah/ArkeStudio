@@ -66,6 +66,8 @@ Choose a shot or drag the frame slider to hear a line across a cut.
 The first frame of this scene is zero. The Cut frame beside it tells you
 where you are in the film. **Loop scene** repeats only this scene.
 **Close** returns to your strip. Watching here makes no approval.
+If a sound file fails, playback stops. Check the file on the Cut, then
+close and reopen the saved preview to try again.
 
 ## Watch a scene in its episode
 

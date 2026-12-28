@@ -102,6 +102,7 @@ it("watches the saved scene in Preview on the Cut clock and returns to the origi
     season(state);
     const production = state.world!.productions[0]!;
     production.meta.kind = "series";
+    production.meta.aspect = "9:16";
     if (production.timeline?.status !== "ready") throw new Error("Expected timeline");
     const picture = production.timeline.timeline.tracks.find(track => track.kind === "picture")!;
     // A hand edit moves the reaction six frames earlier. Leave the script alone.
@@ -117,6 +118,8 @@ it("watches the saved scene in Preview on the Cut clock and returns to the origi
   assert.ok(watch);
   sent = [];
   await click(watch);
+  await act(async () => { await import("../src/screens/scene-workspace/saved-scene-preview.js"); });
+  assert.equal(find(".fy-saved-scene").style.getPropertyValue("--cut-aspect"), "9/16");
   const button = (label: string) => all('[role="dialog"] button').find(item => item.textContent === label)!;
   const position = () => find('[aria-label="Frame in saved scene"]');
   assert.equal(position().getAttribute("max"), "1187");
