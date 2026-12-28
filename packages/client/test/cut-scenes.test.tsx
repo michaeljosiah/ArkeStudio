@@ -535,6 +535,34 @@ async function mountApprovedScene() {
   return { next, capture, production };
 }
 
+it("compares a saved action with the new line even before the new speaker has a reading (#3818, #3823)", async () => {
+  const { next, capture, production } = await mountApprovedScene();
+  const page = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a saved scene.");
+  const id = "blk_box";
+  page.script = { blocks: [{ id, kind: "action", text: "The box stays shut." }] };
+  page.shots[1]!.covers = [{ blockId: id, textDigest: await animaticDigest("The box stays shut.") }];
+  const saved = animaticDecision(production, capture.range);
+  if (!saved.ok) throw new Error(saved.reason);
+  const record = production.animaticApprovals![0]!;
+  record.snapshot = saved.snapshot;
+  record.digest = await animaticDigest(record.snapshot);
+  page.script.blocks[0] = { id, kind: "dialogue", speaker: "maren", text: "Open the box." };
+  page.version = capture.range.sceneVersion + 1;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const changes = all('[aria-label="Screenplay changes"] li');
+  assert.equal(changes.length, 1);
+  assert.match(changes[0]!.textContent!, /Approved · 1 · Action.*The box stays shut.*Now · 1 · Maren.*Open the box.*Shot 13.*516/i);
+  assert.match(find('[aria-label="Screenplay changes"]').closest("details")!.querySelector("a")!.getAttribute("href")!, /scenes\/sc_04\?view=score/);
+  await click(changes[0]!.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.equal(record.snapshot, saved.snapshot);
+  assert.deepEqual(sent, []);
+});
+
 it("compares moved picture cuts on scene time and seeks on film time before reapproval (#3823)", async () => {
   const { next, capture, production } = await mountApprovedScene();
   if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");

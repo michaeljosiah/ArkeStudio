@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
-  animaticPictureChanges, animaticSoundChanges,
+  animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -75,6 +75,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
+    {latest && !current && <ScriptChanges record={latest} production={production} worldId={worldId} range={range} onSeek={onSeek} />}
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
@@ -109,6 +110,35 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
 type ChangeProps = {
   record: AnimaticApproval; range: AnimaticRange; onSeek: (seconds: number) => void;
 };
+
+function ScriptChanges({ record, production, worldId, range, onSeek }:
+  Pick<ReviewProps, "production" | "worldId" | "range" | "onSeek"> & { record: AnimaticApproval }) {
+  const scene = production.scenes.find(item => item.id === record.sceneId);
+  const sheets = useStoreSelector(store => store.state?.world?.sheets);
+  const changes = useMemo(() => scene && animaticScriptChanges(record, scene), [record, scene]);
+  if (!scene || !changes) return <p>Screenplay comparison unavailable. Check the scene in Score before approving again.</p>;
+  if (!changes.length) return null;
+  const coverage = scoreCoverage(scene);
+  const describe = (line: NonNullable<(typeof changes)[number]["after"]>) => {
+    const name = line.kind === "action" ? "Action" : sheets?.find(sheet => sheet.id === line.speaker)?.name ?? line.speaker ?? "Missing speaker";
+    return `${line.number} · ${name} · ${line.text}`;
+  };
+  return <details>
+    <summary>Screenplay changes since approval · {changes.length}</summary>
+    <ul aria-label="Screenplay changes">
+      {changes.map(({ id, before, after, reasons }) => <li key={id}>
+        <strong>{reasons.join(" · ")}</strong>
+        {before && <p>Approved · {describe(before)}</p>}
+        {after && <p>Now · {describe(after)}</p>}
+        {range?.slots.filter(slot => coverage.get(id)?.some(link => link.shot.id === slot.shotId)).map(slot =>
+          <Button key={slot.clipId} size="sm" variant="ghost" onClick={() => onSeek(slot.startFrame / range.plan.frameRate)}>
+            Shot {slot.number} · Go to Cut frame {slot.startFrame}
+          </Button>)}
+      </li>)}
+    </ul>
+    <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${scene.id}?view=score`}>Check coverage in Score</Link>
+  </details>;
+}
 
 function SoundChanges({ record, range, onSeek }: ChangeProps) {
   const changes = useMemo(() => animaticSoundChanges(record, range), [record, range]);

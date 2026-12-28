@@ -755,6 +755,10 @@ shot. These findings are derived from the preview and never saved in an approval
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
 Contracts `animatic-approval.ts` derives the reviewed material.
+`animaticScriptChanges` pairs saved screenplay blocks by ID and compares
+the order of the surviving blocks. The inspector follows their current
+citations to the Cut even when a new reading is missing. A duplicate
+block ID makes the comparison unavailable.
 `animaticPictureChanges` matches clip and shot IDs across the last approval
 and saved scene. It compares source identity, recorded digest, trims and
 scene-relative frames for display. `animaticSoundChanges` pairs audible

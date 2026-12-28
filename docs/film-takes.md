@@ -199,6 +199,13 @@ terms before generating. Closing the panel ends this comparison.
 
 ### Before approving an edited scene
 
+Open **Screenplay changes since approval** in **Take Score timing**.
+Compare the old and new words, speaker and position of each changed
+action or line. The shot buttons take you to the current pictures linked
+to it, even if you still need to record a new reading. Choose **Check
+coverage in Score** to check those links. A removed line has only its
+approved wording.
+
 Open **Picture changes since approval** in **Take Score timing**. Compare
 the approved and current scene frames for each changed clip. Moving a cut
 changes both neighbours. **Go to Cut frame** lands on the current clip in
