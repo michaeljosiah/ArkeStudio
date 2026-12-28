@@ -1,5 +1,5 @@
 import { ProposalManager } from "../gate/proposals.js";
-import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands } from "@arke-studio/contracts";
+import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
 import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
@@ -26,10 +26,15 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     if (slots.length !== 1) throw new Error("Place each shot exactly once on the Picture track before adding dialogue.");
     const result = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, choice.leadInSec, choice.timing);
     if (!result.ok) throw new Error(result.reason);
-    const t = result.timing;
+    const t = { ...result.timing, blockId: performance.target.blockId };
     placements.push({ performance, calculated: t, leadInSec: choice.leadInSec, timing: choice.timing });
-    const current = timeline.tracks.flatMap(track => track.clips.filter(c => c.source.kind === "performance" && c.source.shotId === performance.target.shotId));
-    if (current.length > 1) throw new Error("Remove duplicate dialogue placements for this shot first.");
+    const current = timeline.tracks.flatMap(track => track.clips.filter(({ source }) => {
+      if (source.kind !== "performance" || source.shotId !== performance.target.shotId) return false;
+      const line = sameShotReading(production, source.performanceId, performance);
+      if (line === "unknown") throw new Error("Review the unidentified reading on this shot before placing another line.");
+      return line === "same";
+    }));
+    if (current.length > 1) throw new Error("Remove duplicate dialogue placements for this line first.");
     const existingTrack = timeline.tracks.find(track => current.some(clip => track.clips.includes(clip)));
     const removals = current.map(clip => ({ kind: "delete" as const, clipId: clip.id }));
     commands.push(...removals);
@@ -77,7 +82,8 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
       const bytes = await readAudioBytes(await audioWorldPath(store.dir,`productions/${request.productionId}/performances/${performance.id}/${performance.file}`),store.closingSignal);
       if (audioHash(bytes) !== performance.provenance.outputHash) throw new Error("Performance bytes changed; placement refused.");
     }
-    const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed => placed.calculated.shotId === p.shotId));
+    const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed =>
+      placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const allSlots = dialogueSlots(latest);
     const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)));
     if (problems.length) throw new Error(problems.join(" "));
@@ -95,7 +101,7 @@ export function placedPerformanceTimings(production: ProductionBundle): Dialogue
     if (!performance || slot.length !== 1) throw new Error(`${clip.id}: performance or picture slot is missing or ambiguous.`);
     const timing = calculateDialogueTiming(slot[0]!,performance.provenance.outputTechnical.durationSec,source.leadInSec,source.timing);
     if (!timing.ok) throw new Error(`${clip.id}: ${timing.reason}`);
-    result.push(timing.timing);
+    result.push({ ...timing.timing, blockId: performance.target.blockId });
   }
   return result;
 }

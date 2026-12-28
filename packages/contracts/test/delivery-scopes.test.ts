@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkDialogueExport } from "./dialogue-export.js";
+import { checkFilmMix, mixCues, mixShots } from "./film-mix.js";
 import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
@@ -15,7 +16,9 @@ import {
   takeSizes,
   takeInputs,
   castCompositionMatches,
+  returnConforms, returnPictureEdits, returnWindows, sourceLengthFramesFor, undoTimelineHistory,
   type WorldBundle,
+  suggestTakeGroups,
   takeTiming,
   AudioQcReportSchema,
   audioAtSec,
@@ -310,6 +313,48 @@ describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
 
+  it("delivers a trimmed one-frame insert, two overlapping voices and independent tails through either sound path (#3828)", () => {
+    const shots = mixShots.map(([start, end], i) => ({ id: "sh_" + (i + 1), durationSec: (end - start) / 24 }));
+    const takes = shots.map((shot, i) => take(TAKE_A.slice(0, -1) + (i + 1), shot.id));
+    const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [], takes, selections: {} });
+    value.meta.frameRate = 24;
+    for (const [i, item] of takes.entries()) {
+      value.selections[item.coversShots[0]!] = { acceptedTakeId: item.id, trimInSec: 3 / 24 };
+      value.takeMediaInfo[item.id] = { sourceHash: board.hash, probedAt: AT,
+        mediaInfo: { durationSec: shots[i]!.durationSec + 6 / 24, hasAudio: true, audioSampleRateHz: 48000 } };
+    }
+    const cut = seedStoryPictureTimeline(value);
+    cut.mix = { ...cut.mix, speechFirst: false };
+    const sources = mixCues.map(([name, kind, start, end], i) => {
+      const id = PLATE.slice(0, -1) + (i + 1);
+      cut.tracks.push({ id: `tr_${name}`, name, kind, order: i + 1, muted: false, clips: [{
+        id: `cl_${name}`, startFrame: start, durationFrames: end - start, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: id, label: name },
+      }] });
+      return { ...board, id, file: name + ".wav", kind: "audio" as const,
+        mediaInfo: { hasAudio: true, audioSampleRateHz: 48000, durationSec: (end - start) / 24 } };
+    });
+    const sound = (keep: boolean) => [
+      ...cut.tracks[0]!.clips.map(clip => ({ kind: "set-clip-audio" as const, clipId: clip.id, audio: keep ? "keep" as const : "mute" as const })),
+      ...cut.tracks.filter(track => track.kind === "dialogue").map(track => ({ kind: "set-track" as const, trackId: track.id, muted: keep })),
+    ];
+    const master = applyTimelineCommands(cut, sound(false));
+    const takeSound = applyTimelineCommands(master, sound(true));
+    const render = (timeline: typeof cut, catalog = sources) => buildRenderPlan({ production: value, artifacts: catalog,
+      timeline: { status: "ready", timeline }, scope: { kind: "production" }, preset: "review-cut" });
+    const a = ok(render(master)).plan, b = ok(render(takeSound)).plan;
+    assert.deepEqual(a.items, b.items);
+    assert.deepEqual(a.items.map(item => Math.round(item.durationSec * 24)), [36, 36, 1, 23]);
+    assert.equal(a.totalSec, 4);
+    assert.deepEqual(a.audio.map(item => item.role), ["dialogue", "dialogue", "ambience", "unspecified", "music"]);
+    assert.equal(b.audio.filter(item => item.role === "picture").length, 4);
+    assert.equal(b.audio.some(item => item.role === "dialogue"), false);
+    assert.equal(render(master, sources.slice(1)).ok, false);
+    assert.equal(render(takeSound, sources.slice(1)).ok, true, "the unused master stays muted");
+    assert.deepEqual(ok(render(applyTimelineCommands(takeSound, sound(false)))).plan.audio, a.audio);
+    if (process.env.ARKE_TEST_FFMPEG) checkFilmMix(process.env.ARKE_TEST_FFMPEG, a, b);
+  });
+
   // SPEC-069 §3.1. These are local fixture identities for placed audio on the Cut.
   // This proves the reference clock only. It says nothing about a provider's sync.
   for (const cut of [72, 66] as const) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
@@ -352,6 +397,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const suggestions = suggestTakeGroups(pinned);
+    assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
+    assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
     const pair = ok(takeTiming(pinned, ids.slice(0, 2)));
     assert.equal(pair.durationFrames, 120);
     assert.deepEqual(pair.pieces.map(piece => [piece.takeStart, piece.takeEnd]), [[0, cut], [cut, 120]]);
@@ -384,6 +432,36 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(delivery.audio, preview.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    // Two segments of one returned movie cut six frames away from the
+    // approved drawings. Keep the spoken line, click and reply in place.
+    const actual = cut === 72 ? 66 : 72;
+    const pass = { ...take("tk_01J8E0000000000000000000T5", "sh_1"), coversShots: ["sh_1", "sh_2"] };
+    const mapped = structuredClone(value);
+    mapped.takes.push(pass);
+    mapped.takeMediaInfo[pass.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 5, hasAudio: true } };
+    const selections = pair.pieces.map(({ shotId }) => ({ shotId, before: { startFrameArtifactId: value.selections[shotId]!.startFrameArtifactId, trimInSec: 0 },
+      after: mapped.selections[shotId]! }));
+    const filed = pair.pieces.map((piece, i) => {
+      const segment = mapped.takes[i]!;
+      const inSec = i ? actual / fps : 0, outSec = i ? 5 : actual / fps;
+      delete segment.media;
+      segment.segment = { passTakeId: pass.id, inSec, outSec };
+      return { ...piece, picture: piece.path, segmentId: segment.id, filed: { inSec, outSec,
+        cut: { planned: { inSec: piece.takeStart / fps, outSec: piece.takeEnd / fps }, in: "cut" as const, out: "cut" as const } } };
+    });
+    const { windows } = returnWindows(filed, { durationSec: 5, cuts: [actual / fps] }, fps, 5);
+    const [proposal] = returnConforms(windows);
+    assert.ok(proposal);
+    const commands = returnPictureEdits(timeline, filed, proposal);
+    assert.ok(commands);
+    const next = applyTimelineCommands(timeline, commands, { selections, sourceLength: sourceLengthFramesFor(mapped, input.artifacts) });
+    const applied = ok(buildRenderPlan({ ...input, production: mapped, timeline: { status: "ready", timeline: next } })).plan;
+    assert.deepEqual(applied.audio, preview.audio);
+    assert.equal(applied.totalSec, preview.totalSec);
+    const movie = `productions/bell-watch/takes/${pass.id}/clip.mp4`;
+    assert.deepEqual(applied.items.slice(0, 2).map(item => item.type === "clip" && item.path), [movie, movie]);
+    assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+    if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, applied, actual, cues);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });
@@ -439,6 +517,35 @@ describe("one timeline, three delivery scopes (#682)", () => {
       4103 / fps, episodePlan.totalSec, scenePlan.scope);
     assert.equal(audioAtSec(shifted, 520 / fps).length, 1);
     assert.equal(Math.round(shifted.audio[0]!.endSec * 48000), 520 * 2000 + 1);
+  });
+
+  it("picks neighbouring groups on the scene clock and keeps every shot, even one over the route limit (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const slots = range.slots.map((slot, i) => ({ ...slot, setUp: i < 2 ? "A" : "B" }));
+    const sizes = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.length);
+    assert.deepEqual(sizes(), [2, 3], "keep a shared set-up together");
+    const line = { path: "guide.wav", startSec: 1.5, endSec: 2, sourceInSec: 0, role: "dialogue" as const, gainDb: 0 };
+    range.plan.audio.push(line);
+    assert.deepEqual(sizes(), [2, 3], "a reading can finish on the cut");
+    line.endSec += 1 / 48000;
+    assert.deepEqual(sizes(), [3, 2], "one more sample crosses the boundary");
+    const fps = range.plan.frameRate;
+    range.plan.audio.pop();
+    slots[1]!.endFrame -= 1;
+    slots[2]!.startFrame -= 1;
+    assert.deepEqual(sizes(), [3, 2], "save one whole billed second when the first pair would leave a longer second request");
+    let frame = range.startFrame;
+    for (const [i, length] of [1, 44, 46, 43, 3].entries()) {
+      slots[i]!.startFrame = frame;
+      slots[i]!.endFrame = frame += length * fps;
+    }
+    const groups = suggestTakeGroups({ ...range, slots, endFrame: frame });
+    assert.deepEqual(groups.map(group => group.seconds), [45, null, 43, 3]);
+    assert.deepEqual(groups.flatMap(group => group.slots), slots);
   });
 
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {

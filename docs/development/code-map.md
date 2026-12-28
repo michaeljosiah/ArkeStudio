@@ -728,6 +728,9 @@ In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+On a phone, Details uses the scene under the playhead on the whole film timeline.
+`suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
+set-ups and the same whole-second duration calculation as the Take Score.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
@@ -780,6 +783,8 @@ in the hostname or the path. Only downloads allow the path form.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+Filing consumes one landed file. Only an empty job folder under the production's
+`incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
 including unmatched cuts and single-shot results. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
@@ -807,6 +812,10 @@ shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
 approved drawing at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
+Contracts `return-picture-edit.ts` translates a measured proposal into
+ordinary Cut commands. Shorten before moving and lengthen last to keep
+neighbours clear. The planner needs matching filed segments and rejects
+unavailable tail frames. It has no write authority.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
@@ -841,7 +850,9 @@ decision invalidates the watch. Only a person can judge the mouth movement.
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
-them to a new request digest, price check and explicit approval.
+them to a new request digest, price check and explicit approval. In
+`productions/take-request.ts`, each retake inspection streams the source file
+through `hashContainedProductionMedia` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
@@ -860,9 +871,14 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
-`editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
+`editor-library.tsx` lists each covered dialogue block under its selected
+shot, falling back to the first covering shot. `editor-selected-read.tsx`
+reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
+In `productions/topview.ts`, guide rights follow each cue's performance ID even
+when identical bytes share an input file.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

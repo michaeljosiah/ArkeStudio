@@ -472,6 +472,14 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   await act(async () => { find(".fy-taketiming input").click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
+  const suggestions = find('[aria-label="Suggested takes"]');
+  assert.match(suggestions.textContent!, /Custom selection/);
+  assert.match(suggestions.textContent!, /Shots 12, 13 · 10 s/);
+  await act(async () => {
+    (props(suggestions) as { onChange(e: unknown): void }).onChange({ target: { value: "0" } });
+  });
+  assert.doesNotMatch(suggestions.textContent!, /Custom selection/);
+  assert.match(panel.textContent!, /240 frames · 10.000 s/);
   await click(find(".fy-taketiming__piece button"));
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
   assert.deepEqual(sent, []);
