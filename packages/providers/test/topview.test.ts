@@ -19,7 +19,7 @@ const request = TakeRequestSchema.parse({
   ...takeInputs([{ binding: { ...binding, role: "composition", path: "local/frame.png" }, digest: sha("frame") },
     { binding: { ...binding, role: "guide", path: "local/read.wav" }, digest: sha("read"), durationSec: 4 }]),
 });
-function setup() {
+function setup(onRequest?: (path: string) => void) {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
     billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
@@ -33,6 +33,7 @@ function setup() {
     fetch: async (url, init) => {
       const parsed = new URL(url), path = parsed.pathname;
       calls.push(path);
+      onRequest?.(path);
       const reply = (result: unknown) => Response.json({ code: "200", result });
       if (parsed.host !== "api.topview.ai") {
         assert.equal(init?.headers, undefined);
@@ -132,6 +133,47 @@ it("refuses expired approvals, full, short or unavailable funds, altered inputs 
   topview.revalidate = async () => { mock.price = "3"; };
   await assert.rejects(submit(), /price changed/);
   assert.equal(bodies.length, 0);
+});
+
+it("stops at the next transfer when permission changes during a credential or final price check (#3826)", async () => {
+  for (const after of [0, 1, 2]) {
+    let withdrawn = false;
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (uploads.length === after && path.endsWith(after === 2 ? "/estimate" : "/credential")) withdrawn = true;
+    });
+    topview.revalidate = async () => {
+      if (withdrawn) throw new Error("Permission withdrawn");
+    };
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => error.submissionRejected === true);
+    assert.deepEqual(uploads, ["frame", "read"].slice(0, after));
+    assert.deepEqual(bodies, []);
+  }
+});
+
+it("refuses expiry or a changed reference while waiting for an upload URL (#3826)", async () => {
+  for (const change of ["expiry", "bytes"]) {
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (!path.endsWith("/credential")) return;
+      if (change === "expiry") topview.decision.quote.expiresAt = new Date(0).toISOString();
+      else topview.bytes.get(sha("frame"))!.fill(0);
+    });
+    await assert.rejects(submit(), /expired|reference changed/i);
+    assert.deepEqual(uploads, []);
+    assert.deepEqual(bodies, []);
+  }
+});
+
+it("keeps a late edit or expiry out of the task POST after the files have left (#3826)", async () => {
+  for (const change of ["expiry", "prompt"]) {
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (uploads.length !== 2 || !path.endsWith("/estimate")) return;
+      if (change === "expiry") topview.decision.quote.expiresAt = new Date(0).toISOString();
+      else topview.decision.request.prompt += " new direction";
+    });
+    await assert.rejects(submit(), /expired|request changed/);
+    assert.deepEqual(uploads, ["frame", "read"]);
+    assert.deepEqual(bodies, []);
+  }
 });
 
 it("distinguishes a witnessed refusal from a lost response after submission without retry", async () => {

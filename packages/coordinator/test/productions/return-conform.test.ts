@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { it } from "node:test";
+import {
+  animaticDecision, captureAnimaticRange, ClientMessageSchema, returnPictureChange, storyTimelineFingerprint,
+  topviewReturnReview, ulid, type Job, type TopviewDecision,
+} from "@arke-studio/contracts";
+import { createNodeMediaHost } from "../../src/media/node-media-host.js";
+import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { applyReturnConform } from "../../src/productions/return-conform.js";
+import { inspectTakeScore } from "../../src/productions/take-request.js";
+import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
+import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { measureBoardCuts } from "../../src/takes/board-cuts.js";
+import { WorldStore } from "../../src/world/store.js";
+import { sha256 } from "../../src/world/text-files.js";
+import { wav } from "../audio/helpers.js";
+import { makeTempWorld } from "../world/helpers.js";
+import { hasMediaTools } from "./dialogue-return.js";
+
+it("conforms a filed pass once and reopens with one Undo for both picture and timing (#3827)", { skip: !hasMediaTools }, async t => {
+  const dir = await makeTempWorld();
+  const productionId = "saltlight", sceneId = "sc_04";
+  const root = join(dir, "productions", productionId);
+  const file = join(root, "scenes", "04-the-verse-rises.json");
+  const page = JSON.parse(await readFile(file, "utf8"));
+  delete page.inherits;
+  const coversShots = ["sh_12", "sh_13"];
+  page.shots = coversShots.map((id, i) => ({ id, number: 12 + i, title: id, description: "Empty gate", durationSec: 3 }));
+  await writeFile(file, JSON.stringify(page));
+  const selections: Record<string, unknown> = {};
+  const at = "2026-12-01T11:00:00Z";
+  for (const shot of coversShots) {
+    const id = "ar_" + ulid();
+    const path = join(dir, "artifacts", shot + ".png");
+    const image = encodePng(solidImage(64, 36, [shot === "sh_12" ? 100 : 220, 50, 70, 255]));
+    await writeFile(path, image);
+    await writeFile(path + ".json", JSON.stringify({ id, kind: "image", file: shot + ".png", hash: sha256(image),
+      origin: { by: "user" }, links: [], created: at }));
+    selections[shot] = { trimInSec: 0, startFrameArtifactId: id };
+  }
+  await writeFile(join(root, "selections.json"), JSON.stringify(selections));
+  const roomId = "ar_" + ulid(), room = wav(Array.from({ length: 6 * 48000 }, (_, i) => Math.round(1900 * Math.sin(i / 28))));
+  await writeFile(join(dir, "artifacts", "room.wav"), room);
+  await writeFile(join(dir, "artifacts", "room.wav.json"), JSON.stringify({ id: roomId, file: "room.wav",
+    kind: "audio", hash: sha256(room), origin: { by: "user" }, links: [], created: at,
+    mediaInfo: { hasAudio: true, durationSec: 6, audioSampleRateHz: 48000 } }));
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const capture = () => {
+    const result = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+    if (!result.ok) throw new Error(result.reason);
+    return result.range;
+  };
+  const base = { productionId, worldId: store.worldId };
+  await assembleTimelineScene(store, productionId, sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()) });
+  const state = production().timeline;
+  assert.ok(state?.status === "ready");
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: state.timeline.revision,
+    sourceFingerprint: "", commands: [
+      { kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room" },
+      { kind: "place", trackId: "tr_room", clip: { id: "cl_room", startFrame: 0, sourceInFrames: 0,
+        durationFrames: 6 * state.timeline.frameRate, source: { kind: "artifact", artifactId: roomId, label: "Room" } } },
+    ] });
+  const original = capture(), decision = animaticDecision(production(), original);
+  assert.equal(original.plan.audio.length, 1);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspection = await inspectTakeScore(store, { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId,
+    approvalId, resolution: 720, clipIds: original.slots.map(shot => shot.clipId) });
+  if (!inspection.ok) throw new Error(inspection.reason);
+  const { request, digest } = inspection;
+  const fps = request.frameRate, quoteId = ulid(), payableMicros = 3000000;
+  const topviewDecision: TopviewDecision = { approvedAt: at, request,
+    quote: { id: quoteId, digest, payableMicros, listMicros: payableMicros, balanceMicros: 5000000, expiresAt: at, account: digest },
+    approval: { ...base, kind: "approve-topview-take", requestId: ulid(), quoteId, digest, payableMicros,
+      budgetMicros: payableMicros, microUsdPerCredit: 50000, allowUploadAndSpend: true,
+      reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true } };
+  const ffmpeg = process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe = process.env.ARKE_FFPROBE ?? "ffprobe";
+  const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffprobe, slateFont: "", workerPath: "" });
+  const actualCut = 3 * fps - 6;
+  const landing = `productions/${productionId}/incoming/${quoteId}`;
+  await mkdir(join(dir, landing), { recursive: true });
+  const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
+    "-f", "lavfi", "-i", `testsrc2=size=320x180:rate=${fps}:duration=3`,
+    "-f", "lavfi", "-i", `smptebars=size=320x180:rate=${fps}:duration=4`,
+    "-f", "lavfi", "-i", "sine=frequency=920:duration=6",
+    "-filter_complex", `[0:v]trim=end_frame=${actualCut}[a];[a][1:v]concat=n=2:v=1:a=0[v]`,
+    "-map", "[v]", "-map", "2:a", "-t", "6", "-c:v", "mpeg4", "-c:a", "aac", join(dir, landing, "pass.mp4")],
+  { windowsHide: true, timeout: 30000 });
+  assert.equal(result.status, 0, String(result.stderr));
+  const job: Job = { ...base, id: "jb_" + ulid(), idempotencyKey: quoteId, status: "succeeded", providerJobId: "test",
+    capability: "video", provider: "topview", model: "topview-happywan", target: { kind: "scene-pass", id: sceneId, coversShots },
+    estimatedMicroUsd: 150000, attempt: 1, landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"], error: null,
+    createdAt: at, updatedAt: at, params: { topviewDecision, prompt: request.prompt, provenance: { canonRevision: 1, sheets: {} },
+      shotPlan: request.pieces.map((p, i) => ({ shotId: p.shotId, number: 12 + i, startSec: p.takeStart / fps, endSec: p.takeEnd / fps })) } };
+  const [source, ...segments] = await recordTakesFromJob(store, job, 150000,
+    { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
+  assert.ok(source?.media);
+  assert.equal(segments.length, 2);
+  await store.close();
+  store = await WorldStore.open(dir);
+  const current = production().takes.find(take => take.id === source.id)!;
+  const review = topviewReturnReview(production(), current, "sh_12", store.getBundle().artifacts)!;
+  assert.deepEqual(review.cuts, [actualCut]);
+  const change = returnPictureChange(production(), review, original.slots[0]!.clipId);
+  assert.ok(change, JSON.stringify([review.mapping, review.picture?.samples.filter(s => s.finding), review.issues]));
+  const message = ClientMessageSchema.parse({ ...base, kind: "apply-return-conform", sourceId: source.id, groupId: change.groupId,
+    requestId: ulid(), expectedDigest: change.expectedDigest });
+  assert.ok(message.kind === "apply-return-conform");
+  const before = structuredClone(production());
+  await assert.rejects(applyReturnConform(store, { ...message, expectedDigest: sha256("stale") }), /changed/);
+  const path = join(dir, change.sourcePath), bytes = await readFile(path);
+  await writeFile(path, "changed");
+  await assert.rejects(applyReturnConform(store, message), /changed/);
+  await writeFile(path, bytes);
+  await store.close();
+  store = await WorldStore.open(dir);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(production().selections, before.selections);
+  const copy = join(root, "animatics", change.record.media.find(item => item.path === "artifacts/room.wav")!.file);
+  await writeFile(copy, "changed");
+  await assert.rejects(applyReturnConform(store, message), /media changed/);
+  await writeFile(copy, room);
+  await applyReturnConform(store, message);
+  await assert.rejects(applyReturnConform(store, message), /changed/);
+  await store.close();
+  store = await WorldStore.open(dir);
+  assert.deepEqual(coversShots.map(id => production().selections[id]?.acceptedTakeId), segments.map(segment => segment.id));
+  const placed = capture();
+  assert.deepEqual(placed.plan.audio, original.plan.audio);
+  assert.deepEqual(placed.slots.map(s => s.startFrame - placed.startFrame), [0, actualCut]);
+  assert.equal(placed.endFrame, original.endFrame);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: change.baseRevision + 1, requestId: ulid() });
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(production().selections, before.selections);
+  assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
+  assert.deepEqual(production().takes, before.takes);
+});

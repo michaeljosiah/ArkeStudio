@@ -16,11 +16,12 @@ type Props = {
   production: ProductionBundle;
   sceneId: string;
   artifacts: readonly ArtifactSidecar[];
+  readLabels: ReadonlyMap<string, string>;
   onSeek: (seconds: number) => void;
 };
 
 /** Review only. Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...review }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
@@ -38,7 +39,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
-              cut={{ slots: capture.range.slots, onSeek }} />} />
+              cut={{ slots: capture.range.slots, onSeek }} />}
+            readLabels={readLabels} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>
           <li key={gap.startFrame}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(gap.startFrame / productionFrameRate(production.meta))}>
@@ -52,7 +54,9 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
   );
 }
 
-function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props["onSeek"]; request: (ids: string[]) => React.ReactNode }) {
+function Group({ range, onSeek, request, readLabels }: Pick<Props, "onSeek" | "readLabels"> & {
+  range: AnimaticRange; request: (ids: string[]) => React.ReactNode;
+}) {
   const { slots, plan } = range;
   const groups = useMemo(() => suggestTakeGroups(range), [range]);
   const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
@@ -102,7 +106,7 @@ function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props
         {timing.audio.length === 0 && <p>No audio in the preview.</p>}
         {timing.audio.map((cue, index) => (
           <p key={index}>{cue.role} · {cue.startSec.toFixed(3)}–{cue.endSec.toFixed(3)} s<br />
-            {cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
+            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
             {cue.sourceSample !== null && <> · sample {cue.sourceSample}</>}
           </p>
         ))}

@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { applyTimelineCommands, seedStoryPictureTimeline, DialogueTimingIntentSchema, orderedShots, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { CutScreen } from "../src/screens/cut.js";
+import { dialogueLabels } from "../src/screens/editor-audio.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 /**
@@ -582,6 +583,40 @@ async function settleWording() { await act(async () => { await new Promise(resol
 const lineRow = (screen: Mounted) => screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12"]')!;
 
 describe("Library saved performances (#2100)", () => {
+  it("names the placed recording in Dialogue and the Inspector after the script changes (#3820)", async () => {
+    const state = stateWithPerformance(), world = state.world!, production = world.productions[0]!;
+    const read = production.performances[0]!;
+    if (read.kind !== "generated-tts" || production.timeline?.status !== "ready") throw new Error("fixture recording");
+    const timeline = production.timeline.timeline;
+    const clip = timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+    const source = clip.source;
+    if (source.kind !== "performance") throw new Error("fixture clip");
+    const labels = () => dialogueLabels(timeline, production, world.sheets);
+    assert.equal(labels().has(clip.id), false, "keep a custom name");
+    source.label = "Performance " + read.id;
+    const original = read.provenance.outputHash;
+    source.sourceHash = "sha256:" + "2".repeat(64);
+    assert.equal(labels().has(clip.id), false, "never name a different recording");
+    source.sourceHash = original;
+    const speaker = world.sheets.find(sheet => sheet.id === read.target.speakerSheetId)?.name ?? read.target.speakerSheetId;
+    const expected = speaker + " · " + read.authoredText;
+    const shot = orderedShots(production.scenes.find(value => value.id === "sc_04")!).find(value => value.id === read.target.shotId)!;
+    shot.audio!.line = "A rewrite for tomorrow.";
+    const saved = structuredClone(timeline);
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      const button = screen.container.querySelector<HTMLButtonElement>('[data-clip="cl_performance"]')!;
+      assert.equal(button.querySelector(".fy-typedclip__name")?.textContent, expected);
+      assert.ok(button.getAttribute("aria-label")?.startsWith(expected + ", "));
+      await act(async () => button.click());
+      assert.equal(screen.container.querySelector(".fy-cutinspect h2")?.textContent, expected);
+      assert.ok(screen.container.querySelector(".fy-cutinspect")?.textContent?.includes(read.id));
+      assert.deepEqual(timeline, saved);
+      assert.equal(commandsSent(screen).length, 0);
+    } finally { await close(screen); }
+  });
+
   it("locates and places separate screenplay lines with the same words and speaker on one shot (#3820)", async () => {
     const state = stateWithPerformance(), production = state.world!.productions[0]!;
     const scene = production.scenes.find(value => value.id === "sc_04")!;

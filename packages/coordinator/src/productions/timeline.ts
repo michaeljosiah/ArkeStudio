@@ -177,7 +177,12 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
   return applyTimelineCommand(store, productionId, { kind: "commands", commands: assembly.commands, ...fence,
-    label: assemblyLabel(scene.title, again), notes: assembly.notes });
+    label: assemblyLabel(scene.title, again), notes: assembly.notes }, async current => {
+    // An episode reorder changes the proposed ripple without editing the Cut.
+    if (current.spine || storyTimelineFingerprint(current) !== fence.sourceFingerprint) {
+      throw new TimelineCommandRefused("The story order changed. Check the scene’s neighbours before laying it out again.");
+    }
+  });
 }
 
 /**
@@ -195,6 +200,8 @@ export function applyTimelineCommand(
   return writeTimeline(store, productionId, write, "suggestion", validate);
 }
 
+type CheckEditorBatch = (production: ProductionBundle, next: ProductionTimeline, selections: Selections, hash: string | null) => Promise<void>;
+
 /**
  * Called only from the authenticated editor command route. This authority is chosen by the
  * transport owner, never from a command label, request id or model-provided flag (SPEC-053 R-26).
@@ -203,8 +210,9 @@ export function applyHumanTimelineCommand(
   store: WorldStore,
   productionId: string,
   write: TimelineWrite,
+  checkBatch?: CheckEditorBatch,
 ): Promise<{ dropped: string[] }> {
-  return writeTimeline(store, productionId, write, "human");
+  return writeTimeline(store, productionId, write, "human", undefined, checkBatch);
 }
 
 async function writeTimeline(
@@ -213,6 +221,7 @@ async function writeTimeline(
   write: TimelineWrite,
   effectAuthority: "human" | "suggestion",
   validate?: (production: ProductionBundle) => Promise<void>,
+  checkBatch?: CheckEditorBatch,
 ): Promise<{ dropped: string[] }> {
   const timelinePath = `productions/${productionId}/timeline.json`;
   const reviewsPath = `productions/${productionId}/reviews.jsonl`;
@@ -367,6 +376,7 @@ async function writeTimeline(
         // refuse new or changed text before anything is written (SPEC-065 R-21). Undo and Redo
         // below are never asked, since they restore what was once accepted.
         refuseUnpaintableText(current, next, PRESETS[defaultExportPreset(boundedBy.meta)]);
+        await checkBatch?.(production, next, boundedBy.selections, raw === null ? null : sha256(raw));
       } else {
         const entry = current.history[command.kind].at(-1);
         if (entry === undefined) throw new TimelineCommandRefused(`timeline has nothing to ${command.kind}`);
@@ -430,7 +440,7 @@ async function writeTimeline(
       files: [fileFor(timelinePath, raw, `${JSON.stringify(next, null, 2)}\n`), ...files, ...(command.kind === "commands" ? (command.attach ?? []) : [])],
     });
     return { dropped };
-  }, restore ? () => null : undefined);
+  }, restore || checkBatch ? () => null : undefined);
 }
 
 /**

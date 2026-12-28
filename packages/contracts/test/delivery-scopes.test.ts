@@ -638,6 +638,41 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
   });
 
+  it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.inherits = { location: "kitchen" };
+    const shot = page.shots[0]!;
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const world = { sheets: [{ id: "kitchen", name: "Kitchen", type: "location", version: 1 },
+      { id: "gate", name: "Gate", type: "location" }], referenceKits: [{
+      sheetId: "kitchen", tiles: [], compilations: [], establishingViewId: "door",
+      locationViews: ["hob", "door"].map(id => ({ id, name: id, file: id + ".png", status: "active", acceptedAt: AT })),
+    }], props: [] } as unknown as WorldBundle;
+    const kit = world.referenceKits[0]!;
+    const rooms = () => directTake(world, value, range, [range.slots[0]!.clipId], 720)
+      .bindings.filter(binding => binding.role === "room").map(binding => binding.path);
+    assert.deepEqual(rooms(), ["references/kitchen/door.png"], "no compilation required");
+    kit.looks = [{ id: "night", kind: "view", prompt: "Night", file: "night.png", acceptedAt: AT,
+      attachedTo: { kind: "scene", productionId: value.meta.id, sceneId: page.id } }];
+    assert.deepEqual(rooms(), ["references/kitchen/night.png"]);
+    shot.view = { location: "kitchen", viewId: "hob" };
+    assert.deepEqual(rooms(), ["references/kitchen/hob.png"]);
+    kit.locationViews![0]!.status = "superseded";
+    assert.throws(rooms, /unavailable camera view/);
+    shot.view = { location: "gate", viewId: "outside" };
+    assert.deepEqual(rooms(), ["references/kitchen/night.png"], "a shot no longer at the gate keeps its current plate");
+    delete kit.looks;
+    delete kit.locationViews;
+    delete kit.establishingViewId;
+    kit.compilations.push({ file: "panels.png", format: "location-sheet", sheetVersion: 1, tiles: ["old.png"],
+      compiledAt: AT, source: "local", accepted: true });
+    assert.throws(rooms, /room image/);
+    kit.mainPhoto = { file: "original.jpg", source: "legacy" };
+    assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+  });
+
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
     const value = production({ takes: [], selections: {} });
     value.meta.frameRate = 24;

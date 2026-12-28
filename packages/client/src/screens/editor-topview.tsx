@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { send } from "../lib/store.js";
+import { openActivityPanel } from "../lib/activity-panel.js";
+import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
-export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }: {
+export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, busy, setBusy, resetRemake }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
   lastQuote: RefObject<TopviewQuote | null>;
+  busy: boolean; setBusy: (value: boolean) => void;
+  resetRemake: (() => void) | undefined;
 }) {
   const [result, show] = useState<Result>();
   const [changes, setChanges] = useState<string[]>([]);
@@ -20,9 +23,36 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }:
   const [allowCast, setAllowCast] = useState(false);
   const [consent, setConsent] = useState(false);
   const pending = useRef<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const connected = useConnection() === "open";
+  const [submitted, setSubmitted] = useState<string>();
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
+  // One quote is consumed by one approval. A queue snapshot can arrive
+  // without the socket response, or before it. Never send it again.
+  const landed = useStoreSelector(store => submitted && store.state?.app.jobs.find(job =>
+    job.worldId === worldId && job.productionId === productionId && job.provider === "topview" &&
+    job.idempotencyKey === submitted)?.id);
+  useEffect(() => {
+    if (!landed) return;
+    pending.current = null;
+    setSubmitted(undefined);
+    setBusy(false);
+    show({ kind: "queued", jobId: landed });
+  }, [landed, setBusy]);
+  useEffect(() => {
+    if (connected) return;
+    setConsent(false);
+    setBusy(false);
+    if (submitted) {
+      show(undefined); // Discard the spent quote but still accept its acknowledgement.
+      return;
+    }
+    if (result?.kind === "queued") return;
+    if (resetRemake) { resetRemake(); return; }
+    if (!pending.current && !quote) return;
+    pending.current = null;
+    show({ kind: "refused", reason: "The price check was interrupted. Reconnect and check the live price again." });
+  }, [connected, quote, submitted, setBusy, resetRemake, result?.kind]);
   const audio = score.inputAudios.length;
   const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
@@ -32,6 +62,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }:
   useEffect(() => onEvent("topview.result", event => {
     if (event.worldId !== worldId || event.productionId !== productionId || event.requestId !== pending.current) return;
     pending.current = null;
+    setSubmitted(undefined);
     setBusy(false);
     setConsent(false);
     const receivedAt = Date.now();
@@ -46,14 +77,14 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }:
       lastQuote.current = next;
     }
     show(event.result);
-  }), [worldId, productionId, digest, lastQuote]);
+  }), [worldId, productionId, digest, lastQuote, setBusy]);
   useEffect(() => {
     if (!quote || blocked) return;
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [quote, blocked]);
 
-  const locked = busy || disabled;
+  const locked = busy || disabled || !connected || !!submitted;
   const canQuote = !locked && rights && (!audio || !!basis) && (!matches.length || allowCast);
   const ready = !!quote && canQuote && !blocked && consent && rateMicros > 0;
   const reviewRights = (checked: boolean) => {
@@ -65,6 +96,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }:
     if (pending.current || !canQuote || (approve && (!ready || !quote || topviewRefusal(score, quote, quote)))) return;
     const requestId = ulid();
     pending.current = requestId;
+    if (approve && quote) setSubmitted(quote.id);
     setBusy(true);
     setConsent(false);
     const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
@@ -78,10 +110,16 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote }:
       ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
     })) return;
     pending.current = null;
+    setSubmitted(undefined);
     setBusy(false);
     show({ kind: "refused", reason: "Reconnect to Studio and check Activity before trying again." });
   };
 
+  if (submitted && !busy) return <div role="alert">
+    <p>Could not confirm whether this take was queued. Check Activity and Topview before approving another job.
+      Studio will not send this approval again.</p>
+    <Button size="sm" variant="outline" onClick={() => openActivityPanel("inbox")}>Check Activity</Button>
+  </div>;
   if (result?.kind === "queued") return <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>;
   return <section aria-label="Topview approval">
     <p>Topview · HappyWan · Preview integration. Camera clips are unavailable. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>

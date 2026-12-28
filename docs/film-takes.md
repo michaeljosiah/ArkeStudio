@@ -19,7 +19,19 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+**Lay out** follows the episode list, even when a higher-numbered scene
+comes before a lower-numbered one. Unassigned scenes follow the episodes.
+Changing that list leaves the saved Cut in place. If the order changes
+while you’re reviewing a placement, check the new neighbours in the Cut
+or ask Arke for a fresh preview before you approve.
+
 ## Check the dialogue
+
+On **Dialogue**, find a reading by the speaker and the opening words.
+Select it to see the recording ID in **Inspector → Source**. For a generated
+reading the label follows the words used to make it. If you rewrite the
+scene, you can still tell which version is on the Cut. A recorded voice
+uses its own transcript when available. Listen before relying on the text.
 
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
@@ -48,6 +60,7 @@ The reason stays with this reading. You still approve the scene separately.
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
+   If the inspector shows a clip, press **Escape** to return to the scene.
    Open **Take Score timing**, review the scene and approve the animatic.
 2. Choose a group under **Suggested takes** or tick individual shots.
    In the Topview HappyWan preview, **Draft · 480p** builds
@@ -89,6 +102,12 @@ WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
 If an input is unsupported, replace it or choose a different route. Studio
 leaves your framing and source files alone.
 
+Check which side of the room each shot shows. A shot’s chosen view takes
+priority over the scene plate. With neither selected, Studio uses the
+establishing view or the location’s main photo. You can use an accepted
+view without building a location sheet. If a chosen angle has been
+replaced, choose the view again on the shot and rebuild the Take Score.
+
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
@@ -107,6 +126,11 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
+Studio checks permission again before each file and before placing the order.
+If permission changes or the quote expires, Studio stops. Files already sent
+may still be with Topview. Check Activity and review the request again before
+making another attempt.
+
 ### Review a change
 
 Keep the same group open and choose **Refresh Take Score** to compare it
@@ -119,6 +143,18 @@ the live price. It costs nothing.
 in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
+
+### If you lose the connection
+
+If you were checking a price, reconnect and check the price and balance
+again. For **Make final**, rebuild the inspection first. Review the new
+terms before approving.
+
+If you already chose **Approve and generate**, leave the Take Score open.
+Studio looks for that job in the queue when it reconnects. It never repeats
+the approval. If the job is still unconfirmed, check **Activity** and the
+Topview account before starting another take. Closing the panel ends this
+lookup. A missing response leaves the charge uncertain.
 
 ## Review a picture change before a retake
 
@@ -162,12 +198,34 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+### Move a cut between two drawings
+
+If the first shot ends early, compare **Approved cut** and **Proposed cut**
+in Take diagnostics. For example, a turn that happens six frames early can
+give those six frames to the reaction. **Play proposed cuts** to see both
+shots together. Pause and check the change against the approved sound.
+
+Choose **Use proposed cuts muted** to replace the indicated drawings with
+the filed footage. The scene starts and ends on the same frames. The
+original mix plays once. In the Cut, **Undo** restores the drawings and
+timing together, even after you reopen the world.
+
+If you see **Preview only**, check the findings and missing frames first.
+Studio leaves existing footage and manual trims in place. A changed source
+or scene needs a fresh comparison. Watch the result and check visible
+speech before delivery.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the
 episode. A fade that moves with the same picture keeps its timing within
 the scene. If a crossfade brings in a neighbouring picture, that picture
 also belongs to the approval. Changing it calls for another review.
+
+When the whole scene moves together, the Take Score keeps the timing you
+approved. Its shot buttons jump to the new positions on the Cut. A price
+you just checked can still expire. Arke rechecks the files and price when
+you approve generation.
 
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
