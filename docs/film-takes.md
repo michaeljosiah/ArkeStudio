@@ -66,6 +66,20 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+## Check continuity at a cut
+
+Turn on **Animatic**, clear the clip selection and open **Take Score timing**.
+If one shot ends with the letter in the box and the next opens with it in
+someone’s hand, **Check continuity** shows both notes. Use **Go to frame**
+to see the opening frame, then **Edit shot** to check the **opens** note.
+Match the previous shot’s **ends** note or mark the jump in time or place
+if it’s intentional.
+
+Use the same `@name` for each person or prop on both sides of a cut.
+Studio compares the notes in Picture order. It skips uninterrupted footage
+and deliberate jumps. A wording change can trigger a reminder even if the
+pictures match. You can leave the reminder in place and approve the scene.
+
 ## Check the dialogue
 
 On **Dialogue**, find a reading by the speaker and the opening words.
@@ -145,6 +159,11 @@ If a cited sheet changed, compare its versions and check the wording
 before pricing. Use **Edit shot** to revise the prompt or return to
 the generated direction. Rebuild the Take Score and review the changes.
 An earlier price cannot authorize a changed prompt.
+
+If you change just one shot’s prompt, the approved animatic stays
+available. Check the new prompt and price for takes using that shot.
+Other takes keep the same request when their inputs are unchanged.
+A change to the screenplay, picture or mix still needs a scene review.
 
 ### Choose a group
 
@@ -251,6 +270,17 @@ belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+An unresolved picture change stops you from using that part of the take.
+The Cut shows the frame to check. If the return covers several shots, you
+can still use a separate segment that contains no flagged frames. **Reopen
+finding** keeps the current edit in place. If you undo a placement, check
+the reopened finding before you try **Redo**.
+
+If a take arrives after you approve a new version of the scene, you can
+still compare it with the version it was made for. It cannot replace the
+newer plan. After you recut a pass, use the latest segment for each shot.
+Approving a different scene leaves these choices alone.
 
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.

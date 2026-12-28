@@ -12,6 +12,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  animaticContinuity,
   animaticDecision,
   sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION,
@@ -318,6 +319,30 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
 describe("one timeline, three delivery scopes (#682)", () => {
   const board = ArtifactSidecarSchema.parse({ id: PLATE, file: "drawing.png", kind: "image", created: AT,
     hash: "sha256:" + "d".repeat(64), origin: { by: "user" }, links: [] });
+
+  it("checks declared positions at real picture cuts in edit order, leaving jumps and continuous footage alone (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 3 }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    page.shots[1]!.whereabouts = { ends: "@ade by the door; @box on the table; @ife waiting." };
+    page.shots[0]!.whereabouts = { opens: "@ade in the car; @box On the table.; @lamp off" };
+    assert.deepEqual(animaticContinuity(value, range), [], "the opposite sides of the shots are unrelated");
+    const slots = range.slots.map((slot, index) => ({
+      ...range.slots[1 - index]!, startFrame: slot.startFrame, endFrame: slot.endFrame,
+    }));
+    const reversed = { ...range, slots };
+    assert.deepEqual(animaticContinuity(value, reversed), [{ before: slots[0], after: slots[1],
+      moved: [{ sheet: "ade", ends: "by the door", opens: "in the car" }] }]);
+    page.shots[0]!.whereabouts.jump = true;
+    assert.deepEqual(animaticContinuity(value, reversed), []);
+    delete page.shots[0]!.whereabouts.jump;
+    const movie = slots.map((slot, i) => ({ ...slot, path: "single.mp4", still: false, sourceInSec: i * 3 }));
+    assert.deepEqual(animaticContinuity(value, { ...range, slots: movie }), []);
+    movie[1]!.sourceInSec += 1 / range.plan.frameRate;
+    assert.equal(animaticContinuity(value, { ...range, slots: movie }).length, 1);
+  });
 
   it("rehearses a current Stage blockout on the shot clock without filling a delivery gap (#3822)", () => {
     const value = production({ selections: {}, takes: [] });
@@ -815,6 +840,29 @@ describe("one timeline, three delivery scopes (#682)", () => {
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("preserves the watched edit across a prompt change but still checks the screenplay and stale reads (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
+    page.script = { blocks: [{ id: "blk_gate", kind: "action", text: "The gate opens." }] };
+    const value = production({ scenes: [page], selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE } }, takes: [] });
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const capture = () => ok(captureAnimaticRange(value, [board], page.id)).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const current = () => ok(animaticDecision(value, capture())).snapshot;
+    page.shots[0]!.promptOverride = { capability: "video", text: "Slow push.", sheetVersions: {} };
+    page.version++;
+    assert.equal(animaticDecision(value, before).ok, false, "a stale capture cannot be approved");
+    const revised = current();
+    assert.notEqual(record.snapshot, revised, "each saved decision retains its scene version");
+    assert.equal(matchesAnimatic(record, revised), true);
+    const description = page.shots[0]!.description;
+    page.shots[0]!.description += " She enters.";
+    assert.equal(matchesAnimatic(record, current()), false);
+    page.shots[0]!.description = description;
+    page.script.blocks[0]!.text = "The gate closes.";
+    assert.equal(matchesAnimatic(record, current()), false);
   });
 
   it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
