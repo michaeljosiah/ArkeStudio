@@ -9,8 +9,8 @@ import {
   PRESETS,
   defaultExportPreset,
   filmDeliveryOptions,
-  filmDialogueWarning,
-  filmDialogueRefusal,
+  filmReturnWarning,
+  filmDeliveryRefusal,
   productionShape,
   type ProductionBundle,
   type RenderPlan,
@@ -43,12 +43,11 @@ import { storyShotCount } from "./production-story.js";
  * the render plan decides what can be delivered, the same plan the preview draws. Sound options
  * are the timeline's mix, so choosing one is a timeline command, not a private export setting.
  */
-function exportAudioStatus(production: ProductionBundle, plan: RenderPlan, artifacts: WorldBundle["artifacts"]): string | null {
+function exportAudioStatus(plan: RenderPlan): string | null {
   if (plan.unmeasuredAudio?.length) return plan.audio.length === 0
     ? "No sound — video audio not measured"
     : "Some video sound is unavailable — measurement missing";
-  const dialogue = plan.preset === "review-cut" ? filmDialogueWarning(production, plan, artifacts) : null;
-  return dialogue ?? (plan.audio.length ? null : "No sound — no audible audio in this cut");
+  return plan.audio.length ? null : "No sound — no audible audio in this cut";
 }
 
 export function ExportSheet({
@@ -111,7 +110,7 @@ export function ExportSheet({
       ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState, scope: { kind: "production" }, preset })
       : null;
   if (plan !== null && !plan.ok && blockedBy === null) blockedBy = plan.reason;
-  const deliveryRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => filmDialogueRefusal(production, delivery, world?.artifacts) ?? effectExportRefusal({ production,
+  const deliveryRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => filmDeliveryRefusal(production, delivery, world?.artifacts) ?? effectExportRefusal({ production,
     timeline: timelineState.timeline, artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates }) : () => null;
   const productionRefusal = plan?.ok ? deliveryRefusal(plan.plan) : null;
   /*
@@ -144,7 +143,8 @@ export function ExportSheet({
   const subtitleChoice =
     chosenSubtitleTrack !== null && subtitleMode !== "none" ? { trackId: chosenSubtitleTrack.id, mode: subtitleMode, sidecar: sidecarFormat } : undefined;
   const speechFirst = ready ? timelineState.timeline.mix.speechFirst : true;
-  const audioStatus = production && plan?.ok && blockedBy === null ? exportAudioStatus(production, plan.plan, world?.artifacts ?? []) : null;
+  const audioStatus = production && plan?.ok && blockedBy === null ? exportAudioStatus(plan.plan) : null;
+  const reviewWarning = production && plan?.ok && preset === "review-cut" ? filmReturnWarning(production, plan.plan, world?.artifacts) : null;
   const noAudio = plan?.ok === true && plan.plan.audio.length === 0;
   const revision = ready ? timelineState.timeline.revision : null;
   const episodic = production !== null && productionShape(production.meta).isEpisodic;
@@ -256,6 +256,7 @@ export function ExportSheet({
             </span>}
           </span>
         </div>
+        {reviewWarning && <div className="fy-exsheet__warn" role="status">{reviewWarning}</div>}
         {sizeRefusal !== null && (
           <div className="fy-exsheet__warn" role="status">
             {sizeRefusal}
@@ -276,7 +277,8 @@ export function ExportSheet({
               const episodeCopy = episodePlan?.ok ? copyOf(episodePlan.plan) : null;
               const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason
                 : episodePlan?.ok ? deliveryRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
-              const episodeAudio = episodePlan?.ok ? exportAudioStatus(production, episodePlan.plan, world?.artifacts ?? []) : null;
+              const episodeAudio = episodePlan?.ok ? exportAudioStatus(episodePlan.plan) : null;
+              const episodeWarning = episodePlan?.ok && preset === "review-cut" ? filmReturnWarning(production, episodePlan.plan, world?.artifacts) : null;
               // A duplicate order should never be minted (issue 947), but a person reading this
               // list still needs to tell two same-numbered rows apart at a glance.
               const duplicateOrder = production.episodes.filter((e) => e.order === episode.order).length > 1;
@@ -287,6 +289,7 @@ export function ExportSheet({
                     {String(episode.order).padStart(2, "0")}
                   </span>
                   <span className="fy-exsheet__eptitle">{episode.release?.title ?? episode.title}</span>
+                  {episodeWarning && <span className="fy-exsheet__refused" role="status">{episodeWarning}</span>}
                   {episodeAudio && <span className="fy-exsheet__refused" role="status">
                     {episodeAudio}
                     {episodePlan?.ok && !!episodePlan.plan.unmeasuredAudio?.length &&
