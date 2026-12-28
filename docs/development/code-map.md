@@ -769,11 +769,17 @@ model routing. Coordinator `productions/topview.ts` owns expiring quotes, permis
 and single-use queue grants. Before fetching a price it checks the director's
 rights declaration and uses `audio/reference-inputs.ts` to verify guides without
 writing upload rights. A different permission basis requires a fresh quote.
+On disconnect, the open Take Score drops a pending price check. For a sent
+approval, it can recover the job ID from `app.jobs` by world, production,
+provider and quote ID (`idempotencyKey`). The queue owns submission and
+recovery. The client never replays the approval.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
 before upload. The client checks the wallet and then the estimate before upload and
-again immediately before the task POST. Contracts `topviewBudget` takes the higher
+again before the task POST. After receiving each upload URL and after the last price
+check, it calls the coordinator's local `revalidate` again. A refusal here stops
+the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
 of the published API total and the live estimate for approval, wallet checks and the
 ledger estimate (SPEC-069 R-29, R-67). Keep both amounts. A changed live estimate
 invalidates approval even when the budget would stay the same. Settlement uses the
@@ -816,6 +822,12 @@ Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
 neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
+After comparison, `components/return-conform-action.tsx` can request a
+muted picture change for still-unselected footage. The local editor sends
+the source, group and comparison digest. Coordinator
+`productions/return-conform.ts` rebuilds the proposal and checks media
+and the actual batch inside the timeline write gate. The ordinary Cut
+history owns the selection changes, mute and timing together.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut

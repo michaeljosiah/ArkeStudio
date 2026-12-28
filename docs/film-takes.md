@@ -101,6 +101,11 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
+Studio checks permission again before each file and before placing the order.
+If permission changes or the quote expires, Studio stops. Files already sent
+may still be with Topview. Check Activity and review the request again before
+making another attempt.
+
 ### Review a change
 
 Keep the same group open and choose **Refresh Take Score** to compare it
@@ -113,6 +118,18 @@ the live price. It costs nothing.
 in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
+
+### If you lose the connection
+
+If you were checking a price, reconnect and check the price and balance
+again. For **Make final**, rebuild the inspection first. Review the new
+terms before approving.
+
+If you already chose **Approve and generate**, leave the Take Score open.
+Studio looks for that job in the queue when it reconnects. It never repeats
+the approval. If the job is still unconfirmed, check **Activity** and the
+Topview account before starting another take. Closing the panel ends this
+lookup. A missing response leaves the charge uncertain.
 
 ## Review a picture change before a retake
 
@@ -172,6 +189,23 @@ If the voice stops, check the saved files and watch the passage again.
 Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.
+
+### Move a cut between two drawings
+
+If the first shot ends early, compare **Approved cut** and **Proposed cut**
+in Take diagnostics. For example, a turn that happens six frames early can
+give those six frames to the reaction. **Play proposed cuts** to see both
+shots together. Pause and check the change against the approved sound.
+
+Choose **Use proposed cuts muted** to replace the indicated drawings with
+the filed footage. The scene starts and ends on the same frames. The
+original mix plays once. In the Cut, **Undo** restores the drawings and
+timing together, even after you reopen the world.
+
+If you see **Preview only**, check the findings and missing frames first.
+Studio leaves existing footage and manual trims in place. A changed source
+or scene needs a fresh comparison. Watch the result and check visible
+speech before delivery.
 
 ## When an earlier scene changes
 

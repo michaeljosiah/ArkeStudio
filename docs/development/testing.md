@@ -152,6 +152,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+In `providers/test/topview.test.ts`, withdraw permission while the first or
+second upload URL is in flight, then during the last price check. Expect zero,
+one and two files respectively and no task submission in any case. Also check
+expiry and changed bytes while waiting for the first URL.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
@@ -246,6 +251,11 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
 
+In the same Cut fixture, disconnect the bridge during a price check and
+again after approval. Ignore the late price. Verify one approval, no retry
+and an uncertain outcome until a matching queue entry arrives. A job for
+another production or quote cannot confirm it.
+
 #### Compare a muted return with the approved mix
 
 In `packages/client` run
@@ -263,6 +273,16 @@ Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file
 alone. Check that no edit or review command was sent.
+
+#### Apply a proposed picture cut
+
+With FFmpeg and FFprobe available, run
+`node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
+in `packages/coordinator`. The offline return cuts six frames early.
+Check the two filed segments, original room track, unchanged scene length
+and one Undo after reopening. Changing either the returned MP4 or the retained
+room track must leave the Cut alone. In the client test above, compare first,
+pause and double-click **Use proposed cuts muted**. Expect one editor request.
 
 #### Optional Topview check outside CI
 
