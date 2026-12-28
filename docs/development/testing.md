@@ -157,6 +157,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
+the current direction and remove the scene approval from the fixture.
+The original and segment should show the same Sent Take Score in Generate
+and Take diagnostics. Check exact line breaks, the approved frames, quote,
+budget and ordered references. Change a word in the saved request, then
+remove the record. Neither case should display a reconstructed prompt.
+
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
@@ -170,9 +177,18 @@ exception was recorded, then restore it and reopen the finding.
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
-Watch and allow the change, place the take and undo. Reopen the finding
-and verify that Redo leaves the previous picture in place. A different
-return with identical bytes needs its own review.
+Watch and allow the change, place the take and reopen the finding while
+the shot is on Picture. A one-frame master containing the flash should
+stop before encoding. The adjacent frame should still export. Check the
+Cut and source frame numbers on a reversed insert and the warning on a
+review copy. Undo the placement and verify that Redo leaves the previous
+picture in place. A different return with identical bytes needs its own
+review.
+
+With native media tools enabled, run coordinator `media/agent-media-tools`
+and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
+The 24 fps half-second export holds it on frames 9 through 11 when the
+segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
@@ -257,6 +273,14 @@ At 50% opacity the affected range starts at frame 27. At zero opacity
 the same insert is invisible. Delete the opening shot without ripple and
 check that the next line still starts at frame 84.
 
+Restore Dialogue before making a sync decision. A master starting inside
+the first line should stop at frame 13. Production Chat should stop at
+frame 12 for the full Cut. Neither should call the encoder. Check the
+same warning on a playable review copy and keep the other episode clear.
+In `exports.test.tsx`, cover frames 12–59 with the hands still and mark
+the passage deliberately off-screen. Keep Dialogue audible and the master
+can export. Mute it and expect a missing recording at frame 12.
+
 Reopen the two-voice fixture after marking the first passage for repair
 and the second deliberately off-screen. With both muted segments on
 Picture, export just frame 13. The encoder count must stay at zero.
@@ -333,6 +357,8 @@ picture → Blockout**. Check that only this clip changes. **Edit Stage** should
 open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
 approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
+Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
+the gap. Check **Use new blockout**, then undo back to the gap after reopening.
 A blockout cannot supply the composition image in the current Take Score.
 
 #### Keep a drawing available for the next take
@@ -347,6 +373,9 @@ drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.
+Check the provisional drawing and blockout labels. **Edit Stage** should
+open that shot. Replace one picture with a segment of a longer take and
+check **Watch in Takes** selects that segment without changing the Cut.
 With a combined recording on Dialogue and no linked spoken lines, check the
 reported interval. **Go to scene frame** seeks to that point in the film.
 For a line without a chosen reading, **Open shot** should select the shot in
