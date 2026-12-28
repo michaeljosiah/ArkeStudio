@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  calculateDialogueTiming, dialogueSlots, effectiveAudioRole, framesToSeconds, secondsToFrames, ulid,
+  calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
   type PerformanceRecord, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
@@ -11,12 +11,18 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   const state = production.timeline;
   if (state?.status !== "ready" || !state.hash) return { why: "Save the Cut before placing dialogue." };
   const { timeline } = state;
-  const slots = dialogueSlots(production).filter(slot => slot.shotId === performance.target.shotId);
+  const picture = dialogueSlots(production);
+  const slots = picture.filter(slot => slot.shotId === performance.target.shotId);
   if (slots.length !== 1) return { why: "Place this shot once on Picture before adding the read." };
   const calculated = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, leadInSec);
   if (!calculated.ok) return { why: calculated.reason };
   const timing = calculated.timing;
-  if (timing.audioOverflowSec > 0) return { why: "The read runs past this shot. Adjust the lead-in or extend Picture first." };
+  if (timing.audioOverflowSec > 0) {
+    if (slots[0]!.sceneId !== performance.target.sceneId || !continuousDialoguePicture(timing, picture)) {
+      return { why: "The read runs past this shot. Adjust the lead-in or extend Picture first." };
+    }
+    timing.intent.overflow = { mode: "across-cuts" };
+  }
   const voices = new Set(production.takes.filter(take => take.kind === "voice" &&
     take.coversShots.includes(performance.target.shotId)).map(take => take.id));
   for (const track of timeline.tracks) {
@@ -27,15 +33,14 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
         return { why: "A voice take for this shot is already on the Cut. Review it before adding another read." };
       }
-      if (effectiveAudioRole(track, clip) === "dialogue" &&
-        framesToSeconds(clip.startFrame, timeline.frameRate) < timing.speechEndSec &&
-        framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate) > timing.speechStartSec) {
+      if (effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing)) {
         return { why: "Dialogue already plays here. Review the overlap in the Cut." };
       }
     }
   }
   return {
-    startFrame: secondsToFrames(timing.speechStartSec, timeline.frameRate), timing,
+    startFrame: secondsToFrames(timing.speechStartSec, timeline.frameRate),
+    endFrame: secondsToFrames(timing.speechEndSec, timeline.frameRate), timing,
     request: { productionId: production.meta.id, performanceId: performance.id,
       expectedTimelineRevision: timeline.revision, expectedTimelineHash: state.hash,
       expectedSelectionHash: production.performanceReview.selectionHash, leadInSec, timing: timing.intent },
@@ -83,7 +88,10 @@ export function SelectedReadPlacement({ production, performance, worldId }: {
     <label className="fy-artrow__lead">Lead-in (seconds) <input type="number" min="0" step="any" value={lead}
       disabled={busy} onChange={event => setLead(event.currentTarget.value)} /></label>
     <span className="fy-artrow__why" role="status">{proposal.request
-      ? `Dialogue · Cut frame ${proposal.startFrame} · ${proposal.timing.spokenSec.toFixed(3)}s. Existing sound stays on.`
+      ? `Dialogue · Cut frame ${proposal.startFrame} · ${proposal.timing.spokenSec.toFixed(3)}s. ` +
+        (proposal.timing.intent.overflow.mode === "across-cuts"
+          ? `Continues across Picture to frame ${proposal.endFrame}. `
+          : "") + "Existing sound stays on."
       : proposal.why}</span>
     <button className="fy-tlbtn fy-tlbtn--text" type="button" disabled={busy || !proposal.request} onClick={place}>Place selected read</button>
     <button className="fy-tlbtn fy-tlbtn--text" type="button" disabled={busy} onClick={() => setReview(null)}>Cancel</button>

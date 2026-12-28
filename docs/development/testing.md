@@ -201,6 +201,14 @@ locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
 
+The test compares imported sound with selected performances, checks the
+animatic approval and the source offset for a reaction-only Take Score,
+then exports with those performances. For the placement command and its
+Library review, run `node --import tsx --test packages/coordinator/test/audio/performances.test.ts`
+from the root and `node --import tsx --test test/library.test.tsx` from
+`packages/client`. The coordinator test reopens a temporary world and
+undoes the placement before exercising separately approved overlapping voices.
+
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including

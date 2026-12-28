@@ -2,11 +2,12 @@ import type { ProductionBundle } from "./client-state.js";
 import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js";
 import { orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
-import { basePictureTrack, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
+import { productionShape } from "./production-shape.js";
 import type { FrameRate } from "./world.js";
 import type { PerformanceRecord } from "./performance.js";
 
-export type DialogueSlot = { shotId: string; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip" };
+export type DialogueSlot = { shotId: string; sceneId?: string; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip" };
 
 /** Saved editor placement wins. A missing/duplicate picture placement is not an inferred slot. */
 export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
@@ -14,7 +15,11 @@ export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
     const timeline = production.timeline.timeline;
     const track = basePictureTrack(timeline);
     if (!track) return [];
+    const shape = productionShape(production.meta);
+    const scenes = shape.medium === "video" && (shape.kind === "film" || shape.kind === "series") && !production.spine
+      ? clipSceneIds(production, timeline) : null;
     return orderedTrackClips(track).flatMap(clip => clip.source.kind === "shot" ? [{
+      sceneId: scenes?.get(clip.id),
       shotId: clip.source.shotId, startSec: framesToSeconds(clip.startFrame, timeline.frameRate),
       endSec: framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate), source: "timeline-clip" as const,
     }] : []);
@@ -45,6 +50,9 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
   if (sourceOutSec > measuredSec || sourceInSec >= measuredSec) return { ok: false, reason: "The source range exceeds the measured performance." };
   if (intent.overflow.mode === "overlap" && intent.overflow.withShotId === slot.shotId) return { ok: false, reason: "A dialogue overlap cannot name its own shot." };
   const spokenSec = sourceOutSec-sourceInSec, speechStartSec = slot.startSec+leadInSec;
+  if (intent.overflow.mode === "across-cuts" && (slot.source !== "timeline-clip" || !slot.sceneId || speechStartSec >= slot.endSec)) {
+    return { ok: false, reason: "Start the read inside its shot or extend Picture first." };
+  }
   const speechEndSec = speechStartSec+spokenSec, requiredMinimumSec = leadInSec+spokenSec+intent.postHandle.durationSec;
   const slotDurationSec = slot.endSec-slot.startSec;
   return { ok: true, timing: { shotId: slot.shotId, sourceInSec, sourceOutSec, spokenSec, speechStartSec, speechEndSec,
@@ -60,6 +68,9 @@ export function performanceClipTiming(clip: TimelineClip, performances: readonly
   if (!performance || performance.target.shotId !== source.shotId || performance.provenance.outputHash !== source.sourceHash) return { ok: false, reason: `${clip.id}: performance identity is missing or changed` };
   const slot = slots.filter(s => s.shotId === source.shotId);
   if (slot.length !== 1) return { ok: false, reason: `${clip.id}: choose one picture slot for this dialogue` };
+  if (source.timing.overflow.mode === "across-cuts" && slot[0]!.sceneId !== performance.target.sceneId) {
+    return { ok: false, reason: "Check the scene for this reading before playing it across cuts." };
+  }
   const calculated = calculateDialogueTiming(slot[0]!, performance.provenance.outputTechnical.durationSec, source.leadInSec, source.timing);
   if (!calculated.ok) return calculated;
   const timing = calculated.timing, halfFrame = framesToSeconds(1, frameRate) / 2 + 0.000001;
@@ -71,6 +82,27 @@ export function performanceClipTiming(clip: TimelineClip, performances: readonly
   return { ok: true, timing, performance };
 }
 
+// SPEC-069 R-12. A reaction changes the picture under a single continuous
+// reading. It grants no permission for another voice to talk over it.
+export function continuousDialoguePicture(timing: DialogueTiming, slots: readonly DialogueSlot[]): boolean {
+  const start = slots.findIndex(slot => slot.shotId === timing.shotId);
+  const first = slots[start];
+  if (!first?.sceneId || timing.speechStartSec >= first.endSec) return false;
+  let end = first.endSec;
+  for (let i = start + 1; end < timing.speechEndSec; i++) {
+    const next = slots[i];
+    if (!next || next.sceneId !== first.sceneId || next.startSec !== end) return false;
+    end = next.endSec;
+  }
+  return true;
+}
+
+/** Imported voices have no performance timing intent. Check their actual Cut intervals too. */
+export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming): boolean {
+  return framesToSeconds(clip.startFrame, rate) < timing.speechEndSec &&
+    framesToSeconds(clip.startFrame + clip.durationFrames, rate) > timing.speechStartSec;
+}
+
 export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots: readonly DialogueSlot[], timelineEndSec: number): string[] {
   const problems: string[] = [];
   for (const timing of timings) {
@@ -78,6 +110,9 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
     if (own.length !== 1) problems.push(`${timing.shotId}: choose one unambiguous picture placement.`);
     if (timing.speechEndSec > timelineEndSec) problems.push(`${timing.shotId}: speech exceeds the production timeline by ${timing.speechEndSec-timelineEndSec}s.`);
     if (timing.audioOverflowSec > 0 && timing.intent.overflow.mode === "forbid") problems.push(`${timing.shotId}: speech exceeds its slot by ${timing.audioOverflowSec}s; review an overlap or extend picture.`);
+    if (timing.intent.overflow.mode === "across-cuts" && !continuousDialoguePicture(timing, slots)) {
+      problems.push("The read needs continuous Picture in this scene. Adjust the lead-in or extend Picture first.");
+    }
     if (timing.intent.overflow.mode === "overlap") {
       const partnerId = timing.intent.overflow.withShotId;
       const partner = timings.find(t => t.shotId === partnerId);

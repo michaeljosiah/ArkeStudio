@@ -310,7 +310,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
   for (const cut of [72, 66]) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
     const lengths = [cut, 120 - cut, 36, 72];
     const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / 24 }));
-    const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
+    const page = scene("sc_a", 1, shots);
+    const value = production({ scenes: [page], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
+    value.meta.kind = "series";
     value.meta.frameRate = 24;
     const drawings = shots.map((shot, i) => {
       const id = PLATE.slice(0, -1) + (i + 1);
@@ -362,11 +364,35 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(takeTiming(pinned, [ids[0]!, ids[0]!]).ok, false);
     assert.equal(takeTiming(pinned, [...ids].reverse()).ok, false);
     assert.equal(captureAnimaticRange(value, input.artifacts.slice(1), "sc_a").ok, false);
+    // Imported audio above exercises catalogue identity. Now use the actual selected-read
+    // sources through approval, the Take Score, picture replacement and decoded export.
+    for (const [index, speaker, text, leadInSec] of [[0, "ade", "Has the letter arrived?", 0.5], [3, "ife", "It has.", 0.25]] as const) {
+      const shot = page.shots[index]!;
+      shot.audio = { kind: "vo", speaker, line: text };
+      const clip = timeline.tracks.find(track => track.id === "tr_" + speaker)!.clips[0]!;
+      const id = "pf_01J8G0000000000000000000P" + index;
+      const target = { productionId: value.meta.id, sceneId: "sc_a", sceneVersion: 1, shotId: shot.id,
+        speakerSheetId: speaker, authoredTextHash: board.hash };
+      value.performances.push({ id, target, kind: "scratch", file: speaker + ".wav",
+        provenance: { outputHash: board.hash, outputTechnical: { durationSec: clip.durationFrames / 24, sampleRateHz: 48000 } },
+      } as ProductionBundle["performances"][number]);
+      value.performanceReview.selections["sc_a/" + shot.id + "/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+      clip.source = { kind: "performance", performanceId: id, shotId: shot.id, sourceHash: board.hash, label: speaker, leadInSec,
+        timing: DialogueTimingIntentSchema.parse(index === 0 ? { overflow: { mode: "across-cuts" } } : {}) };
+    }
+    const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
+    assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const request = directTake(world, value, selected, ids.slice(1, 2), 720);
+    assert.equal(request.dialogueCues?.[0]?.endFrame, 108 - cut);
+    assert.ok(request.direction.includes("sample " + (cut === 72 ? 120000 : 108000)));
+    const times = (plan: RenderPlan) => plan.audio.map(({ clipId, startSec, endSec, sourceInSec }) => [clipId, startSec, endSec, sourceInSec]);
+    assert.deepEqual(times(selected.plan), times(preview));
     value.selections.sh_1!.acceptedTakeId = TAKE_A;
     const mixed = ok(buildAnimaticPreview(input)).plan;
     assert.match(pictureAtSec(mixed, 0)!.path!, /clip\.mp4$/);
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
-    assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
+    assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), selected.plan.audio);
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
@@ -377,7 +403,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
       value.takeMediaInfo[item.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 3, hasAudio: false } };
     }
     const delivery = ok(buildRenderPlan(input)).plan;
-    assert.deepEqual(delivery.audio, preview.audio);
+    assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
     timeline.mix.speechFirst = !timeline.mix.speechFirst;

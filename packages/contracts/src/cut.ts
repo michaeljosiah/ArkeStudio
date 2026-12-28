@@ -47,6 +47,7 @@ export const DialogueTimingIntentSchema = z.object({
   postHandle: z.object({ kind: z.enum(["tail", "reaction", "hold"]), durationSec: z.number().finite().nonnegative() }).strict().default({ kind: "tail", durationSec: 0 }),
   overflow: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("forbid") }).strict(),
+    z.object({ mode: z.literal("across-cuts") }).strict(),
     z.object({ mode: z.literal("overlap"), withShotId: ShotIdSchema }).strict(),
   ]).default({ mode: "forbid" }),
 }).strict();
