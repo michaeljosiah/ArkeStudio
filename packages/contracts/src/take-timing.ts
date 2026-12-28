@@ -4,6 +4,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
+import { happyWanDuration } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
@@ -163,6 +164,36 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   }
   return { ok: true, range: structuredClone({ productionId: production.meta.id, sceneId, sceneVersion: scene.version,
     aspect: productionAspect(production.meta), startFrame, endFrame, slots, sources, cues, plan: preview.plan }) };
+}
+
+/** SPEC-069 R-22. Suggest a partition, never a booking. At each cut compare
+ * up to three neighbours plus the best remaining groups. In order, avoid
+ * splitting speech, isolated shots, extra paid seconds, breaking a shared
+ * set-up, then extra requests. Keep an overlong shot visible for repair. */
+export function suggestTakeGroups({ slots, plan, startFrame }: AnimaticRange) {
+  const speech = plan.audio.filter(item => item.role === "dialogue");
+  const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
+  best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
+  for (let i = slots.length - 1; i >= 0; i--) {
+    const choices = [];
+    for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
+      const last = slots[end - 1]!, rest = best[end]!;
+      const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
+      if (seconds === null && end > i + 1) break;
+      const at = (last.endFrame - startFrame) / plan.frameRate;
+      const split = end < slots.length && speech.some(line => line.startSec < at - 1e-6 && line.endSec > at + 1e-6);
+      choices.push({ end, seconds, splits: rest.splits + Number(split), singles: rest.singles + Number(end === i + 1),
+        total: rest.total + (seconds ?? 0), breaks: rest.breaks + Number(last.setUp === slots[end]?.setUp), jobs: rest.jobs + 1 });
+    }
+    best[i] = choices.sort((a, b) => a.splits - b.splits || a.singles - b.singles || a.total - b.total ||
+      a.breaks - b.breaks || a.jobs - b.jobs)[0]!;
+  }
+  const groups = [];
+  for (let i = 0; i < slots.length; i = best[i]!.end) {
+    const { end, seconds } = best[i]!;
+    groups.push({ slots: slots.slice(i, end), seconds });
+  }
+  return groups;
 }
 
 /** SPEC-069 R-22–23. Join neighbours before clipping sound. A repeated camera set-up

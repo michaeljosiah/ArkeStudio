@@ -16,6 +16,7 @@ import {
   takeInputs,
   castCompositionMatches,
   type WorldBundle,
+  suggestTakeGroups,
   takeTiming,
   AudioQcReportSchema,
   audioAtSec,
@@ -352,6 +353,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const suggestions = suggestTakeGroups(pinned);
+    assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
+    assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
     const pair = ok(takeTiming(pinned, ids.slice(0, 2)));
     assert.equal(pair.durationFrames, 120);
     assert.deepEqual(pair.pieces.map(piece => [piece.takeStart, piece.takeEnd]), [[0, cut], [cut, 120]]);
@@ -439,6 +443,35 @@ describe("one timeline, three delivery scopes (#682)", () => {
       4103 / fps, episodePlan.totalSec, scenePlan.scope);
     assert.equal(audioAtSec(shifted, 520 / fps).length, 1);
     assert.equal(Math.round(shifted.audio[0]!.endSec * 48000), 520 * 2000 + 1);
+  });
+
+  it("picks neighbouring groups on the scene clock and keeps every shot, even one over the route limit (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const slots = range.slots.map((slot, i) => ({ ...slot, setUp: i < 2 ? "A" : "B" }));
+    const sizes = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.length);
+    assert.deepEqual(sizes(), [2, 3], "keep a shared set-up together");
+    const line = { path: "guide.wav", startSec: 1.5, endSec: 2, sourceInSec: 0, role: "dialogue" as const, gainDb: 0 };
+    range.plan.audio.push(line);
+    assert.deepEqual(sizes(), [2, 3], "a reading can finish on the cut");
+    line.endSec += 1 / 48000;
+    assert.deepEqual(sizes(), [3, 2], "one more sample crosses the boundary");
+    const fps = range.plan.frameRate;
+    range.plan.audio.pop();
+    slots[1]!.endFrame -= 1;
+    slots[2]!.startFrame -= 1;
+    assert.deepEqual(sizes(), [3, 2], "save one whole billed second when the first pair would leave a longer second request");
+    let frame = range.startFrame;
+    for (const [i, length] of [1, 44, 46, 43, 3].entries()) {
+      slots[i]!.startFrame = frame;
+      slots[i]!.endFrame = frame += length * fps;
+    }
+    const groups = suggestTakeGroups({ ...range, slots, endFrame: frame });
+    assert.deepEqual(groups.map(group => group.seconds), [45, null, 43, 3]);
+    assert.deepEqual(groups.flatMap(group => group.slots), slots);
   });
 
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {

@@ -1716,6 +1716,14 @@ function CutEditorScreen() {
       onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
   }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
+  // On a phone the timeline stays on the whole film. Inspect the scene
+  // under the playhead without changing the scope of trims or playback.
+  const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
+    stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
+  const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
+    sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
+    disabled={commandsDisabled || remote || draft !== null || !!timelineError}
+    production={production} artifacts={worldArtifacts} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
     title="Preview storyboard pictures in unfilmed shots with the Cut’s sound. Export stays unchanged."
     onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
@@ -2461,14 +2469,12 @@ function CutEditorScreen() {
               playheadFrame={playheadFrame}
               ripple={openWindow !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
-                timing={animatic && worldArtifacts && <TakeTimingPreview key={openScene.sceneId} sceneId={openScene.sceneId}
-                  worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
-                  disabled={commandsDisabled || remote || draft !== null || !!timelineError}
-                  production={production} artifacts={worldArtifacts} onSeek={seconds => transport.seek(seconds)} />}
+                timing={timing}
                 facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate, artifacts: worldArtifacts ?? [] })}
                 disabled={commandsDisabled}
                 onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
+                : phone && timingScene && timing ? { scene: <><strong>Scene {timingScene.number} · {timingScene.title}</strong>{timing}</> }
                 : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate}
                   onSeek={animatic ? seconds => transport.seek(seconds) : undefined}
                   onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
@@ -2530,6 +2536,10 @@ function CutEditorScreen() {
           {(!phone || !selectedTimed) && <button type="button" disabled={commandsDisabled} onClick={addText}><TypeMark size={20} /><span>Text</span></button>}
           <button type="button" disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={20} /><span>Split</span></button>
           {phone && selectedTimed && <button type="button" onClick={() => setRightOpen(true)}><Columns size={20} /><span>{selectedEffect ? "Inspector" : textSelected ? "Edit" : "Trim"}</span></button>}
+          {phone && timing && !selectedTimed && !selectedTransition &&
+            <button type="button" onClick={() => { transport.setPlaying(false); setSelected(null); revealDetails(); setRightOpen(true); }}>
+              <Columns size={20} /><span>Details</span>
+            </button>}
           {(!phone || selectedTimed) && <><button type="button" disabled={selectionCommandsDisabled || !selectedTimed} onClick={() => selectedAction("duplicate")}><Copy size={20} /><span>Duplicate</span></button>
             <button type="button" disabled={selectionCommandsDisabled || !selectedTimed} onClick={() => selectedAction(phone || selectedEffect ? "delete" : "ripple")}><Trash2 size={20} /><span>{phone || selectedEffect ? "Delete" : "Ripple delete"}</span></button></>}
           {phone && selectedTimed ? <button type="button" onClick={() => document.querySelector<HTMLElement>(`[data-clip="${selectedTimed.id}"]`)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))}><More size={20} /><span>More</span></button>

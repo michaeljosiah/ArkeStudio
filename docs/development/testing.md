@@ -208,6 +208,15 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+#### Choose shots for a take
+
+In the offline supper scene, open **Animatic** and **Take Score timing**.
+On a phone, clear the clip selection and open **Details** first. Use the
+arrow keys in **Suggested takes** to choose shots 3 and 4. Check 108 frames,
+a five-second request and a 12-frame trim. Select a different shot manually
+and return to a suggestion. No edit or quote should be sent. Run the client
+tests above with `test/cut-layout.test.tsx` for the phone sheet.
+
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
 `cut-scenes.test.tsx` refreshes the price below the published rate. Check that

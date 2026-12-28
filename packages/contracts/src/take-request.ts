@@ -57,9 +57,15 @@ export function happyWanPublishedMicros({ resolution, duration }: Pick<TakeReque
   return happyWanRates[resolution] * duration * 10_000;
 }
 
-export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
+export function happyWanDuration(frames: number, rate: number) {
+  if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0) return null;
   const duration = Math.max(2, Math.ceil(frames / rate));
-  if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0 || duration > 45) {
+  return duration <= 45 ? duration : null;
+}
+
+export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
+  const duration = happyWanDuration(frames, rate);
+  if (duration === null) {
     throw new Error("Choose a shorter group. HappyWan accepts 2 to 45 whole seconds.");
   }
   const hundredthsPerSecond = happyWanRates[size];
