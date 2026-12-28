@@ -107,6 +107,7 @@ export class TopviewClient implements ProviderClient {
   // https://docs.topview.ai/reference/estimate-task-credits
   // No prompt, local path, file ID, media or user-supplied URL is sent for pricing.
   topviewPricing: TopviewPricing = async (key, request, signal) => {
+    checkHappyWanReferences(request);
     const { resolution, duration, aspectRatio, model } = request;
     const balanceMicros = await this.balance(key, signal).catch(() => null);
     const data = object(await this.call(key, "/v1/agent/topview/generation/credit/estimate", signal,

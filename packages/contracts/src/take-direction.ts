@@ -7,7 +7,7 @@ import { effectiveFraming } from "./scene.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
-import { happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
+import { checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
 
@@ -18,7 +18,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
   if (!timing.ok) throw new Error(timing.reason);
-  if (!["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"].includes(range.aspect)) throw new Error("Choose a route supporting this aspect ratio.");
+  checkHappyWanAspect(range.aspect);
   const fps = range.plan.frameRate;
   const price = happyWanEstimate(timing.durationFrames, fps, resolution);
   const shots = orderedShots(scene);

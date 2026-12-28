@@ -193,6 +193,11 @@ the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
 
+Only the second guide ends with 1.25 seconds of silence. Check the duration
+beside the guide in `cut-scenes.test.tsx`. Without review the price lookup
+must stop locally. With review, verify the unchanged WAV at dispatch and
+check that the provider body omits the warning and the director’s decision.
+
 With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
 also files a six-second MP4 from the provider double. Check that the native
 subtest ran. It reopens the world, checks the saved Take Score and cost, finds
@@ -204,6 +209,12 @@ pass. Check that replacing either the approved WAV or the returned video
 blocks a decision. After reopening, each shot has its own decision and a
 damaged history cannot uncover an older exception. The test supplies the
 review choices. It cannot establish whether a person’s mouth matches a voice.
+
+In that native test, place the returned segment on a separate audio track.
+The scene check must identify Cut frames 12 through 59 and the coordinator
+must refuse approval. Keep the saved version. Check the same overlap from
+Production Chat and Export film. A range ending at frame 12 exclusive can
+still export. Undo the extra clip and check the scene again.
 
 Repeat with two identical lines on one shot. In `library.test.tsx`, locate
 the first and place the second after it. In `dialogue-timing.test.ts`, check
@@ -247,8 +258,21 @@ for an unfilmed shot without a drawing. Check the **Blockout** label in
 **Animatic** from the scene and episode. Seek into the shot and listen for
 the existing mix. Turn the switch off and check the export gap. Move a
 camera key and confirm that the old movie disappears. Restore it and check
-that selecting a drawing takes precedence. A blockout cannot supply the
-composition image in the current Take Score.
+that selecting a drawing takes precedence. Select the clip and use **Animatic
+picture → Blockout**. Check that only this clip changes. **Edit Stage** should
+open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
+approval before and after the change. Coordinator `animatic-approval` covers
+stale choices, a missing movie, retained pictures and history after reopening.
+A blockout cannot supply the composition image in the current Take Score.
+
+#### Keep a drawing available for the next take
+
+From `packages/coordinator`, run
+`node --import tsx --test test/productions/animatic-approval.test.ts`.
+After a silent return replaces a drawing, reopen the Cut and compare the
+entire inspected request with the first one. The playback path should now
+point to the take. The composition input should still point to the retained
+drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 
 #### Find dialogue that prevents approval
 
@@ -260,6 +284,12 @@ Storyboard. No action should move a clip, create an approval or start a job.
 Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
+
+In the same fixtures, measure a matched WAV and seek to its spoken frames.
+Trim only the room before and after speech, then trim one spoken sample
+from each end in turn. Only the latter trims should flag partial speech.
+Check overlapping voices in `topview-dialogue`. No pause should appear
+between them and measurement alone must leave the approval digest intact.
 
 For a placed reading, test a missing transcript, silence, a dropped word, a
 repeated line, a spoken direction and an incorrect name. In `cut-scenes`, a
@@ -303,6 +333,15 @@ another production or quote cannot confirm it.
 
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+
+Open a current measured pass with approved Dialogue in Take diagnostics.
+Use the keyboard to jump to a passage and **Watch with master**. Pause,
+seek or mute the master and confirm no decision is offered. Finish a clean
+watch and record an exception with a reason. Reopen it and confirm a new
+watch is needed. Repeat on a narrow screen and with the retained WAV
+unavailable. Delay the WAV response. The picture should wait at the start
+of the passage. **Cancel watch** must keep it paused when the WAV arrives.
+
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file

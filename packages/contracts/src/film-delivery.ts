@@ -1,5 +1,8 @@
 import { z } from "zod";
+import type { ProductionBundle } from "./client-state.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
+import type { RenderPlan } from "./render-plan.js";
+import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
 import { TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
@@ -24,4 +27,47 @@ export function filmDeliveryOptions(preset: ExportPreset, subtitles?: { trackId:
 export function sameFilmDeliveryOptions(left: FilmDeliveryOptions, right: FilmDeliveryOptions): boolean {
   return left.preset === right.preset && left.fitsInMb === right.fitsInMb && left.subtitles?.trackId === right.subtitles?.trackId &&
     left.subtitles?.mode === right.subtitles?.mode && left.subtitles?.sidecar === right.subtitles?.sidecar;
+}
+
+/** SPEC-069 R-20, R-34, R-36. Report audible overlaps on the plan's own clock.
+ * A filed segment plays its original pass. A separate scene can use either
+ * file without ever mixing the two. Never change the director's mute choices. */
+export function* filmDialogueOverlaps(production: ProductionBundle, plan: RenderPlan) {
+  if (!production.performances.length || plan.audio.length < 2) return;
+  const root = "productions/" + production.meta.id;
+  const paths = new Set(plan.audio.map(item => item.path));
+  for (const take of production.takes) {
+    if (take.provider !== "topview" || take.segment || !take.media) continue;
+    const path = root + "/takes/" + take.id + "/" + take.media;
+    if (!paths.has(path)) continue;
+    const saved = TopviewDecisionSchema.safeParse(take.params.topviewDecision);
+    if (!saved.success) continue;
+    const { request } = saved.data;
+    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (!request.inputAudios.length) continue;
+    const guides = new Set(request.inputAudios.map(item => item.digest));
+    const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
+      .map(read => root + "/performances/" + read.id + "/" + read.file));
+    const readings = plan.audio.filter(item => masters.has(item.path));
+    for (const sound of plan.audio) {
+      if (sound.path !== path) continue;
+      for (const read of readings) {
+        const startSec = Math.max(read.startSec, sound.startSec);
+        const endSec = Math.min(read.endSec, sound.endSec);
+        if (startSec < endSec - 1e-9) yield { startSec, endSec };
+      }
+    }
+  }
+}
+
+export function filmDialogueConflict(production: ProductionBundle, plan: RenderPlan) {
+  const first = filmDialogueOverlaps(production, plan).next().value;
+  if (!first) return null;
+  const frame = Math.floor((plan.range.startSec + first.startSec) * plan.frameRate + 1e-6);
+  return "Take audio and its approved recording overlap at Cut frame " + frame +
+    ". The Take Score keeps the recording. Mute the take or choose a review cut.";
+}
+
+export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
+  return plan.preset === "review-cut" ? null : filmDialogueConflict(production, plan);
 }

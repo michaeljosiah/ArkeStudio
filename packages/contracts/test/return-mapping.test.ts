@@ -138,6 +138,25 @@ it("compares a late line only when all measured speech fits and a single slip is
   assert.deepEqual(returnConforms(windows, compareReturnWords([guide(12, "Wait here")], [word(36), word(116, "here")])), []);
 });
 
+it("does not slip for leading silence and uses only the residual delay in a neighbouring cut", () => {
+  const pair = [slot("1", 0, 48, 0), slot("2", 48, 96, 48)];
+  const { windows } = returnWindows(pair, scan(120, 48), 24, 5);
+  const onTime = compareReturnWords([guide(12)], [word(17)]);
+  onTime.cues[0]!.master = { firstWordFrame: 17, lastWordEnd: 23 };
+  assert.deepEqual(returnCueSlip(windows[0]!, onTime), { kind: "fits", shift: 0, start: 0, measured: true });
+  assert.deepEqual(returnConforms(windows, onTime), []);
+  const late = compareReturnWords([guide(12), guide(60, "Now")], [word(36), word(82, "Now")]);
+  late.cues[0]!.master = onTime.cues[0]!.master;
+  assert.deepEqual(returnConforms(windows, late), [], "never mix a measured start with a guide edge");
+  late.cues[1]!.master = { firstWordFrame: 63, lastWordEnd: 68 };
+  const [plan] = returnConforms(windows, late);
+  assert.ok(plan);
+  assert.equal(plan.sourceIn, 19);
+  assert.equal(plan.moves[0]!.sceneStart, 29);
+  assert.deepEqual(plan.lines?.map(line => [line.masterFrame, line.wordFrame, line.delta]), [[17, 17, 0], [63, 63, 0]]);
+  assert.deepEqual(plan.lines?.[1]!.gap, { guide: 36, master: 40, words: 40 });
+});
+
 it("refuses a gap, an unplanned transition, fractional boundaries and a short group", () => {
   const pair = (cut: number) => [slot("1", 0, 48, 0, 0, cut), slot("2", 48, 96, 48, cut, 96)];
   const withReaction = pair(24);
@@ -228,6 +247,10 @@ it("keeps word gaps separate from guide margins and never measures across an omi
   const a = slot("1", 0, 32, 0);
   const b = slot("2", 32, 96, 32);
   assert.deepEqual(returnLineGaps([a, b], lines), [{ cue: 1, guideFrames: 22, wordFrames: 36 }]);
+  lines.cues[0]!.master = { firstWordFrame: 13, lastWordEnd: 22 };
+  assert.equal(returnLineGaps([a, b], lines)[0]!.masterFrames, undefined);
+  lines.cues[1]!.master = { firstWordFrame: 52, lastWordEnd: 57 };
+  assert.deepEqual(returnLineGaps([a, b], lines), [{ cue: 1, guideFrames: 22, wordFrames: 36, masterFrames: 30 }]);
   assert.deepEqual(returnLineGaps([a, { ...b, sceneStart: 56 }], lines), []);
   lines.heard[0]!.probability = .3;
   assert.deepEqual(returnLineGaps([a, b], lines), []);
