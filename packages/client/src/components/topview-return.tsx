@@ -12,7 +12,7 @@ import { ReturnConformAction } from "./return-conform-action.js";
 import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
-import { MakeFinal } from "../screens/editor-take-request.js";
+import { MakeFinal, SentTakeScore } from "../screens/editor-take-request.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
@@ -402,6 +402,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
   return <section aria-label="Topview return">
     <strong>Topview return · {review.fps} fps Cut</strong>
+    <SentTakeScore decision={review.decision} />
     <p>Scene frame {review.piece.sceneStart} · {review.wanted} frames needed</p>
     <p>Planned source frames {review.piece.takeStart}–{review.piece.takeEnd - 1}
       {!review.unresolved && review.end !== null && review.end > review.start &&

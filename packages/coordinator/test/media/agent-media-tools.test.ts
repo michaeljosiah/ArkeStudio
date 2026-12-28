@@ -11,7 +11,7 @@ import { decodePng } from "../../src/references/png.js";
 import { measureReturnPicture } from "../../src/takes/return-picture.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
-import { AnalyzeAudioArgsSchema } from "@arke-studio/contracts";
+import { AnalyzeAudioArgsSchema, buildFfmpegArgs } from "@arke-studio/contracts";
 import { compareMusicWindows } from "../../src/media/music-join.js";
 import { decodeWav } from "@arke-studio/voice";
 const signal = () => new AbortController().signal;
@@ -34,8 +34,20 @@ test("native return strip locates a one-frame flash at 25 fps and keeps the last
   await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
   const scan = await measureReturnPicture(tools, path, "sha256:" + "b".repeat(64), signal());
   assert.ok(scan);
-  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [{ at: .36, finding: "flash" }]);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [{ at: .36, endSec: .4, finding: "flash" }]);
   assert.equal(scan.evidence.samples.at(-1)!.at, 1.96);
+  // On a 24 fps Cut the first sample showing the flash is .375 s.
+  // Hold the segment's last frame, then exclude the flash at the out-point.
+  for (const outSec of [.4, .36]) {
+    const output = join(folder, "cut-" + outSec + ".mp4");
+    await generate(buildFfmpegArgs({ preset: "review-cut", frameRate: 24, totalSec: .5, audio: [], overlays: [],
+      items: [{ type: "clip", path: "flash.mkv", label: "Flash", durationSec: .5, outSec }] }, folder, output, "unused.ttf"));
+    const stream = (await tools.probe(output, signal())).streams[0]!;
+    const { frames } = await tools.grayFrames!(output, stream, 0, .5, { fps: null, edge: 64 }, signal());
+    assert.equal(frames.length, 12);
+    assert.deepEqual(frames.flatMap((frame, i) => frame[Math.floor(frame.length / 2)]! > 200 ? [i] : []),
+      outSec === .4 ? [9, 10, 11] : []);
+  }
 });
 
 test("native repeat review hashes the middle frame, tolerates a brighter composition and distinguishes a reversed gradient", { skip: !available }, async () => {
