@@ -14,9 +14,20 @@ inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
 beginning.
 
-In **Animatic**, a dashed Picture clip can show a drawing. It follows the
-same timing as the viewer. The dashed edge means the shot still needs
-footage for export. Turn off **Animatic** to see the gaps.
+In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
+The dashed edge means the shot still needs footage for export. Turn off
+**Animatic** to see the gaps.
+
+To rehearse a camera move on an unfilmed shot without a drawing, open
+**Stage** and choose **Export playblast**. Return to the Cut and turn on
+**Animatic**. The blockout plays silently under the Cut’s sound. Keep the
+shot at its original length and speed. If the camera, staging, lens or
+aspect changed, export a new playblast.
+
+A selected drawing stays in place. A missing accepted take needs repair.
+You can approve a scene that plays a blockout. For the current image route,
+choose a drawing for that shot and approve the revised scene before building
+its Take Score. Other shots can still use their own drawings.
 
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means

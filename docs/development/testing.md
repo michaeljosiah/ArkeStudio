@@ -235,6 +235,15 @@ scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
 
+For Stage playback, run `delivery-scopes` and `staging` in contracts,
+`stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
+for an unfilmed shot without a drawing. Check the **Blockout** label in
+**Animatic** from the scene and episode. Seek into the shot and listen for
+the existing mix. Turn the switch off and check the export gap. Move a
+camera key and confirm that the old movie disappears. Restore it and check
+that selecting a drawing takes precedence. A blockout cannot supply the
+composition image in the current Take Score.
+
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.

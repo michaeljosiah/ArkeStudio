@@ -2,7 +2,11 @@ import { performanceClipTiming, dialogueSlots, dialogueTimingProblems, type Dial
 import { resolveProductionArtifact } from "./artifact-access.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import { activeShotFrame } from "./shot-frame.js";
-import { linearizeSceneFlow } from "./scene-flow.js";
+import { productionAspect } from "./production-shape.js";
+import { DEFAULT_SHOT_SEC, effectiveFraming, type Shot } from "./scene.js";
+import { sha256Hex } from "./sha256.js";
+import { stageFrameCount, stagePlayblastIsStale, stageSourceFingerprintInput, STAGE_FRAME_RATE } from "./staging.js";
+import { linearizeSceneFlow, type SceneRecord } from "./scene-flow.js";
 import type { MediaMeasurementSource } from "./media-measurement.js";
 import type { ProductionBundle } from "./client-state.js";
 import {
@@ -618,8 +622,27 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
   return planForCut(input);
 }
 
+// An approval can outlive its source. Only a measured, verifiable Stage export
+// may stand in for the shot. Scene Preview still supports legacy pins.
+function stagePicture(production: ProductionBundle, scene: SceneRecord, shot: Shot,
+  artifact: ArtifactSidecar | undefined) {
+  const stage = shot.staging, pin = stage?.playblast;
+  const media = artifact?.mediaInfo;
+  if (!stage || !pin?.sourceFingerprint || artifact?.kind !== "video" || artifact.production !== production.meta.id ||
+    artifact.origin.by !== "system" || artifact.origin.producedBy !== "stage:" + shot.id ||
+    artifact.retiredAt || !/^[^/\\]+\.mp4$/i.test(artifact.file) || media?.frameRate !== STAGE_FRAME_RATE) return;
+  const durationSec = shot.durationSec ?? DEFAULT_SHOT_SEC;
+  const aspect = productionAspect(production.meta);
+  if (stagePlayblastIsStale(scene, stage, { durationSec, aspect, lens: effectiveFraming(scene, shot).lens }) ||
+    Math.abs(media.durationSec - stageFrameCount(durationSec) / STAGE_FRAME_RATE) > .02 ||
+    pin.sourceFingerprint !== sha256Hex(stageSourceFingerprintInput(scene, shot, aspect))) return;
+  return { still: false as const, path: "artifacts/" + artifact.file, media, durationSec };
+}
+
+type RehearsalPicture = { still: true; path: string } | NonNullable<ReturnType<typeof stagePicture>>;
+
 /**
- * SPEC-069 R-17–R-19. The monitor may hold a shot's own drawing for its authored
+ * SPEC-069 R-17–R-19, R-69. The monitor may show a shot's own drawing or blockout for its authored
  * interval. Keep that choice out of export, coverage, reviewed media and editor history.
  * Use the Cut's measured dialogue clips and mix, including a partial word at a range edge.
  */
@@ -636,7 +659,7 @@ export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts">
     superseded: new Set(artifacts.flatMap(item => item.supersedes ? [item.supersedes] : [])),
     takes: new Map(production.takes.map(take => [take.id, take])),
   };
-  const frames = new Map<string, string>();
+  const frames = new Map<string, RehearsalPicture>();
   const seen = new Set<string>();
   for (const scene of production.scenes) {
     const sequence = linearizeSceneFlow(scene);
@@ -649,6 +672,12 @@ export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts">
       }
       seen.add(shot.id);
       const selection = production.selections[shot.id];
+      const pin = shot.staging?.playblast;
+      if (pin && !selection?.acceptedTakeId && selection?.startFrameArtifactId === undefined && !index.superseded.has(pin.artifactId)) {
+        const stage = stagePicture(production, scene, shot, index.artifacts.get(pin.artifactId));
+        if (stage) frames.set(shot.id, stage);
+        continue;
+      }
       if (!selection || (selection.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction)) continue;
       const accepted = selection.acceptedTakeId;
       const take = accepted ? index.takes.get(accepted) : undefined;
@@ -656,13 +685,13 @@ export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts">
       // not a storyboard picture, even when it is valid for generation.
       if (accepted && take?.kind !== "frame" && take?.kind !== "still") continue;
       const frame = activeShotFrame(production, artifacts, shot.id, index);
-      if (frame && frame.kind !== "boundary") frames.set(shot.id, frame.path);
+      if (frame && frame.kind !== "boundary") frames.set(shot.id, { still: true, path: frame.path });
     }
   }
   return planForCut(input, frames);
 }
 
-function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>): AnimaticResult {
+function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, RehearsalPicture>): AnimaticResult {
   const { production, artifacts, timeline, scope, preset, subtitles: subtitleChoice } = input;
   const frameRate = productionFrameRate(production.meta);
   if (timeline?.status === "invalid") return { ok: false, reason: `timeline is invalid: ${timeline.message}` };
@@ -860,12 +889,21 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
       stillOverlays.push({ path: text.path, startSec, endSec: cursorSec, still: true });
       continue;
     }
-    const drawing = clip?.source.kind === "shot" ? frames?.get(clip.source.shotId) : undefined;
-    if (drawing && clip && base) {
-      basePictures.push(pictureLayer(clip, base, drawing, true, 0));
-      items.push({ type: "black", durationSec: entry.durationSec });
-      stillOverlays.push({ path: drawing, startSec, endSec: cursorSec, still: true });
-      continue;
+    const picture = clip?.source.kind === "shot" ? frames?.get(clip.source.shotId) : undefined;
+    if (picture && clip && base) {
+      if (picture.still) {
+        basePictures.push(pictureLayer(clip, base, picture.path, true, 0));
+        items.push({ type: "black", durationSec: entry.durationSec });
+        stillOverlays.push({ path: picture.path, startSec, endSec: cursorSec, still: true });
+        continue;
+      }
+      // A blockout rehearses the authored camera at normal speed, never
+      // stretching to fit an edited slot or adding sound to the Cut.
+      if (!clipRetimed(clip) && !clip.sourceInFrames && clip.durationFrames === secondsToFrames(picture.durationSec, frameRate)) {
+        basePictures.push(pictureLayer(clip, base, picture.path, false, 0, picture.media.durationSec, picture.media));
+        items.push({ type: "clip", path: picture.path, label: "Blockout · " + entry.label, durationSec: entry.durationSec });
+        continue;
+      }
     }
     const slateLabel = `${entry.label} · ${entry.durationSec.toFixed(1)}s`;
     items.push({ type: "slate", label: slateLabel, durationSec: entry.durationSec });
@@ -943,7 +981,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, string>
  * disagreeing about what a clip is, or about a fade, a room or a cue that crosses the edge.
  */
 function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineState, { status: "ready" }>,
-  range: { startFrame: number; endFrame: number }, scope: RenderScope, frames?: ReadonlyMap<string, string>): AnimaticResult {
+  range: { startFrame: number; endFrame: number }, scope: RenderScope, frames?: ReadonlyMap<string, RehearsalPicture>): AnimaticResult {
   const { production, artifacts } = input;
   const frameRate = productionFrameRate(production.meta);
   const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);

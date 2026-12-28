@@ -736,9 +736,9 @@ function CutEditorScreen() {
     }
   }
   // Use only the monitor's own slots. A proposed edit can show another clip under the same ID.
-  const drawings = animatic && previewResult?.ok && shownTimeline === (draftRenderPlan?.ok ? draft : editableTimeline)
+  const rehearsalPictures = animatic && previewResult?.ok && shownTimeline === (draftRenderPlan?.ok ? draft : editableTimeline)
     ? previewResult.basePictures : undefined;
-  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf, drawings) : [];
+  const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf, rehearsalPictures) : [];
   /*
    * The Cut by scene (design turn 293). The scenes in story order, each its stretch of the record
    * the Cut edits; a scene opened by its address is that stretch of the one film timeline. Read
@@ -1731,7 +1731,7 @@ function CutEditorScreen() {
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
-    title="Preview storyboard pictures in unfilmed shots with the Cut’s sound. Export stays unchanged."
+    title="Preview drawings and Stage blockouts with the Cut’s sound. Export stays unchanged."
     onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;

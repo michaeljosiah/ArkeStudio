@@ -5,7 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
-import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, ulid } from "@arke-studio/contracts";
+import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, sha256Hex,
+  STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { happyWanEstimate, TakeRequestSchema } from "@arke-studio/contracts";
@@ -522,6 +523,17 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
         file: "verse-board.png", production: production.meta.id };
       world.artifacts.push(board);
       production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+      const scene = production.scenes.find(item => item.id === "sc_04")!;
+      if (!("shots" in scene)) throw new Error("Expected shot fixture");
+      const shot = scene.shots.find(item => item.id === "sh_13")!;
+      const movie = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "rail.mp4", kind: "video" as const,
+        origin: { by: "system" as const, producedBy: "stage:" + shot.id },
+        mediaInfo: { durationSec: 6, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+      world.artifacts.push(movie);
+      shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+      shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 6, aspect: "16:9",
+        evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+      production.selections.sh_13 = { trimInSec: 0 };
     });
     const button = (name: string) => all(".fy-cuthead .ui-btn").find(item => item.textContent === name)!;
     const before = structuredClone(mounted!.world!.productions[0]!.timeline);
@@ -540,7 +552,12 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
     assert.doesNotMatch(drawing.textContent!, /no accepted take/);
     assert.ok(drawing.classList.contains("fy-cutseg--gap-warn"), "the drawing still needs footage");
     assert.equal(all('.fy-pictclip[data-source="drawing"]').length, 1);
+    const blockout = find('.fy-pictclip[data-source="blockout"]');
+    assert.match(blockout.getAttribute("aria-label")!, /Blockout .*gap/);
+    assert.equal(blockout.getAttribute("data-in-sec"), "0");
+    assert.ok(blockout.classList.contains("fy-cutseg--gap-warn"));
     await click(button("Animatic"));
+    assert.equal(find('.fy-pictclip[data-source="blockout"]'), null);
     assert.equal(find(".fy-cutviewer img"), null);
     assert.equal(find('.fy-pictclip[data-source="drawing"]'), null);
     assert.ok(all(".fy-pictclip__gap").some(item => item.textContent?.includes("no accepted take")));
