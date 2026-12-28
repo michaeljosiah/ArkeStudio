@@ -809,6 +809,11 @@ For [drafts and remakes](../film-takes.md), the same panel selects the lowest ro
 size or reopens the original group from a current return in Take diagnostics.
 Contracts `remakeDifference` compares the fresh request with the saved one before
 showing the quote controls. Only resolution and the local estimate may differ.
+For a spoken pass, `canRequestDialogue` requires full, separate readings
+in consecutive shots. Inspection and pricing pass the sound choice to
+`directTake`. The prompt and that choice share one request digest. Older
+inspections default to guides only. The provider sees the revised prompt.
+A spoken request alone never satisfies the delivery checks.
 For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts
 `topview.ts`. The separate `takeRoutes` manifest entry keeps Topview out of automatic
 model routing. Coordinator `productions/topview.ts` owns expiring quotes, permission checks

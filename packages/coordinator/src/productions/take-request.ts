@@ -31,7 +31,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
         if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
-      const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound);
       // An earlier edit can move the whole scene. Seal its pieces on the
       // approved film clock while the player follows the live Cut slots.
       const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
@@ -103,7 +103,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       const request = TakeRequestSchema.parse({ approvalId: approved.requestId, approvalDigest: approved.digest,
         productionId, sceneId, provider: "Topview", model: "HappyWan", endpoint: "/v1/common_task/omni_reference/task/submit",
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
-        resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt, sound: "mute-return-keep-master" });
+        resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt });
       checkHappyWanReferences(request);
       return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
     });

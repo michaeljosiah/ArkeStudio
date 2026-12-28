@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { creditText, matchesSentTake, remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -82,6 +82,13 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   </>;
 }
 
+function ScoreSound({ score }: { score: TakeRequest }) {
+  return <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end.{" "}
+    {score.sound === "checked-return-or-master"
+      ? "Request spoken dialogue. Keep the master until you check the returned words and timing and choose the take’s sound."
+      : "Mute the return and keep the Cut’s master sound."} Voice matching is unverified.</p>;
+}
+
 /** The saved order can outlive both the approval media and the live
  * references. Never illustrate it with today's files or price. */
 export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
@@ -93,7 +100,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <p>Approved {approvedAt} · Quoted {creditText(quote.payableMicros)} credits
       {approval.budgetMicros !== undefined && <> · Budget {creditText(approval.budgetMicros)} credits</>}
     </p>
-    <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound.</p>
+    <ScoreSound score={score} />
     <ScoreTiming score={score} worldId={approval.worldId} sent />
     <strong>Generation prompt</strong>
     <pre className="fy-scoresent__prompt">{score.prompt}</pre>
@@ -112,7 +119,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 /** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
-  retake?: { sourceId: string; resolution: TakeRequest["resolution"] };
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"] };
   remake?: TakeRequest;
   cut?: Cut;
 }) {
@@ -120,6 +127,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const sizes = takeSizes(route ?? [480, 720, 1080], remake?.resolution);
   const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
+  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
   const [previous, remember] = useState<TakeRequest>();
@@ -145,16 +153,17 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     setBusy(false);
     show(event.result);
   }), [worldId, record.productionId]);
-  const inspect = (size: TakeRequest["resolution"]) => {
+  const inspect = (size: TakeRequest["resolution"], choice = sound) => {
     if (pending.current || locked || !sizes.includes(size)) return;
     setResolution(size);
+    setSound(choice);
     const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
     discard();
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
-      approvalId: record.requestId, clipIds, resolution: size, ...(retakeFor ? { retakeFor } : {}) })) return;
+      approvalId: record.requestId, clipIds, resolution: size, sound: choice, ...(retakeFor ? { retakeFor } : {}) })) return;
     setBusy(false);
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });
@@ -176,6 +185,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
     <Button size="sm" disabled={locked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
     {result && !result.ok && <p role="status">{result.reason}</p>}
+    {!remake && sound === "checked-return-or-master" &&
+      <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
       {previous && changes.length > 0 && <div role="status">
@@ -186,7 +197,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       {remake && <p>{remake.resolution}p → {score.resolution}p · Estimated credits {(remake.estimate.totalHundredths / 100).toFixed(2)} → {(score.estimate.totalHundredths / 100).toFixed(2)}.
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
-      <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound. Voice matching is unverified.</p>
+      <ScoreSound score={score} />
+      {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
+        <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>
