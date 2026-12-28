@@ -165,7 +165,10 @@ export interface RenderPlan extends ExportPlan {
 export type RenderPlanResult = { ok: true; plan: RenderPlan } | { ok: false; reason: string };
 
 /** Absolute base slots before compositing. A title above a missing drawing cannot fill its slot. */
-type AnimaticResult = RenderPlanResult & { basePictures?: readonly RenderPictureLayer[] };
+type AnimaticResult = RenderPlanResult & {
+  basePictures?: readonly RenderPictureLayer[];
+  choices?: ReadonlyMap<string, AnimaticPictureChoice>;
+};
 
 /** What the plan needs to know about an artifact; the sidecar already holds it. */
 export interface RenderArtifact {
@@ -640,10 +643,11 @@ function stagePicture(production: ProductionBundle, scene: SceneRecord, shot: Sh
 }
 
 type RehearsalPicture = { still: true; path: string } | NonNullable<ReturnType<typeof stagePicture>>;
+export type AnimaticPictureChoice = { sceneId: string; blockoutId: string; drawingId: string };
 
 /**
  * SPEC-069 R-17–R-19, R-69. The monitor may show a shot's own drawing or blockout for its authored
- * interval. Keep that choice out of export, coverage, reviewed media and editor history.
+ * interval. Keep that choice out of export, coverage and reviewed media.
  * Use the Cut's measured dialogue clips and mix, including a partial word at a range edge.
  */
 export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): RenderPlanResult {
@@ -654,41 +658,55 @@ export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> &
 export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): AnimaticResult {
   const { production, artifacts } = input;
   if (production.spine || input.timeline?.status !== "ready") return buildRenderPlan(input);
+  const { frames, choices } = animaticPictures(production, artifacts, input.timeline.timeline);
+  return { ...planForCut(input, frames), choices };
+}
+
+/** Resolve on the same edit for playback, the inspector and the write gate.
+ * A later Stage render cannot silently take the place of a chosen movie. */
+export function animaticPictures(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], timeline: ProductionTimeline) {
+  const frames = new Map<string, RehearsalPicture>();
+  const choices = new Map<string, AnimaticPictureChoice>();
+  const base = basePictureTrack(timeline);
+  if (production.spine || !base || base.muted) return { frames, choices };
+  const shots = new Map<string, { scene: SceneRecord; shot: Shot } | null>();
+  for (const scene of production.scenes) {
+    const sequence = linearizeSceneFlow(scene);
+    if (sequence.kind === "invalid") return { frames, choices };
+    for (const { shot } of sequence.shots) {
+      // An ambiguous legacy ID cannot safely borrow a picture.
+      shots.set(shot.id, shots.has(shot.id) ? null : { scene, shot });
+    }
+  }
   const index = {
     artifacts: new Map(artifacts.map(item => [item.id, item])),
     superseded: new Set(artifacts.flatMap(item => item.supersedes ? [item.supersedes] : [])),
     takes: new Map(production.takes.map(take => [take.id, take])),
   };
-  const frames = new Map<string, RehearsalPicture>();
-  const seen = new Set<string>();
-  for (const scene of production.scenes) {
-    const sequence = linearizeSceneFlow(scene);
-    if (sequence.kind === "invalid") return buildRenderPlan(input);
-    for (const { shot } of sequence.shots) {
-      // Slots are keyed by shot ID. An ambiguous legacy ID cannot safely borrow a picture.
-      if (seen.has(shot.id)) {
-        frames.delete(shot.id);
-        continue;
-      }
-      seen.add(shot.id);
-      const selection = production.selections[shot.id];
-      const pin = shot.staging?.playblast;
-      if (pin && !selection?.acceptedTakeId && selection?.startFrameArtifactId === undefined && !index.superseded.has(pin.artifactId)) {
-        const stage = stagePicture(production, scene, shot, index.artifacts.get(pin.artifactId));
-        if (stage) frames.set(shot.id, stage);
-        continue;
-      }
-      if (!selection || (selection.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction)) continue;
-      const accepted = selection.acceptedTakeId;
-      const take = accepted ? index.takes.get(accepted) : undefined;
-      // A broken accepted clip must still show its gap. A neighbour's steering frame is
-      // not a storyboard picture, even when it is valid for generation.
-      if (accepted && take?.kind !== "frame" && take?.kind !== "still") continue;
-      const frame = activeShotFrame(production, artifacts, shot.id, index);
-      if (frame && frame.kind !== "boundary") frames.set(shot.id, { still: true, path: frame.path });
+  for (const clip of base.clips) {
+    if (clip.source.kind !== "shot") continue;
+    const subject = shots.get(clip.source.shotId);
+    if (!subject) continue;
+    const { shot, scene } = subject;
+    const selection = production.selections[shot.id];
+    const accepted = selection?.acceptedTakeId;
+    const take = accepted ? index.takes.get(accepted) : undefined;
+    // A vanished accepted clip or a missing selected picture stays a gap.
+    if (accepted && take?.kind !== "frame" && take?.kind !== "still") continue;
+    if (selection?.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction) continue;
+    const drawing = activeShotFrame(production, artifacts, shot.id, index);
+    if (drawing) frames.set(clip.id, { still: true, path: drawing.path });
+    else if (accepted || selection?.startFrameArtifactId !== undefined) continue;
+    const pin = shot.staging?.playblast;
+    if (!pin || index.superseded.has(pin.artifactId) || clipRetimed(clip) || clip.sourceInFrames) continue;
+    const stage = stagePicture(production, scene, shot, index.artifacts.get(pin.artifactId));
+    if (!stage || clip.durationFrames !== secondsToFrames(stage.durationSec, timeline.frameRate)) continue;
+    if (drawing) choices.set(clip.id, { sceneId: scene.id, blockoutId: pin.artifactId, drawingId: drawing.id });
+    if (clip.source.animaticBlockoutId === pin.artifactId || (!drawing && !clip.source.animaticBlockoutId)) {
+      frames.set(clip.id, stage);
     }
   }
-  return planForCut(input, frames);
+  return { frames, choices };
 }
 
 function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, RehearsalPicture>): AnimaticResult {
@@ -889,7 +907,7 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, Rehears
       stillOverlays.push({ path: text.path, startSec, endSec: cursorSec, still: true });
       continue;
     }
-    const picture = clip?.source.kind === "shot" ? frames?.get(clip.source.shotId) : undefined;
+    const picture = clip && frames?.get(clip.id);
     if (picture && clip && base) {
       if (picture.still) {
         basePictures.push(pictureLayer(clip, base, picture.path, true, 0));
@@ -897,13 +915,9 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, Rehears
         stillOverlays.push({ path: picture.path, startSec, endSec: cursorSec, still: true });
         continue;
       }
-      // A blockout rehearses the authored camera at normal speed, never
-      // stretching to fit an edited slot or adding sound to the Cut.
-      if (!clipRetimed(clip) && !clip.sourceInFrames && clip.durationFrames === secondsToFrames(picture.durationSec, frameRate)) {
-        basePictures.push(pictureLayer(clip, base, picture.path, false, 0, picture.media.durationSec, picture.media));
-        items.push({ type: "clip", path: picture.path, label: "Blockout · " + entry.label, durationSec: entry.durationSec });
-        continue;
-      }
+      basePictures.push(pictureLayer(clip, base, picture.path, false, 0, picture.media.durationSec, picture.media));
+      items.push({ type: "clip", path: picture.path, label: "Blockout · " + entry.label, durationSec: entry.durationSec });
+      continue;
     }
     const slateLabel = `${entry.label} · ${entry.durationSec.toFixed(1)}s`;
     items.push({ type: "slate", label: slateLabel, durationSec: entry.durationSec });

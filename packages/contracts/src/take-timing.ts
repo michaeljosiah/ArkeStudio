@@ -163,7 +163,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     }
     const picture = pictures.get(clip.id);
     const selection = production.selections[shot.id];
-    const source = picture?.path && resolve(picture.path, selection?.startFrameArtifactId);
+    const source = picture?.path && resolve(picture.path, picture.still ? selection?.startFrameArtifactId : shot.staging?.playblast?.artifactId);
     if (picture?.path && source) {
       slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });

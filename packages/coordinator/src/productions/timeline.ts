@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AUDIO_TRACK_KINDS,
+  animaticPictures,
   assembleSceneCommands,
   assemblyLabel,
   ProductionTimelineSchema,
@@ -244,6 +245,11 @@ async function writeTimeline(
     if (!validate && command.kind === "commands" && command.commands.some(c => c.kind === "place" && c.clip.source.kind === "performance")) {
       throw new TimelineCommandRefused("Use the reviewed selected-performance placement action for exact dialogue.");
     }
+    if (command.kind === "commands" && command.commands.some(c =>
+      (c.kind === "choose-animatic-picture" && effectAuthority !== "human") ||
+      (c.kind === "place" && c.clip.source.kind === "shot" && c.clip.source.animaticBlockoutId))) {
+      throw new TimelineCommandRefused("Choose the drawing or blockout in the Cut’s Animatic inspector.");
+    }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
     if (restore) {
@@ -336,7 +342,8 @@ async function writeTimeline(
         let boundedBy: ProductionBundle = production;
         // Accepting or trimming a take does not advance the timeline revision. Resolve a
         // detachment from selections read under this gate, never from a renderer snapshot.
-        if (clipCommands.some(edit => edit.kind === "detach-audio")) {
+        const pictures = clipCommands.filter(edit => edit.kind === "choose-animatic-picture");
+        if (pictures.length || clipCommands.some(edit => edit.kind === "detach-audio")) {
           boundedBy = { ...production, selections: SelectionsSchema.parse(JSON.parse(await readOptional(store, selectionsPath) ?? "{}")) };
         }
         if (switches.length > 0) {
@@ -370,6 +377,16 @@ async function writeTimeline(
           ...(command.requestId !== undefined ? { requestId: command.requestId } : {}),
           ...(command.notes !== undefined ? { notes: command.notes } : {}),
         });
+        // Filing a new movie or changing the drawing need not move the Cut's revision.
+        if (pictures.length) {
+          const { choices } = animaticPictures(boundedBy, store.getBundle().artifacts, next);
+          for (const edit of pictures) {
+            const choice = choices.get(edit.clipId);
+            if (choice?.drawingId !== edit.drawingId || choice.blockoutId !== edit.blockoutId) {
+              throw new TimelineCommandRefused("The rehearsal pictures changed. Check the shot and choose again.");
+            }
+          }
+        }
         refuseUnknownEffectAudioBindings(current, next, boundedBy, store.getBundle().artifacts);
         refuseUnsupportedEffectRender(next, boundedBy, store.getBundle().artifacts);
         // Laid out, not painted, at the size the film is delivered at: the painter's own words

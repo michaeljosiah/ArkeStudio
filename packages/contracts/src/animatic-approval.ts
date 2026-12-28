@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { performanceWords } from "./performance-words.js";
@@ -55,6 +56,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   }
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
+  const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured: boolean })[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
     // The range plan is scene-local. Include partial frames on either edge,
@@ -115,6 +117,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
+    } else if (read.file.endsWith(".wav")) {
+      readings.push({ ...target, label, measured: !!words.speech });
     }
   }
   for (const cue of voices) {
@@ -127,6 +131,9 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
   }
   for (const cue of range.plan.unmeasuredAudio ?? []) soundIssue(cue, `Measure “${cue.label}” or mute it before approval.`);
+  for (const overlap of filmDialogueOverlaps(production, range.plan)) {
+    soundIssue(overlap, "Take audio plays over its approved recording. Mute the take or its separate audio clip. Keep the selected reading on Dialogue.");
+  }
   if (range.plan.effectRender?.issues.length) issues.push({ startFrame, endFrame, reason: "Resolve the pending picture effects before approval." });
   if (issues.length) {
     issues.sort((a, b) => a.startFrame - b.startFrame);
@@ -141,7 +148,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
     sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
   });
-  return { ok: true as const, snapshot, reads: [...reads], wordExceptions };
+  return { ok: true as const, snapshot, reads: [...reads], wordExceptions, readings };
 }
 
 // Keep the signed snapshot and its original place in the film intact. Only the
