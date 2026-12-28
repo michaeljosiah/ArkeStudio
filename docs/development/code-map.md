@@ -1007,6 +1007,12 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
+For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
+collects the Take Score files used by the scoped picture and audio.
+Coordinator `productions/return-delivery.ts` checks each original file
+against its arrival hash before encoding, including when the export
+starts in Production Chat. A segment reads the same file as its pass.
+
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render
 plan’s active pass audio with performances matching the sent guide hashes.

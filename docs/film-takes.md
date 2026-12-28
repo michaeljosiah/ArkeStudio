@@ -431,6 +431,12 @@ new reading. Even a fraction of a frame of that recording can stop the
 export. An episode or range that leaves it out can still export. The
 whole film and effects that react to sound need the full recording check.
 
+Studio checks the original Topview movie when an export uses its picture
+or sound. If the file changed, restore the original in the project or
+choose another take. This also applies to muted footage, inserts and
+sound you placed separately. You can still export a range that leaves
+the return out.
+
 ## When a mouth misses the line
 
 Listen to the master with the returned picture muted. Watch at normal speed,
