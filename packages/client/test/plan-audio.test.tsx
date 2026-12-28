@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { audioLevelAt, DEFAULT_MIX, returnSoundRange, ulid, type AnimaticApproval, type RenderPlan } from "@arke-studio/contracts";
 import { approvedReturnSound, ReturnApprovedSound } from "../src/components/return-approved-sound.js";
+import { watchSync, type Passage } from "../src/components/return-sync-review.js";
 
 /**
  * The monitor mix plays the plan without restarting it.
@@ -230,6 +231,49 @@ describe("the monitor mix survives a re-render", () => {
       assert.equal(errors, 1);
     } finally { await act(async () => root.unmount()); }
     assert.ok(made[0]!.paused);
+  });
+
+  it("requires the selected master to play throughout the muted video interval (#3828)", async () => {
+    const plan = bedPlan();
+    const voice = { ...plan.audio[0]!, role: "dialogue" as const, clipId: "cl_voice", path: "line.wav" };
+    plan.audio.push(voice);
+    const hash = "sha256:" + "a".repeat(64), master = "a".repeat(64) + ".wav";
+    const record: AnimaticApproval = { requestId: ulid(), productionId: "film", sceneId: "sc_one", sceneVersion: 1,
+      revision: 1, format: 1, approvedAt: new Date().toISOString(), digest: hash,
+      snapshot: JSON.stringify({ plan, cues: { cl_voice: { sourceId: "reading" } } }),
+      media: plan.audio.map(item => ({ file: master, hash, path: item.path })) };
+    const passage: Passage = { interval: { approvalId: record.requestId, approvalDigest: hash, sourceId: "tk_" + ulid(),
+      takeId: "tk_" + ulid(), clipId: "cl_slot", sourceHash: hash, masterHash: hash, performanceId: "reading",
+      sourceIn: 12, sourceEnd: 36, sceneStart: 72 }, masterPath: master, label: "Reading", shotId: "sh_one", latest: undefined };
+    const sound = approvedReturnSound(record, 24, passage.interval)!;
+    const video = { current: Object.assign(dom.document.createElement("video"), {
+      muted: true, currentTime: .5, played: { length: 1, start: () => .5, end: () => 1.5 },
+    }) as unknown as HTMLVideoElement };
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    let watch = watchSync(passage, sound)!;
+    try {
+      await act(async () => root.render(<ReturnApprovedSound sound={sound} video={video} slug="test" running
+        onMediaError={() => assert.fail()} onVoicePlaying={(...args) => watch.sample(...args)} />));
+      await act(async () => runFrame(0));
+      const tick = (i: number, drift = 0) => {
+        video.current.currentTime = .5 + i / 24;
+        made[0]!.currentTime = 3 + i / 24;
+        made[1]!.currentTime = 3 + i / 24 + drift;
+        runFrame(1000 * i / 24);
+      };
+      let start = 3;
+      for (const audio of made) Object.assign(audio, { readyState: 4, played: { length: 1, start: () => start, end: () => 4 } });
+      for (let i = 1; i < 24; i++) tick(i, i > 6 && i < 15 ? .25 : 0);
+      assert.equal(watch.complete(video.current), null, "only the music stayed in step");
+      watch = watchSync(passage, sound)!;
+      for (let i = 1; i < 24; i++) tick(i);
+      assert.ok(watch.complete(video.current));
+      video.current.muted = false;
+      assert.equal(watch.complete(video.current), null);
+      video.current.muted = true;
+      start = 3.25;
+      assert.equal(watch.complete(video.current), null, "the beginning was skipped");
+    } finally { await act(async () => root.unmount()); }
   });
 
   it("warms approaching voices on the frame clock and seeks straight to a faded dialogue/ducked ambience overlap", async () => {

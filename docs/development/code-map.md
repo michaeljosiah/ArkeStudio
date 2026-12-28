@@ -824,6 +824,10 @@ approved Dialogue at each verified picture boundary. Coordinator
 the interval and the previous decision before saving to the production’s
 `return-sync.jsonl`. Reopening a decision preserves its history. Sync reviews
 leave placement, retakes, billing and delivery approval unchanged.
+In Take diagnostics, `components/return-sync-review.tsx` checks the video
+and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
+voices on the picture clock. A seek, interrupted voice or different
+decision invalidates the watch. Only a person can judge the mouth movement.
 
 A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator

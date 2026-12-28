@@ -98,6 +98,23 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+### Review a voice against the muted picture
+
+In **Review sync with the master**, choose **Go to frame** to inspect a
+passage or **Watch with master** to play it. A line that crosses a cut
+appears once on each side. If voices overlap, check each speaker separately.
+The review uses the approved timing. A slip preview or a shot that runs
+short needs a separate decision about the edit.
+
+After uninterrupted playback, choose **Matched**, **Needs repair** or
+**Deliberately off-screen**. To keep a visible mismatch, enter a reason
+and choose **Allow sync exception**. The reason stays with those frames.
+If the voice stops, check the saved files and watch the passage again.
+
+Save decisions on the host computer. **Reopen sync review** keeps the
+previous choice in the project history and lets you watch again.
+This review leaves your edit, original voice and delivery approval alone.
+
 ## When an earlier scene changes
 
 Lengthening the previous scene can move an approved scene later in the

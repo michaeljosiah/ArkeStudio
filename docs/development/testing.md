@@ -174,6 +174,16 @@ blocks a decision. After reopening, each shot has its own decision and a
 damaged history cannot uncover an older exception. The test supplies the
 review choices. It cannot establish whether a person’s mouth matches a voice.
 
+#### Watch a muted return with the master
+
+Open a current measured pass with approved Dialogue in Take diagnostics.
+Use the keyboard to jump to a passage and watch it. Pause, seek or mute
+the master and confirm no decision is offered. Finish a clean watch and
+record an exception with a reason. Reopen it and confirm a new watch is
+needed. Repeat on a narrow screen and with the retained WAV unavailable.
+Check `plan-audio.test.tsx` and `topview-return.test.tsx` for the master
+clock, independent background audio, exact frames and command history.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With

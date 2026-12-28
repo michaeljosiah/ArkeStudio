@@ -90,10 +90,14 @@ export function usePlanAudio(opts: {
   discontinuityRef?: MutableRefObject<number>;
   urlFor: (path: string) => string | null;
   onMediaError?: () => void;
+  /** A reviewer can check the actual voice against the picture clock. */
+  onVoicePlaying?: ((item: RenderAudioItem, at: number, element: HTMLAudioElement) => void) | undefined;
 }): void {
   const { plan, playing, timeRef, urlFor, discontinuityRef } = opts;
   const mediaError = useRef(opts.onMediaError);
   mediaError.current = opts.onMediaError;
+  const voicePlaying = useRef(opts.onVoicePlaying);
+  voicePlaying.current = opts.onVoicePlaying;
   const context = useRef<AudioContext | null>(null);
   const limiter = useRef<DynamicsCompressorNode | null>(null);
   const voices = useRef<Map<string, Voice>>(new Map());
@@ -289,7 +293,14 @@ export function usePlanAudio(opts: {
           void element.play().catch(() => {});
           continue;
         }
-        if (forceSeek || itemSourceDistance(item, element.currentTime, target) > DRIFT_SEC) element.currentTime = target;
+        const drift = itemSourceDistance(item, element.currentTime, target);
+        if (forceSeek || drift > DRIFT_SEC) element.currentTime = target;
+        // Sample only when the voice is running. Allow a picture frame
+        // plus one display tick for the two media clocks to update.
+        else if (voicePlaying.current && ctx.state === "running" && !element.paused && !element.muted &&
+          !element.seeking && element.readyState >= 2 && drift <= 1 / plan.frameRate + 1 / 60 && voice.gainAt > 0) {
+          voicePlaying.current(item, at, element);
+        }
         /*
          * A rejected `play()` is asked again.
          *
