@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
+  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -16,6 +16,8 @@ import { useCutTransport } from "./editor-transport.js";
 type ReviewProps = {
   production: ProductionBundle;
   range: AnimaticRange | null;
+  decision: ReturnType<typeof animaticDecision> | null;
+  current: ReturnType<typeof approvedTakeRange>;
   sceneId: string;
   worldId: string;
   disabled: boolean;
@@ -24,10 +26,9 @@ type ReviewProps = {
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
-  const decision = useMemo(() => range && animaticDecision(production, range), [production, range]);
   const [selected, select] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,10 +54,10 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     setBusy(false);
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
-  const current = decision?.ok && latest && matchesAnimatic(latest, decision.snapshot);
   const record = history.find(item => item.requestId === selected);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
+    {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>

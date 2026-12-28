@@ -288,6 +288,19 @@ Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
 
+## Plan the next take after placing footage
+
+Open **Animatic → Take Score timing** again. When a measured Topview
+return fits the approved shot exactly, the Cut plays the footage and
+**Build Take Score** still uses the approved drawing. Keep the return
+silent or muted so the approved mix plays once. Check the composition
+image before requesting a new price.
+
+If Studio reports a change, compare the Cut with the previous approval.
+Check the source file, shot boundaries, sound and any picture findings.
+A trim or a different reading needs review. You can still play the saved
+version while deciding whether to keep the edit.
+
 ## When a picture won’t load
 
 **Picture unavailable** means Studio couldn’t open a picture in the Cut
