@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { creditText, matchesSentTake, remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { creditText, matchesSentTake, remakeDifference, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -82,10 +82,12 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   </>;
 }
 
-function referenceLabel(binding: TakeBinding) {
+function referenceLabel(score: TakeRequest, binding: TakeBinding) {
   const shot = binding.role === "guide" ? "Recorded for " + binding.shotId : binding.shotId;
   const playback = binding.playsIn ? " · Plays over " + binding.playsIn.join(", ") : "";
-  return `${binding.role} · ${binding.subject} · ${shot}${playback}`;
+  const frames = takeReferencePieces(score.pieces, binding).map(piece => piece.takeStart + "–" + (piece.takeEnd - 1));
+  const picture = frames.length ? " · Take picture frames " + frames.join(", ") : "";
+  return `${binding.role} · ${binding.subject} · ${shot}${playback}${picture}`;
 }
 
 /** The saved order can outlive both the approval media and the live
@@ -106,7 +108,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <ol aria-label="Sent references">
       {[...score.inputImages, ...score.inputAudios].map(item => <li key={item.name}>
         <strong>{item.name}</strong>
-        {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(binding)}</p>)}
+        {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
         <code>{item.digest}</code>
       </li>)}
     </ol>
@@ -209,7 +211,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
               {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
               Listen to the full guide before keeping the pause.
             </p>}
-            {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(binding)}</p>)}
+            {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
             <details><summary>Source files and digest</summary>
               {item.bindings.map((binding, i) => <p key={i}>{binding.path}</p>)}{item.digest}
             </details>

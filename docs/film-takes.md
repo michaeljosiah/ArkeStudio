@@ -169,6 +169,13 @@ that recording when the picture changes. For a take of the reaction alone,
 check the excerpt’s start time and listen to the full guide before pricing.
 The prompt should direct only the reaction shot.
 
+Match **Take picture frames** beside each reference to the shots above.
+If the same file supplies a face in one shot and a composition in another,
+check both uses before pricing. In the generation prompt, each use names
+the shot and its time in the take. These are picture boundaries. The
+spoken cue and the samples to play from the recording can be shorter.
+**Sent Take Score** keeps the original prompt even if you edit the scene.
+
 ### Before checking a live price
 
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
