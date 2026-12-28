@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  animaticDecision, buildAnimaticPreview, buildRenderPlan, captureAnimaticRange, latestAnimatic, pictureAtSec,
+  animaticDecision, buildAnimaticPreview, buildRenderPlan, captureAnimaticRange, castCompositionMatches, latestAnimatic, pictureAtSec,
   retainedMediaPath, storyTimelineFingerprint, ulid, type AnimaticRange, type RenderPlan, type TimelineCommand,
 } from "@arke-studio/contracts";
 import { WorldStore } from "../../packages/coordinator/src/world/store.js";
@@ -36,6 +36,14 @@ async function reviewDrawings(store: WorldStore, range: AnimaticRange) {
   assert.deepEqual(request.dialogueCues?.map(item => [item.text, item.startFrame, item.endFrame, item.wholeReading]),
     lines.map(line => [line.text, cues[line.cue]![1], cues[line.cue]![2], true]));
   assert.equal(request.inputAudios.length, 2);
+  assert.match(request.prompt, /In shot 1, Mira is in frame/);
+  assert.match(request.prompt, /In shot 2, Mira speaks off screen/);
+  assert.match(request.prompt, /In shot 4, Niko is in frame/);
+  assert.deepEqual(castCompositionMatches(request), []);
+  for (const role of ["face", "body", "wardrobe"]) {
+    const cast = request.inputImages.flatMap(item => item.bindings.filter(b => b.role === role));
+    assert.deepEqual(cast.map(b => [b.shotId, b.subject]), [["sh_1", "Mira"], ["sh_1", "Niko"], ["sh_2", "Niko"], ["sh_4", "Niko"]]);
+  }
   assert.equal(request.tailFrames, 12);
   assert.equal(request.estimate.balance, null);
   const prop = request.inputImages.find(image => image.bindings.some(binding => binding.role === "prop"));

@@ -327,7 +327,10 @@ requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provision
 With this flag the script checks the original performances locally. A temporary
 copy approves the scene and inspects a single Take Score with both guides, the
 box in shots 1 and 3 and 12 tail frames. Replacing one drawing must invalidate
-the request. Check all seven retained files after reopening, then Undo and
+the request. Check the cast by shot. Mira speaks in frame in the wide shot
+and continues off screen over Niko. The insert uses no cast reference.
+Each diner’s seated silhouette doubles as a body and costume reference.
+Check all seven retained files after reopening, then Undo and
 reopen again. The same request digest must return. No live price or upload
 is involved. The practice profile itself keeps the readings and no approval.
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and

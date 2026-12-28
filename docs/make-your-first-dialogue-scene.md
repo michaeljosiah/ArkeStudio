@@ -91,9 +91,10 @@ is available. You can also skip approval and go straight to the sample clips.
 After watching the scene and checking the words, choose **Approve animatic**.
 Select all four shots and choose **Build Take Score** at 720p. This step
 works offline. Check that the request keeps 228 frames and trims 12.
-Find both voices and the open box for shots 1 and 3. The sample uses
-silhouettes without cast reference kits. Check the prompt for a visible
-speaker described as off screen. Stop before live pricing or generation.
+Find both voices and the open box for shots 1 and 3. The practice cast
+uses separate silhouette views. Open **Generation prompt**. Mira is in
+frame for shot 1 and speaks off screen over shot 2. Niko is in frame
+when he answers in shot 4. Stop before live pricing or generation.
 
 ## Try footage locally
 

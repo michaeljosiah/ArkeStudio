@@ -51,6 +51,15 @@ for (const person of lines) {
     "updated: " + JSON.stringify(at.slice(0, 10)), "---", "", "## Essence",
     person.shot === 0 ? "Mira wants an answer before supper ends." : "Niko has kept the letter safe all day.", ""];
   await writeFile(join(world, "characters", person.speaker + ".md"), sheet.join("\n"), { flag: "wx" });
+  // Two local silhouette views per diner. One seated view intentionally
+  // serves as both the body and wardrobe reference for the same costume.
+  const kit = join(world, "references", person.speaker);
+  await mkdir(kit, { recursive: true });
+  const x = person.shot === 0 ? 187 : 738;
+  await writeFile(join(kit, "profile.png"), supperPicture(0, 0, [x, 176, 2.55]), { flag: "wx" });
+  await writeFile(join(kit, "seated.png"), supperPicture(0, 0, [x, 233, 1.55]), { flag: "wx" });
+  await save(join(kit, "kit.json"), { sheetId: person.speaker, tiles: [], anchor: "profile.png", bodyReference: "seated",
+    looks: [{ id: "seated", kind: "costume", file: "seated.png", prompt: person.name + " at supper", acceptedAt: at }] });
 }
 const propId = newId("prop"), stateId = newId("pst");
 const box = join(world, "references", propId);
@@ -63,7 +72,11 @@ await save(join(box, "prop.json"), PropSchema.parse({ id: propId, name: "Letter 
 const blocks = lines.map(({ speaker, text }) => ({ id: "blk_" + speaker, kind: "dialogue", speaker, text }));
 const story = shots.map(([title, description], i) => {
   const block = blocks[lines.findIndex(line => line.shot === i)];
+  const cast = i === 0 ? ["mira", "niko"] : i === 2 ? [] : ["niko"];
   return { id: "sh_" + (i + 1), number: i + 1, title, description, durationSec: lengths[i]! / fps,
+    visualFacts: { confirmedAt: at, composition: i === 0 ? "two-shot" : i === 2 ? "other" : "single",
+      onScreenCharacters: cast.map(characterId => ({ characterId, presentation: "face-profile", depth: "foreground" })) },
+    looks: cast.map(sheetId => ({ sheetId, lookId: "seated" })),
     camera: ["Wide", "Close reaction", "Insert", "Close reply"][i],
     ...(i === 0 || i === 2 ? { propStates: [{ propId, stateId }] } : {}),
     ...(i === 1 ? { performance: "Keep your hand on the lid. Listen to Mira, look down on ‘morning’ and wait before you close it." } : {}),
