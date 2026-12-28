@@ -13,6 +13,7 @@ import {
   historySelectionChanges,
   migrateLegacyCut,
   redoTimelineHistory,
+  returnPictureHold,
   returnRestoration,
   resolveProductionArtifact,
   seedSpinePictureTimeline,
@@ -402,6 +403,14 @@ async function writeTimeline(
           // selection somebody has since changed would silently discard their choice, so each
           // shot must still read as the entry recorded it before anything is written.
           for (const change of changes) {
+            // Undo still restores the prior selection. Redo cannot reinstate
+            // a returned picture whose watched exception was reopened.
+            const id = change.after?.acceptedTakeId;
+            if (command.kind === "redo" && id && id !== change.before?.acceptedTakeId) {
+              const take = production.takes.find(item => item.id === id);
+              const hold = take && returnPictureHold(production, take);
+              if (hold) throw new TimelineCommandRefused(hold);
+            }
             if (!sameSelection(live[change.shotId], change.before)) {
               throw new TimelineCommandRefused(
                 `shot ${change.shotId}'s selection changed since this take switch was made; ${command.kind} would discard that choice`,

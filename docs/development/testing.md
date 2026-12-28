@@ -162,6 +162,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+For a picture finding, run client `topview-return` and coordinator
+`animatic-approval`, `return-conform` and `timeline-selection`. Check the
+flagged segment before and after moving its boundary across the finding.
+Watch and allow the change, place the take and undo. Reopen the finding
+and verify that Redo leaves the previous picture in place. A different
+return with identical bytes needs its own review.
+
 `topview-dialogue.test.ts` also gives a composition frame and another shot's face
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.

@@ -848,6 +848,12 @@ after continuous playback or reopen an exception. Coordinator
 interval and previous decision before journalling the review. The player
 checks playback locally. Only the reviewer can judge the picture.
 
+Contracts `returnPictureHold` checks the original strip over the selected
+segment. The Cut and Takes show the same reason as coordinator
+`takes/review.ts` in `applyTakeAcceptance`. This covers individual choices,
+board batches and chat edits. Timeline Redo rechecks the finding when
+restoring a switch. Undo preserves the previous choice.
+
 For muted returns (SPEC-069 R-35), contracts `return-sync.ts` splits the
 approved Dialogue at each verified picture boundary. Coordinator
 `productions/return-sync.ts` checks the source and retained master bytes,

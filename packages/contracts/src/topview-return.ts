@@ -161,6 +161,23 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
   return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
 }
 
+/** SPEC-069 R-33, R-68. Check the original strip even when selecting a
+ * manually cut segment. An independent part can still be used. */
+export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  if (source?.provider !== "topview" || source.params.topviewPicture === undefined) return null;
+  const decision = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
+  const measurement = production.takeMediaInfo[source.id];
+  const request = decision.data?.request;
+  const picture = request && measurement?.sourceHash === source.mediaHash && measurement?.mediaInfo.hasVideo
+    ? returnPicture(source, production.meta.id, request.frameRate, measurement.mediaInfo.durationSec, production.findingReviews, request)
+    : null;
+  if (!picture) return "The original take or its picture check changed. Review the source file.";
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at >= from && sample.at < end);
+  return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+}
+
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
 export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {

@@ -8,6 +8,8 @@ import { MemoryRouter } from "react-router";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
+import { returnPictureHold } from "@arke-studio/contracts";
+import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, takeRequestChanges, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
@@ -71,6 +73,24 @@ function returnedPass(hasAudio = true) {
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
+
+it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
+  const { production, take, first, segment, probe } = returnedPass();
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} shotId="sh_12"
+    disabled={false} onSwitch={() => {}} />);
+  assert.match(returnPictureHold(production, first)!, /picture at frame 3/);
+  assert.match(picker(), /picture at frame 3/);
+  assert.match(picker(), /class="fy-takepick__use" disabled=""/);
+  assert.equal(returnPictureHold(production, segment), null);
+  first.segment!.outSec = segment.segment!.inSec = .125;
+  assert.equal(returnPictureHold(production, first), null);
+  assert.doesNotMatch(picker(), /picture at frame/);
+  assert.match(returnPictureHold(production, segment)!, /picture at frame 3/);
+  probe.sourceHash = "sha256:" + "b".repeat(64);
+  assert.match(returnPictureHold(production, segment)!, /picture check changed/);
+  delete take.params.topviewPicture;
+  assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
+});
 
 function switchedPass() {
   const pass = returnedPass();
@@ -572,7 +592,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
-  const { world, production, review, take } = returnedPass(false);
+  const { world, production, review, take, first } = returnedPass(false);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -629,6 +649,7 @@ it("requires continuous playback and a reason, including for silent footage, and
       productionId: record.productionId, status: "saved", reason: "Exception recorded." }));
     production.findingReviews = [{ ...row, format: 1, by: "user", ts: at }];
     await render();
+    assert.equal(returnPictureHold(production, first), null);
     assert.match(container.textContent!, /Exception allowed · Planned lightning/);
     assert.equal(button("Prepare retake"), undefined);
     await click("Reopen finding");
@@ -637,6 +658,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(sent.length, 2);
     production.findingReviews[0]!.sourceId = "tk_" + ulid();
     await render();
+    assert.match(returnPictureHold(production, first)!, /frame 3/);
     assert.ok(button("Prepare retake"), "another return of the same bytes does not inherit a decision");
   } finally {
     await act(async () => root.unmount());
