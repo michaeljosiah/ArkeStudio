@@ -217,6 +217,13 @@ later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
+If the speaker starts in shot 12 and the last words play over a reaction
+in shot 13, check the voice guide under **Take Score**. **Recorded for**
+identifies the original line’s shot. **Plays over** names the shots using
+that recording when the picture changes. For a take of the reaction alone,
+check the excerpt’s start time and listen to the full guide before pricing.
+The prompt should direct only the reaction shot.
+
 ### Before checking a live price
 
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports

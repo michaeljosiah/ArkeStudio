@@ -14,6 +14,9 @@ export const InspectTakeSchema = z.object({
 const binding = z.object({
   role: z.enum(["composition", "room", "face", "body", "wardrobe", "prop", "guide"]),
   subject: z.string(), shotId: z.string(), path: z.string(),
+  /** A guide's shotId identifies its recording for permissions. When the
+   * picture changes, also name the shots over which the guide plays. */
+  playsIn: z.array(z.string().min(1)).min(1).max(512).optional(),
 }).strict();
 export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
@@ -127,7 +130,7 @@ function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[])
     throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
   }
   if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
-    item.bindings.some(binding => binding.role === "guide" || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
+    item.bindings.some(binding => binding.role === "guide" || binding.playsIn || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
     throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");
   }
   if (inputAudios.some((item, i) => item.name !== takeGuideName(i) ||
@@ -157,9 +160,15 @@ export function happyWanReference(item: Pick<TakeInput, "name">) {
   return `<<<${item.name}>>>`;
 }
 
-export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios">) {
+export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios"> & Partial<Pick<TakeRequest, "pieces">>) {
   checkHappyWanAspect(request.aspectRatio);
   checkHappyWanInputs(request.inputImages, request.inputAudios);
+  const shots = new Set(request.pieces?.map(piece => piece.shotId));
+  for (const audio of request.inputAudios) {
+    if (audio.bindings.some(binding => binding.playsIn?.some(id => !shots.has(id)))) {
+      throw new Error("Review the voice guide. Its playback refers to a shot outside this take.");
+    }
+  }
   const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
   for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
     if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");

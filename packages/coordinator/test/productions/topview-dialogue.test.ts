@@ -230,6 +230,52 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal(jobs.length, 1);
 });
 
+it("names the reaction in the prompt and checks guide permission on the original line (#3824, #3826)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, production, recordings } = fixture;
+  const saved = production().timeline;
+  if (saved?.status !== "ready") throw new Error("No saved Cut");
+  const overlap = (withShotId: string) => ({ postHandle: { kind: "tail" as const, durationSec: 0 },
+    overflow: { mode: "overlap" as const, withShotId } });
+  await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance", requestId: ulid(),
+    expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+    performanceId: recordings[0]!.id, leadInSec: 1.5, timing: overlap("sh_13"),
+    partner: { performanceId: recordings[1]!.id, leadInSec: .25, timing: overlap("sh_12") } });
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: [cut.range.slots[1]!.clipId] } satisfies ClientMessage;
+  const plan = await inspectTakeScore(fixture.store, inspection);
+  if (!plan.ok) throw new Error(plan.reason);
+  const { request, digest } = plan;
+  const binding = request.inputAudios[0]!.bindings[0]!;
+  assert.equal(binding.shotId, "sh_12");
+  assert.deepEqual(binding.playsIn, ["sh_13"]);
+  assert.match(request.prompt, /<<<Audio1>>> guide for .*\(sh_13\)/);
+  assert.doesNotMatch(request.prompt, /sh_12/);
+  assert.match(request.prompt, /<<<Audio1>>> from 1\.500s to 2\.000s \(start sample 72000\)/);
+  assert.match(request.prompt, /In shot 13, .*speaks off screen/);
+  assert.equal(request.inputImages.some(item => item.bindings.some(b => b.role === "face")), false);
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 1500000, listMicros: 1500000, balanceMicros: 5000000 };
+    }, enqueue: async () => { throw new Error("No order expected"); } });
+  const check = { ...inspection, kind: "quote-topview", digest, reviewedRightsAndLikenesses: true,
+    guideBasis: "authorized" } satisfies ClientMessage;
+  const outcome = await service.run(check);
+  assert.equal(outcome.kind, "quote", JSON.stringify(outcome));
+  assert.equal(prices, 1);
+});
+
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {
   const { store, production, recordings, base } = await dialogue(t, { sameShot: true });
   function timeline() {

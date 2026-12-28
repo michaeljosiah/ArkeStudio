@@ -333,6 +333,13 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `topview-dialogue.test.ts`, review two overlapping performances, reopen
+and build just the reaction. The first guide should keep its source shot
+for permission checks. The prompt should name only the reaction and start
+the excerpt at sample 72,000. Check **Recorded for** and **Plays over**
+in `cut-scenes.test.tsx`. Provider `topview.test.ts` refuses a playback
+shot outside the take before reading the balance or uploading a file.
+
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should

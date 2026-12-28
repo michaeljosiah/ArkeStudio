@@ -813,6 +813,12 @@ It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
 Dialogue timing still comes from the selected recordings on the Cut.
+For a crossing line, the guide binding keeps the performance’s original
+`shotId` for rights checks. Optional `playsIn` lists the distinct shots
+under the cue in take order. The coordinator uses those IDs in the prompt
+and the live and sent scores show both roles. Same-shot bindings stay
+unchanged. The provider body still contains only the prompt and normal
+request fields with the ordered file handles.
 For video, a saved video or legacy unscoped override supplies the shot
 body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
