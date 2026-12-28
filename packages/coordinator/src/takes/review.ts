@@ -9,6 +9,7 @@ import {
   newId,
   segmentCutOf,
   segmentPlanEdges,
+  returnPictureHold,
   sortScenes,
   trimCeilingSec,
   ulid,
@@ -68,6 +69,8 @@ export function applyTakeAcceptance(
   if (take.kind === "frame" || take.kind === "still") {
     throw new Error(`take ${input.takeId} is a still — accept it as this shot's frame, not as footage`);
   }
+  const hold = returnPictureHold(production, take);
+  if (hold) throw new Error(hold);
   const decision: ReviewDecision = {
     ts: input.at,
     takeId: input.takeId as ReviewDecision["takeId"],

@@ -9,6 +9,8 @@ import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate,
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
+import { returnPictureHold } from "@arke-studio/contracts";
+import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
@@ -73,6 +75,24 @@ function returnedPass(hasAudio = true) {
   const review = () => topviewReturnReview(production, segment, "sh_13")!;
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
+
+it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
+  const { production, take, first, segment, probe } = returnedPass();
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} shotId="sh_12"
+    disabled={false} onSwitch={() => {}} />);
+  assert.match(returnPictureHold(production, first)!, /picture at frame 3/);
+  assert.match(picker(), /picture at frame 3/);
+  assert.match(picker(), /class="fy-takepick__use" disabled=""/);
+  assert.equal(returnPictureHold(production, segment), null);
+  first.segment!.outSec = segment.segment!.inSec = .125;
+  assert.equal(returnPictureHold(production, first), null);
+  assert.doesNotMatch(picker(), /picture at frame/);
+  assert.match(returnPictureHold(production, segment)!, /picture at frame 3/);
+  probe.sourceHash = "sha256:" + "b".repeat(64);
+  assert.match(returnPictureHold(production, segment)!, /picture check changed/);
+  delete take.params.topviewPicture;
+  assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
+});
 
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
   const { production, world, take, decision } = returnedPass();
@@ -385,14 +405,36 @@ it("separates missing, ambiguous, moved and superseded segments and ignores scan
   const replacement = { ...segment, id: "tk_" + ulid() };
   production.takes.push(replacement);
   assert.ok(review().findings.some(item => item.message.includes("Conflicting")));
+  assert.match(returnPictureHold(production, segment)!, /current cut/);
+  assert.match(returnPictureHold(production, replacement)!, /current cut/);
   replacement.params = { segmentCut: { planned: { inSec: 50 / 24, outSec: 133 / 24 }, in: "cut", replaces: segment.id } };
   assert.equal(review().slots[1]!.segmentId, replacement.id);
+  assert.equal(returnPictureHold(production, replacement), null);
+  assert.match(returnPictureHold(production, segment)!, /current cut/);
   assert.match(review().issues.join(" "), /no longer the unique current/);
   production.takes = production.takes.filter(item => item.id !== first.id);
   assert.match(review().findings[0]!.message, /Missing segment/);
   scan.sourceHash = "sha256:" + "b".repeat(64);
   assert.equal(review().cuts, null);
   assert.match(review().issues.join(" "), /scan unavailable/);
+});
+
+it("keeps a late return visible but out of a newer scene approval (#3827)", () => {
+  const { production, segment, review, take } = returnedPass();
+  const saved = production.animaticApprovals![0]!;
+  const later = { ...saved, requestId: ulid() };
+  production.animaticApprovals!.push({ ...later, sceneId: "sc_05" });
+  assert.equal(returnPictureHold(production, segment), null, "independent approvals can advance");
+  production.animaticApprovals!.push(later);
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  assert.equal(review().approved?.requestId, saved.requestId);
+  delete take.params.topviewPicture;
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  production.animaticApprovals!.pop();
+  saved.digest = "sha256:" + "c".repeat(64);
+  assert.match(returnPictureHold(production, segment)!, /latest animatic/);
+  production.takes = production.takes.filter(item => item.id !== take.id);
+  assert.match(returnPictureHold(production, segment)!, /Restore the original pass/);
 });
 
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
@@ -772,7 +814,7 @@ it("saves only the reviewed voice and frames and requires another watch after re
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
-  const { world, production, review, take } = returnedPass(false);
+  const { world, production, review, take, first } = returnedPass(false);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -829,6 +871,7 @@ it("requires continuous playback and a reason, including for silent footage, and
       productionId: record.productionId, status: "saved", reason: "Exception recorded." }));
     production.findingReviews = [{ ...row, format: 1, by: "user", ts: at }];
     await render();
+    assert.equal(returnPictureHold(production, first), null);
     assert.match(container.textContent!, /Exception allowed · Planned lightning/);
     assert.equal(button("Prepare retake"), undefined);
     await click("Reopen finding");
@@ -837,6 +880,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(sent.length, 2);
     production.findingReviews[0]!.sourceId = "tk_" + ulid();
     await render();
+    assert.match(returnPictureHold(production, first)!, /frame 3/);
     assert.ok(button("Prepare retake"), "another return of the same bytes does not inherit a decision");
   } finally {
     await act(async () => root.unmount());

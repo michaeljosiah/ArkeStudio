@@ -5,6 +5,7 @@ import { SceneDock, useSceneDock } from "./scene-workspace/responsive-chrome.js"
 import {
   orderedShots,
   productionShape,
+  returnPictureHold,
   type ProductionBundle,
   type Take,
 } from "@arke-studio/contracts";
@@ -238,6 +239,7 @@ export function TakesView({
       ? takes.find((take) => take.id === requestedTake)
       : takes.find((take) => take.id === accepted) ?? takes.at(-1)) ??
     null;
+  const hold = production && picked && returnPictureHold(production, picked);
   const playingTakeVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => () => {
     playingTakeVideo.current?.pause();
@@ -472,9 +474,10 @@ export function TakesView({
             {generating ? "Opening…" : failure ? "Retry opening generator" : "Open in generator"}
           </Button>
           {failure && <span className="fy-mono" role="alert">{failure}</span>}
+          {hold && <p role="status">{hold}</p>}
           <div className="fy-takes__verdict">
           <Button
-            disabled={!picked || picked.id === accepted}
+            disabled={!picked || picked.id === accepted || !!hold}
             onClick={() => {
               if (worldId && prodId && shotId && picked) acceptTake(worldId, prodId, picked.id, shotId);
             }}

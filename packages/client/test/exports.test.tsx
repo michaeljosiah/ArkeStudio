@@ -363,6 +363,17 @@ describe("export audio status (#908)", () => {
     const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,
       clipId: "one", performanceId, masterHash: HASH, sceneStart: 12, sourceIn: 12, sourceEnd: 60 };
     take.mediaHash = HASH;
+    p.animaticApprovals![0]!.media.push({ path: read.path, hash: HASH, file: HASH.slice(7) + ".wav" });
+    assert.match(check([read])!, /Maren.*needs review.*Cut frame 12/);
+    const unchecked = await mountSheet(state);
+    try {
+      await chooseResolution(unchecked, "review");
+      assert.equal(primary(unchecked).disabled, false);
+      assert.match(warnings(unchecked).join(" "), /needs review.*Cut frame 12/);
+      await chooseResolution(unchecked, "master");
+      assert.equal(primary(unchecked).disabled, true);
+      assert.match(sheet(unchecked).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+    } finally { await unmount(unchecked); }
     const mark = (decision: ReturnSyncReview["decision"]) => {
       const rows = p.returnSyncReviews ??= [];
       rows.push({ format: 1, ts: AT, by: "user", productionId, requestId: ulid(),
@@ -408,15 +419,35 @@ describe("export audio status (#908)", () => {
     mark({ kind: "reopen" });
     mark({ kind: "offscreen" });
     assert.equal(check([read]), null);
+    // A cutaway hides the mouth. It cannot stand in for the approved words.
+    const covered = structuredClone(timeline);
+    covered.tracks.push({ id: "tr_hands", kind: "picture", name: "Hands", order: 4, muted: false, clips: [
+      { id: "cl_hands", startFrame: 12, durationFrames: 48, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: TRACK, label: "Hands" } },
+    ] });
+    const behindStill = (muted: boolean) => {
+      covered.tracks.find(track => track.id === "tr_read")!.muted = muted;
+      const timeline = { status: "ready" as const, timeline: covered };
+      const production = { ...p, timeline };
+      const result = buildRenderPlan({ production, timeline, preset: "master", scope: { kind: "range", startFrame: 12, endFrame: 60 },
+        artifacts: [{ id: TRACK, kind: "image", file: "hands.jpg", production: productionId,
+          mediaInfo: { width: 1920, height: 1080, hasAudio: false } }] });
+      assert.ok(result.ok);
+      assert.ok(result.plan.overlays.some(item => item.still && item.startSec === 0 && item.endSec === 2));
+      return filmDialogueRefusal(production, result.plan);
+    };
+    assert.equal(behindStill(false), null);
+    assert.match(behindStill(true)!, /Restore Maren.*Cut frame 12/);
     mark({ kind: "reopen" });
     for (const change of [{ approvalId: ulid() }, { sourceId: "tk_other" }, { sourceHash: "sha256:" + "3".repeat(64) },
       { masterHash: "sha256:" + "4".repeat(64) }, { clipId: "another-shot" }, { performanceId: "another-line" },
       { sceneStart: 13 }, { sourceIn: 13 }, { sourceEnd: 59 }]) {
       const copy = structuredClone(p);
       for (const row of copy.returnSyncReviews!) Object.assign(row.interval, change);
-      assert.equal(filmDialogueRefusal(copy, plan), null, "another passage cannot hold this one");
+      assert.match(filmDialogueRefusal(copy, plan)!, /needs review/, "another passage cannot decide this one");
     }
     delete p.returnSyncReviews;
+    pin(.5); // Older snapshots without a retained master still get the mix check.
     assert.match(check([{ ...read, startSec: read.startSec + 1 / 24 }])!, /Cut frame 12/);
     assert.match(check([{ ...read, sourceInSec: 1 / 48000 }])!, /Cut frame 12/);
     const head = { ...read, endSec: 1.5 };
