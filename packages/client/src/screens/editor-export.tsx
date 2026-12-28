@@ -9,7 +9,7 @@ import {
   PRESETS,
   defaultExportPreset,
   filmDeliveryOptions,
-  filmDialogueConflict,
+  filmDialogueWarning,
   filmDialogueRefusal,
   temporarySoundWarning,
   productionShape,
@@ -52,8 +52,8 @@ function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): stri
   if (plan.unmeasuredAudio?.length) return plan.audio.length === 0
     ? "No sound — video audio not measured"
     : "Some video sound is unavailable — measurement missing";
-  if (!plan.audio.length) return "No sound — no audible audio in this cut";
-  return plan.preset === "review-cut" ? filmDialogueConflict(production, plan) : null;
+  const dialogue = plan.preset === "review-cut" ? filmDialogueWarning(production, plan) : null;
+  return dialogue ?? (plan.audio.length ? null : "No sound — no audible audio in this cut");
 }
 
 export function ExportSheet({

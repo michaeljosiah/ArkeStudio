@@ -148,6 +148,20 @@ the edit. This check leaves the recording, Cut and approval alone.
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 
+### Check a prompt you wrote
+
+Look for **Manual video prompt** beside a shot’s frame numbers. Read
+**Generation prompt** to check the exact words. A saved video prompt
+replaces the generated shot description and acting directions. The
+Take Score still supplies timing, references, continuity constraints
+and the approved dialogue guides. A storyboard-only prompt stays with
+the picture.
+
+If a cited sheet changed, compare its versions and check the wording
+before pricing. Use **Edit shot** to revise the prompt or return to
+the generated direction. Rebuild the Take Score and review the changes.
+An earlier price cannot authorize a changed prompt.
+
 ### Choose a group
 
 On a phone, turn on **Animatic**, move the playhead into the scene and
@@ -368,7 +382,7 @@ Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
 
-## When dialogue plays twice
+## When dialogue is missing or plays twice
 
 If the Take Score says to mute the return, playing it over its approved
 recording stops scene approval. Choose **Go to scene frame** in the
@@ -377,15 +391,33 @@ Cut frame. Select the picture and set **Own sound** to **Muted**.
 If you placed the return separately on an audio track, check that track
 too. Leave the original Dialogue recording audible.
 
-A **review** copy lets you hear the overlap. For either master preset or
+If **Export film** asks you to restore a recording, go to the first Cut
+frame it names. Check for a muted Dialogue track, another track playing
+solo, a moved line or a changed source trim. Restore the approved recording
+at its original timing. A split is fine if the two pieces play the same
+samples without a gap. Keep the returned picture muted. This also applies
+to a visible insert on an upper Picture track. If you delete the whole
+scene underneath, Studio checks the insert against the original approved
+position in the film. An insert at zero opacity needs no voice.
+
+A **review** copy lets you hear the problem. For either master preset or
 the vertical excerpt, resolve it first. Each episode or range is checked
-separately. Studio leaves your mix unchanged.
+separately. Studio leaves your mix unchanged. The missing-line check needs
+a Take Score linked to the current approval and its timed recordings. Always
+listen to the finished edit, especially for earlier scores.
 
 ## When a mouth misses the line
 
 Listen to the master with the returned picture muted. Watch at normal speed,
 then step through the first and last visible words. Check the pause and who
 answers. A matching voice can still be late.
+
+If **Export film** names a sync repair or a reopened review, go to the
+Cut frame it shows. Check that return with the approved recording. The
+latest decision on that passage follows the footage when you reopen
+the film. You can still make a review copy or export a different range.
+Resolve the review before delivering the affected frames. An export
+without a warning is no guarantee that the mouths match.
 
 For a small offset, try trimming the picture within its spare frames. If that
 cuts into another line, try a reaction or hands insert while the speaker

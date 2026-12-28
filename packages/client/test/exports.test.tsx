@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
   ClientStateSchema,
-  happyWanEstimate, TopviewDecisionSchema, ulid,
+  buildRenderPlan, filmDialogueRefusal, happyWanEstimate, TopviewDecisionSchema, ulid, type ReturnSyncReview,
   legacySceneView,
   orderedShots,
   seedEmptyPictureTimeline,
@@ -284,6 +284,7 @@ describe("export audio status (#908)", () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState;
     const p = state.world!.productions[0]!, take = p.takes.find(item => item.id === CLIP)!;
     const productionId = p.meta.id, quoteId = ulid(), performanceId = "pf_" + ulid();
+    const approvalId = ulid();
     const shotId = "sh_12", sceneId = "sc_04", speakerSheetId = "maren-kest";
     p.meta.kind = "series";
     p.cut = { audio: [], overlays: [] };
@@ -300,12 +301,14 @@ describe("export audio status (#908)", () => {
       quote: { id: quoteId, digest: HASH, payableMicros: 2000000, listMicros: 2000000, balanceMicros: 7000000, expiresAt: AT, account: HASH },
       approval: { kind: "approve-topview-take", requestId: ulid(), worldId: ulid(), productionId, quoteId, digest: HASH,
         payableMicros: 2000000, microUsdPerCredit: 50000, allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true },
-      request: { productionId, sceneId, approvalId: ulid(), approvalDigest: HASH, provider: "Topview",
+      request: { productionId, sceneId, approvalId, approvalDigest: HASH, provider: "Topview",
         endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan", omniReferenceTaskType: "auto",
         generatingCount: 1, aspectRatio: "16:9", resolution: 720, frameRate: 24, durationFrames: 96, ...happyWanEstimate(96, 24, 720),
         pieces: [{ clipId: "one", shotId, startFrame: 0, endFrame: 96, takeStart: 0, takeEnd: 96, sceneStart: 0 }],
         inputImages: [], inputAudios: [{ name: "Audio1", digest: HASH, durationSec: 2,
           bindings: [{ role: "guide", subject: speakerSheetId, shotId, path: "guide.wav" }] }],
+        dialogueCues: [{ performanceId, speaker: "Maren", text: "Listen.", startFrame: 12, endFrame: 60, wholeReading: true,
+          guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }],
         sound: "mute-return-keep-master", prompt: "Listen." },
     });
     p.performances.push({ id: performanceId, kind: "scratch", file: "read.wav",
@@ -318,6 +321,15 @@ describe("export audio status (#908)", () => {
       sourceInFrames: 0, source: { kind: "performance", performanceId, shotId, sourceHash: HASH, label: "Maren", leadInSec: .5,
         timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }] });
     p.timeline = { status: "ready", timeline };
+    const pin = (startSec: number) => {
+      const path = `productions/${productionId}/performances/${performanceId}/read.wav`;
+      p.animaticApprovals = [{ format: 1, requestId: approvalId, productionId, sceneId, sceneVersion: 2,
+        revision: timeline.revision, approvedAt: AT, digest: HASH, media: [],
+        snapshot: JSON.stringify({ startFrame: 0, slots: [{ clipId: timeline.tracks[0]!.clips[0]!.id, startFrame: 0 }],
+          plan: { audio: [{ clipId: "cl_read", path, role: "dialogue", startSec,
+          endSec: startSec + 2, sourceInSec: 0 }] }, cues: { cl_read: { sourceId: performanceId } } }) }];
+    };
+    pin(.5);
     const before = structuredClone(timeline);
     const mounted = await mountSheet(state);
     try {
@@ -354,6 +366,156 @@ describe("export audio status (#908)", () => {
       assert.equal(primary(muted).disabled, false);
       assert.doesNotMatch(sheet(muted).textContent!, /Mute the take/);
     } finally { await unmount(muted); }
+    const rendered = buildRenderPlan({ production: p, artifacts: state.world!.artifacts, timeline: p.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(rendered.ok);
+    const { plan } = rendered;
+    const read = plan.audio.find(item => item.clipId === "cl_read")!;
+    const check = (audio: typeof plan.audio) => filmDialogueRefusal(p, { ...plan, audio });
+    assert.equal(check([read]), null);
+    const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,
+      clipId: "one", performanceId, masterHash: HASH, sceneStart: 12, sourceIn: 12, sourceEnd: 60 };
+    take.mediaHash = HASH;
+    const mark = (decision: ReturnSyncReview["decision"]) => {
+      const rows = p.returnSyncReviews ??= [];
+      rows.push({ format: 1, ts: AT, by: "user", productionId, requestId: ulid(),
+        previousId: rows.at(-1)?.requestId ?? null, interval, decision });
+    };
+    mark({ kind: "repair" });
+    assert.match(check([read])!, /Maren.*needs repair.*Cut frame 12/);
+    const slipped = structuredClone(p);
+    if (slipped.timeline?.status !== "ready") throw new Error("Expected the saved Cut.");
+    delete slipped.selections[shotId];
+    const patch = { id: "cl_patch" as const, startFrame: 12, durationFrames: 3, sourceInFrames: 84, audio: "mute" as const,
+      source: { kind: "take" as const, takeId: take.id, label: "Another part of the pass" } };
+    slipped.timeline.timeline.tracks.push({ id: "tr_patch", kind: "picture", name: "Cutaway", order: 4, muted: false, clips: [patch] });
+    const excerpt = (endFrame: number) => {
+      const result = buildRenderPlan({ production: slipped, artifacts: state.world!.artifacts, timeline: slipped.timeline,
+        scope: { kind: "range", startFrame: 12, endFrame }, preset: "master" });
+      assert.ok(result.ok);
+      return filmDialogueRefusal(slipped, result.plan);
+    };
+    assert.equal(excerpt(13), null, "frame 84 is outside the unresolved passage");
+    patch.sourceInFrames = 10;
+    assert.equal(excerpt(14), null, "ending exactly at the repair is safe");
+    assert.match(excerpt(15)!, /needs repair at Cut frame 14/);
+    Object.assign(patch, { sourceInFrames: 59, reverse: true, visual: { opacity: .5 } });
+    assert.equal(excerpt(14), null, "reversed frames 61 and 60 are clear");
+    assert.match(excerpt(15)!, /needs repair at Cut frame 14/, "frame 59 still needs review");
+    const warned = await mountSheet(state);
+    try {
+      await chooseResolution(warned, "review");
+      assert.equal(primary(warned).disabled, false);
+      assert.match(warnings(warned).join(" "), /needs repair.*Cut frame 12/);
+      await chooseResolution(warned, "master");
+      assert.equal(primary(warned).disabled, true);
+      assert.match(sheet(warned).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+    } finally { await unmount(warned); }
+    mark({ kind: "reopen" });
+    assert.match(check([read])!, /review reopened.*Cut frame 12/);
+    mark({ kind: "exception", reason: "The listener hides her mouth." });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    mark({ kind: "matched" });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    mark({ kind: "offscreen" });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    for (const change of [{ approvalId: ulid() }, { sourceId: "tk_other" }, { sourceHash: "sha256:" + "3".repeat(64) },
+      { masterHash: "sha256:" + "4".repeat(64) }, { clipId: "another-shot" }, { performanceId: "another-line" },
+      { sceneStart: 13 }, { sourceIn: 13 }, { sourceEnd: 59 }]) {
+      const copy = structuredClone(p);
+      for (const row of copy.returnSyncReviews!) Object.assign(row.interval, change);
+      assert.equal(filmDialogueRefusal(copy, plan), null, "another passage cannot hold this one");
+    }
+    delete p.returnSyncReviews;
+    assert.match(check([{ ...read, startSec: read.startSec + 1 / 24 }])!, /Cut frame 12/);
+    assert.match(check([{ ...read, sourceInSec: 1 / 48000 }])!, /Cut frame 12/);
+    const head = { ...read, endSec: 1.5 };
+    const tail = { ...read, startSec: 1.5, sourceInSec: 1 };
+    assert.equal(check([tail, head]), null, "two contiguous pieces play the same master");
+    assert.match(check([head, { ...tail, startSec: 1.5 + 1 / 48000, sourceInSec: 1 + 1 / 48000 }])!, /Cut frame 36/);
+    const hash = p.performances.at(-1)!.provenance.outputHash;
+    p.performances.at(-1)!.provenance.outputHash = "sha256:" + "9".repeat(64);
+    assert.match(check([read])!, /Cut frame 12/, "same file name with different bytes");
+    p.performances.at(-1)!.provenance.outputHash = hash;
+    const line = timeline.tracks.find(track => track.id === "tr_read")!.clips[0]!.source;
+    assert.ok(line.kind === "performance");
+    line.leadInSec = .51;
+    pin(.51);
+    const precise = buildRenderPlan({ production: p, artifacts: state.world!.artifacts, timeline: p.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(precise.ok);
+    assert.equal(precise.plan.audio.find(item => item.clipId === "cl_read")!.startSec, .51);
+    assert.equal(filmDialogueRefusal(p, precise.plan), null, "do not quantize an approved .51-second lead to frame 12");
+    assert.match(check([read])!, /Cut frame 12/, "the rounded lead would change the reading");
+    line.leadInSec = .5;
+    pin(.5);
+    const insert = structuredClone(p);
+    if (insert.timeline?.status !== "ready") throw new Error("Expected the saved Cut.");
+    delete insert.selections[shotId];
+    insert.timeline.timeline.tracks.find(track => track.id === "tr_read")!.muted = true;
+    insert.timeline.timeline.tracks.push({ id: "tr_insert", kind: "picture", name: "Insert", order: 4, muted: false, clips: [
+      { id: "cl_insert", startFrame: 24, durationFrames: 12, sourceInFrames: 24, audio: "mute",
+        source: { kind: "take", takeId: CLIP, label: "Return" } },
+    ] });
+    const upper = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(upper.ok);
+    assert.ok(upper.plan.overlays.some(item => item.path.includes(CLIP)));
+    assert.ok(!upper.plan.items.some(item => item.type === "clip" && item.path.includes(CLIP)));
+    assert.match(filmDialogueRefusal(insert, upper.plan)!, /Cut frame 24/);
+    assert.equal(filmDialogueRefusal(insert, { ...upper.plan, audio: [read] }), null);
+    const layer = insert.timeline.timeline.tracks.find(track => track.id === "tr_insert")!.clips[0]!;
+    for (const opacity of [0, .5]) {
+      layer.visual = { opacity };
+      const window = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
+        scope: { kind: "range", startFrame: 27, endFrame: 30 }, preset: "master" });
+      assert.ok(window.ok && window.plan.effectRender);
+      if (opacity === 0) assert.equal(filmDialogueRefusal(insert, window.plan), null, "an invisible insert needs no voice");
+      else assert.match(filmDialogueRefusal(insert, window.plan)!, /Cut frame 27/);
+    }
+    // Deleting the entire scene on the base track still leaves this visible insert.
+    const base = insert.timeline.timeline.tracks[0]!;
+    base.clips = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 5);
+    const withoutBase = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
+      scope: { kind: "production" }, preset: "master" });
+    assert.ok(withoutBase.ok);
+    assert.match(filmDialogueRefusal(insert, withoutBase.plan)!, /Cut frame 24/);
+    assert.equal(filmDialogueRefusal(insert, { ...withoutBase.plan, audio: [read] }), null);
+    // Removing an opening shot without ripple leaves the next shot and its recording in place.
+    const cut = structuredClone(p);
+    if (cut.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+    for (const track of cut.timeline.timeline.tracks) for (const clip of track.clips) clip.startFrame += 72;
+    const record = cut.animaticApprovals![0]!;
+    const previous = JSON.parse(record.snapshot);
+    previous.slots = [{ clipId: "cl_opening", startFrame: 0 }, { ...previous.slots[0], startFrame: 72 }];
+    previous.plan.audio[0].startSec += 3;
+    previous.plan.audio[0].endSec += 3;
+    record.snapshot = JSON.stringify(previous);
+    const saved = TopviewDecisionSchema.parse(cut.takes.find(item => item.id === CLIP)!.params.topviewDecision);
+    Object.assign(saved.request.pieces[0]!, { clipId: previous.slots[1].clipId, startFrame: 72, endFrame: 168, sceneStart: 72 });
+    cut.takes.find(item => item.id === CLIP)!.params.topviewDecision = saved;
+    const afterRemoval = buildRenderPlan({ production: cut, artifacts: state.world!.artifacts, timeline: cut.timeline,
+      scope: { kind: "range", startFrame: 72, endFrame: 168 }, preset: "master" });
+    assert.ok(afterRemoval.ok);
+    assert.equal(filmDialogueRefusal(cut, afterRemoval.plan), null);
+    assert.match(filmDialogueRefusal(cut, { ...afterRemoval.plan, audio: [] })!, /Cut frame 84/);
+    const dialogue = timeline.tracks.find(track => track.id === "tr_read")!;
+    dialogue.muted = true;
+    const silent = await mountSheet(state);
+    try {
+      await chooseResolution(silent, "review");
+      assert.match(warnings(silent).join(" "), /Restore.*recording.*Cut frame 12/);
+      assert.equal(primary(silent).disabled, false);
+      await chooseResolution(silent, "master");
+      assert.equal(primary(silent).disabled, true);
+      assert.match(sheet(silent).querySelector(".fy-exsheet__episode")!.textContent!, /Restore.*recording/);
+      assert.match(sheet(silent).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.equal(dialogue.muted, true);
+      assert.ok(!silent.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(silent); }
   });
 
   it("names unmeasured legacy audio-only content instead of claiming nothing was placed", async () => {
