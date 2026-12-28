@@ -982,8 +982,17 @@ For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render
 plan’s active pass audio with performances matching the sent guide hashes.
 `animatic-approval.ts` maps each overlap to a seekable interval on the Cut.
-The coordinator rechecks it before saving the scene. A review cut
-can play the overlap. The export sheet, Production Chat action and
+The coordinator rechecks it before saving the scene. For visible
+returned footage, `filmDialogueWarning` also checks the master recording
+against the exact scene-local audio window in the matching approval.
+Follow the first surviving approved Picture clip to retain the voice’s
+position across earlier edits and non-ripple deletions. For composited
+picture, intersect the actual layer with the delivery range and skip
+zero opacity. For plain picture, use clips and inserts. The rounded frame
+in the Take Score cannot recover a subframe recording start.
+An older score without source offsets or a superseded approval cannot
+prescribe the current recording. Review copies warn without blocking.
+The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`
 and coordinator `test/productions/topview-dialogue.test.ts`.

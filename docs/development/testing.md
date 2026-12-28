@@ -198,6 +198,18 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+For the delivery check, mute both the returned picture and the selected
+Dialogue track. A one-frame master at frame 12 and a Production Chat
+request must stop before encoding. The silent lead-in can still export.
+Restore the track and start inside the line. The counting encoder should
+run again. Client `exports.test.tsx` also covers a split, a one-sample
+gap, a shifted source, replaced bytes and an unaffected episode. At 24 fps
+keep a 0.51-second lead even though its cue shows frame 12. A muted return
+on an upper Picture track alone must still report missing dialogue.
+At 50% opacity the affected range starts at frame 27. At zero opacity
+the same insert is invisible. Delete the opening shot without ripple and
+check that the next line still starts at frame 84.
+
 The same subtest records and reopens a timed sync exception on the muted
 pass. Check that replacing either the approved WAV or the returned video
 blocks a decision. After reopening, each shot has its own decision and a
