@@ -110,7 +110,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
-  approved: AnimaticApproval, decision = animaticDecision(production, range)) {
+  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)) {
   if (!decision.ok) return null;
   const replacements = new Map<string, string>();
   if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements };
