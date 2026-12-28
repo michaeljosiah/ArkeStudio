@@ -253,34 +253,180 @@ it("approves only a watched scene revision and inspects an approved group withou
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
     durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
-    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [] });
+    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
+      { name: "Image1", digest, bindings: [
+        { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
+        { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
+      ] },
+    ], inputAudios: [
+      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_12", path: "guide.wav", subject: "Reader" }], durationSec: 2 },
+    ] });
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.equal(find('[aria-label="Take Score request"] a').getAttribute("href"),
+    `/w/${command.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12`);
+  await click(button("Go to shot 12"));
   assert.equal(sent.length, 2, "building a score never contacts Topview");
+  const change = (selector: string, target: object) => act(async () => {
+    (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
+  });
+  const override = (checked: boolean) => change('input[name="castComposition"]', { checked });
+  const confirm = () => change('input[name="referenceRights"]', { checked: true });
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await change("select", { value: "self" });
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await override(true);
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await confirm();
+  assert.equal(sent.length, 2, "rights review alone has no external effects");
   for (const balanceMicros of [2000000, 5000000]) {
-    await click(button(balanceMicros === 2000000 ? "Check live price and balance" : "Refresh price and balance"));
+    await click(button("Check live price and balance"));
     const check = ClientMessageSchema.parse(sent.at(-1));
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
+    assert.equal(check.guideBasis, balanceMicros === 2000000 ? "self" : "licensed");
+    assert.equal(check.reviewedRightsAndLikenesses, true);
+    assert.equal(check.allowCastAsComposition, true);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
       result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
         balanceMicros, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
-    if (balanceMicros === 2000000) assert.match(find(".fy-taketiming").textContent!, /full balance/);
+    if (balanceMicros === 2000000) {
+      assert.match(find(".fy-taketiming").textContent!, /full balance/);
+      await override(false);
+      assert.equal(button("Refresh price and balance"), undefined);
+      await override(true);
+      assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+      await confirm();
+      await change("select", { value: "licensed" });
+      assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+      assert.equal(button("Refresh price and balance"), undefined);
+      await confirm();
+    }
   }
   assert.match(find(".fy-taketiming").textContent!, /Topview estimate · 1.60 credits · Published API rate · 2.00 credits/);
   assert.match(find(".fy-taketiming").textContent!, /The prices differ/);
   const generate = button("Approve and generate · 2.00 credits");
   assert.ok(generate.hasAttribute("disabled"));
-  const change = (selector: string, target: object) => act(async () => {
-    (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
-  });
   await change('input[type="text"]', { value: "0.05" });
   assert.ok(generate.hasAttribute("disabled"));
-  await change('input[type="checkbox"]', { checked: true });
+  await change('[aria-label="Accept a variable final charge"]', { checked: true });
   assert.ok(!generate.hasAttribute("disabled"));
+  await click(button("Refresh price and balance"));
+  const refreshed = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(refreshed.kind === "quote-topview");
+  assert.ok(generate.hasAttribute("disabled"));
+  const account = "sha256:" + "b".repeat(64), quoteId = ulid();
+  await act(async () => emitEvent({ ...base, type: "topview.result", requestId: refreshed.requestId,
+    result: { kind: "quote", quote: { id: quoteId, account, digest, listMicros: 1700000, payableMicros: 1700000,
+      balanceMicros: 4000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+  const review = find('[aria-label="Topview approval"]').textContent!;
+  assert.match(review, /Topview account changed/);
+  assert.ok(!review.includes(account));
+  assert.match(review, /Topview estimate · 1.60 credits → 1.70 credits/);
+  assert.match(review, /API balance · 5.00 credits → 4.00 credits/);
+  assert.ok(generate.hasAttribute("disabled"), "an unchanged budget never carries the previous acceptance");
+  await change('[aria-label="Accept a variable final charge"]', { checked: true });
   await click(generate);
   const approval = ClientMessageSchema.parse(sent.at(-1));
-  assert.ok(approval.kind === "approve-topview-take" && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1600000 && approval.budgetMicros === 2000000);
+  assert.ok(approval.kind === "approve-topview-take" && approval.quoteId === quoteId && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1700000 && approval.budgetMicros === 2000000);
+  assert.equal(approval.guideBasis, "licensed");
+  assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
+});
+
+it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const tracks = production.timeline.timeline.tracks;
+    for (const clip of tracks.find(track => track.id === "tr_dialogue")!.clips) clip.role = "dialogue";
+    for (const clip of tracks.find(track => track.id === "tr_ambience")!.clips) clip.role = "ambience";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const list = find('[aria-label="Animatic checks"]');
+  assert.ok(list, find(".fy-taketiming").textContent!);
+  assert.match(list.textContent!, /Go to scene frame 60.*Cut frames 480–539.*Maren.*no spoken lines/);
+  assert.equal(list.querySelectorAll("li").length, 3, "room tone is allowed");
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  await click(list.querySelector("button")!);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture");
+  page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: "Listen." };
+  await act(async () => { __setStateForTest(next); });
+  const check = find('[aria-label="Animatic checks"] li');
+  assert.match(check.textContent!, /420–515.*Choose one master reading/);
+  assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(next.world!.productions[0]!.timeline, before);
+});
+
+it("checks a reading on the Cut and sends only a reason bound to the displayed transcript (#3819)", async () => {
+  const id = "pf_" + ulid(), hash = await animaticDigest("recording"), text = "Listen, Bray.";
+  const textHash = await animaticDigest(text), observedText = "Listen, Ray.";
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    assert.ok(production.timeline?.status === "ready");
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: text };
+    const target = { sceneId: page.id, productionId: production.meta.id, sceneVersion: 1, shotId: "sh_12",
+      speakerSheetId: "maren-kest", authoredTextHash: textHash };
+    production.performances.push({ id, target, kind: "scratch", file: "read.wav",
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number]);
+    production.performanceReview.selections["sc_04/sh_12/legacy"] = { target, performanceId: id, selectedBy: "user", selectedAt: new Date().toISOString() };
+    const tracks = production.timeline.timeline.tracks;
+    const track = tracks.find(item => item.id === "tr_dialogue")!;
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 48,
+      source: { kind: "performance", performanceId: id, shotId: "sh_12", label: text, sourceHash: hash,
+        leadInSec: .5, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+    tracks.find(item => item.id === "tr_ambience")!.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
+  assert.match(find(".fy-taketiming").textContent!, /432–479.*Check words locally/);
+  await click(button("Check words locally"));
+  const check = ClientMessageSchema.parse(sent[0]);
+  assert.ok(check.kind === "check-performance-words" && !check.exception && check.performanceId === id);
+  const next = structuredClone(mounted!);
+  const saved = { requestId: check.requestId, ts: new Date().toISOString(), performanceId: id, comparison: {
+    status: "compared" as const, audioHash: hash, targetTextHash: textHash, observedText,
+    transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
+    differences: [], boundaryAlignment: "unavailable" as const } };
+  next.world!.productions[0]!.performanceWordChecks = [saved];
+  await act(async () => { __setStateForTest(next); });
+  assert.match(find(".fy-taketiming").textContent!, /Missing “bray”. Extra “ray”/);
+  assert.equal(button("Approve animatic"), undefined);
+  const keep = button("Keep with exception");
+  const explain = (value: string) => act(async () => {
+    (props(find('[aria-label="Animatic checks"] input')) as { onChange(e: unknown): void }).onChange({ currentTarget: { value } });
+  });
+  await explain(" ");
+  assert.ok(keep.hasAttribute("disabled"));
+  const reason = "I hear Bray on the Cut.";
+  await explain(reason);
+  await act(async () => { await props(keep).onClick!({}); });
+  const review = ClientMessageSchema.parse(sent[1]);
+  assert.ok(review.kind === "check-performance-words");
+  assert.deepEqual(review.exception, { reason, expectedTranscriptHash: await animaticDigest(observedText) });
+  const approved = structuredClone(next);
+  approved.world!.productions[0]!.performanceWordChecks!.push({ ...saved, requestId: review.requestId, reason });
+  await act(async () => { __setStateForTest(approved); });
+  assert.ok(button("Approve animatic"));
+  assert.ok(find(".fy-taketiming").textContent!.includes(reason));
+  assert.equal(sent.length, 2);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
@@ -326,6 +472,14 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   await act(async () => { find(".fy-taketiming input").click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
+  const suggestions = find('[aria-label="Suggested takes"]');
+  assert.match(suggestions.textContent!, /Custom selection/);
+  assert.match(suggestions.textContent!, /Shots 12, 13 · 10 s/);
+  await act(async () => {
+    (props(suggestions) as { onChange(e: unknown): void }).onChange({ target: { value: "0" } });
+  });
+  assert.doesNotMatch(suggestions.textContent!, /Custom selection/);
+  assert.match(panel.textContent!, /240 frames · 10.000 s/);
   await click(find(".fy-taketiming__piece button"));
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
   assert.deepEqual(sent, []);
@@ -349,6 +503,9 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
     await click(button("Animatic"));
     assert.equal(button("Animatic").getAttribute("aria-pressed"), "true");
     assert.ok(button(label));
+    if (address === "episode=ep_two") {
+      assert.match(find(".fy-episode-seek button").textContent!, /Episode frame 0 · Cut frame 420/);
+    }
     assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
     await click(button("Animatic"));
     assert.equal(find(".fy-cutviewer img"), null);
@@ -357,6 +514,39 @@ for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two
     assert.deepEqual(sent, []);
   });
 }
+
+it("seeks to the fifth scene on the episode clock without changing scope or editing Picture (#3822)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const world = state.world!, production = world.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[0]!.scenes = [];
+    production.episodes[1]!.scenes = ["sc_03", "sc_missing", "sc_05", "sc_other", "sc_04"];
+    const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
+      file: "verse-board.png", production: production.meta.id };
+    world.artifacts.push(board);
+    production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  const toggle = all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!;
+  assert.equal(find(".fy-episode-seek"), null);
+  await click(toggle);
+  const rows = all(".fy-episode-seek button");
+  assert.equal(rows.length, 3);
+  assert.match(rows[1]!.textContent!, /Scene 3 · The ebbNot laid out/);
+  assert.ok(rows[1]!.hasAttribute("disabled"));
+  assert.match(rows[2]!.textContent!, /Scene 5 · The verse risesEpisode frame 420 · Cut frame 420/);
+  await click(rows[2]!);
+  assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
+  await click(rows[0]!);
+  assert.equal(find(".fy-cutviewer img"), null);
+  await click(toggle);
+  assert.equal(find(".fy-episode-seek"), null);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
 
 it("opens an episode as its stretch of the film, with its panel, its scenes and Watch episode (295)", async () => {
   await mount("/cut?episode=ep_two", season);

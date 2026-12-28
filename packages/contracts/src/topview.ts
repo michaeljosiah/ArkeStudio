@@ -5,14 +5,18 @@ import { happyWanPublishedMicros, InspectTakeSchema, TakeRequestSchema, type Tak
 const amount = z.number().int().nonnegative().safe();
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema };
+const rights = {
+  reviewedRightsAndLikenesses: z.literal(true),
+  allowCastAsComposition: z.literal(true).optional(),
+  guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
+};
 export const TopviewCheckSchema = InspectTakeSchema.extend({
-  kind: z.literal("quote-topview"), digest: hash,
+  kind: z.literal("quote-topview"), digest: hash, ...rights,
 }).strict();
 export const TopviewApprovalSchema = z.object({ ...base, kind: z.literal("approve-topview-take"),
   quoteId: UlidSchema, digest: hash, payableMicros: amount, budgetMicros: amount,
   microUsdPerCredit: z.number().int().positive().max(1_000_000_000),
-  guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
-  allowUploadAndSpend: z.literal(true), reviewedRightsAndLikenesses: z.literal(true),
+  ...rights, allowUploadAndSpend: z.literal(true),
   acceptsUnreservedPrice: z.literal(true),
 }).strict();
 
@@ -78,6 +82,23 @@ export function topviewLedgerCost(micros: number, microUsdPerCredit: number): nu
 // the raw estimate for change detection even when the published rate is higher.
 export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration">, terms: Pick<TopviewTerms, "payableMicros">) {
   return Math.max(happyWanPublishedMicros(request), terms.payableMicros);
+}
+
+/** Compare at receipt, including changes below the published rate. Never expose the account fingerprint. */
+export function topviewQuoteChanges(before: TopviewQuote, after: TopviewQuote, now: number): string[] {
+  const changes: string[] = [];
+  if (Date.parse(before.expiresAt) <= now) changes.push("Previous quote expired");
+  if (before.account !== after.account) changes.push("Topview account changed");
+  const credits = (value: number | null) => value === null ? "unavailable" : creditText(value) + " credits";
+  const compare = (label: string, a: number | null, b: number | null) => {
+    if (a !== b) changes.push(`${label} · ${credits(a)} → ${credits(b)}`);
+  };
+  compare("Topview estimate", before.payableMicros, after.payableMicros);
+  if (before.payableMicros !== before.listMicros || after.payableMicros !== after.listMicros) {
+    compare("List price", before.listMicros, after.listMicros);
+  }
+  compare("API balance", before.balanceMicros, after.balanceMicros);
+  return changes;
 }
 
 export function topviewRefusal(request: TakeRequest, terms: TopviewTerms, quote: TopviewQuote, now = Date.now()): string | null {

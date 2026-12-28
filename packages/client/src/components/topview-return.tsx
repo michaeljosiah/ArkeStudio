@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  creditText, findingWindow, previewReturnSlot, returnConforms, returnLineGaps, topviewFrame, topviewReturnReview,
+  creditText, findingWindow, previewReturnSlot, returnConforms, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
   type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
@@ -8,6 +8,7 @@ import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
 import { ReturnConformPreview } from "./return-conform-preview.js";
+import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { MakeFinal } from "../screens/editor-take-request.js";
 
@@ -76,7 +77,10 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [sound, setSound] = useState<ApprovedSound | null>(null);
+  const [running, setRunning] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [mixFailed, setMixFailed] = useState(false);
   const watching = useRef<{ at: number; startSec: number; endSec: number } | null>(null);
   const [watchedAt, watched] = useState<number | null>(null);
   const [incomplete, setIncomplete] = useState(false);
@@ -98,8 +102,16 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     : mapped ? mapped.plannedIn + frame - mapped.takeStart : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
   const proposed = group && topviewFrame(group.slots, frame);
+  const slots = mapped ? [mapped] : group?.slots ?? review.slots;
+  const interval = returnSoundRange(slots, frame, review.sourceFrames ?? 0);
+  const { sourceIn, sourceEnd, sceneStart } = interval ?? {};
+  const approvedSound = useMemo(() => approvedReturnSound(review.approved, review.fps,
+    sourceIn === undefined || sourceEnd === undefined || sceneStart === undefined ? null : { sourceIn, sourceEnd, sceneStart }),
+  [review.approved, review.fps, sourceIn, sourceEnd, sceneStart]);
   const position = useRef(frame / review.fps);
   const seek = useCallback((at: number, seconds = at / review.fps) => {
+    setSound(null);
+    setRunning(false);
     watching.current = null;
     previewEnd.current = null;
     showPreview(null);
@@ -138,12 +150,14 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     const player = video.current;
     if (!player) return;
     setBlocked(false);
+    setMixFailed(false);
     player.muted = muted;
     void player.play().catch((error: unknown) => {
       if (error instanceof Error && error.name === "AbortError") return;
       watching.current = null;
       previewEnd.current = null;
       player.muted = true;
+      setSound(null);
       setBlocked(true);
     });
   }, []);
@@ -168,6 +182,15 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     setCursor(end - 1);
     return true;
   }, [review.fps]);
+  const playApproved = () => {
+    const player = video.current;
+    if (!approvedSound || !player?.paused || watching.current || previewEnd.current !== null) return;
+    player.currentTime = frame / review.fps;
+    previewEnd.current = approvedSound.sourceEnd;
+    setSound(approvedSound);
+    setRunning(false);
+    play(true);
+  };
   const audition = () => {
     const player = video.current;
     if (!player) return;
@@ -231,6 +254,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}
           aria-label="Returned picture" style={{ width: "100%" }} src={mediaUrl(slug, review.sourcePath)}
           onPlay={event => { onPlay?.(event.currentTarget); setPlaying(true); }}
+          onPlaying={() => setRunning(true)}
+          onWaiting={() => setRunning(false)}
           onPause={event => {
             const player = event.currentTarget;
             if (player.ended) finishWatch(player);
@@ -238,9 +263,12 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
             watching.current = null;
             player.muted = true;
             setPlaying(false);
+            setRunning(false);
+            setSound(null);
           }}
           onEnded={event => finishWatch(event.currentTarget)}
           onSeeking={event => {
+            setRunning(false);
             const interval = watching.current;
             if (interval && Math.abs(event.currentTarget.currentTime - interval.startSec) > .02) {
               watching.current = null;
@@ -253,15 +281,24 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
             if (!player.paused && !("requestVideoFrameCallback" in player)) setCursor(Math.floor(event.currentTarget.currentTime * review.fps));
             if (!player.seeking) finishWatch(player);
           }}
-          onLoadedMetadata={event => { event.currentTarget.currentTime = position.current; }} onError={() => setFailed(true)} />}</div>
+          onLoadedMetadata={event => { event.currentTarget.currentTime = position.current; }}
+          onError={() => { setFailed(true); setSound(null); }} />}</div>
     </div>
+    {sound && <ReturnApprovedSound sound={sound} video={video} slug={slug} running={running} onMediaError={() => {
+      video.current?.pause();
+      setSound(null);
+      setMixFailed(true);
+    }} />}
     <label>Source frame {frame}{planned && <> · {proposed && "Approved "}{planned.shotId} · Scene frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
       {proposed && <> · Proposed {proposed.shotId}</>}
-      <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%" }}
+      <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%", margin: 0 }}
         aria-label="Return frame at Cut speed" onChange={event => step(event.currentTarget.valueAsNumber)} />
     </label>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {!failed && (review.info.hasAudio || playing) && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
+      {!failed && !sound && (review.info.hasAudio || playing) && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
+      {!failed && (sound || (approvedSound && !playing)) && <Button size="sm" onClick={sound ? () => video.current?.pause() : playApproved}>
+        {sound ? "Pause return" : "Play with approved sound"}
+      </Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => step(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => step(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart >= length}
@@ -272,6 +309,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the return.</p>}
+    {mixFailed && <p role="status">Could not play the approved sound. Check the saved media and try again.</p>}
+    {sound && <p role="status">Approved mix · Return muted · Through source frame {sound.sourceEnd - 1}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
@@ -287,7 +326,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
   if (!review) return <p>The original Topview request or shot mapping is unavailable.</p>;
   // Playback evidence expires when the measured source, approval or decisions change.
   const monitorKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.picture?.sourceHash, review.picture?.durationSec,
-    review.mapping, review.slots.map(slot => slot.segmentId),
+    review.approved?.digest, review.mapping, review.slots.map(slot => slot.segmentId),
     review.info?.hasAudio, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
     review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5),
     review.retake?.record.requestId, review.retake?.record.digest,

@@ -59,6 +59,16 @@ test("strict manifests freeze source/mix/tool identity and complete normalized f
   assert.equal(EffectAnalysisProjectionSchema.safeParse({ worldId: "world", productionId: "film", byEffectId: { cl_effect: { status: "ready", requestFingerprint: "x", sourceFingerprint: value.sourceFingerprint, manifestKey: value.manifestKey, silent: false, cueConflicts: [] } } }).success, true);
 });
 
+test("the recorded limiter delay distinguishes legacy and compensated mixes", () => {
+  const descriptor = manifest().descriptor;
+  const accepts = (latency: boolean, limiterDelaySamples: number) => EffectAudioSourceDescriptorSchema.safeParse({ ...descriptor,
+    native: { ...native, canonical: { ...native.canonical, limiter: { ...native.canonical.limiter, latency }, limiterDelaySamples } } }).success;
+  assert.ok(accepts(false, 239));
+  assert.ok(accepts(true, 0));
+  assert.ok(!accepts(false, 0));
+  assert.ok(!accepts(true, 239));
+});
+
 test("canonical hash material ignores object insertion order and detects other-bus limiter dependencies", () => {
   const value = manifest(), reversed = Object.fromEntries(Object.entries(value.descriptor).reverse()) as EffectAudioSourceDescriptor;
   assert.equal(effectAudioSourceFingerprintMaterial(reversed), effectAudioSourceFingerprintMaterial(value.descriptor));

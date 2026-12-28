@@ -1,5 +1,7 @@
 # Draft, remake or upscale?
 
+To practise without a provider, [make a dialogue scene with local footage](make-your-first-dialogue-scene.md).
+
 Use a **draft** to try the acting and timing. Choose **Make final** when you want
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
@@ -22,16 +24,103 @@ past the scene, shorten the lead-in or extend the picture. If another
 voice is already there, review the overlap in the Cut. Use **Undo** to
 remove the placement. The selected recording stays available.
 
+## Watch a scene in its episode
+
+On desktop, open the Cut title, choose the episode and turn on **Animatic**.
+With no clip selected, open **Find a scene in this episode** in the episode
+inspector. Choose a scene to move the playhead there. Press **Play** to
+continue through the episode. **Watch episode** starts at the episode’s
+beginning.
+
+The list uses the scene’s position in this episode. Each entry shows the
+starting frame in the episode and in the full Cut. **Not laid out** means
+there’s no scene range to jump to yet. To work on the scene alone, open it
+from the Cut title or the scene strip.
+
+## Check the dialogue
+
+In **Animatic → Take Score timing**, a sound that prevents approval shows
+its Cut frames. Choose **Go to scene frame** to listen from that point.
+**Open shot** takes you to a line that needs a reading. If you brought in a
+single track for the whole conversation, keep it for rehearsal. For a Take
+Score, link the spoken lines to their shots, select their readings and place
+each once on Dialogue. Mute the rehearsal mix before comparing them.
+
+Before approval, Studio compares each recording with its line, in order.
+If there’s no transcript, choose **Check words locally**. This uses local
+speech recognition and leaves the screenplay and the edit alone.
+
+When words differ, listen from **Go to scene frame** and compare the script
+with the transcript. For a skipped word, a repeated line or a direction read
+aloud, choose another reading. If the transcriber misheard a name, explain
+what you heard in **Reason for exception** and choose **Keep with exception**.
+The reason stays with this reading. You still approve the scene separately.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
    Open **Take Score timing**, review the scene and approve the animatic.
-2. Select the shots. In the Topview HappyWan preview, **Draft · 480p** builds
+2. Choose a group under **Suggested takes** or tick individual shots.
+   In the Topview HappyWan preview, **Draft · 480p** builds
    a local estimate at the lowest available size. You can also choose a
    resolution and use **Build Take Score**. Neither action uploads files.
-3. Check the pictures, voices, prompt, timing and sound plan. **Check live
+3. Compare the take, scene and Cut frame numbers. **Go to shot** and
+   **Go to cue** move the animatic playhead. For a repeated camera set-up,
+   each shot lands at its own place in the film. **Excerpt** means only
+   part of the quoted line plays in this take. Use **Edit shot** to open
+   the source, then review any changes before generating.
+4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
+
+### Choose a group
+
+On a phone, turn on **Animatic**, move the playhead into the scene and
+clear any clip selection. Tap **Details** to pause and open that scene’s
+**Take Score timing**. The timeline still shows the whole film.
+
+**Suggested takes** groups two or three neighbouring shots where possible.
+It tries to keep each reading together and considers camera set-ups and the
+whole seconds HappyWan would charge for. Check the tail trim and listen at
+each boundary. The media checks run when you build the score.
+
+You can pick one shot, a longer group or shots that repeat the same set-up
+later in the scene. Changing the selection clears the previous request.
+If one shot alone exceeds 45 seconds, split it on the Cut or use another
+route. Choosing shots never submits a job.
+
+### Before checking a live price
+
+Check the people in every composition frame. A model may copy a face, build
+or costume from it. Prefer featureless figures for acting. If the same file
+content also supplies a cast reference anywhere in this take, Studio names
+the image, shot and cast role before pricing. Replace the composition and
+review the changed scene, or explicitly keep those images for this request.
+This check catches identical files. It cannot recognize faces in other images.
+
+Confirm you can send the prompt, pictures and likenesses to Topview. For
+voice guides, choose the permission that covers **all** the recordings.
+Check each complete recording, even if the take uses only an excerpt.
+Each guide must have one speaker and no music. A guide can influence the
+performance. Exact speech timing remains unverified.
+
+The price check sends settings and reads the API balance. Your media stays
+local until you approve the job. Changing the voice permission clears the
+price. Review the new price and the risk of a different final charge before
+choosing **Approve and generate**.
+
+### Review a change
+
+Keep the same group open and choose **Refresh Take Score** to compare it
+with your last successful inspection. Check any changed image or recording
+by its number. If the prompt changed, open **Previous generation prompt**
+to compare the two versions. Rebuilding the score clears permission and
+the live price. It costs nothing.
+
+**Refresh price and balance** compares the new check with the last one
+in this panel. Watch for a change in account, available credits or the
+Topview estimate, even when the budget stays the same. Confirm the new
+terms before generating. Closing the panel ends this comparison.
 
 ## Remake a take
 
@@ -50,3 +139,40 @@ does not reserve the price.
 generation, both candidates remain available in the shot’s takes. Review
 the new acting, dialogue and timing before using it. If the approval is
 outdated or no higher size is available, the shortcut is absent.
+
+## Compare a returned take with the approved mix
+
+In **Take diagnostics**, choose the first frame to watch. **Play with approved
+sound** mutes the return and plays the mix saved with its animatic. You can
+also try this after choosing a different start in **Preview slot**. The mix
+keeps the approved timing while you move the picture.
+
+Playback continues through adjoining shots. It stops before a skipped part
+of the scene or the extra footage at the end. Pause and choose **Listen to
+return** to hear the file’s own audio, if it has any. Comparing the two
+leaves the Cut and approval unchanged.
+
+## When an earlier scene changes
+
+Lengthening the previous scene can move an approved scene later in the
+episode. A fade that moves with the same picture keeps its timing within
+the scene. If a crossfade brings in a neighbouring picture, that picture
+also belongs to the approval. Changing it calls for another review.
+
+Effects such as simulated dust use film time. Moving a scene can change
+which part of the effect plays. Compare the scene with its earlier approval
+before preparing a new take.
+
+## When a mouth misses the line
+
+Listen to the master with the returned picture muted. Watch at normal speed,
+then step through the first and last visible words. Check the pause and who
+answers. A matching voice can still be late.
+
+For a small offset, try trimming the picture within its spare frames. If that
+cuts into another line, try a reaction or hands insert while the speaker
+continues off screen. Keep the original reading. Review any repair or new
+take and its cost before committing to it.
+
+The [route evidence](development/film-route-qualification.md) explains which
+speech tests are still open and how to compare the two sound sources.

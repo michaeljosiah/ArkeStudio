@@ -57,9 +57,15 @@ export function happyWanPublishedMicros({ resolution, duration }: Pick<TakeReque
   return happyWanRates[resolution] * duration * 10_000;
 }
 
-export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
+export function happyWanDuration(frames: number, rate: number) {
+  if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0) return null;
   const duration = Math.max(2, Math.ceil(frames / rate));
-  if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0 || duration > 45) {
+  return duration <= 45 ? duration : null;
+}
+
+export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
+  const duration = happyWanDuration(frames, rate);
+  if (duration === null) {
     throw new Error("Choose a shorter group. HappyWan accepts 2 to 45 whole seconds.");
   }
   const hundredthsPerSecond = happyWanRates[size];
@@ -89,6 +95,17 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
     throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
   }
   return { inputImages, inputAudios };
+}
+
+/** SPEC-069 R-24. The manifest already groups identical bytes, even across
+ * shots and filenames. This can flag an exact cast reference, never certify
+ * that a different picture contains no likeness. */
+export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">) {
+  return request.inputImages.flatMap(({ name, bindings }) => {
+    const compositions = bindings.filter(item => item.role === "composition");
+    const cast = bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe");
+    return compositions.length && cast.length ? [{ name, compositions, cast }] : [];
+  });
 }
 
 // The rendered docs can collapse the angle brackets. The raw Omni Reference
@@ -121,6 +138,38 @@ export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) =
 
 export function takeRequestMaterial(request: TakeRequest): string {
   return canonicalJson(TakeRequestSchema.parse(request));
+}
+
+/** Local review only. Approval still binds the complete request digest. */
+export function takeRequestChanges(before: TakeRequest, after: TakeRequest): string[] {
+  const changes: string[] = [];
+  if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
+  if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
+  if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (before.retakeFor !== after.retakeFor) changes.push("Retake source changed");
+  if (canonicalJson(before.pieces) !== canonicalJson(after.pieces) || before.frameRate !== after.frameRate ||
+    before.durationFrames !== after.durationFrames || before.duration !== after.duration || before.tailFrames !== after.tailFrames) {
+    changes.push("Picture order or timing changed");
+  }
+  if (canonicalJson(before.dialogueCues ?? []) !== canonicalJson(after.dialogueCues ?? [])) changes.push("Dialogue cues changed");
+  for (const key of ["inputImages", "inputAudios"] as const) {
+    const previous = before[key], current = after[key];
+    for (let i = 0; i < Math.max(previous.length, current.length); i++) {
+      const a = previous[i], b = current[i];
+      if (!b) changes.push(`${a!.name} removed`);
+      else if (!a) changes.push(`${b.name} added`);
+      else if (a.digest !== b.digest) {
+        const source = previous.find(item => item.digest === b.digest);
+        changes.push(source ? `${b.name} now uses the media from ${source.name}` : `${b.name} media changed`);
+      } else if (canonicalJson(a) !== canonicalJson(b)) changes.push(`${b.name} reference details changed`);
+    }
+  }
+  if (before.estimate.totalHundredths !== after.estimate.totalHundredths) {
+    const credits = (score: TakeRequest) => (score.estimate.totalHundredths / 100).toFixed(2);
+    changes.push(`Local estimate · ${credits(before)} → ${credits(after)} credits`);
+  }
+  if (!changes.length && takeRequestMaterial(before) !== takeRequestMaterial(after)) changes.push("Approved edit or settings changed");
+  return changes;
 }
 
 /** A remake may change only the resolution and its price. Compare the rebuilt

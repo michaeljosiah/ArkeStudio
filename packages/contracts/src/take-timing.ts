@@ -2,7 +2,9 @@ import { sceneSetUps } from "./arke-score.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
+import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
+import { happyWanDuration } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
@@ -50,11 +52,23 @@ type Refusal = { ok: false; reason: string };
 type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string };
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
+// The compositor keeps the entire film on its original clock. A scene owns only
+// the layers that reach it, including the extended edges of a crossfade.
+export function animaticLayers(plan: EffectRenderProjection): EffectRenderProjection {
+  const { startFrame, endFrame } = plan;
+  const pictureLayers = plan.pictureLayers.filter(p => p.startFrame < endFrame && p.endFrame > startFrame);
+  const effectLayers = plan.effectLayers.filter(({ effect }) =>
+    effect.startFrame < endFrame && effect.startFrame + effect.durationFrames > startFrame);
+  const ids = new Set(effectLayers.map(layer => layer.effect.id));
+  return { ...plan, pictureLayers, effectLayers, issues: plan.issues.filter(issue => ids.has(issue.effectId)) };
+}
+
 // Pin only identities used by this range. A missing measurement stays unknown, including
 // for older accepted footage. A path by itself is never proof of identical bytes.
 function sourcesFor(plan: RenderPlan, production: ProductionBundle, artifacts: readonly ArtifactSidecar[]): Source[] {
   const paths = new Set([...plan.audio, ...plan.overlays].map(item => item.path));
   for (const item of plan.items) if ("path" in item) paths.add(item.path);
+  for (const layer of plan.effectRender?.pictureLayers ?? []) if (layer.path) paths.add(layer.path);
   const sources: Source[] = [];
   for (const item of artifacts) {
     if (item.production && item.production !== production.meta.id) continue;
@@ -97,6 +111,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   const preview = buildAnimaticWithSlots({ production, artifacts, timeline: state, scope: { kind: "range", startFrame, endFrame },
     preset: timelineUsesCompositor(timeline) ? defaultExportPreset(production.meta) : "review-cut" });
   if (!preview.ok) return preview;
+  if (preview.plan.effectRender) preview.plan.effectRender = animaticLayers(preview.plan.effectRender);
   const sources = sourcesFor(preview.plan, production, artifacts);
   // The same file can be filed twice. Follow the selected record, never the first
   // catalogue entry with the same path. Take and performance paths include the ID.
@@ -149,6 +164,36 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   }
   return { ok: true, range: structuredClone({ productionId: production.meta.id, sceneId, sceneVersion: scene.version,
     aspect: productionAspect(production.meta), startFrame, endFrame, slots, sources, cues, plan: preview.plan }) };
+}
+
+/** SPEC-069 R-22. Suggest a partition, never a booking. At each cut compare
+ * up to three neighbours plus the best remaining groups. In order, avoid
+ * splitting speech, isolated shots, extra paid seconds, breaking a shared
+ * set-up, then extra requests. Keep an overlong shot visible for repair. */
+export function suggestTakeGroups({ slots, plan, startFrame }: AnimaticRange) {
+  const speech = plan.audio.filter(item => item.role === "dialogue");
+  const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
+  best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
+  for (let i = slots.length - 1; i >= 0; i--) {
+    const choices = [];
+    for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
+      const last = slots[end - 1]!, rest = best[end]!;
+      const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
+      if (seconds === null && end > i + 1) break;
+      const at = (last.endFrame - startFrame) / plan.frameRate;
+      const split = end < slots.length && speech.some(line => line.startSec < at - 1e-6 && line.endSec > at + 1e-6);
+      choices.push({ end, seconds, splits: rest.splits + Number(split), singles: rest.singles + Number(end === i + 1),
+        total: rest.total + (seconds ?? 0), breaks: rest.breaks + Number(last.setUp === slots[end]?.setUp), jobs: rest.jobs + 1 });
+    }
+    best[i] = choices.sort((a, b) => a.splits - b.splits || a.singles - b.singles || a.total - b.total ||
+      a.breaks - b.breaks || a.jobs - b.jobs)[0]!;
+  }
+  const groups = [];
+  for (let i = 0; i < slots.length; i = best[i]!.end) {
+    const { end, seconds } = best[i]!;
+    groups.push({ slots: slots.slice(i, end), seconds });
+  }
+  return groups;
 }
 
 /** SPEC-069 R-22–23. Join neighbours before clipping sound. A repeated camera set-up

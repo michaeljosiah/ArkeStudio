@@ -81,6 +81,20 @@ export function previewReturnSlot(window: ReturnWindow, start: number) {
   return { ...window, takeStart: start, takeEnd: start + window.duration };
 }
 
+/** R-35. The sound stays on the approved scene clock. It can run through
+ * consecutive slots, but never across an omitted reaction or into the tail. */
+export function returnSoundRange(slots: readonly Pick<Piece, "takeStart" | "takeEnd" | "sceneStart">[], frame: number, sourceFrames: number) {
+  const index = slots.findIndex(slot => slot.takeStart <= frame && frame < slot.takeEnd);
+  const first = slots[index];
+  if (!first || frame >= sourceFrames) return null;
+  let end = first.takeEnd;
+  for (const slot of slots.slice(index + 1)) {
+    if (slot.takeStart !== end || slot.sceneStart !== first.sceneStart + end - first.takeStart) break;
+    end = slot.takeEnd;
+  }
+  return { sourceIn: first.takeStart, sourceEnd: Math.min(end, sourceFrames), sceneStart: first.sceneStart };
+}
+
 /** R-31. Compare the gap between complete guides to the corresponding
  * transcript gap. A skipped reaction shot is not silence, and the margins
  * of the approved audio are not word timestamps. */

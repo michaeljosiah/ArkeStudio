@@ -116,6 +116,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "quote-topview": "studio", "approve-topview-take": "studio",
   "inspect-take-score": "studio",
   "approve-animatic": "studio",
+  "check-performance-words": "studio",
   "review-return-finding": "studio",
   "restore-topview-return": "studio",
   "review-performance": "studio", "purge-performance": "studio", "keep-performance-recording": "studio",

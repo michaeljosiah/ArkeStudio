@@ -113,7 +113,7 @@ export interface CutEpisode {
   order: number;
   title: string;
   /** Its scenes as the season lists them, those the film has. */
-  scenes: CutScene[];
+  scenes: (CutScene & { episodePosition: number })[];
   /** From the first frame of its first scene on the timeline to the last frame of its last; null while none is on it. */
   stretch: { startFrame: number; endFrame: number } | null;
   /** The stretch's length, or its scenes' planned length while it has none. */
@@ -130,7 +130,10 @@ export interface CutEpisode {
 export function cutEpisodes(production: ProductionBundle, timeline: ProductionTimeline | null, scenes: readonly CutScene[]): CutEpisode[] {
   const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
   return [...production.episodes].sort((a, b) => a.order - b.order).map((episode) => {
-    const mine = episode.scenes.flatMap((sceneId) => byId.get(sceneId) ?? []);
+    const mine = episode.scenes.flatMap((sceneId, index) => {
+      const scene = byId.get(sceneId);
+      return scene ? [{ ...scene, episodePosition: index + 1 }] : [];
+    });
     /*
      * Its stretch is drawn from its own clips, as Export episode reads them, not from its scenes'
      * stretches: a whole take covering two of its scenes is its clip and neither scene's (codex on
@@ -604,10 +607,11 @@ export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain, 
  * (293c): its length and start, its scenes and shots on the timeline, whether it is one range of
  * the film, and Export episode.
  */
-export function EpisodePanel({ episode, frameRate, onExport }: {
+export function EpisodePanel({ episode, frameRate, onExport, onSeek }: {
   episode: CutEpisode;
   frameRate: FrameRate;
   onExport: (() => void) | null;
+  onSeek?: (seconds: number) => void;
 }) {
   const laid = episode.scenes.filter((scene) => scene.stretch !== null).length;
   const row = (label: string, value: string, ok?: boolean) => (
@@ -631,6 +635,17 @@ export function EpisodePanel({ episode, frameRate, onExport }: {
           <Button variant="secondary" size="sm" disabled={episode.stretch === null || episode.refusal !== null} onClick={onExport}>Export episode</Button>
         </div>
       )}
+      {onSeek && episode.stretch && !episode.refusal && <details className="fy-episode-seek">
+        <summary>Find a scene in this episode</summary>
+        {episode.scenes.map(scene => {
+          const start = scene.stretch?.startFrame;
+          return <button key={scene.sceneId} type="button" disabled={start === undefined}
+            onClick={() => start !== undefined && onSeek(start / frameRate)}>
+            Scene {scene.episodePosition} · {scene.title}
+            <span>{start === undefined ? "Not laid out" : `Episode frame ${start - episode.stretch!.startFrame} · Cut frame ${start}`}</span>
+          </button>;
+        })}
+      </details>}
       <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>
     </div>
   );

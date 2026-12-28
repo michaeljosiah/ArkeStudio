@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { remakeDifference, takeSizes, ulid, type AnimaticApproval, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { Link } from "react-router";
+import { remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
@@ -33,17 +34,62 @@ export function MakeFinal({ record, request, worldId, urlFor }: {
   </div>;
 }
 
+type Cut = {
+  slots: readonly Pick<AnimaticRange["slots"][number], "clipId" | "shotId" | "number" | "startFrame" | "endFrame">[];
+  onSeek: (seconds: number) => void;
+};
+
+/** The sealed request can outlive a change to an earlier scene. Use the
+ * current slot for navigation and the request for every displayed cue. */
+function ScoreTiming({ score, worldId, cut }: { score: TakeRequest; worldId: string; cut?: Cut }) {
+  const slotFor = (piece: TakeRequest["pieces"][number]) =>
+    cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
+  return <>
+    {score.pieces.map(piece => {
+      const slot = slotFor(piece);
+      return <div key={piece.clipId}>
+        {cut && slot ? <div className="fy-taketiming__piece">
+          <Button size="sm" variant="ghost" onClick={() => cut.onSeek(slot.startFrame / score.frameRate)}>Go to shot {slot.number}</Button>
+          <Link to={`/w/${worldId}/p/${score.productionId}/scenes/${score.sceneId}/shots/${slot.shotId}`}>Edit shot {slot.number}</Link>
+        </div> : <strong>{piece.shotId}</strong>}
+        <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
+        {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+      </div>;
+    })}
+    {score.dialogueCues?.map((cue, index) => {
+      // Non-neighbouring shots can be consecutive on the take clock.
+      const piece = score.pieces.find(item => item.takeStart <= cue.startFrame && cue.startFrame < item.takeEnd);
+      const slot = piece && slotFor(piece);
+      return <div key={index}>
+        <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · Take frames {cue.startFrame}–{Math.max(cue.startFrame, cue.endFrame - 1)}</p>
+        <p>“{cue.text}”</p>
+        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${cue.startFrame}`}
+          onClick={() => cut.onSeek((slot.startFrame + cue.startFrame - piece.takeStart) / score.frameRate)}>
+          Go to cue
+        </Button>}
+      </div>;
+    })}
+  </>;
+}
+
 /** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake }: {
+export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"] };
   remake?: TakeRequest;
+  cut?: Cut;
 }) {
   const route = useRouteSizes();
   const sizes = takeSizes(route ?? [480, 720, 1080], remake?.resolution);
   const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
   const [result, show] = useState<Inspection | null>(null);
+  const [previous, remember] = useState<TakeRequest>();
+  const lastQuote = useRef<TopviewQuote | null>(null);
+  const discard = () => {
+    if (result?.ok) remember(result.request);
+    show(null);
+  };
   const [busy, setBusy] = useState(false);
   const pending = useRef<string | null>(null);
   useEffect(() => {
@@ -66,7 +112,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
-    show(null);
+    discard();
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
       approvalId: record.requestId, clipIds, resolution: size, ...(retakeFor ? { retakeFor } : {}) })) return;
     setBusy(false);
@@ -75,11 +121,12 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   };
   const score = result?.ok && result.request;
   const difference = score && remake ? remakeDifference(remake, score) : null;
+  const changes = score && previous ? takeRequestChanges(previous, score) : [];
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution
       <select disabled={busy} value={resolution} onChange={event => {
-        show(null);
+        discard();
         setResolution(Number(event.target.value) as TakeRequest["resolution"]);
       }}>
         {sizes.map(size => <option key={size} value={size}>{size}p</option>)}
@@ -91,6 +138,11 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     {result && !result.ok && <p role="status">{result.reason}</p>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
+      {previous && changes.length > 0 && <div role="status">
+        <strong>Since the previous Take Score</strong>
+        <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
+        {previous.prompt !== score.prompt && <details><summary>Previous generation prompt</summary><pre>{previous.prompt}</pre></details>}
+      </div>}
       {remake && <p>{remake.resolution}p → {score.resolution}p · Estimated credits {(remake.estimate.totalHundredths / 100).toFixed(2)} → {(score.estimate.totalHundredths / 100).toFixed(2)}.
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
@@ -99,7 +151,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>
       <p>Scene {score.sceneId} · {score.frameRate} fps</p>
-      {score.pieces.map(piece => <p key={piece.clipId}>{piece.shotId} · Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frame {piece.sceneStart}</p>)}
+      <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {[...score.inputImages, ...score.inputAudios].map(item => {
         const url = urlFor(item.bindings[0]!.path);
@@ -115,7 +167,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       })}
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
-      <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId} disabled={disabled} />
+      <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId} disabled={disabled} lastQuote={lastQuote} />
     </>}
   </section>;
 }
