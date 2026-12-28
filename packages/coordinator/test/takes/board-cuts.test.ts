@@ -70,6 +70,27 @@ async function land(dir: string, id = "jb_01J8E0000000000000000000P1"): Promise<
 const production = (store: WorldStore): ProductionBundle => store.getBundle().productions.find((candidate) => candidate.meta.id === "saltlight")!;
 const edges = (take: Take) => [take.coversShots[0], take.segment!.inSec, take.segment!.outSec, segmentCutOf(take)?.in ?? null, segmentCutOf(take)?.out ?? null];
 
+it("files only the pass and preserves other files in its landing directory (#3827)", async () => {
+  const { dir, store } = await open();
+  const job = boardJob(await land(dir));
+  const other = join(dir, job.landing!.dir, "other.mp4");
+  await writeFile(other, "a second output");
+  const [pass] = await recordTakesFromJob(store, job, 0);
+  assert.ok(pass?.media);
+  assert.equal(await readFile(other, "utf8"), "a second output");
+  assert.equal(await readFile(join(dir, "productions/saltlight/takes", pass.id, pass.media), "utf8"), "board bytes " + job.id);
+});
+
+it("leaves a shared directory intact when the job has no dedicated landing directory", async () => {
+  const { dir, store } = await open();
+  const job = boardJob(await land(dir));
+  const folder = join(dir, job.landing!.dir);
+  delete job.landing;
+  const [pass] = await recordTakesFromJob(store, job, 0);
+  assert.ok(pass?.media);
+  await writeFile(join(folder, "next.mp4"), "next pass");
+});
+
 describe("a board's boundaries take the cuts that are plainly theirs (issue 3410)", () => {
   it("follows cuts that land late, as B1's did, to their own seconds", () => {
     assert.deepEqual(matchBoundaries([4, 9, 13], [5.13, 9.97, 14.2]), [5.13, 9.97, 14.2]);
