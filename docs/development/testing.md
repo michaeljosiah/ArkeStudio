@@ -172,6 +172,12 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+In the offline client tests, `topview-return.test.tsx` checks replaced bytes
+at the same path, reordered pictures, a changed voice guide and quote expiry.
+`cut-scenes.test.tsx` refreshes the price below the published rate. Check that
+the raw estimate and balance changes appear, the account identifier stays
+private and the priced action requires fresh consent even at the same budget.
+
 #### Optional Topview check outside CI
 
 1. In Settings → Providers → Topview, enter the account owner's UID and API key

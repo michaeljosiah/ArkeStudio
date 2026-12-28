@@ -40,6 +40,19 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
+### Review a change
+
+Keep the same group open and choose **Refresh Take Score** to compare it
+with your last successful inspection. Check any changed image or recording
+by its number. If the prompt changed, open **Previous generation prompt**
+to compare the two versions. Rebuilding the score clears permission and
+the live price. It costs nothing.
+
+**Refresh price and balance** compares the new check with the last one
+in this panel. Watch for a change in account, available credits or the
+Topview estimate, even when the budget stays the same. Confirm the new
+terms before generating. Closing the panel ends this comparison.
+
 ## Remake a take
 
 In Take diagnostics on the host, open the returned take and choose **Make

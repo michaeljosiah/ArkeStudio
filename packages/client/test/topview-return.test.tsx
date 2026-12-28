@@ -10,7 +10,7 @@ import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.j
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
-import { applyTimelineCommands, returnRestoration, undoTimelineHistory } from "@arke-studio/contracts";
+import { applyTimelineCommands, returnRestoration, takeRequestChanges, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -556,6 +556,33 @@ it("requires continuous playback and a reason, including for silent footage, and
   }
 });
 
+it("compares ordered bytes, bindings, voice guides and quote expiry without changing saved decisions (#3826)", () => {
+  const { request, quote } = returnedPass().decision;
+  const image = request.inputImages[0]!;
+  const other = "sha256:" + "b".repeat(64);
+  request.inputImages.push({ ...image, name: "Image2", digest: other });
+  request.inputAudios.push({ name: "Audio1", digest: other, durationSec: 3,
+    bindings: [{ role: "guide", shotId: "sh_13", path: "guide.wav", subject: "Mira" }] });
+  const original = structuredClone(request);
+  const next = structuredClone(request);
+  assert.deepEqual(takeRequestChanges(request, next), []);
+  next.inputImages[0]!.digest = other;
+  next.inputImages[1]!.digest = image.digest;
+  next.inputAudios[0]!.digest = image.digest;
+  assert.deepEqual(takeRequestChanges(request, next), [
+    "Image1 now uses the media from Image2", "Image2 now uses the media from Image1", "Audio1 media changed",
+  ]);
+  next.inputImages = [structuredClone(image)];
+  next.inputImages[0]!.bindings[0]!.role = "prop";
+  assert.deepEqual(takeRequestChanges(request, next), [
+    "Image1 reference details changed", "Image2 removed", "Audio1 media changed",
+  ]);
+  assert.deepEqual(request, original);
+  const renewed = { ...quote, id: ulid(), expiresAt: new Date(Date.parse(quote.expiresAt) + 60000).toISOString() };
+  assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt)), ["Previous quote expired"]);
+  assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt) - 1), []);
+});
+
 it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async () => {
   const { world, production, decision } = returnedPass();
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -597,10 +624,22 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
     assert.equal(sent.length, 1, "navigation never refreshes a quote or sends media");
     assert.equal(draft.pieces[1]!.startFrame, 420, "the sealed request stays on its original clock");
+    await confirmTopviewRights(container);
+    await click("Refresh Take Score");
+    const retry = sent.at(-1)!;
+    assert.ok(retry.kind === "inspect-take-score");
+    const newDigest = "sha256:" + "b".repeat(64);
+    const changed = { ...inspected, prompt: "Close the box.", inputImages: [{ ...inspected.inputImages[0]!, digest: newDigest }] };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: retry.requestId, result: { ok: true, digest: newDigest, request: changed } }));
+    assert.match(container.textContent!, /Image1 media changed/);
+    assert.match(container.textContent!, /Previous generation promptThey walk on\./);
+    assert.ok(button("Check live price and balance")!.hasAttribute("disabled"), "rebuild resets rights");
+    assert.equal(sent.length, 2, "refresh only inspects the local request");
     await act(async () => root.render(<MakeFinal {...props} request={draft} />));
     await click("Make final");
     await click("Close remake");
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 2);
     await click("Make final");
     assert.deepEqual(Array.from(container.querySelectorAll("option"), item => item.textContent), ["720p", "1080p"]);
     for (const changed of [true, false]) {
@@ -620,12 +659,12 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.ok(button("Check live price and balance")!.disabled);
     await confirmTopviewRights(container);
     await click("Check live price and balance");
-    assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "inspect-take-score", "inspect-take-score", "quote-topview"]);
+    assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "inspect-take-score", "inspect-take-score", "inspect-take-score", "quote-topview"]);
     await act(async () => __setStateForTest({ ...state, world }, { connection: "closed" }));
     assert.match(container.textContent!, /Reconnect and check Activity/);
     await act(async () => __setStateForTest({ ...state, world }, { connection: "open" }));
     assert.ok(button("Build Take Score"));
-    assert.equal(sent.length, 4, "reconnection never retries the quote");
+    assert.equal(sent.length, 5, "reconnection never retries the quote");
     await act(async () => root.render(<MakeFinal {...props} request={final} />));
     assert.equal(container.textContent, "");
   } finally {

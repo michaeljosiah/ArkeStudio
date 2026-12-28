@@ -84,6 +84,23 @@ export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duratio
   return Math.max(happyWanPublishedMicros(request), terms.payableMicros);
 }
 
+/** Compare at receipt, including changes below the published rate. Never expose the account fingerprint. */
+export function topviewQuoteChanges(before: TopviewQuote, after: TopviewQuote, now: number): string[] {
+  const changes: string[] = [];
+  if (Date.parse(before.expiresAt) <= now) changes.push("Previous quote expired");
+  if (before.account !== after.account) changes.push("Topview account changed");
+  const credits = (value: number | null) => value === null ? "unavailable" : creditText(value) + " credits";
+  const compare = (label: string, a: number | null, b: number | null) => {
+    if (a !== b) changes.push(`${label} · ${credits(a)} → ${credits(b)}`);
+  };
+  compare("Topview estimate", before.payableMicros, after.payableMicros);
+  if (before.payableMicros !== before.listMicros || after.payableMicros !== after.listMicros) {
+    compare("List price", before.listMicros, after.listMicros);
+  }
+  compare("API balance", before.balanceMicros, after.balanceMicros);
+  return changes;
+}
+
 export function topviewRefusal(request: TakeRequest, terms: TopviewTerms, quote: TopviewQuote, now = Date.now()): string | null {
   if (quote && (quote.account !== terms.account || quote.payableMicros !== terms.payableMicros || quote.listMicros !== terms.listMicros)) {
     return "The Topview account or price changed. Review a new quote.";

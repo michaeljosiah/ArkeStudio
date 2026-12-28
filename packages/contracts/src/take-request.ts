@@ -134,6 +134,38 @@ export function takeRequestMaterial(request: TakeRequest): string {
   return canonicalJson(TakeRequestSchema.parse(request));
 }
 
+/** Local review only. Approval still binds the complete request digest. */
+export function takeRequestChanges(before: TakeRequest, after: TakeRequest): string[] {
+  const changes: string[] = [];
+  if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
+  if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
+  if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (before.retakeFor !== after.retakeFor) changes.push("Retake source changed");
+  if (canonicalJson(before.pieces) !== canonicalJson(after.pieces) || before.frameRate !== after.frameRate ||
+    before.durationFrames !== after.durationFrames || before.duration !== after.duration || before.tailFrames !== after.tailFrames) {
+    changes.push("Picture order or timing changed");
+  }
+  if (canonicalJson(before.dialogueCues ?? []) !== canonicalJson(after.dialogueCues ?? [])) changes.push("Dialogue cues changed");
+  for (const key of ["inputImages", "inputAudios"] as const) {
+    const previous = before[key], current = after[key];
+    for (let i = 0; i < Math.max(previous.length, current.length); i++) {
+      const a = previous[i], b = current[i];
+      if (!b) changes.push(`${a!.name} removed`);
+      else if (!a) changes.push(`${b.name} added`);
+      else if (a.digest !== b.digest) {
+        const source = previous.find(item => item.digest === b.digest);
+        changes.push(source ? `${b.name} now uses the media from ${source.name}` : `${b.name} media changed`);
+      } else if (canonicalJson(a) !== canonicalJson(b)) changes.push(`${b.name} reference details changed`);
+    }
+  }
+  if (before.estimate.totalHundredths !== after.estimate.totalHundredths) {
+    const credits = (score: TakeRequest) => (score.estimate.totalHundredths / 100).toFixed(2);
+    changes.push(`Local estimate · ${credits(before)} → ${credits(after)} credits`);
+  }
+  if (!changes.length && takeRequestMaterial(before) !== takeRequestMaterial(after)) changes.push("Approved edit or settings changed");
+  return changes;
+}
+
 /** A remake may change only the resolution and its price. Compare the rebuilt
  * request, including the original retake exclusions, before offering a quote. */
 export function remakeDifference(source: TakeRequest, next: TakeRequest): string | null {
