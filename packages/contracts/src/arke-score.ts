@@ -1,6 +1,7 @@
 import { parseMentions } from "./planning.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
-import { UNTITLED_SHOT, type ScriptBlock, type Shot, type ShotFraming } from "./scene.js";
+import { shotCoverage, UNTITLED_SHOT, type ScriptBlock, type Shot, type ShotFraming } from "./scene.js";
+import { sha256Hex } from "./sha256.js";
 import type { ScoreBeat, ScorePatch, ScorePerson, ScoreStaves, ScoreTempo } from "./score-record.js";
 import { comparedWords, sameSetUp } from "./set-up.js";
 
@@ -151,6 +152,47 @@ function beatName(text: string): string {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length <= WORDS_IN_A_NAME) return words.join(" ");
   return `${words.slice(0, WORDS_IN_A_NAME).join(" ").replace(/[,;:]$/, "")}…`;
+}
+
+export interface ScoreCoverageLink {
+  shot: Shot;
+  status: "fresh" | "changed" | "ambiguous";
+  /** Only the director can decide whether this shot still covers the new text. */
+  confirm?: () => { covers: NonNullable<Shot["covers"]> };
+}
+
+/** SPEC-023 R-13. Check individual citations against the original words, before replacing mentions. */
+export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink[]> {
+  const digests = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  const links = new Map<string, ScoreCoverageLink[]>();
+  for (const block of scene.script?.blocks ?? []) {
+    if (digests.has(block.id)) ambiguous.add(block.id);
+    digests.set(block.id, `sha256:${sha256Hex(block.text)}`);
+    links.set(block.id, []);
+  }
+  for (const shot of orderedShots(scene)) {
+    const covers = shot.covers ?? [];
+    const byBlock = new Map<string, (typeof covers)[number] | null>();
+    for (const cover of covers) {
+      byBlock.set(cover.blockId, byBlock.has(cover.blockId) ? null : cover);
+    }
+    for (const [blockId, cover] of byBlock) {
+      const line = links.get(blockId);
+      if (!line) continue;
+      if (ambiguous.has(blockId) || !cover) {
+        line.push({ shot, status: "ambiguous" });
+      } else if (shotCoverage({ covers: [cover] }, digests) === "changed") {
+        const textDigest = digests.get(blockId)!;
+        line.push({ shot, status: "changed", confirm: () => ({
+          covers: covers.map((item) => item === cover ? { ...item, textDigest } : item),
+        }) });
+      } else {
+        line.push({ shot, status: "fresh" });
+      }
+    }
+  }
+  return links;
 }
 
 /** The scene's lines in order, each with the shot it plays in. */

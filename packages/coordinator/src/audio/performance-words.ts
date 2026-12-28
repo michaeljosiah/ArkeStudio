@@ -1,5 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { performanceLineKey, performanceWords, PerformanceWordCheckSchema, type ClientMessage } from "@arke-studio/contracts";
+import {
+  AcousticWordsSchema, performanceLineKey, performanceWords, PerformanceWordCheckSchema, spokenWords, validateAcousticWords,
+  type AcousticWords, type ClientMessage, type PerformanceWordCheck,
+} from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
 import type { WorldStore } from "../world/store.js";
 import { readAudioBytes } from "./media-tools.js";
@@ -8,12 +11,14 @@ import { audioWorldPath } from "./storage.js";
 import { compareAudioTranscript, type AudioTranscriber } from "./transcript-comparison.js";
 
 type Request = Extract<ClientMessage, { kind: "check-performance-words" }>;
+type LocalSpeech = AudioTranscriber & { transcribeWords?: (wav: Uint8Array, signal: AbortSignal) => Promise<AcousticWords> };
 
 /** SPEC-069 R-65. Inference is local and outside the write gate. The director
  * may explain a particular difference but cannot supply a transcript. */
-export async function checkPerformanceWords(store: WorldStore, request: Request, transcriber?: AudioTranscriber) {
+export async function checkPerformanceWords(store: WorldStore, request: Request, transcriber?: LocalSpeech) {
   if (store.worldId !== request.worldId) throw new Error("Open the recording’s world first.");
-  const { productionId, performanceId, expectedHash, expectedTextHash, exception } = request;
+  const { productionId, performanceId, expectedHash, expectedTextHash, exception, measureTiming } = request;
+  if (measureTiming && exception) throw new Error("Measure only a reading that matches the script.");
   const root = `productions/${productionId}`;
   const inspect = async () => {
     const read = await readPerformance(store, productionId, performanceId);
@@ -29,7 +34,24 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
   };
   const initial = await inspect();
   let observedText: string | undefined;
-  if (!exception && initial.words.status === "unchecked") {
+  let speech: PerformanceWordCheck["speech"];
+  if (measureTiming && !initial.history.some(item => item.requestId === request.requestId)) {
+    if (initial.words.status !== "match" || initial.words.speech || !initial.read.file.endsWith(".wav")) {
+      throw new Error("Choose an unmeasured WAV reading that matches the script.");
+    }
+    if (!transcriber?.transcribeWords) throw new Error("Start local word timing and try again.");
+    const measured = AcousticWordsSchema.safeParse(await transcriber.transcribeWords(initial.bytes, store.closingSignal));
+    const duration = initial.read.provenance.outputTechnical.durationSec;
+    if (!measured.success || !duration || Math.abs(measured.data.seconds - duration) > .025 ||
+      spokenWords(initial.text).join(" ") !== spokenWords(measured.data.text).join(" ")) {
+      throw new Error("Local timing could not match this reading. The word check is unchanged.");
+    }
+    const aligned = validateAcousticWords(initial.text, measured.data);
+    if (!aligned.ok || aligned.words.at(-1)!.endSec > duration) {
+      throw new Error("Local timing could not place every word confidently. The word check is unchanged.");
+    }
+    speech = { startSec: aligned.words[0]!.startSec, endSec: aligned.words.at(-1)!.endSec, engine: measured.data.engine };
+  } else if (!measureTiming && !exception && initial.words.status === "unchecked") {
     if (!transcriber) throw new Error("Start local speech recognition and check again.");
     try {
       observedText = await transcriber.transcribe(initial.bytes, initial.read.file.endsWith(".mp3") ? "audio/mpeg" : "audio/wav", store.closingSignal);
@@ -42,6 +64,7 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
     if (prior) {
       if (prior.performanceId !== performanceId || prior.comparison.audioHash !== expectedHash ||
         prior.comparison.targetTextHash !== expectedTextHash || prior.reason !== exception?.reason ||
+        !!prior.speech !== !!measureTiming ||
         (exception && sha256(prior.comparison.observedText) !== exception.expectedTranscriptHash)) {
         throw new Error("This word check ID was already used.");
       }
@@ -50,14 +73,17 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
     if (exception && (words.status !== "mismatch" || sha256(words.comparison.observedText) !== exception.expectedTranscriptHash)) {
       throw new Error("Review the current word differences before making an exception.");
     }
-    if (!exception && (words.status !== "unchecked" || !transcriber || observedText === undefined)) {
+    if (measureTiming && (words.status !== "match" || words.speech || !speech)) {
+      throw new Error("The word check changed. Review the current reading.");
+    }
+    if (!measureTiming && !exception && (words.status !== "unchecked" || !transcriber || observedText === undefined)) {
       throw new Error("Words already checked. Review the current result.");
     }
-    const comparison = words.status === "mismatch" ? words.comparison : compareAudioTranscript({
+    const comparison = words.status === "mismatch" || words.status === "match" ? words.comparison : compareAudioTranscript({
       audioHash: expectedHash, authoredText: text, transcriber: transcriber!, observedText,
     });
     const record = PerformanceWordCheckSchema.parse({ requestId: request.requestId, ts: store.now(), performanceId,
-      comparison, ...(exception ? { reason: exception.reason } : {}) });
+      comparison, ...(speech ? { speech } : {}), ...(exception ? { reason: exception.reason } : {}) });
     const path = `${root}/performance-words.jsonl`;
     const raw = await readFile(await audioWorldPath(store.dir, path, true), "utf8").catch(error => {
       if (error.code === "ENOENT") return null;

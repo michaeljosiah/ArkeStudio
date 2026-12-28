@@ -2450,6 +2450,8 @@ function CutEditorScreen() {
               artifacts={world?.artifacts ?? []}
               selection={activeSelection}
               selectedClip={shownSelected?.clip ?? null}
+              animaticChoice={rehearsalPictures && previewResult?.ok && shownSelected && !draft
+                ? previewResult.choices?.get(shownSelected.clip.id) : undefined}
               selectedRead={selectedRead}
               selectedTrack={shownSelected?.track ?? null}
               nameOf={nameOf}
