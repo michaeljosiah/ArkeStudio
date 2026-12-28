@@ -853,8 +853,10 @@ Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
 and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
 digest and quote can authorize a job.
-For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
-in the local Take Score. `happyWanBody` omits that metadata. The existing local
+For dialogue, `take-direction.ts` freezes each guide's words, speaker, take frames
+and source interval in the local Take Score. Inspection checks the named input
+against the recording hash. The timed prompt names that input and the portion
+to use. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment
 measurements on the source clock and compares complete lines in order. The
