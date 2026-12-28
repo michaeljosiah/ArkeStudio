@@ -3,6 +3,11 @@
 Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
 offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
 
+When changing an exported contracts signature, run
+`npm run build -w @arke-studio/extension-sdk` to check declaration output.
+An inferred default parameter can expose a private type from another module
+even when `npm run typecheck` passes. The package test above includes this build.
+
 For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
 This checks the field reference, local links and the external workshop. Keep the
 [release checklist](../extensions/qualification.md) with the matching samples.
@@ -387,6 +392,9 @@ From `packages/client`, run
 `node --import tsx --test ../contracts/test/arke-score.test.ts ../contracts/test/scene-operations.test.ts test/scene-score.test.tsx test/scene-score-direct.test.tsx`.
 Check that both shots open from one line, that only the selected link gets
 the current digest and that staged shots cannot confirm coverage.
+For an action with zero or two citations on one shot, selecting the shot
+sends nothing. Confirm once and check for one link to the original text,
+with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
 

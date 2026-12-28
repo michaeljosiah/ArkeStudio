@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyScorePatch, isAddedBlock, namedMentions, sceneScore, sceneSetUps, scoreBeatPatch, scoreCoverage, setUpLetter, sha256Hex, type SceneRecord, type Shot } from "../src/index.js";
+import { actionLinkChoices, applyScorePatch, isAddedBlock, namedMentions, sceneScore, sceneSetUps, scoreBeatPatch, scoreCoverage, setUpLetter, sha256Hex, type SceneRecord, type Shot } from "../src/index.js";
 
 /*
  * The Score as a view over what a scene holds (design turns 291 and 292, issue 3511): the creek,
@@ -42,6 +42,24 @@ describe("the Score read from a scene", () => {
     assert.deepEqual(views[1]!.confirm!(), { covers: [{ blockId: "blk_thumb", textDigest: digest }, second.covers![1]] });
     assert.deepEqual(links.get("blk_water"), []);
     assert.deepEqual(record, before);
+  });
+
+  it("offers a new angle or a single replacement for duplicate action links without touching dialogue", () => {
+    const first = shot("sh_1", 1, two, ["blk_wait", "blk_thumb", "blk_lips", "blk_thumb"]);
+    const second = shot("sh_2", 2, two, ["blk_water"]);
+    const record = scene([first, second, shot("sh_3", 3, two, ["blk_thumb"])]);
+    const before = structuredClone(record);
+    const choices = actionLinkChoices(record, "blk_thumb");
+    assert.deepEqual(choices.map(choice => [choice.shot.id, choice.duplicates]), [["sh_1", 2], ["sh_2", 0]]);
+    const link = { blockId: "blk_thumb", textDigest: "sha256:" + sha256Hex(blocks[3]!.text) };
+    assert.deepEqual(choices[0]!.confirm(), { covers: [first.covers![0], link, first.covers![2]] });
+    assert.deepEqual(choices[1]!.confirm(), { covers: [second.covers![0], link] });
+    assert.deepEqual(actionLinkChoices(record, "blk_lips"), []);
+    assert.deepEqual(actionLinkChoices(record, "missing"), []);
+    assert.deepEqual(record, before);
+    record.script = { blocks: [...blocks, blocks[3]!] };
+    assert.deepEqual(actionLinkChoices(record, "blk_thumb"), []);
+    assert.deepEqual(actionLinkChoices(scene([first, { ...second, id: first.id }]), "blk_thumb"), []);
   });
 
   it("does not choose between duplicate citations or duplicate block identities", () => {
