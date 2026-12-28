@@ -162,6 +162,13 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+With `ARKE_FFMPEG` and `ARKE_FFPROBE` set or both tools on PATH, the same test
+also files a six-second MP4 from the provider double. Check that the native
+subtest ran. It reopens the world, checks the saved Take Score and cost, finds
+the cut at three seconds and measures each tone in the audio sent to the local
+recognizer. The recognizer double repeats the question in place of the reply
+and then supplies the correct words. Neither result may edit the Cut.
+
 Repeat with two identical lines on one shot. In `library.test.tsx`, locate
 the first and place the second after it. In `dialogue-timing.test.ts`, check
 adjacent blocks and an overlap with the next shot. In `topview-dialogue.test.ts`,
@@ -213,6 +220,15 @@ at the same path, reordered pictures, a changed voice guide and quote expiry.
 `cut-scenes.test.tsx` refreshes the price below the published rate. Check that
 the raw estimate and balance changes appear, the account identifier stays
 private and the priced action requires fresh consent even at the same budget.
+
+#### Compare a muted return with the approved mix
+
+In `packages/client` run
+`node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+Start inside a retained line, pause for buffering, then resume one frame later.
+Try a manual in-point with a silent file. At a gap in the scene, check the last
+included source frame. On a return with sound, pause and listen to the file
+alone. Check that no edit or review command was sent.
 
 #### Optional Topview check outside CI
 
