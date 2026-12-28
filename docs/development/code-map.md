@@ -836,6 +836,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+`PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
+to the world, production and scene when an approval changes. It shows
+current slot ranges from the shot IDs. It needs no provider payload.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again

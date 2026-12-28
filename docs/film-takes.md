@@ -273,6 +273,17 @@ in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
 
+### Before approving an edited scene
+
+If the animatic changed while a Topview take was running, check **Topview
+work for this scene** in **Take Score timing**. Each job lists its shots
+and where they are now on the Cut. The original order keeps the timing
+you approved. A shot removed from the edit may have no current range.
+
+**Approve animatic** never cancels an earlier order. If you see **Check
+outcome and charge**, open **Activity** and check the Topview account
+before ordering again. A cancellation can leave the charge unresolved.
+
 ### If you lose the connection
 
 If you were checking a price, reconnect and check the price and balance
