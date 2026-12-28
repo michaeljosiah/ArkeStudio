@@ -551,6 +551,7 @@ it("applies only the compared cut, with a single fenced request and no automatic
   current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
   current.slots[0]!.picture = path;
   current.picture!.samples.forEach(sample => { sample.excepted = true; });
+  current.retake.record.snapshot = JSON.stringify({ plan: { audio: [] } });
   current.mapping = returnWindows(current.slots, scan, current.fps, probe.mediaInfo.durationSec);
   const before = structuredClone(production);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -589,6 +590,30 @@ it("applies only the compared cut, with a single fenced request and no automatic
     assert.match(container.textContent!, /Compare the changed Cut again/);
     assert.deepEqual(production, before);
     assert.equal(sent.length, 1);
+    assert.equal(button("Use slot muted"), undefined);
+    await act(async () => button("Preview slot")!.click());
+    await act(async () => button("Use earlier frame")!.click());
+    assert.equal(video.currentTime, 49 / 24);
+    assert.match(container.textContent!, /Use source frames 49–131 for scene frames 50–132/);
+    assert.equal(sent.length, 1);
+    await act(async () => { button("Use slot muted")!.click(); button("Use slot muted")!.click(); });
+    assert.equal(sent.length, 2);
+    const one = sent[1]!;
+    assert.ok(one.kind === "apply-return-conform");
+    assert.deepEqual(one, { ...msg, requestId: one.requestId, groupId: "cl_13", sourceInFrame: 49, expectedDigest: one.expectedDigest });
+    assert.notEqual(one.expectedDigest, msg.expectedDigest);
+    assert.deepEqual(production, before);
+    await act(async () => emitEvent({ type: "return-conform.result", at: new Date().toISOString(),
+      worldId: one.worldId, requestId: one.requestId, productionId: one.productionId, status: "refused", reason: "Changed." }));
+    const record = { ...current.retake.record, snapshot: JSON.stringify({
+      plan: { audio: [{ role: "dialogue", startSec: 49 / 24, endSec: 51 / 24 }] },
+    }) };
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, retake: { ...current.retake!, record } }} />));
+    assert.match(container.textContent!, /Moving picture under dialogue needs a new sync review/);
+    assert.equal(button("Use slot muted"), undefined);
+    await act(async () => button("Use later frame")!.click());
+    assert.ok(button("Use slot muted"));
+    assert.equal(sent.length, 2);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
