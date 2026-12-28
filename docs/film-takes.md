@@ -119,6 +119,11 @@ before pricing. Use **Edit shot** to revise the prompt or return to
 the generated direction. Rebuild the Take Score and review the changes.
 An earlier price cannot authorize a changed prompt.
 
+If you change just one shot’s prompt, the approved animatic stays
+available. Check the new prompt and price for takes using that shot.
+Other takes keep the same request when their inputs are unchanged.
+A change to the screenplay, picture or mix still needs a scene review.
+
 ### Choose a group
 
 On a phone, turn on **Animatic**, move the playhead into the scene and
