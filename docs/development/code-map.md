@@ -834,7 +834,11 @@ checks HappyWan limits and calculates a local credit estimate. Neither command d
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
 `castCompositionMatches` finds composition and cast roles on an identical image
-in that manifest. The approval panel flags the affected images. The coordinator
+in that manifest. For each guide speaker without a face binding, inspection
+also checks the available main photo locally. An exact composition match
+adds `guidePortraits` to the local review digest. It adds no reference
+binding, path, prompt text or provider field. The approval panel flags
+the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route

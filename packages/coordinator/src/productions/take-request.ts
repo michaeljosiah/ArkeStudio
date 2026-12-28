@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
-  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  mainPhotoFor, retakeExclusions, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import { sha256 } from "../world/text-files.js";
-import { hashContainedProductionMedia } from "../world/reference-files.js";
+import { hashContainedProductionMedia, kitFilePath, readContainedMediaBytes } from "../world/reference-files.js";
 
 type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
 
@@ -60,12 +60,14 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
       }
       const manifest = takeInputs(entries);
+      const speakers = new Map<string, string>();
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
         if (!input || !read || input.digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
         }
+        speakers.set(read.target.speakerSheetId, cue.speaker);
         const { checks, measurements } = read.provenance.qualityReport;
         if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
           const { leadingSilenceSec, trailingSilenceSec } = measurements;
@@ -73,6 +75,20 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
             input.boundarySilence = { leadingSec: leadingSilenceSec, trailingSec: trailingSilenceSec };
           }
         }
+      }
+      // A reaction can show the speaker's photo even when the speaker has
+      // no cast binding. Compare locally, without adding a reference or
+      // changing the prompt. Missing portraits leave the manual review.
+      for (const [sheetId, subject] of speakers) {
+        const kit = world.referenceKits.find(item => item.sheetId === sheetId);
+        const photo = kit && mainPhotoFor(kit);
+        const path = photo && kitFilePath(sheetId, photo.file);
+        if (!path || bindings.some(item => item.role === "face" && item.path === path)) continue;
+        const digest = hashes.get(path) ?? await readContainedMediaBytes(store.dir, path, store.closingSignal)
+          .then(sha256).catch(() => null);
+        store.closingSignal.throwIfAborted();
+        const match = manifest.inputImages.find(item => item.digest === digest && item.bindings.some(b => b.role === "composition"));
+        if (match) (match.guidePortraits ??= []).push({ sheetId, subject });
       }
       const numbers = new Map(range.slots.map(slot => [slot.clipId, slot.number]));
       const seconds = (frame: number) => (frame / range.plan.frameRate).toFixed(3);

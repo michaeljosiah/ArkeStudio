@@ -344,6 +344,13 @@ In `topview-return.test.tsx`, the original frame ranges must survive
 removal of the live approval. Provider `topview.test.ts` refuses a playback
 shot outside the take before reading the balance or uploading a file.
 
+In the reaction alone, the composition has the same bytes as the first
+speaker’s main photo. Expect a warning and zero price calls until the
+director confirms that use. The provider body should still have one
+picture and no extra face role. Replace the main photo at the same path.
+The warning should clear and the old digest should fail before pricing
+even though the provider body stays identical.
+
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should

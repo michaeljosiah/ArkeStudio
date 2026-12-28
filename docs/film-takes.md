@@ -250,7 +250,12 @@ or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
 the image, shot and cast role before pricing. Replace the composition and
 review the changed scene, or explicitly keep those images for this request.
-This check catches identical files. It cannot recognize faces in other images.
+For a reaction shot, Studio also checks the composition against the available
+main photos of speakers whose recordings guide the take. **Speaker’s main
+photo** means the same file content is already in the composition. Studio
+does this comparison locally. It adds no cast picture to the request.
+Check each image yourself, even when there is no warning. A missing photo,
+a crop or a different image of the same person can escape this check.
 
 Confirm you can send the prompt, pictures and likenesses to Topview. For
 voice guides, choose the permission that covers **all** the recordings.
