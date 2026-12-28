@@ -853,6 +853,7 @@ const CLIENT_COMMAND_METADATA = {
   "inspect-take-score": humanOnly("The director inspects the approved scene and its local estimate."),
   "approve-animatic": humanOnly("The director approves the scene they watched."),
   "review-return-finding": humanOnly("Only a reviewer can allow or reopen a watched picture exception."),
+  "review-return-sync": humanOnly("Only a reviewer can judge a watched passage against the approved voice."),
   "restore-topview-return": humanOnly("The director restores the previous picture from Take diagnostics."),
   "review-performance": humanOnly("Only the person can audition and review a performance.", "performance"),
   "purge-performance": humanOnly("Only the person can purge performance media.", "performance"),

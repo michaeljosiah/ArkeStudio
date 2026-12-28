@@ -112,6 +112,7 @@ import { inspectTakeScore } from "./productions/take-request.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
 import { reviewReturnFinding } from "./productions/return-finding.js";
+import { reviewReturnSync } from "./productions/return-sync.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
 import { planTableRead, prepareLocalTableRead, finalizeTableReadCache, type TableReadNarrator } from "./audio/table-read.js";
 import { saveRehearsalNote } from "./audio/rehearsal-notes.js";
@@ -8572,6 +8573,21 @@ export class Coordinator {
           status: "restored", reason: "Previous picture restored. Redo is available in the Cut." });
       } catch (error) {
         this.emit({ type: "return-restoration.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
+      return;
+    }
+    if (msg.kind === "review-return-sync") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the return’s world first.");
+        await reviewReturnSync(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "return-sync.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "saved", reason: msg.decision.kind === "reopen" ? "Sync review reopened." : "Sync review recorded." });
+      } catch (error) {
+        this.emit({ type: "return-sync.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });
       }
       return;

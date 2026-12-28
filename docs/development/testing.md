@@ -168,6 +168,11 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+The same subtest records and reopens a timed sync exception on the muted
+pass. Check that replacing either the approved WAV or the returned video
+blocks a decision. After reopening, each shot has its own decision and a
+damaged history cannot uncover an older exception. The test supplies the
+review choices. It cannot establish whether a person’s mouth matches a voice.
 
 #### Seek within an episode
 

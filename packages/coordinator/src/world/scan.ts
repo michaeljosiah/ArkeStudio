@@ -6,7 +6,7 @@ import { isWorldImagePath } from "@arke-studio/contracts";
 import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedbackSchema, type TakeDialogueFeedback, TakeChecksRecordSchema, JoinVerdictRecordSchema } from "@arke-studio/contracts";
 import { TakeLookRecordSchema } from "@arke-studio/contracts";
 import { RehearsalSessionSchema, deriveRehearsalLines, PerformanceBibleEventSchema, foldPerformanceBible } from "@arke-studio/contracts";
-import { AnimaticApprovalSchema, parseFindingReviews } from "@arke-studio/contracts";
+import { AnimaticApprovalSchema, parseFindingReviews, parseReturnSyncReviews } from "@arke-studio/contracts";
 import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema } from "@arke-studio/contracts";
 import { PerformanceRecordSchema } from "@arke-studio/contracts";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
@@ -1224,6 +1224,9 @@ export async function scanWorld(
     const reviewPath = `productions/${id}/return-reviews.jsonl`;
     const findingReviews = (await exists(join(pdir, "return-reviews.jsonl")))
       ? await tryParse(reviewPath, raw => parseFindingReviews(raw, id)) : null;
+    const syncPath = `productions/${id}/return-sync.jsonl`;
+    const returnSyncReviews = (await exists(join(pdir, "return-sync.jsonl")))
+      ? await tryParse(syncPath, raw => parseReturnSyncReviews(raw, id)) : null;
     const animaticPath = `productions/${id}/animatic-approvals.jsonl`;
     const animaticApprovals = (await exists(join(pdir, "animatic-approvals.jsonl"))) ? await tryParse(animaticPath, raw => {
       if (!raw.endsWith("\n")) throw new Error("Incomplete animatic approval history.");
@@ -1301,6 +1304,7 @@ export async function scanWorld(
       rehearsals, rehearsalHashes, feedback,
       ...(animaticApprovals ? { animaticApprovals } : {}),
       ...(findingReviews ? { findingReviews } : {}),
+      ...(returnSyncReviews ? { returnSyncReviews } : {}),
       performanceReview: { reviews: performanceReviews ?? [], selections: performanceSelections ?? {},
         reviewHash: manifest[performanceReviewPath] ?? null, selectionHash: manifest[performanceSelectionPath] ?? null },
       performances,
