@@ -628,6 +628,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const range = ok(captureAnimaticRange(value, [board], page.id)).range;
     const ids = range.slots.map(item => item.clipId);
     const draft = directTake(world, value, range, ids, 720);
+    for (const aspect of ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"]) {
+      assert.deepEqual(directTake(world, value, { ...range, aspect }, ids, 720).pieces, draft.pieces);
+    }
+    assert.throws(() => directTake(world, value, { ...range, aspect: "5:4" }, ids, 720), /HappyWan.*16:9.*21:9/);
     assert.deepEqual(draft.bindings.map(item => item.path.split("/").at(-1)), ["drawing.png", "drawing.png",
       "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
     page.shots[1]!.view!.viewId = "gone";

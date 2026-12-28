@@ -165,6 +165,25 @@ it("stops stale markers before any upload even if the old approval digest matche
   assert.deepEqual(calls, []);
 });
 
+it("refuses unsupported saved inputs before balance, pricing or the first upload (#3825)", async () => {
+  for (const change of [
+    (score: typeof request) => { score.aspectRatio = "5:4"; },
+    (score: typeof request) => { score.inputAudios[0]!.durationSec = 1.99; },
+    (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.path = "local/blockout.mp4"; },
+    (score: typeof request) => { score.inputImages[0]!.bindings[0]!.role = "guide"; },
+    (score: typeof request) => { score.inputAudios[0]!.name = "Video1"; },
+    (score: typeof request) => { score.inputAudios[0]!.digest = score.inputImages[0]!.digest; },
+  ]) {
+    const { client, submit, topview, calls } = setup();
+    const { request: score, quote, approval } = topview.decision;
+    change(score);
+    quote.digest = approval.digest = sha(takeRequestMaterial(score));
+    await assert.rejects(client.topviewPricing!(key, score));
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => !!error.submissionRejected);
+    assert.deepEqual(calls, []);
+  }
+});
+
 it("allows the signed Topview R2 bucket alone and sends no API headers to storage", async () => {
   const host = "aigc.5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com";
   const good = setup();

@@ -83,6 +83,14 @@ export function takeGuideName(index: number) {
   return "Audio" + (index + 1);
 }
 
+const happyWanAspects = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"];
+
+export function checkHappyWanAspect(aspect: string) {
+  if (!happyWanAspects.includes(aspect)) {
+    throw new Error("HappyWan supports " + happyWanAspects.join(", ") + ". Choose a route that keeps this film’s aspect ratio.");
+  }
+}
+
 export function takeInputs(entries: readonly { binding: TakeBinding; digest: string; durationSec?: number }[]) {
   const inputImages: TakeInput[] = [], inputAudios: TakeInput[] = [];
   for (const entry of entries) {
@@ -94,16 +102,33 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
       existing.bindings.push(entry.binding);
       continue;
     }
-    if (audio && (!entry.durationSec || entry.durationSec < 2 || entry.durationSec > 45)) {
-      throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
-    }
     group.push({ name: audio ? takeGuideName(group.length) : "Image" + (group.length + 1), digest: entry.digest,
       bindings: [entry.binding], ...(audio ? { durationSec: entry.durationSec } : {}) });
+  }
+  checkHappyWanInputs(inputImages, inputAudios);
+  return { inputImages, inputAudios };
+}
+
+// Recheck a saved manifest without rebuilding, renaming or reordering its inputs.
+function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[]) {
+  if (inputAudios.some(item => !item.durationSec || item.durationSec < 2 || item.durationSec > 45)) {
+    throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
   }
   if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
     throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
   }
-  return { inputImages, inputAudios };
+  if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
+    item.bindings.some(binding => binding.role === "guide" || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
+    throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");
+  }
+  if (inputAudios.some((item, i) => item.name !== takeGuideName(i) ||
+    item.bindings.some(binding => binding.role !== "guide" || !/\.(wav|mp3)$/i.test(binding.path)))) {
+    throw new Error("Review the ordered voice guides. Use WAV or MP3 recordings.");
+  }
+  const all = [...inputImages, ...inputAudios];
+  if (new Set(all.map(item => item.digest)).size !== all.length) {
+    throw new Error("Review the references. Each file must have one upload and one media type.");
+  }
 }
 
 /** SPEC-069 R-24. The manifest already groups identical bytes, even across
@@ -123,7 +148,9 @@ export function happyWanReference(item: Pick<TakeInput, "name">) {
   return `<<<${item.name}>>>`;
 }
 
-export function checkHappyWanReferences(request: Pick<TakeRequest, "prompt" | "inputImages" | "inputAudios">) {
+export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios">) {
+  checkHappyWanAspect(request.aspectRatio);
+  checkHappyWanInputs(request.inputImages, request.inputAudios);
   const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
   for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
     if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");

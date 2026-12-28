@@ -755,6 +755,9 @@ route. Keep the sealed request unchanged when an earlier scene moves.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+`checkHappyWanReferences` repeats the aspect, file role, format, guide length
+and ordering checks on a saved request before the provider reads the balance,
+prices the task or uploads any file.
 `castCompositionMatches` finds composition and cast roles on an identical image
 in that manifest. The approval panel flags the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
