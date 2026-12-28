@@ -55,8 +55,11 @@ The reason stays with this reading. You still approve the scene separately.
 3. Compare the take, scene and Cut frame numbers. **Go to shot** and
    **Go to cue** move the animatic playhead. For a repeated camera set-up,
    each shot lands at its own place in the film. **Excerpt** means only
-   part of the quoted line plays in this take. Use **Edit shot** to open
-   the source, then review any changes before generating.
+   part of the quoted line plays in this take. Match the guide name, such
+   as **Audio1**, to the player below. The seconds and samples refer to
+   that recording. For a reaction shot, listen from the displayed offset
+   to check where the line continues. Use **Edit shot** to open the source,
+   then review any changes before generating.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.

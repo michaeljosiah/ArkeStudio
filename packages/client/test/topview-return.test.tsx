@@ -612,12 +612,14 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     const inspection = sent[0];
     assert.ok(inspection?.kind === "inspect-take-score" && inspection.resolution === 480);
     const inspected = { ...draft, dialogueCues: [{ speaker: "Mira", text: "Has it arrived?", startFrame: 53, endFrame: 95,
-      performanceId: "read", wholeReading: false }] };
+      performanceId: "read", wholeReading: false,
+      guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4.25, startSample: 120000, endSample: 204000 } }] };
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request: inspected } }));
     assert.match(container.textContent!, /Take frames 50–132 · Scene frames 120–202/);
     assert.match(container.textContent!, /Cut frames 427–509/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
+    assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
     assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);
     await click("Go to shot 13");
     await click("Go to cue");

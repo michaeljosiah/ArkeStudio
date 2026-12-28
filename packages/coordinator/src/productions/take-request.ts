@@ -47,6 +47,13 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
       }
       const manifest = takeInputs(entries);
+      for (const cue of timing.dialogueCues ?? []) {
+        const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
+        const read = production.performances.find(item => item.id === cue.performanceId);
+        if (!input || input.digest !== read?.provenance.outputHash) {
+          throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
+        }
+      }
       const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
         `${happyWanReference(item)} ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
       // Rebuild the exclusions from this world's measured source on every

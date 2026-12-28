@@ -670,12 +670,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
-      startFrame: 0, endFrame: 36, wholeReading: false }]);
+      startFrame: 0, endFrame: 36, wholeReading: false,
+      guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);
     const whole = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
     assert.deepEqual(whole.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
-      startFrame: 12, endFrame: 108, wholeReading: true }]);
+      startFrame: 12, endFrame: 108, wholeReading: true,
+      guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 4, startSample: 0, endSample: 192000 } }]);
     assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
-    assert.match(draft.direction, /sample 120000/);
+    assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
     page.shots[1]!.description = "A pause as @ade speaks from outside.";

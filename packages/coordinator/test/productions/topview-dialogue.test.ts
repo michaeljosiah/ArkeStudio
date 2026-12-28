@@ -145,6 +145,9 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
     recordings.map(({ id }, i) => [id, (.5 + 3 * i) * request.frameRate, (2.5 + 3 * i) * request.frameRate]));
   assert.equal(request.inputAudios.length, 1);
   assert.equal(request.inputAudios[0]!.bindings.length, 2);
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio1"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio1>>>/);
   assert.equal(happyWanBody(request, () => "handle").inputAudios?.length, 1);
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
@@ -238,6 +241,9 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
     blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
   assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio2"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio2>>>/);
   assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
     [["composition", "sh_13"], ["face", "sh_12"]]);
   assert.match(request.prompt, /speaks off screen/);

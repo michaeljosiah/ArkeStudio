@@ -63,6 +63,9 @@ function ScoreTiming({ score, worldId, cut }: { score: TakeRequest; worldId: str
       return <div key={index}>
         <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · Take frames {cue.startFrame}–{Math.max(cue.startFrame, cue.endFrame - 1)}</p>
         <p>“{cue.text}”</p>
+        {cue.guide && <p>{cue.guide.name} · {cue.guide.sourceInSec.toFixed(3)}–{cue.guide.sourceOutSec.toFixed(3)} s
+          {cue.guide.startSample !== null && cue.guide.endSample !== null &&
+            ` · Samples ${cue.guide.startSample}–${cue.guide.endSample - 1}`}</p>}
         {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${cue.startFrame}`}
           onClick={() => cut.onSeek((slot.startFrame + cue.startFrame - piece.takeStart) / score.frameRate)}>
           Go to cue

@@ -169,6 +169,12 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
+2.5 seconds into the recording starts at sample 120,000. The Take Score shows
+the last included sample. Its prompt must name the same audio input as the
+cue, including when two lines share one input. Earlier sealed scores keep
+their original prompt. If a remake reports a change, review a new score.
+
 #### Seek within an episode
 
 On desktop, open an episode that starts partway through the Cut. With

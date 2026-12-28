@@ -27,6 +27,11 @@ const dialogueCue = z.object({
   performanceId: z.string().min(1), speaker: z.string().min(1), text: z.string().min(1),
   startFrame: z.number().int().nonnegative(), endFrame: z.number().int().nonnegative(),
   wholeReading: z.boolean(),
+  // Older sealed scores did not name the guide at the cue. Bounds are half-open.
+  guide: z.object({
+    name: z.string().min(1), sourceInSec: z.number().nonnegative(), sourceOutSec: z.number().positive(),
+    startSample: z.number().int().nonnegative().nullable(), endSample: z.number().int().positive().nullable(),
+  }).strict().optional(),
 }).strict();
 export type TakeDialogueCue = z.infer<typeof dialogueCue>;
 
@@ -68,6 +73,10 @@ export function happyWanEstimate(frames: number, rate: number, size: TakeRequest
       balance: null, bindingQuote: false as const } };
 }
 
+export function takeGuideName(index: number) {
+  return "Audio" + (index + 1);
+}
+
 export function takeInputs(entries: readonly { binding: TakeBinding; digest: string; durationSec?: number }[]) {
   const inputImages: TakeInput[] = [], inputAudios: TakeInput[] = [];
   for (const entry of entries) {
@@ -82,7 +91,7 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
     if (audio && (!entry.durationSec || entry.durationSec < 2 || entry.durationSec > 45)) {
       throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
     }
-    group.push({ name: (audio ? "Audio" : "Image") + (group.length + 1), digest: entry.digest,
+    group.push({ name: audio ? takeGuideName(group.length) : "Image" + (group.length + 1), digest: entry.digest,
       bindings: [entry.binding], ...(audio ? { durationSec: entry.durationSec } : {}) });
   }
   if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
