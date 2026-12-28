@@ -8,6 +8,7 @@ import {
   buildAnimaticPreview,
   captureAnimaticRange,
   animaticDecision,
+  sha256Hex,
   matchesAnimatic,
   directTake,
   happyWanEstimate,
@@ -617,7 +618,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, original).ok, false);
     const id = "pf_01J8G0000000000000000000P1";
     const target = { sceneId: page.id, productionId: value.meta.id, shotId: "sh_1", sceneVersion: 1,
-      speakerSheetId: "ade", authoredTextHash: board.hash };
+      speakerSheetId: "ade", authoredTextHash: "sha256:" + sha256Hex("The gate is open.") };
     value.performances.push({ id, target, kind: "scratch", file: "ade.wav",
       provenance: { outputHash: board.hash, outputTechnical: { durationSec: 4, sampleRateHz: 48000 } } } as ProductionBundle["performances"][number]);
     value.performanceReview.selections["sc_a/sh_1/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
@@ -625,7 +626,39 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const range = { ...original, cues: { cl_ade: { label: "Ade", sourceId: id } },
       sources: [...original.sources, { kind: "performance" as const, id, path, hash: board.hash, sampleRateHz: 48000 }],
       plan: { ...original.plan, audio: [{ clipId: "cl_ade", role: "dialogue" as const, path, startSec: .5, endSec: 4.5, sourceInSec: 0, gainDb: 0 }] } };
+    const unchecked = animaticDecision(value, range);
+    assert.ok(!unchecked.ok && unchecked.issues[0]?.words?.performanceId === id);
+    const read = value.performances[0]!;
+    const transcript = (observedText: string) => ({
+      status: "compared" as const, observedText, audioHash: board.hash, targetTextHash: target.authoredTextHash,
+      transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
+      differences: [], boundaryAlignment: "unavailable" as const,
+    });
+    for (const [heard, reason] of [
+      ["The gate is open. The gate is open.", /Extra “the gate is open”/],
+      ["The gate open", /Missing “is”/],
+      ["Quietly, the gate is open", /Extra “quietly”/],
+      ["The open gate is", /Missing “open”. Extra “open”/],
+      ["", /No usable word comparison/],
+    ] as const) {
+      read.transcript = transcript(heard);
+      const checked = animaticDecision(value, range);
+      assert.ok(!checked.ok);
+      assert.match(checked.reason, reason);
+      assert.deepEqual(checked.issues.map(issue => [issue.startFrame, issue.endFrame]), [[12, 108]]);
+    }
+    read.transcript = { ...transcript("The gate is open."), audioHash: "sha256:" + "9".repeat(64) };
+    assert.equal(animaticDecision(value, range).ok, false);
+    read.transcript = { ...transcript("The gate is open."), targetTextHash: "sha256:" + "9".repeat(64) };
+    assert.equal(animaticDecision(value, range).ok, false);
+    read.transcript = transcript("THE gate is open!");
     assert.equal(animaticDecision(value, range).ok, true);
+    page.shots[0]!.audio!.line = "The gate was open.";
+    assert.equal(animaticDecision(value, range).ok, false);
+    page.shots[0]!.audio!.line = "The gate is open.";
+    value.performanceReview.reviews.push({ requestId: "01J8G0000000000000000000P2", target, performanceId: id, decision: "reject", by: "user", ts: AT });
+    assert.equal(animaticDecision(value, range).ok, false);
+    value.performanceReview.reviews = [];
     const repeat = animaticDecision(value, { ...range, plan: { ...range.plan, audio: [...range.plan.audio,
       { ...range.plan.audio[0]!, startSec: 4.5, endSec: 5 }], unmeasuredAudio: [
         { clipId: "cl_temp", label: "Temporary score", startSec: 5 / 24 + 1e-12, endSec: 6 / 24 + 1 / 48000 },

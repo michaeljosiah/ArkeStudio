@@ -2,6 +2,7 @@ import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
+import { performanceWords } from "./performance-words.js";
 import { orderedShots } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
 import { animaticLayers, type AnimaticRange } from "./take-timing.js";
@@ -37,11 +38,12 @@ export function latestAnimatic(production: ProductionBundle, sceneId: string) {
 }
 
 /** Half-open film frames so review can seek on the same clock as Picture. */
-interface AnimaticIssue {
+export interface AnimaticIssue {
   reason: string;
   startFrame: number;
   endFrame: number;
   shotId?: string;
+  words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
@@ -54,15 +56,16 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
   const { startFrame, endFrame } = range;
-  const soundIssue = (cue: { startSec: number; endSec: number }, reason: string) => {
+  const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
     // The range plan is scene-local. Include partial frames on either edge,
     // without adding a frame for a rounding error at an exact boundary.
     const fps = range.plan.frameRate;
     const first = Math.floor(cue.startSec * fps + 1e-7);
     const after = Math.ceil(cue.endSec * fps - 1e-7);
-    issues.push({ reason, startFrame: startFrame + first, endFrame: startFrame + Math.max(first + 1, after) });
+    issues.push({ reason, startFrame: startFrame + first, endFrame: startFrame + Math.max(first + 1, after), ...(words ? { words } : {}) });
   };
   const reads = new Set<string>();
+  const wordExceptions: string[] = [];
   const voices = range.plan.audio.filter(item => item.role === "dialogue");
   const lines = scene.script?.blocks.length
     ? scene.script.blocks.filter(block => block.kind === "dialogue").map(block => ({
@@ -96,6 +99,23 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     if (played.length > 1) {
       for (const cue of played) soundIssue(cue, `“${label}” plays more than once. Keep one placement on Dialogue.`);
     }
+    if (played.length !== 1) continue;
+    const cue = played[0]!;
+    const words = performanceWords(read, line.text, production.performanceWordChecks);
+    const target = { performanceId: read.id, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash };
+    if (words.status === "stale" || production.performanceReview.reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") {
+      issues.push({ ...placement, reason: `Choose a current, accepted reading for “${label}”.` });
+    } else if (words.status === "unchecked") {
+      soundIssue(cue, `Check the words in “${label}” before approval.`, target);
+    } else if (words.status === "unavailable") {
+      soundIssue(cue, `No usable word comparison for “${label}”. Check the line and choose another reading.`);
+    } else if (words.status === "mismatch") {
+      const differences = [words.missing.length && `Missing “${words.missing.join(" ")}”.`,
+        words.extra.length && `Extra “${words.extra.join(" ")}”.`].filter(Boolean).join(" ");
+      soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
+    } else if (words.status === "exception") {
+      wordExceptions.push(words.check.requestId);
+    }
   }
   for (const cue of voices) {
     const id = cue.clipId && range.cues[cue.clipId]?.sourceId;
@@ -117,10 +137,11 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   const { revision: _revision, ...plan } = range.plan;
   const snapshot = canonicalJson({
     ...range, plan, script: scene.script ?? null, readings: [...reads],
+    ...(wordExceptions.length ? { wordExceptions } : {}),
     screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
     sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
   });
-  return { ok: true as const, snapshot, reads: [...reads] };
+  return { ok: true as const, snapshot, reads: [...reads], wordExceptions };
 }
 
 // Keep the signed snapshot and its original place in the film intact. Only the

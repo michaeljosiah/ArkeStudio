@@ -28,6 +28,16 @@ single track for the whole conversation, keep it for rehearsal. For a Take
 Score, link the spoken lines to their shots, select their readings and place
 each once on Dialogue. Mute the rehearsal mix before comparing them.
 
+Before approval, Studio compares each recording with its line, in order.
+If there’s no transcript, choose **Check words locally**. This uses local
+speech recognition and leaves the screenplay and the edit alone.
+
+When words differ, listen from **Go to scene frame** and compare the script
+with the transcript. For a skipped word, a repeated line or a direction read
+aloud, choose another reading. If the transcriber misheard a name, explain
+what you heard in **Reason for exception** and choose **Keep with exception**.
+The reason stays with this reading. You still approve the scene separately.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.

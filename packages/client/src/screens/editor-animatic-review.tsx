@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   animaticDecision, animaticDigest, matchesAnimatic, retainedMediaPath, ulid,
-  type AnimaticApproval, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
@@ -64,8 +64,14 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
         </Button>{" "}
         Cut frames {issue.startFrame}–{issue.endFrame - 1} · {issue.reason}{" "}
         {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
+        {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
+          words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>
       : <p>{decision.reason}</p>)}
+    {decision?.ok && decision.wordExceptions.map(id => {
+      const check = production.performanceWordChecks?.find(item => item.requestId === id);
+      return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
+    })}
     {decision?.ok && !current && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>
@@ -77,6 +83,48 @@ export function AnimaticReview({ production, range, sceneId, worldId, disabled, 
     </select>}
     {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
   </section>;
+}
+
+function WordCheck({ words, worldId, productionId, disabled }: {
+  words: NonNullable<AnimaticIssue["words"]>; worldId: string; productionId: string; disabled: boolean;
+}) {
+  const { transcript, ...target } = words;
+  const [reason, setReason] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<string | null>(null);
+  useEffect(() => onEvent("performance.result", result => {
+    if (result.worldId !== worldId || result.requestId !== pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice(result.reason ?? result.status);
+  }), [worldId]);
+  const check = async () => {
+    if (pending.current || disabled || (transcript && !reason.trim())) return;
+    const requestId = ulid();
+    pending.current = requestId;
+    setBusy(true);
+    setNotice("");
+    try {
+      if (send({ kind: "check-performance-words", worldId, productionId, requestId, ...target,
+        ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) return;
+    } catch { /* Keep the typed reason on a failed send. */ }
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect to Studio to check this recording.");
+  };
+  return <div>
+    {transcript && <>
+      <p>Transcript “{transcript}”</p>
+      <p>Listen on the Cut. Choose another reading, or explain what the transcriber got wrong.</p>
+      <label>Reason for exception <input value={reason} maxLength={1000} disabled={busy || disabled}
+        onChange={event => setReason(event.currentTarget.value)} /></label>{" "}
+    </>}
+    <Button size="sm" variant="ghost" disabled={busy || disabled || (!!transcript && !reason.trim())} onClick={check}>
+      {busy ? "Checking…" : transcript ? "Keep with exception" : "Check words locally"}
+    </Button>
+    {notice && <p role="status">{notice}</p>}
+  </div>;
 }
 
 /** Resolve only the retained copies. Replacing or removing an original cannot silently
