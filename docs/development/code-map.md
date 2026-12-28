@@ -721,6 +721,8 @@ In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
 changed link sends a versioned `edit-shot` through `useSceneWriter`.
+`actionLinkChoices` also offers unlinked shots for an action and can
+replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
