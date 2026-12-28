@@ -488,6 +488,10 @@ Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,
 pause and double-click **Use proposed cuts muted**. Expect one editor request.
+Undo, then **Preview slot** on the reaction. Move the source three frames
+earlier and choose **Use slot muted**. Check the first drawing, both cut
+positions and room track after reopen. A changed in point with the old
+digest must fail. A slip across even one frame of dialogue stays in preview.
 
 #### Optional Topview check outside CI
 

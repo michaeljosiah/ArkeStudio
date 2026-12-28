@@ -913,14 +913,20 @@ neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
 After comparison, `components/return-conform-action.tsx` can request a
 muted picture change for still-unselected footage. The local editor sends
-the source, group and comparison digest. Coordinator
+the source, group and comparison digest. For one shot it sends the clip ID
+as the group and includes `sourceInFrame`, even for frame zero.
+`returnSlotConform` checks the preview on the same whole-frame clock.
+The planner bounds it by the filed segment or the measured single-shot
+file. A slip across approved dialogue stays in preview because sync reviews
+belong to the original picture interval. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
 and the actual batch inside the timeline write gate. The ordinary Cut
 history owns the selection changes, mute and timing together.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
-switch for this pass, its continuity links and any internal picture cuts
+switch for this pass, its continuity links, muting a return over a drawing
+and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.

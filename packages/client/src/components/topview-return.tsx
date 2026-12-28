@@ -376,8 +376,9 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing} />}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
-    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id} disabled={playing} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
+    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
+      sourceInFrame={mapped?.takeStart} disabled={playing || preparing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />

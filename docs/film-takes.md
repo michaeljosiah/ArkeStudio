@@ -440,6 +440,23 @@ Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.
 
+### Use one shot and keep both cuts
+
+Suppose the first shot ends six frames early but the reaction has six
+frames to spare. Leave the first drawing in place. Choose **Preview slot**
+on the reaction, then **Use earlier frame** to try a different start.
+Check the first and last frames and play the shot with approved sound.
+
+Compare the source and scene frames shown above **Use slot muted**.
+Choose it to replace just that drawing. Both cuts stay put and the mix
+plays once. **Undo** restores the drawing and its timing together. You
+can also choose **Review restoration** on the take while this is the
+latest edit.
+
+A different start under dialogue stays in preview. A sync review covers
+only the frames you watched. Try the planned start or keep the drawing.
+Extra frames outside a filed segment are also for comparison only.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
