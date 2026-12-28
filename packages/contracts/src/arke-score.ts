@@ -161,6 +161,16 @@ export interface ScoreCoverageLink {
   confirm?: () => { covers: NonNullable<Shot["covers"]> };
 }
 
+function duplicateShotIds(shots: readonly Shot[]) {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { id } of shots) {
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+  }
+  return duplicates;
+}
+
 /** SPEC-023 R-13. Check individual citations against the original words, before replacing mentions. */
 export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink[]> {
   const digests = new Map<string, string>();
@@ -171,7 +181,9 @@ export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink
     digests.set(block.id, `sha256:${sha256Hex(block.text)}`);
     links.set(block.id, []);
   }
-  for (const shot of orderedShots(scene)) {
+  const shots = orderedShots(scene);
+  const duplicateIds = duplicateShotIds(shots);
+  for (const shot of shots) {
     const covers = shot.covers ?? [];
     const byBlock = new Map<string, (typeof covers)[number] | null>();
     for (const cover of covers) {
@@ -180,7 +192,7 @@ export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink
     for (const [blockId, cover] of byBlock) {
       const line = links.get(blockId);
       if (!line) continue;
-      if (ambiguous.has(blockId) || !cover) {
+      if (ambiguous.has(blockId) || duplicateIds.has(shot.id) || !cover) {
         line.push({ shot, status: "ambiguous" });
       } else if (shotCoverage({ covers: [cover] }, digests) === "changed") {
         const textDigest = digests.get(blockId)!;
@@ -193,6 +205,29 @@ export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink
     }
   }
   return links;
+}
+
+/** A new action link must never move a reading. A duplicate citation can be
+ * replaced only when there is a single current action and a single shot. */
+export function actionLinkChoices(scene: SceneRecord, blockId: string) {
+  const blocks = scene.script?.blocks.filter(block => block.id === blockId);
+  if (blocks?.length !== 1 || blocks[0]!.kind !== "action") return [];
+  const textDigest = `sha256:${sha256Hex(blocks[0]!.text)}`;
+  const shots = orderedShots(scene);
+  const duplicateIds = duplicateShotIds(shots);
+  return shots.flatMap(shot => {
+    if (duplicateIds.has(shot.id)) return [];
+    const covers = shot.covers ?? [];
+    const matches = covers.filter(cover => cover.blockId === blockId);
+    if (matches.length === 1) return [];
+    const confirm = () => {
+      const link = { blockId, textDigest };
+      const next = covers.filter(cover => cover.blockId !== blockId);
+      next.splice(matches.length ? covers.indexOf(matches[0]!) : next.length, 0, link);
+      return { covers: next };
+    };
+    return [{ shot, duplicates: matches.length, confirm }];
+  });
 }
 
 /** The scene's lines in order, each with the shot it plays in. */

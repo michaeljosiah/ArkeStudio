@@ -69,6 +69,15 @@ const all = (m: Mounted, selector: string) => [...m.container.querySelectorAll(s
 const tab = (m: Mounted, name: string) => all(m, ".fy-sw__tab").find((candidate) => candidate.textContent === name)!;
 const click = async (element: HTMLElement) => { await act(async () => element.click()); };
 
+function captureCommands() {
+  const sent: ClientMessage[] = [];
+  __setBridgeForTest({
+    appVersion: "test", platform: "test", connect: () => {}, subscribe: () => {},
+    send: (json: string) => sent.push(JSON.parse(json) as ClientMessage),
+  } as unknown as ArkeBridge);
+  return () => sent.filter((message) => message.kind === "scene-command");
+}
+
 /** The fixture's scene with the creek's lines: a script, and its shots covering it. */
 function withScript(): ClientState {
   const state = structuredClone(FIXTURE_STATE);
@@ -160,11 +169,7 @@ describe("the Score tab", () => {
     const scene = state.world!.productions.find((item) => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
     const second = scene.shots[1]!;
     second.covers!.push({ ...scene.shots[0]!.covers![0]! });
-    const sent: ClientMessage[] = [];
-    __setBridgeForTest({
-      appVersion: "test", platform: "test", connect: () => {}, subscribe: () => {},
-      send: (json: string) => sent.push(JSON.parse(json) as ClientMessage),
-    } as unknown as ArkeBridge);
+    const commands = captureCommands();
     const m = await mount(state);
     assert.equal(all(m, ".fy-score__coverage").length, 0);
     await click(all(m, ".fy-score button").find((button) => button.textContent === "Shot coverage")!);
@@ -173,7 +178,6 @@ describe("the Score tab", () => {
     assert.equal(lines[2]!.textContent, "No linked shot");
     assert.deepEqual([...lines[0]!.querySelectorAll("div > button:first-child")].map((el) => el.textContent),
       scene.shots.map((shot) => `Shot ${shot.number}`));
-    const commands = () => sent.filter((message) => message.kind === "scene-command");
     assert.equal(commands().length, 0);
     const confirm = lines[0]!.querySelector(`[aria-label="Confirm shot ${second.number} still covers this line"]`) as HTMLElement;
     await click(confirm);
@@ -190,6 +194,33 @@ describe("the Score tab", () => {
     assert.deepEqual(scoreCoverage(next).get("blk_rail")!.map((link) => link.status), ["changed", "fresh"]);
     await click(lines[0]!.querySelectorAll("div > button:first-child")[1] as HTMLElement);
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"));
+  });
+
+  for (const duplicates of [0, 2]) it(`confirms one action link on the selected shot with ${duplicates} previous citations`, async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const first = scene.shots[0]!;
+    const [action, dialogue] = first.covers!;
+    first.covers = [dialogue!, ...Array.from({ length: duplicates }, () => ({ ...action! }))];
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.equal(lines[1]!.querySelector("select") === null, true);
+    assert.equal(lines[2]!.querySelector("select") === null, true);
+    const select = lines[0]!.querySelector("select")!;
+    assert.ok(select.querySelector(`option[value="${first.id}"]`));
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: first.id });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(commands().length, 0, "selecting a shot is not a write");
+    const label = duplicates ? "Keep one link to this action" : "Link shot";
+    await click(all(m, ".fy-score__coverage button").find(button => button.textContent === label)!);
+    assert.equal(commands().length, 1);
+    assert.deepEqual(commands()[0]!.command, { kind: "edit-shot", shotId: first.id, change: { covers: [
+      dialogue, { blockId: "blk_rail", textDigest: "sha256:" + sha256Hex("@maren-kest grips the rail.") },
+    ] } });
   });
 
   it("draws a shot a proposal adds as staged, with no page to open yet (codex on PR 3512)", async () => {

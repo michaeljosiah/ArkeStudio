@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
+  actionLinkChoices,
   characterLabels,
   openingFinding,
   planCast,
@@ -17,7 +18,7 @@ import {
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { ChevronDown, Pulse, Sparkle } from "../../components/icons.js";
-import { Button } from "../../components/ui.js";
+import { Button, Select } from "../../components/ui.js";
 import { usePopover } from "../../components/menu.js";
 import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
@@ -71,6 +72,34 @@ export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | n
   const place = scene.inherits?.location === undefined ? undefined : world.sheets.find((sheet) => sheet.id === scene.inherits?.location)?.name;
   const parts = [place, scene.inherits?.timeOfDay].filter((part): part is string => part !== undefined && part.trim() !== "");
   return parts.length === 0 ? null : parts.join(" · ");
+}
+
+function LinkAction({ scene, blockId, write }: {
+  scene: SceneRecord;
+  blockId: string;
+  write: SceneWriter["write"] | undefined;
+}) {
+  const [shotId, setShotId] = useState("");
+  const choices = useMemo(() => actionLinkChoices(scene, blockId), [scene, blockId]);
+  const choice = choices.find(item => item.shot.id === shotId);
+  if (!choices.length) return null;
+  return (
+    <div>
+      <Select label="Choose a shot for this action" value={choice?.shot.id ?? ""} disabled={!write}
+        onChange={event => setShotId(event.currentTarget.value)}>
+        <option value="">Link a shot…</option>
+        {choices.map(({ shot, duplicates }) => (
+          <option key={shot.id} value={shot.id}>Shot {shot.number} · {shot.title}{duplicates ? ` · ${duplicates} links` : ""}</option>
+        ))}
+      </Select>
+      {choice ? (
+        <Button size="sm" variant="outline" disabled={!write}
+          onClick={() => write?.({ kind: "edit-shot", shotId: choice.shot.id, change: choice.confirm() })}>
+          {choice.duplicates ? "Keep one link to this action" : "Link shot"}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 export function SceneScoreRead({
@@ -161,6 +190,9 @@ export function SceneScoreRead({
                 </> : null}
               </div>
             ))}
+            {entry.kind === "action" && entry.blockId ? (
+              <LinkAction key={`${scene.id}:${scene.version}`} scene={scene} blockId={entry.blockId} write={write} />
+            ) : null}
           </div>
         ) : null}
       </li>
