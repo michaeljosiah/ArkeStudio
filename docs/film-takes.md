@@ -6,6 +6,19 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Check which shots cover a line
+
+In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
+Choose a shot number under an action or line of dialogue to inspect that shot.
+Two views of one line share the same words. **No linked shot** means the
+line has no camera view assigned to it.
+
+After a rewrite, check each shot marked **Text changed**. Choose **Still
+covers this line** beside a shot only if it works with the new words. This
+updates that link alone. It doesn’t approve a performance or the animatic.
+Leave an uncertain link unchanged. If a link is ambiguous, you can inspect
+the shot but can’t confirm the link here.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -18,16 +31,22 @@ In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
 
-To rehearse a camera move on an unfilmed shot without a drawing, open
-**Stage** and choose **Export playblast**. Return to the Cut and turn on
-**Animatic**. The blockout plays silently under the Cut’s sound. Keep the
-shot at its original length and speed. If the camera, staging, lens or
-aspect changed, export a new playblast.
+To rehearse a camera move, open the shot in **Stage** and choose **Export
+playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
+its original length and speed. The blockout plays silently under the Cut’s
+sound when the shot has no drawing.
 
-A selected drawing stays in place. A missing accepted take needs repair.
-You can approve a scene that plays a blockout. For the current image route,
-choose a drawing for that shot and approve the revised scene before building
-its Take Score. Other shots can still use their own drawings.
+If the shot has both pictures, select its Picture clip. Under **Animatic
+picture**, choose **Blockout** to watch the move or **Drawing** to return
+to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
+your choice for that clip. **Undo** and **Redo** work after reopening.
+After changing the camera, staging, lens or aspect, export a new playblast
+and choose it again. Until then the Cut shows the drawing when available.
+
+Review the scene again after changing its picture. The previous approval
+keeps the picture you saw. For the current image route, choose **Drawing**
+and approve the revised scene before building its Take Score. A missing
+accepted take still needs repair.
 
 The list uses the scene’s position in this episode. Each entry shows the
 starting frame in the episode and in the full Cut. **Not laid out** means
@@ -78,6 +97,13 @@ Studio checks where the first word starts and the last word ends. You can
 do this before or after approval. If the local recogniser is unsure, you
 can still use the reading and judge the pause by ear.
 
+Choose the **Cut frames** beside a measured line to jump to its first
+word. The numbers include the last frame of speech. When every
+line has a complete measurement, Studio shows the whole frames between
+voices. Music and effects can still play there. If a trim or scene edge
+leaves speech outside the cue, choose **Review cue** and listen across
+the edit. This check leaves the recording, Cut and approval alone.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
@@ -117,6 +143,12 @@ route. Choosing shots never submits a job.
 
 ### Before checking a live price
 
+Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
+9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
+WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+If an input is unsupported, replace it or choose a different route. Studio
+leaves your framing and source files alone.
+
 Check which side of the room each shot shows. A shot’s chosen view takes
 priority over the scene plate. With neither selected, Studio uses the
 establishing view or the location’s main photo. You can use an accepted
@@ -135,6 +167,12 @@ voice guides, choose the permission that covers **all** the recordings.
 Check each complete recording, even if the take uses only an excerpt.
 Each guide must have one speaker and no music. A guide can influence the
 performance. Exact speech timing remains unverified.
+
+If a guide starts or ends with a second or more of silence, Studio shows
+the length of the pause beside its player. Listen for the first and last
+words. If the pause belongs there, keep it when you confirm permission.
+Otherwise, choose a different reading and review the changed scene.
+Studio sends the complete recording only after you approve the price.
 
 The price check sends settings and reads the API balance. Your media stays
 local until you approve the job. Changing the voice permission clears the
@@ -247,6 +285,23 @@ word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
 
+### Review a voice against the muted picture
+
+In **Review sync with the master**, choose **Go to frame** to inspect a
+passage or **Watch with master** to play it. A line that crosses a cut
+appears once on each side. If voices overlap, check each speaker separately.
+The review uses the approved timing. A slip preview or a shot that runs
+short needs a separate decision about the edit.
+
+After uninterrupted playback, choose **Matched**, **Needs repair** or
+**Deliberately off-screen**. To keep a visible mismatch, enter a reason
+and choose **Allow sync exception**. The reason stays with those frames.
+If the voice stops, check the saved files and watch the passage again.
+
+Save decisions on the host computer. **Reopen sync review** keeps the
+previous choice in the project history and lets you watch again.
+This review leaves your edit, original voice and delivery approval alone.
+
 ### Move a cut between two drawings
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
@@ -263,6 +318,19 @@ If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
+
+## Plan the next take after placing footage
+
+Open **Animatic → Take Score timing** again. When a measured Topview
+return fits the approved shot exactly, the Cut plays the footage and
+**Build Take Score** still uses the approved drawing. Keep the return
+silent or muted so the approved mix plays once. Check the composition
+image before requesting a new price.
+
+If Studio reports a change, compare the Cut with the previous approval.
+Check the source file, shot boundaries, sound and any picture findings.
+A trim or a different reading needs review. You can still play the saved
+version while deciding whether to keep the edit.
 
 ## When a picture won’t load
 
@@ -287,6 +355,19 @@ you approve generation.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## When dialogue plays twice
+
+If the Take Score says to mute the return, playing it over its approved
+recording stops scene approval. Choose **Go to scene frame** in the
+animatic checks to hear the overlap. **Export film** also gives you the
+Cut frame. Select the picture and set **Own sound** to **Muted**.
+If you placed the return separately on an audio track, check that track
+too. Leave the original Dialogue recording audible.
+
+A **review** copy lets you hear the overlap. For either master preset or
+the vertical excerpt, resolve it first. Each episode or range is checked
+separately. Studio leaves your mix unchanged.
 
 ## When a mouth misses the line
 

@@ -90,10 +90,17 @@ export function usePlanAudio(opts: {
   discontinuityRef?: MutableRefObject<number>;
   urlFor: (path: string) => string | null;
   onMediaError?: () => void;
+  /** Hold the picture until this exact voice can play at its in-point. */
+  prepareVoice?: RenderAudioItem | undefined;
+  onPrepared?: (() => void) | undefined;
+  /** A reviewer can check the actual voice against the picture clock. */
+  onVoicePlaying?: ((item: RenderAudioItem, at: number, element: HTMLAudioElement) => void) | undefined;
 }): void {
   const { plan, playing, timeRef, urlFor, discontinuityRef } = opts;
   const mediaError = useRef(opts.onMediaError);
   mediaError.current = opts.onMediaError;
+  const voicePlaying = useRef(opts.onVoicePlaying);
+  voicePlaying.current = opts.onVoicePlaying;
   const context = useRef<AudioContext | null>(null);
   const limiter = useRef<DynamicsCompressorNode | null>(null);
   const voices = useRef<Map<string, Voice>>(new Map());
@@ -200,6 +207,45 @@ export function usePlanAudio(opts: {
     return () => { reconcileRef.current = null; };
   }, [plan, urlFor, timeRef]);
 
+  const { prepareVoice, onPrepared } = opts;
+  useEffect(() => {
+    if (!prepareVoice || !onPrepared) return;
+    const voice = [...voices.current.values()].find(entry => entry.item === prepareVoice);
+    if (!voice) { mediaError.current?.(); return; }
+    const { element } = voice;
+    let done = false;
+    const fail = () => {
+      if (done) return;
+      done = true;
+      mediaError.current?.();
+    };
+    const check = () => {
+      if (done || element.seeking || !element.readyState) return;
+      if (Math.abs(element.currentTime - prepareVoice.sourceInSec) > .001) {
+        element.currentTime = prepareVoice.sourceInSec;
+        return;
+      }
+      if (element.readyState < 3) return;
+      done = true;
+      onPrepared();
+    };
+    const timer = setTimeout(fail, 15000);
+    element.addEventListener("error", fail);
+    element.addEventListener("loadedmetadata", check);
+    element.addEventListener("canplay", check);
+    element.addEventListener("seeked", check);
+    if (element.error) fail();
+    else check();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      element.removeEventListener("error", fail);
+      element.removeEventListener("loadedmetadata", check);
+      element.removeEventListener("canplay", check);
+      element.removeEventListener("seeked", check);
+    };
+  }, [prepareVoice, onPrepared]);
+
   // A scrub while paused warms the destination before Play; the cached range makes ordinary renders cheap.
   useEffect(() => { reconcileRef.current?.(timeRef.current); });
 
@@ -289,7 +335,14 @@ export function usePlanAudio(opts: {
           void element.play().catch(() => {});
           continue;
         }
-        if (forceSeek || itemSourceDistance(item, element.currentTime, target) > DRIFT_SEC) element.currentTime = target;
+        const drift = itemSourceDistance(item, element.currentTime, target);
+        if (forceSeek || drift > DRIFT_SEC) element.currentTime = target;
+        // Sample only when the voice is running. Allow a picture frame
+        // plus one display tick for the two media clocks to update.
+        else if (voicePlaying.current && ctx.state === "running" && !element.paused && !element.muted &&
+          !element.seeking && element.readyState >= 2 && drift <= 1 / plan.frameRate + 1 / 60 && voice.gainAt > 0) {
+          voicePlaying.current(item, at, element);
+        }
         /*
          * A rejected `play()` is asked again.
          *

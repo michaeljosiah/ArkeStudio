@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyScorePatch, isAddedBlock, namedMentions, sceneScore, sceneSetUps, scoreBeatPatch, setUpLetter, type SceneRecord, type Shot } from "../src/index.js";
+import { applyScorePatch, isAddedBlock, namedMentions, sceneScore, sceneSetUps, scoreBeatPatch, scoreCoverage, setUpLetter, sha256Hex, type SceneRecord, type Shot } from "../src/index.js";
 
 /*
  * The Score as a view over what a scene holds (design turns 291 and 292, issue 3511): the creek,
@@ -28,6 +28,31 @@ const names: Record<string, string> = { ade: "Ade", ife: "Ife" };
 const nameOf = (id: string) => names[id];
 
 describe("the Score read from a scene", () => {
+  it("checks each view of a line against the original text, and confirms only the chosen citation", () => {
+    const first = shot("sh_1", 1, two, ["blk_thumb", "blk_lips"]);
+    const second = shot("sh_2", 2, two, ["blk_thumb", "blk_wait"]);
+    const digest = `sha256:${sha256Hex(blocks[3]!.text)}`;
+    first.covers![0]!.textDigest = digest.slice(0, 15);
+    const record = scene([first, second]);
+    const before = structuredClone(record);
+    const links = scoreCoverage(record);
+    const views = links.get("blk_thumb")!;
+    assert.deepEqual(views.map((view) => [view.shot.id, view.status]), [["sh_1", "fresh"], ["sh_2", "changed"]]);
+    assert.equal(views[0]!.confirm, undefined);
+    assert.deepEqual(views[1]!.confirm!(), { covers: [{ blockId: "blk_thumb", textDigest: digest }, second.covers![1]] });
+    assert.deepEqual(links.get("blk_water"), []);
+    assert.deepEqual(record, before);
+  });
+
+  it("does not choose between duplicate citations or duplicate block identities", () => {
+    const record = scene([shot("sh_1", 1, two, ["blk_thumb", "blk_thumb", "blk_wait"])]);
+    record.script = { blocks: [...blocks, { ...blocks[2]!, text: "Go." }] };
+    const links = scoreCoverage(record);
+    for (const id of ["blk_thumb", "blk_wait"]) {
+      assert.deepEqual(links.get(id)!.map((view) => [view.status, view.confirm]), [["ambiguous", undefined]]);
+    }
+  });
+
   it("reads every line in the script's order, each with the shot it plays in, gathered into the scene's runs", () => {
     const shots = [
       shot("sh_1", 1, two, ["blk_sorry"]),

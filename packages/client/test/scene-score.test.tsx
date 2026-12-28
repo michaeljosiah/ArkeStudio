@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { sceneScore, type ClientState, type SceneRecord } from "@arke-studio/contracts";
+import { sceneCommandCandidate, SceneCommandSchema, sceneScore, scoreCoverage, sha256Hex, type ClientMessage, type ClientState, type SceneRecord } from "@arke-studio/contracts";
+import type { ArkeBridge } from "../src/arke-bridge.js";
 import { SceneScoreRead } from "../src/screens/scene-workspace/score.js";
 import { App } from "../src/App.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
@@ -139,6 +140,43 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("reviews all linked shots on demand and sends one versioned confirmation for the chosen view", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find((item) => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const second = scene.shots[1]!;
+    second.covers!.push({ ...scene.shots[0]!.covers![0]! });
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest({
+      appVersion: "test", platform: "test", connect: () => {}, subscribe: () => {},
+      send: (json: string) => sent.push(JSON.parse(json) as ClientMessage),
+    } as unknown as ArkeBridge);
+    const m = await mount(state);
+    assert.equal(all(m, ".fy-score__coverage").length, 0);
+    await click(all(m, ".fy-score button").find((button) => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.equal(lines.length, 4, "one entry per block even with two views");
+    assert.equal(lines[2]!.textContent, "No linked shot");
+    assert.deepEqual([...lines[0]!.querySelectorAll("div > button:first-child")].map((el) => el.textContent),
+      scene.shots.map((shot) => `Shot ${shot.number}`));
+    const commands = () => sent.filter((message) => message.kind === "scene-command");
+    assert.equal(commands().length, 0);
+    const confirm = lines[0]!.querySelector(`[aria-label="Confirm shot ${second.number} still covers this line"]`) as HTMLElement;
+    await click(confirm);
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    assert.deepEqual(commands()[0]!.command, { kind: "edit-shot", shotId: second.id, change: { covers: [
+      second.covers![0], { blockId: "blk_rail", textDigest: `sha256:${sha256Hex("@maren-kest grips the rail.")}` },
+    ] } });
+    assert.ok(confirm.hasAttribute("disabled"), "another edit must wait for the scene");
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.equal(command.kind, "edit-shot");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, command);
+    assert.deepEqual(next.script, scene.script);
+    assert.deepEqual(scoreCoverage(next).get("blk_rail")!.map((link) => link.status), ["changed", "fresh"]);
+    await click(lines[0]!.querySelectorAll("div > button:first-child")[1] as HTMLElement);
+    assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"));
+  });
+
   it("draws a shot a proposal adds as staged, with no page to open yet (codex on PR 3512)", async () => {
     const state = withScript();
     const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
@@ -151,6 +189,7 @@ describe("the Score tab", () => {
     await act(async () => root.render(<SceneScoreRead world={state.world!} production={production} scene={scene} score={score}
       artifacts={state.world!.artifacts} newShotIds={new Set(["sh_13"])} onOpenShot={(shotId) => opened.push(shotId)} />));
     const staged = [...container.querySelectorAll(".fy-score__still[data-staged]")];
+    assert.equal(container.textContent?.includes("Shot coverage"), false, "no confirmation against a preview");
     assert.ok(staged.length > 0, "the proposed shot's picture is staged");
     assert.ok(staged.every((still) => still.tagName === "SPAN"), "and is not a button");
     await act(async () => root.unmount());

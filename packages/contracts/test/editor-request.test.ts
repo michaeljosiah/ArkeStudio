@@ -116,6 +116,7 @@ describe("editor requests (issue 684)", () => {
     const generic = new Set(TIMELINE_EDITOR_COMMAND_NAMES.split(" | "));
     const excluded = TimelineCommandSchema.options.map(option => option.shape.kind.value).filter(kind => !generic.has(kind));
     assert.deepEqual(excluded.sort(), [
+      "choose-animatic-picture", // The director chooses between the two current pictures on the Cut.
       "detach-audio", // The direct editor resolves the selected media.
       // Offered to Arke once its guide has room to say what an anchor does (SPEC-043 R-27); the direct editor anchors until then.
       "anchor-sound",
