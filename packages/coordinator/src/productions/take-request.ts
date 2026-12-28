@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   animaticDecision, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, matchesAnimatic, retainedMediaPath, takeInputs,
-  pictureExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -28,6 +28,14 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }
       const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      // An earlier edit can move the whole scene. Seal its pieces on the
+      // approved film clock while the player follows the live Cut slots.
+      const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
+      const shift = approvedStart - range.startFrame;
+      for (const piece of timing.pieces) {
+        piece.startFrame += shift;
+        piece.endFrame += shift;
+      }
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
       for (const binding of bindings) {
@@ -76,8 +84,8 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (!verified) {
           throw new Error("The return file is unavailable or changed. Restore the original file and review the take again.");
         }
-        exclusions.push(...pictureExclusions(review.picture.samples));
-        if (!exclusions.length) throw new Error("This return has no picture findings to exclude.");
+        exclusions.push(...retakeExclusions(review, production.returnSyncReviews));
+        if (!exclusions.length) throw new Error("This return has no current picture or dialogue findings for a retake.");
       }
       const prompt = [...references, direction, ...exclusions].join("\n");
       if (prompt.length > 20000) throw new Error("Split the group or shorten the direction to fit 20,000 characters.");

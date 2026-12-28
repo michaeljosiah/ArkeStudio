@@ -247,6 +247,27 @@ it("plans imports after legacy cut migration reserves its audio track ids", asyn
     [["tr_audio-0", "Existing score", 1], ["tr_audio-1", "Existing ambience", 1], ["tr_audio-2", "Audio 2", 1]]);
 });
 
+it("refuses a pending Lay out after episode order changes without a Cut edit (#3834)", async t => {
+  const dir = await makeTempWorld(), store = await WorldStore.open(dir); t.after(() => store.close());
+  const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;
+  const path = "productions/saltlight/episodes/first.json";
+  const episode = { id: "ep_first", version: 1, order: 1, title: "Departure", scenes: ["sc_02", "sc_04"] };
+  const content = JSON.stringify(episode);
+  await store.commit({ kind: "episode-edit", source: "user", files: [{ path, action: "create", baseHash: null, content }] });
+  await assembleTimelineScene(store, "saltlight", "sc_02", { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(p()) });
+  const previous = structuredClone(saved(p()));
+  const fence = { baseRevision: previous.revision, sourceFingerprint: storyTimelineFingerprint(p()) };
+  await store.commit({ kind: "episode-edit", source: "user", files: [{ path, action: "replace",
+    baseHash: "sha256:" + createHash("sha256").update(await readFile(join(dir, path))).digest("hex"),
+    content: JSON.stringify({ ...episode, version: 2, scenes: ["sc_04", "sc_02"] }) }] });
+  const place = (sourceFingerprint: string) => assembleTimelineScene(store, "saltlight", "sc_04", { ...fence, sourceFingerprint });
+  await assert.rejects(place(fence.sourceFingerprint), /order changed/);
+  assert.deepEqual(saved(p()), previous);
+  await place(storyTimelineFingerprint(p()));
+  const first = saved(p()).tracks[0]!.clips.find(clip => clip.startFrame === 0)!;
+  assert.ok(first.source.kind === "shot" && first.source.sceneNumber === 4);
+});
+
 it("assembles a scene after migrating an older saved timeline's audio lanes", async t => {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); t.after(() => store.close());
   const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;

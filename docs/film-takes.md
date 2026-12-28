@@ -19,7 +19,19 @@ starting frame in the episode and in the full Cut. **Not laid out** means
 there’s no scene range to jump to yet. To work on the scene alone, open it
 from the Cut title or the scene strip.
 
+**Lay out** follows the episode list, even when a higher-numbered scene
+comes before a lower-numbered one. Unassigned scenes follow the episodes.
+Changing that list leaves the saved Cut in place. If the order changes
+while you’re reviewing a placement, check the new neighbours in the Cut
+or ask Arke for a fresh preview before you approve.
+
 ## Check the dialogue
+
+On **Dialogue**, find a reading by the speaker and the opening words.
+Select it to see the recording ID in **Inspector → Source**. For a generated
+reading the label follows the words used to make it. If you rewrite the
+scene, you can still tell which version is on the Cut. A recorded voice
+uses its own transcript when available. Listen before relying on the text.
 
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
@@ -48,6 +60,7 @@ The reason stays with this reading. You still approve the scene separately.
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
+   If the inspector shows a clip, press **Escape** to return to the scene.
    Open **Take Score timing**, review the scene and approve the animatic.
 2. Choose a group under **Suggested takes** or tick individual shots.
    In the Topview HappyWan preview, **Draft · 480p** builds
@@ -82,6 +95,12 @@ If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
 ### Before checking a live price
+
+Check which side of the room each shot shows. A shot’s chosen view takes
+priority over the scene plate. With neither selected, Studio uses the
+establishing view or the location’s main photo. You can use an accepted
+view without building a location sheet. If a chosen angle has been
+replaced, choose the view again on the shot and rebuild the Take Score.
 
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
@@ -131,13 +150,21 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
-## Review a picture change before a retake
+## Review a picture or dialogue problem before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
+
+You can also prepare a retake when the checked dialogue misses, repeats
+or adds words, or when you marked a passage **Needs repair**. Listen first.
+If all the sound checks finish and hear no words, you can request the missing
+lines. Incomplete or uncertain checks alone won’t suggest a retake. The new directions
+describe the problem and give the timing of any passage marked for repair.
+Your local transcript and review notes stay out of the prompt. The Cut
+keeps the approved voice while you decide.
 
 If Studio reports that the return file changed or is missing, restore the
 original footage and check it again. A different video under the same
@@ -213,6 +240,11 @@ Lengthening the previous scene can move an approved scene later in the
 episode. A fade that moves with the same picture keeps its timing within
 the scene. If a crossfade brings in a neighbouring picture, that picture
 also belongs to the approval. Changing it calls for another review.
+
+When the whole scene moves together, the Take Score keeps the timing you
+approved. Its shot buttons jump to the new positions on the Cut. A price
+you just checked can still expire. Arke rechecks the files and price when
+you approve generation.
 
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval

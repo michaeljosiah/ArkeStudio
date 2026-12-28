@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { findingWindow, pictureExclusions, RETURN_STRIP_COLUMNS, ulid, type topviewReturnReview, type ReturnPictureFinding } from "@arke-studio/contracts";
+import { findingWindow, retakeExclusions, RETURN_STRIP_COLUMNS, ulid, type topviewReturnReview,
+  type ReturnPictureFinding, type ReturnSyncReview } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
@@ -15,9 +16,10 @@ type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
 type Sample = NonNullable<Review["picture"]>["samples"][number];
 
-export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt }: {
+export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt, syncReviews }: {
   review: Review; slug: string; worldId: string; seek: (frame: number, seconds: number) => void;
   watch?: ((at: number) => void) | undefined; watchedAt?: number | null;
+  syncReviews?: readonly ReturnSyncReview[] | undefined;
 }) {
   const [failed, setFailed] = useState(false);
   const [preparing, prepare] = useState(false);
@@ -60,7 +62,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   };
   const { samples, width, height } = picture;
   const findings = samples.filter(sample => sample.finding);
-  const exclusions = pictureExclusions(samples);
+  const exclusions = retakeExclusions(review, syncReviews);
   const url = mediaUrl(slug, picture.path);
   const tile = (item: typeof samples[number], title: string) => {
     const { index, frame, at, finding } = item;
@@ -112,8 +114,12 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
         </div>;
       })}
       {notice && <p role="status">{notice}</p>}
+      {findings.every(item => item.excepted) && <p>All flagged picture changes have recorded exceptions.</p>}
+    </> : <p>No sudden light or picture changes flagged.</p>}
+    {(findings.length > 0 || exclusions.length > 0) && <div>
       {isRemoteSession() ? <p>Open Studio on the host to record a decision or prepare a retake.</p> : !retake ?
-        <p>Review the current scene approval before recording a decision or preparing a retake.</p> : exclusions.length ? <>
+        <p>Review the current scene approval before recording a decision or preparing a retake.</p> : exclusions.length > 0 && <>
+        {findings.every(item => item.excepted) && <p>Review the dialogue before requesting another performance.</p>}
         <Button size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
           {preparing ? "Close retake" : "Prepare retake"}
         </Button>
@@ -124,7 +130,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
           <TakeRequestPanel key={retake.sourceId + JSON.stringify(exclusions)} retake={retake} record={retake.record} worldId={worldId}
             clipIds={review.slots.map(slot => slot.clipId)} urlFor={path => mediaUrl(slug, path)} disabled={!connected} />
         </div>}
-      </> : <p>All flagged picture changes have recorded exceptions.</p>}
-    </> : <p>No sudden light or picture changes flagged.</p>}
+      </>}
+    </div>}
   </section>;
 });
