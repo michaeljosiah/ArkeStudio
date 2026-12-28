@@ -28,6 +28,14 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }
       const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      // An earlier edit can move the whole scene. Seal its pieces on the
+      // approved film clock while the player follows the live Cut slots.
+      const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
+      const shift = approvedStart - range.startFrame;
+      for (const piece of timing.pieces) {
+        piece.startFrame += shift;
+        piece.endFrame += shift;
+      }
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
       for (const binding of bindings) {
