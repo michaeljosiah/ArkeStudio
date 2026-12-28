@@ -36,10 +36,11 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
       {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null} />}
       {capture && (capture.ok
-        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek} readLabels={readLabels}
+        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
-              cut={{ slots: capture.range.slots, onSeek }} />} />
+              cut={{ slots: capture.range.slots, onSeek }} />}
+            readLabels={readLabels} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>
           <li key={gap.startFrame}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(gap.startFrame / productionFrameRate(production.meta))}>
