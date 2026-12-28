@@ -718,6 +718,9 @@ Cut’s sound and range boundaries. The ordinary render plan still owns export a
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
 It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
+In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
+the frame offset from the episode start. `EpisodePanel` seeks the existing
+Cut transport on the film clock without changing the open episode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each

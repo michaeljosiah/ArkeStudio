@@ -4,6 +4,19 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Watch a scene in its episode
+
+On desktop, open the Cut title, choose the episode and turn on **Animatic**.
+With no clip selected, open **Find a scene in this episode** in the episode
+inspector. Choose a scene to move the playhead there. Press **Play** to
+continue through the episode. **Watch episode** starts at the episode’s
+beginning.
+
+The list uses the scene’s position in this episode. Each entry shows the
+starting frame in the episode and in the full Cut. **Not laid out** means
+there’s no scene range to jump to yet. To work on the scene alone, open it
+from the Cut title or the scene strip.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.

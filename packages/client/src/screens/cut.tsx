@@ -2469,7 +2469,9 @@ function CutEditorScreen() {
                 disabled={commandsDisabled}
                 onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
-                : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate} onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
+                : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate}
+                  onSeek={animatic ? seconds => transport.seek(seconds) : undefined}
+                  onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
             />}
             {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
           </div>
