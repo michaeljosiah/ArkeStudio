@@ -336,6 +336,8 @@ picture → Blockout**. Check that only this clip changes. **Edit Stage** should
 open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
 approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
+Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
+the gap. Check **Use new blockout**, then undo back to the gap after reopening.
 A blockout cannot supply the composition image in the current Take Score.
 
 #### Keep a drawing available for the next take

@@ -665,6 +665,49 @@ it("changes one rehearsal picture in the inspector and opens the correct Stage (
   assert.equal(sent.length, 1);
 });
 
+it("opens Stage and explicitly replaces a chosen blockout without a drawing (#3822)", async () => {
+  const group = '[aria-label="Animatic picture"]';
+  await mount("/cut?episode=ep_two", state => {
+    rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
+    const saved = state.world!.productions[0]!.timeline;
+    if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+    const clip = saved.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_13")!;
+    if (clip.source.kind !== "shot") assert.fail("Expected a shot");
+    clip.source.animaticBlockoutId = "ar_01J8G0000000000000000000ZW";
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_13"]'));
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(all(group + " button").map(item => item.textContent), ["Use new blockout"]);
+  assert.equal(sent.length, 0);
+  await click(find(group + " button"));
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_13", picture: "blockout",
+    drawingId: null, blockoutId: "ar_01J8G0000000000000000000ZX" }]);
+  assert.ok(ClientMessageSchema.safeParse(command).success);
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+  saved.timeline = applyTimelineCommands(saved.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
+  const changed = structuredClone(next);
+  const scene = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots.find(item => item.id === "sh_13")!.staging!.version++;
+  await act(async () => { __setStateForTest(changed); });
+  assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
+  assert.match(find(group).textContent!, /Check the shot length/);
+  assert.equal(all(group + " button").length, 0);
+  assert.equal(find(group + " a").textContent, "Edit Stage");
+  assert.equal(sent.length, 1);
+});
+
 for (const [address, label] of [["scene=sc_04", "Watch scene"], ["episode=ep_two", "Watch episode"]] as const) {
   it(`toggles Animatic alongside ${label} without writing the edit (#3822)`, async () => {
     await mount("/cut?" + address, rehearsalPictures);
