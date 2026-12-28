@@ -91,8 +91,10 @@ check, choose **Check words locally** for each line when local recognition
 is available. You can also skip approval and go straight to the sample clips.
 
 After watching the scene and checking the words, choose **Approve animatic**.
-Select all four shots and choose **Build Take Score** at 720p. This step
-works offline. Check that the request keeps 228 frames and trims 12.
+The first suggested take covers shots 1 and 2. Check shots 3 and 4 as well.
+With a keyboard, Tab to each checkbox and press Space. Leave the size at
+**720p** and choose **Build Take Score**. This step works offline.
+Check that the request keeps 228 frames and trims 12.
 Find both voices and the open box for shots 1 and 3. The practice cast
 uses separate silhouette views. Open **Generation prompt**. Mira is in
 frame for shot 1 and speaks off screen over shot 2. Niko is in frame
@@ -101,12 +103,15 @@ when he answers in shot 4. Stop before live pricing or generation.
 ## Try footage locally
 
 1. Select **Supper** on the Picture lane. In **Inspector → Takes**, choose
-   **Use** beside the sample clip. On a narrow screen open **Choose take**.
+   **Use** beside the sample clip. On a narrow screen choose
+   **Trim → Choose take → Use**.
    The first picture moves. The voices stay on Dialogue.
-2. Reopen the Cut and check the wide shot. If you saved the animatic,
-   choose **Compare a previous approval… → Version 1** and **Play approval**.
-   Compare the opening drawing with the moving shot. **Undo** returns to the drawing.
-   Use the sample again, then choose the sample on each remaining shot.
+2. Reopen the Cut. One of the four shots now has footage. Select **1 · Supper**,
+   switch **Animatic** back on and open **Take Score timing**. If you saved
+   the animatic, choose **Compare a previous approval… → Version 1** and
+   **Play approval**. Compare the opening drawing with the moving shot.
+   **Undo** returns to the drawing. Use the sample again, then choose
+   the sample on each remaining shot.
 3. To try a separate import, choose **Import to Library** and pick
    `wide.mp4` from the practice folder. Leave this extra copy in the Library.
    All four shots already have silent sample footage to choose from.
@@ -131,5 +136,5 @@ out of the Cut. Review corrections and the new price before any retake.
 Turn off **Animatic**. Play the Cut from the beginning. Watch the box close
 and listen for each line once. If a drawing has turned black, choose footage
 for that shot before exporting. Choose **Export film** and the **1280 × 720 ·
-review** preset. Play the finished file through the final pause and compare
-it with `supper-72.mp4`.
+review** preset. Open `worlds/supper/exports/` inside the practice folder.
+Play the finished file through the final pause and compare it with `supper-72.mp4`.
