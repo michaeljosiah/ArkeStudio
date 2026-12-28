@@ -18585,6 +18585,14 @@ export class Coordinator {
       }
       case "check-onboarding": {
         if (!this.appSettings || !this.opts.appRoot) return;
+        if (msg.scope === "workspace") {
+          // SPEC-016 R-30. A folder preview must neither wait for optional tools nor restore
+          // an old setup step if the author completed setup while the probe was running.
+          const workspace = await checkOnboardingWorkspace(this.opts.appRoot);
+          const current = this.readModel.getState().app.onboarding;
+          if (!this.stopping && current) this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { ...current, workspace } });
+          return;
+        }
         await this.emitHarnessStatus();
         await this.measureRuntime();
         await this.setup?.detect();

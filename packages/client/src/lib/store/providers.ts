@@ -161,7 +161,7 @@ export function detectRuntimes(): void {
   send({ kind: "detect-runtimes" });
 }
 
-export function checkOnboarding(): void { send({ kind: "check-onboarding" }); }
+export function checkOnboarding(scope?: "workspace"): void { send({ kind: "check-onboarding", scope }); }
 export function saveOnboarding(plan: import("@arke-studio/contracts").OnboardingPlan, action: "save" | "install" | "finish" = "save"): void {
   send({ kind: "save-onboarding", plan, action });
 }

@@ -1834,6 +1834,12 @@ outside asar; Node engine builds copy it beside the bundle. Tests: coordinator `
 The standalone audition remains `scripts/probe-ming-tts.py`, with input/environment checks in
 `scripts/test-probe-ming-tts.py`; see [audition evidence](ming-tts-audition.md). Voxa is unchanged.
 
+On a new local profile, `screens/launch.tsx` renders `screens/first-run-welcome.tsx`
+(turns 304a and 304f, SPEC-016 R-30). A workspace-only `check-onboarding` previews the
+folder without running optional discovery. Start creating uses the existing Lightweight
+finish command and waits for the confirmed plan. Folder changes use the desktop chooser.
+Remote sessions, interrupted builds and saved setup journeys retain their launch routes.
+
 Contracts `setup.ts` and Coordinator project installation/health into `setup.localAi`, seeded
 before detection and refreshed by both engine subscriptions. This full-stack status no longer
 gates manual app entry (approved turns 242–244, SPEC-016 R-21–R-28). `contracts/src/onboarding.ts`
