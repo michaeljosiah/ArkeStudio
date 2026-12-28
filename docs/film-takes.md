@@ -114,6 +114,18 @@ in this panel. Watch for a change in account, available credits or the
 Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
 
+### If you lose the connection
+
+If you were checking a price, reconnect and check the price and balance
+again. For **Make final**, rebuild the inspection first. Review the new
+terms before approving.
+
+If you already chose **Approve and generate**, leave the Take Score open.
+Studio looks for that job in the queue when it reconnects. It never repeats
+the approval. If the job is still unconfirmed, check **Activity** and the
+Topview account before starting another take. Closing the panel ends this
+lookup. A missing response leaves the charge uncertain.
+
 ## Review a picture change before a retake
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change

@@ -769,6 +769,10 @@ model routing. Coordinator `productions/topview.ts` owns expiring quotes, permis
 and single-use queue grants. Before fetching a price it checks the director's
 rights declaration and uses `audio/reference-inputs.ts` to verify guides without
 writing upload rights. A different permission basis requires a fresh quote.
+On disconnect, the open Take Score drops a pending price check. For a sent
+approval, it can recover the job ID from `app.jobs` by world, production,
+provider and quote ID (`idempotencyKey`). The queue owns submission and
+recovery. The client never replays the approval.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again

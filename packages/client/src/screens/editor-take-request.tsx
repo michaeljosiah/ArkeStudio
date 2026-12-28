@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -25,11 +25,11 @@ export function MakeFinal({ record, request, worldId, urlFor }: {
       {open ? "Close remake" : "Make final"}
     </Button>
     {open && !connected && <p role="status">Reconnect and check Activity before trying again.</p>}
-    {open && connected && <>
+    {open && <>
       <p>Remake the whole {request.resolution}p take. A new generation can change the performance.
         The original stays on file. To enlarge the same frames, use Upscale where available.</p>
       <TakeRequestPanel record={record} clipIds={request.pieces.map(piece => piece.clipId)} remake={request}
-        worldId={worldId} urlFor={urlFor} disabled={false} />
+        worldId={worldId} urlFor={urlFor} disabled={!connected} />
     </>}
   </div>;
 }
@@ -87,6 +87,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
   const [result, show] = useState<Inspection | null>(null);
+  const resetRemake = useCallback(() => { show(null); }, []);
   const [previous, remember] = useState<TakeRequest>();
   const lastQuote = useRef<TopviewQuote | null>(null);
   const discard = () => {
@@ -94,6 +95,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     show(null);
   };
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const locked = disabled || busy || waiting;
   const pending = useRef<string | null>(null);
   useEffect(() => {
     if (disabled && pending.current) {
@@ -109,7 +112,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     show(event.result);
   }), [worldId, record.productionId]);
   const inspect = (size: TakeRequest["resolution"]) => {
-    if (pending.current || disabled || !sizes.includes(size)) return;
+    if (pending.current || locked || !sizes.includes(size)) return;
     setResolution(size);
     const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
@@ -128,7 +131,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution
-      <select disabled={busy} value={resolution} onChange={event => {
+      <select disabled={locked} value={resolution} onChange={event => {
         discard();
         setResolution(Number(event.target.value) as TakeRequest["resolution"]);
       }}>
@@ -136,8 +139,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       </select>
     </label>
     {!remake && route && sizes.length > 1 &&
-      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
-    <Button size="sm" disabled={busy || disabled} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
+      <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
+    <Button size="sm" disabled={locked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
     {result && !result.ok && <p role="status">{result.reason}</p>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
@@ -170,7 +173,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       })}
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
-      <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId} disabled={disabled} lastQuote={lastQuote} />
+      <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
+        disabled={disabled} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;
 }
