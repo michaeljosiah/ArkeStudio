@@ -414,8 +414,8 @@ plays underneath. Check the pause and both sides of each picture cut.
 
 The switch needs complete, separate recordings on frame boundaries, a
 current approval and matching first and last spoken frames for every line.
-It stays unavailable for a changed pause, incomplete checks, or
-an unresolved picture finding. A gate or loudness correction measured on
+It stays unavailable for incomplete checks or an unresolved picture
+finding. A gate or loudness correction measured on
 the original recording also needs attention. Keep the master in these
 cases and review sync below.
 
@@ -426,6 +426,19 @@ Studio skips those opening frames in both picture and sound. The cuts,
 pause, effects and music stay put. **Restore master and picture start**
 reverses that slip. If you trimmed the source again, Studio leaves your
 new in point alone and offers **Restore master dialogue**.
+
+If a single line starts early and there is no earlier footage, choose
+**Review pause change**. Read how much shorter or longer each pause
+would be. Listen with **Try return dialogue in mix**. **Cancel** leaves
+the Cut alone. **Confirm timing and use take dialogue** keeps the picture
+and plays the early line once in place of its recording. Other lines stay
+on their approved frames.
+
+This choice needs the whole line to fit inside its Dialogue clip, with
+the first and last words early by the same number of frames. Keep the
+master if the change would cut off speech, overlap another voice, affect
+a sound cue, effect or subtitle, or change a second take’s timing in the
+same scene. If the measurements change, review the line again.
 
 **Undo** reverses the switch for the whole take. To keep later edits,
 choose **Restore master dialogue** in Take diagnostics. The original files

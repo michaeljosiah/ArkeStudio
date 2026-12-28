@@ -3,6 +3,7 @@ import { returnPictureChange, returnVoiceChange, ulid, type ProductionBundle, ty
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
+import { pauseComparison } from "./return-conform-preview.js";
 import { Button } from "./ui.js";
 
 function useConform(worldId: string, productionId: string | undefined) {
@@ -36,6 +37,25 @@ function useConform(worldId: string, productionId: string | undefined) {
   return { busy, notice, connected, apply };
 }
 
+/** Keep the decision local until the director confirms this exact comparison. */
+export function ReturnPauseDecision({ pause, confirm, connected }: {
+  pause: { speaker: string; shift: number; changes: { side: "before" | "after"; master: number; words: number }[] };
+  confirm: () => void; connected: boolean;
+}) {
+  const [reviewing, setReviewing] = useState(false);
+  if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
+  return <>
+    <p>{pause.speaker} starts {-pause.shift} {pause.shift === -1 ? "frame" : "frames"} early.
+      There is no earlier footage. Try return dialogue in mix and listen to the whole line.
+      Keeping this voice changes the pause. The picture and the other lines stay in place.</p>
+    {pause.changes.map(({ side, master, words }) => <p key={side}>
+      {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
+    </p>)}
+    <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}
+    <Button size="sm" disabled={!connected} onClick={confirm}>Confirm timing and use take dialogue</Button>
+  </>;
+}
+
 export function ReturnVoiceAction({ world, production, sourceId }: {
   world: WorldBundle; production: ProductionBundle; sourceId: string;
 }) {
@@ -45,14 +65,16 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
   return <section aria-label="Dialogue on the Cut">
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Updating the Cut…</p> : !change ?
-      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p> : <>
+      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p>
+      : change.checked?.pause ? <ReturnPauseDecision key={change.expectedDigest} pause={change.checked.pause} connected={connected}
+          confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
         Start picture and voice together there. Both cuts and the approved pauses stay in place.</>
         : change.restorePicture ? "Restore the recordings and the original picture start together."
         : change.sound === "take"
         ? "The words and measured line edges match. Listen for the right speakers and any stray sound. Replace only those voices on the Cut. Keep the recordings on file."
         : "The Cut plays the take during dialogue. Restore the original recordings without changing the picture."}</p>
-      <Button size="sm" disabled={!connected} onClick={() => apply(sourceId, change.expectedDigest, "dialogue", change.sound)}>
+      <Button size="sm" disabled={!connected} onClick={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)}>
         {change.shift ? "Use picture and dialogue from frame " + change.shift
           : change.restorePicture ? "Restore master and picture start"
           : change.sound === "take" ? "Use checked take dialogue" : "Restore master dialogue"}

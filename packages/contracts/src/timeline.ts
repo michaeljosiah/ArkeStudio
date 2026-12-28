@@ -86,6 +86,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
     label: z.string().min(1), sourceHash: FullSha256Schema,
     /** SPEC-069 R-34. A checked pass can supply the same line. Keep the master and its timing. */
     takeSound: z.object({ takeId: TakeIdSchema, sourceHash: FullSha256Schema, offsetSec: z.number().finite().nonnegative(),
+      /** R-32. The exact word edges and neighbouring pauses confirmed by the director. */
+      pauseDigest: FullSha256Schema.optional(),
       slip: z.object({ clipId: TimelineClipIdSchema, frames: WholeFrameSchema.positive(),
         duration: WholeFrameSchema.positive() }).strict().optional(),
     }).strict().optional(),

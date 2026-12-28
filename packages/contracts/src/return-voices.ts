@@ -3,7 +3,7 @@ import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
-import { returnSoundRange, returnTiming } from "./return-mapping.js";
+import { returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
 import { returnDialogueAudition } from "./return-sound.js";
 import { returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
@@ -47,8 +47,36 @@ function originalMix(production: ProductionBundle) {
   return { ...production, timeline: { ...state, timeline } };
 }
 
-/** R-32, R-34–35, R-65. Reuse the measured preview. A single shot
- * can use its spare tail without moving a scene boundary or any cue. */
+/** R-32. For a single early line with no head handle, the approved
+ * Dialogue window can still contain every word. Leave a linked mix,
+ * subtitles or another changed pause for a wider conform. */
+function earlyPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  approved: AnimaticRange, takeId: string, shift: number, shotStart: number) {
+  const { dialogue, slots, sceneSpeech } = review;
+  const cue = dialogue.cues[0];
+  if (!cue || dialogue.cues.length !== 1 || !sceneSpeech || shift >= 0) return null;
+  const changes = returnScenePauses(sceneSpeech, slots, dialogue);
+  if (!changes?.length || changes.some(item => item.words < 0)) return null;
+  // The saved mix is scene-local. Check subtitles and effects on today's
+  // Cut clock, even after a different episode moves the entire scene.
+  const from = (slots[0]!.sceneStart + cue.startFrame) / review.fps;
+  const to = (slots[0]!.sceneStart + cue.endFrame) / review.fps;
+  const startFrame = shotStart + cue.startFrame, endFrame = shotStart + cue.endFrame;
+  const { plan } = approved;
+  if (plan.audio.some(item => item.startSec < to && item.endSec > from &&
+    (item.role !== "dialogue" || item.rides?.length || item.fadeIn || item.fadeOut)) ||
+    timeline.tracks.some(track =>
+      track.effects?.some(item => item.startFrame < endFrame && item.startFrame + item.durationFrames > startFrame) ||
+      track.cues?.some(item => item.startFrame < endFrame && item.endFrame > startFrame) ||
+      track.clips.some(({ source }) => source.kind === "performance" && source.takeSound?.pauseDigest &&
+        source.takeSound.takeId !== takeId && sceneSpeech.some(line => line.performanceId === source.performanceId)))) return null;
+  const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
+    performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes }));
+  return { changes, shift, digest, speaker: cue.speaker };
+}
+
+/** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
+ * the picture and voice together within the measured footage. */
 export function checkedReturnVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string) {
   const state = production.timeline;
   const pass = production.takes.find(item => item.id === takeId && !item.segment);
@@ -68,14 +96,21 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   if (!timing?.measured || timing.shift === undefined || timing.lines.length !== dialogue.cues.length) return null;
   const shift = timing.shift;
   if (timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + shift)) return null;
+  const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
+  let pause: ReturnType<typeof earlyPause> = null;
   if (shift) {
-    if (slots.length !== 1 || returnDialogueAudition(review)?.sourceIn !== shift || original.timeline?.status !== "ready") return null;
+    if (slots.length !== 1 || original.timeline?.status !== "ready") return null;
     const clip = returnSlotClip(original.timeline.timeline, shot, slots[0]!.clipId, request.durationFrames);
     if (clip?.source.kind !== "shot" || clip.source.animaticBlockoutId || clip.audio !== "mute") return null;
-    slip = { clipId: clip.id, frames: shift, duration: clip.durationFrames };
+    const audition = returnDialogueAudition(review);
+    if (!audition) return null;
+    if (audition.sourceIn === shift) slip = { clipId: clip.id, frames: shift, duration: clip.durationFrames };
+    else {
+      pause = earlyPause(state.timeline, review, approved, takeId, shift, clip.startFrame);
+      if (!pause) return null;
+    }
   }
-  const approved = JSON.parse(record.snapshot) as AnimaticRange;
   const guides = new Set(request.inputAudios.map(item => item.digest));
   if (approved.plan.audio.some(item => item.role !== "dialogue" &&
     record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
@@ -89,9 +124,10 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
       !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       Math.abs(voice.startSec * fps - range.sceneStart - cue.startFrame) > 1e-6 ||
       Math.abs(voice.endSec * fps - range.sceneStart - cue.endFrame) > 1e-6) return null;
-    voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + shift) / fps, ...(slip ? { slip } : {}) });
+    voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + (slip?.frames ?? 0)) / fps,
+      ...(slip ? { slip } : {}), ...(pause ? { pauseDigest: pause.digest } : {}) });
   }
-  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip };
+  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
 }
 
 /** An ordinary clip from the same movie cannot stand in for a line. Only
@@ -163,6 +199,7 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   const sound = checked ? "take" as const : "master" as const;
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
     approvalId: checked?.record.requestId ?? null, approvalDigest: checked?.record.digest ?? null }));
-  return { sound, commands, expectedDigest, checked, shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
+  return { sound, commands, expectedDigest, checked, groupId: checked?.pause ? "dialogue-pause" : "dialogue",
+    shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
     baseRevision: state.timeline.revision, timelineHash: state.hash };
 }

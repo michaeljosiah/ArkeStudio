@@ -240,6 +240,49 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   assert.ok(restore?.restorePicture);
   state.timeline = applyTimelineCommands(state.timeline, restore.commands);
   assert.deepEqual(state.timeline.tracks, before);
+
+  // An early line with no head handle still fits entirely inside its
+  // Dialogue clip. Only the pause before the next shot would change.
+  for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
+  const early = choice();
+  assert.ok(early?.checked?.pause, "review the new pause before using the voice");
+  assert.deepEqual(early.checked.pause.changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.equal(early.checked.pause.shift, -6);
+  assert.equal(early.groupId, "dialogue-pause");
+  assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
+  const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
+  state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
+  assert.ok(choice()?.checked?.pause, "a caption that ends at the cue can stay in place");
+  caption.endFrame++;
+  assert.equal(choice(), null, "a caption on the affected line needs another review");
+  state.timeline.tracks.pop();
+  const previewStore = Object.create(store, {
+    getBundle: { value: () => ({ ...store.getBundle(), productions: [production] }) },
+  }) as WorldStore;
+  const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: source.id,
+    groupId: early.groupId, sound: early.sound, requestId: ulid(), expectedDigest: early.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(previewStore, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.notEqual(choice()?.expectedDigest, early.expectedDigest);
+  await assert.rejects(applyReturnConform(previewStore, confirm), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec -= 1 / 24; word.endSec -= 1 / 24; }
+  assert.equal(choice()?.expectedDigest, early.expectedDigest);
+  state.timeline = applyTimelineCommands(state.timeline, early.commands);
+  assert.equal(picture().sourceInFrames, 0);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
+  const heard = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(heard.ok);
+  const master = { ...heard.range.plan, preset: "master" as const };
+  assert.deepEqual(master.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, .5], [3.5, 0]]);
+  assert.equal(filmDeliveryRefusal(production, master, artifacts), null);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.match(filmDeliveryRefusal(production, master, artifacts) ?? "", /restore the master/);
+  const original = choice();
+  assert.equal(original?.sound, "master");
+  state.timeline = applyTimelineCommands(state.timeline, original!.commands);
+  assert.deepEqual(state.timeline.tracks, before);
+  for (const word of speech.words) { word.startSec -= 2 / 24; word.endSec -= 2 / 24; }
+  assert.equal(choice(), null, "the dialogue clip would lose the first spoken frame");
 }
 
 async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
