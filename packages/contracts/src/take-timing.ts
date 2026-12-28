@@ -170,6 +170,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     } else {
       const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
         : picture?.path ? "Check the selected picture source."
+        : preview.choices?.get(clip.id)?.blockoutId ? "Select the Picture clip and choose Use new blockout."
         : shot.staging?.playblast && selection?.startFrameArtifactId === undefined
           ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
           : "Choose a drawing or footage for this shot.";
