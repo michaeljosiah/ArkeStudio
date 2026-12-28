@@ -47,6 +47,19 @@ export function parseReturnSyncReviews(raw: string, productionId: string): Retur
   });
 }
 
+/** The same approved passage in the return monitor and in a partial export. */
+export function returnSpeechFrames(
+  slot: { sceneStart: number; duration: number; plannedIn: number },
+  line: { startSec: number; endSec: number },
+  fps: number,
+) {
+  const sceneStart = Math.max(slot.sceneStart, Math.floor(line.startSec * fps + 1e-6));
+  const end = Math.min(slot.sceneStart + slot.duration, Math.ceil(line.endSec * fps - 1e-6));
+  if (sceneStart >= end) return null;
+  const sourceIn = slot.plannedIn + sceneStart - slot.sceneStart;
+  return { sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
+}
+
 /** R-35. Split the approved master at every picture boundary. Include
  * reactions and overlapping voices. Only a viewer can say who is visible.
  * A shortened slot or a slip preview cannot qualify the planned frames. */
@@ -70,12 +83,10 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
       const retained = record.media.find(media => media.path === item.path);
       const masterPath = retainedMediaPath(record, item.path);
       if (!performanceId || !voice?.hash || !masterPath || !retained || retained.hash !== voice.hash) return [];
-      const sceneStart = Math.max(slot.sceneStart, Math.floor(item.startSec * fps + 1e-6));
-      const end = Math.min(slot.sceneStart + slot.duration, Math.ceil(item.endSec * fps - 1e-6));
-      if (sceneStart >= end) return [];
-      const sourceIn = slot.plannedIn + sceneStart - slot.sceneStart;
+      const frames = returnSpeechFrames(slot, item, fps);
+      if (!frames) return [];
       const interval = { sourceId: retake.sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
-        takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
+        takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, ...frames };
       const line = remake.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
       return [{ interval, masterPath, label: line ? line.speaker + " · " + line.text : cue.label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];

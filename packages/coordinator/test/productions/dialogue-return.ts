@@ -90,7 +90,7 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
 
 /** The pass can also be heard by placing a filed segment on an audio track.
  * Exercise the actual export command without paying for or encoding anything. */
-export async function checkDeliverySound(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+function deliveryProbe(store: WorldStore) {
   const productionId = "saltlight";
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
   const timeline = () => {
@@ -98,8 +98,6 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
     if (state?.status !== "ready") throw new Error("Expected the saved Cut.");
     return state.timeline;
   };
-  const [first] = review.slots;
-  assert.ok(first?.segmentId);
   const events: DomainEvent[] = [];
   let calls = 0;
   const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store },
@@ -113,6 +111,13 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
     await Promise.all(coordinator["backgroundWork"]);
     return events.filter(event => event.type === "export.progress").at(-1);
   };
+  return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
+}
+
+export async function checkDeliverySound(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const { timeline, production, productionId, coordinator, deliver, events, calls } = deliveryProbe(store);
+  const [first] = review.slots;
+  assert.ok(first?.segmentId);
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [
       { kind: "add-track", trackId: "tr_return", trackKind: "audio", name: "Return" },
@@ -130,12 +135,12 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   const result = await coordinator["startProductionExportForConversationAction"](store, action, card);
   assert.equal(result.status, "failed");
   assert.equal(events.findLast(event => event.type === "export.progress")?.error, blocked.error);
-  assert.equal(calls, 0);
+  assert.equal(calls(), 0);
   assert.equal((await deliver(0, 12))?.status, "done", "touching the master start is safe");
   assert.equal((await deliver(first.takeEnd, first.takeEnd * 2))?.status, "done", "the next shot uses just its own guide");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal((await deliver(8, first.takeEnd))?.status, "done");
-  assert.equal(calls, 3);
+  assert.equal(calls(), 3);
   const dialogue = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [
@@ -149,7 +154,7 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.match(missing?.error ?? "", /Restore.*recording.*Cut frame 12/);
   assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
   assert.equal(events.findLast(event => event.type === "export.progress")?.error, missing.error);
-  assert.equal(calls, 4);
+  assert.equal(calls(), 4);
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: dialogue.id, muted: false }] });
   assert.equal((await deliver(13, first.takeEnd))?.status, "done", "a range can begin inside the recording");
@@ -219,5 +224,19 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     await assert.rejects(reviewReturnSync(saved, { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId }), /Incomplete/);
     assert.equal(await readFile(path, "utf8"), raw + "{");
     await writeFile(path, raw);
+    const { timeline, coordinator, deliver, calls } = deliveryProbe(saved);
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "commands", baseRevision: timeline().revision,
+      sourceFingerprint: storyTimelineFingerprint(production), commands: [first, second].flatMap(item => [
+        { kind: "switch-take" as const, shotId: item.shotId, takeId: item.interval.takeId },
+        { kind: "set-clip-audio" as const, clipId: TimelineClipIdSchema.parse(item.interval.clipId), audio: "mute" as const },
+      ]) });
+    const held = await deliver(13, 14);
+    assert.equal(held?.status, "failed");
+    assert.match(held?.error ?? "", /needs repair at Cut frame 13/);
+    assert.equal(calls(), 0, "the unresolved repair survived reopening and stopped the encoder");
+    assert.equal((await deliver(0, 12))?.status, "done", "the silent lead is clear");
+    assert.equal((await deliver(second.interval.sceneStart, second.interval.sceneStart + 1))?.status, "done", "deliberately off-screen");
+    assert.equal(calls(), 2);
+    await coordinator["changeLog"].drain();
   } finally { await saved.close(); }
 }

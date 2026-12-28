@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ProductionBundle } from "./client-state.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
+import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
@@ -160,6 +161,24 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
           const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
           return "Restore " + cue.speaker + "’s approved recording at Cut frame " + frame +
             ". Check the Dialogue track, timing and source trim or choose a review cut.";
+        }
+        // A range can begin mid-word. Look up the director's decision on the
+        // whole passage, then point to the first frame inside this export.
+        if (!production.returnSyncReviews?.length || !pass.mediaHash) continue;
+        const frames = returnSpeechFrames({ sceneStart: piece.sceneStart, plannedIn: piece.takeStart,
+          duration: piece.takeEnd - piece.takeStart }, line, request.frameRate);
+        if (!frames) continue;
+        const decision = production.returnSyncReviews.findLast(({ interval: item }) =>
+          item.sourceId === pass.id && item.sourceHash === pass.mediaHash &&
+          item.approvalId === latest.requestId && item.approvalDigest === latest.digest &&
+          item.performanceId === id && item.masterHash === input?.digest && item.clipId === piece.clipId &&
+          item.sceneStart === frames.sceneStart && item.sourceIn === frames.sourceIn && item.sourceEnd === frames.sourceEnd
+        )?.decision.kind;
+        if (decision === "repair" || decision === "reopen") {
+          const frame = Math.floor((plan.range.startSec + from) * plan.frameRate + 1e-6);
+          const reason = decision === "repair" ? "needs repair" : "review reopened";
+          return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
+            ". Check the return with the master or choose a review cut.";
         }
       }
     }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
   ClientStateSchema,
-  buildRenderPlan, filmDialogueRefusal, happyWanEstimate, TopviewDecisionSchema, ulid,
+  buildRenderPlan, filmDialogueRefusal, happyWanEstimate, TopviewDecisionSchema, ulid, type ReturnSyncReview,
   legacySceneView,
   orderedShots,
   seedEmptyPictureTimeline,
@@ -360,6 +360,44 @@ describe("export audio status (#908)", () => {
     const read = plan.audio.find(item => item.clipId === "cl_read")!;
     const check = (audio: typeof plan.audio) => filmDialogueRefusal(p, { ...plan, audio });
     assert.equal(check([read]), null);
+    const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,
+      clipId: "one", performanceId, masterHash: HASH, sceneStart: 12, sourceIn: 12, sourceEnd: 60 };
+    take.mediaHash = HASH;
+    const mark = (decision: ReturnSyncReview["decision"]) => {
+      const rows = p.returnSyncReviews ??= [];
+      rows.push({ format: 1, ts: AT, by: "user", productionId, requestId: ulid(),
+        previousId: rows.at(-1)?.requestId ?? null, interval, decision });
+    };
+    mark({ kind: "repair" });
+    assert.match(check([read])!, /Maren.*needs repair.*Cut frame 12/);
+    const warned = await mountSheet(state);
+    try {
+      await chooseResolution(warned, "review");
+      assert.equal(primary(warned).disabled, false);
+      assert.match(warnings(warned).join(" "), /needs repair.*Cut frame 12/);
+      await chooseResolution(warned, "master");
+      assert.equal(primary(warned).disabled, true);
+      assert.match(sheet(warned).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+    } finally { await unmount(warned); }
+    mark({ kind: "reopen" });
+    assert.match(check([read])!, /review reopened.*Cut frame 12/);
+    mark({ kind: "exception", reason: "The listener hides her mouth." });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    mark({ kind: "matched" });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    mark({ kind: "offscreen" });
+    assert.equal(check([read]), null);
+    mark({ kind: "reopen" });
+    for (const change of [{ approvalId: ulid() }, { sourceId: "tk_other" }, { sourceHash: "sha256:" + "3".repeat(64) },
+      { masterHash: "sha256:" + "4".repeat(64) }, { clipId: "another-shot" }, { performanceId: "another-line" },
+      { sceneStart: 13 }, { sourceIn: 13 }, { sourceEnd: 59 }]) {
+      const copy = structuredClone(p);
+      for (const row of copy.returnSyncReviews!) Object.assign(row.interval, change);
+      assert.equal(filmDialogueRefusal(copy, plan), null, "another passage cannot hold this one");
+    }
+    delete p.returnSyncReviews;
     assert.match(check([{ ...read, startSec: read.startSec + 1 / 24 }])!, /Cut frame 12/);
     assert.match(check([{ ...read, sourceInSec: 1 / 48000 }])!, /Cut frame 12/);
     const head = { ...read, endSec: 1.5 };
