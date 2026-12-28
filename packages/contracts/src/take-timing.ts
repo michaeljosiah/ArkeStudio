@@ -2,6 +2,7 @@ import { sceneSetUps } from "./arke-score.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
+import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
@@ -50,11 +51,23 @@ type Refusal = { ok: false; reason: string };
 type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string };
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
+// The compositor keeps the entire film on its original clock. A scene owns only
+// the layers that reach it, including the extended edges of a crossfade.
+export function animaticLayers(plan: EffectRenderProjection): EffectRenderProjection {
+  const { startFrame, endFrame } = plan;
+  const pictureLayers = plan.pictureLayers.filter(p => p.startFrame < endFrame && p.endFrame > startFrame);
+  const effectLayers = plan.effectLayers.filter(({ effect }) =>
+    effect.startFrame < endFrame && effect.startFrame + effect.durationFrames > startFrame);
+  const ids = new Set(effectLayers.map(layer => layer.effect.id));
+  return { ...plan, pictureLayers, effectLayers, issues: plan.issues.filter(issue => ids.has(issue.effectId)) };
+}
+
 // Pin only identities used by this range. A missing measurement stays unknown, including
 // for older accepted footage. A path by itself is never proof of identical bytes.
 function sourcesFor(plan: RenderPlan, production: ProductionBundle, artifacts: readonly ArtifactSidecar[]): Source[] {
   const paths = new Set([...plan.audio, ...plan.overlays].map(item => item.path));
   for (const item of plan.items) if ("path" in item) paths.add(item.path);
+  for (const layer of plan.effectRender?.pictureLayers ?? []) if (layer.path) paths.add(layer.path);
   const sources: Source[] = [];
   for (const item of artifacts) {
     if (item.production && item.production !== production.meta.id) continue;
@@ -97,6 +110,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   const preview = buildAnimaticWithSlots({ production, artifacts, timeline: state, scope: { kind: "range", startFrame, endFrame },
     preset: timelineUsesCompositor(timeline) ? defaultExportPreset(production.meta) : "review-cut" });
   if (!preview.ok) return preview;
+  if (preview.plan.effectRender) preview.plan.effectRender = animaticLayers(preview.plan.effectRender);
   const sources = sourcesFor(preview.plan, production, artifacts);
   // The same file can be filed twice. Follow the selected record, never the first
   // catalogue entry with the same path. Take and performance paths include the ID.

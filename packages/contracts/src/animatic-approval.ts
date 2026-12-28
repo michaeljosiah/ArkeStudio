@@ -4,7 +4,7 @@ import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { orderedShots } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
-import type { AnimaticRange } from "./take-timing.js";
+import { animaticLayers, type AnimaticRange } from "./take-timing.js";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 export const AnimaticApprovalSchema = z.object({
@@ -98,11 +98,22 @@ function sceneMaterial(snapshot: string) {
   if (!Number.isSafeInteger(origin) || plan.scope.kind !== "range") throw new Error("Invalid scene range.");
   const relative = <T extends { startFrame: number; endFrame: number }>(item: T) =>
     ({ ...item, startFrame: item.startFrame - origin, endFrame: item.endFrame - origin });
+  const fade = (item?: { startFrame: number; durationFrames: number }) =>
+    item && { ...item, startFrame: item.startFrame - origin };
+  // Older approvals retained layers from other scenes. Preserve stack order
+  // within this scene. Procedural effects still depend on absolute film time.
+  const layers = plan.effectRender && animaticLayers(plan.effectRender);
+  const effectRender = layers && {
+    ...(layers.effectLayers.length ? layers : relative(layers)),
+    pictureLayers: layers.pictureLayers.map((picture, order) => ({
+      ...relative(picture), order, fadeIn: fade(picture.fadeIn), fadeOut: fade(picture.fadeOut),
+    })),
+  };
   const sec = origin / plan.frameRate;
   const local = { ...relative(value), slots: value.slots.map(relative), plan: {
     ...plan, scope: relative(plan.scope),
     range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
-    ...(plan.effectRender ? { effectRender: relative(plan.effectRender) } : {}),
+    effectRender,
   } };
   // Subtracting a film offset can leave binary residue in windowed cue times.
   return canonicalJson(JSON.parse(JSON.stringify(local, (key, item) =>

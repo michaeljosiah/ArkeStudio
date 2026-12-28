@@ -23,6 +23,7 @@ import {
   CUT_RANGE_NEEDS_TIMELINE,
   cutEndFrame,
   DEFAULT_MIX,
+  defaultEffectClip,
   VideoPublicationRequestSchema,
   cueAtSec,
   episodePictureClips,
@@ -532,6 +533,61 @@ describe("one timeline, three delivery scopes (#682)", () => {
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("keeps a faded scene current when an earlier scene changes, including older saved approvals (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.meta.frameRate = 24;
+    for (const id of ["sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+    clips[2]!.fade = { inFrames: 12 };
+    clips[3]!.fade = { outFrames: 8 };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const before = capture();
+    const record = ok(animaticDecision(value, before));
+    const signed = record.snapshot;
+    const old = JSON.parse(signed);
+    old.plan.effectRender.pictureLayers = ok(buildAnimaticPreview({ production: value, timeline: value.timeline,
+      artifacts: [board], scope: { kind: "production" }, preset: before.plan.preset })).plan.effectRender!.pictureLayers;
+    const legacy = { snapshot: JSON.stringify(old) };
+    value.selections.sh_1 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    clips[0]!.durationFrames += 7;
+    for (const clip of clips.slice(1)) clip.startFrame += 7;
+    timeline.revision++;
+    const moved = capture();
+    assert.equal(moved.startFrame, before.startFrame + 7);
+    const current = ok(animaticDecision(value, moved));
+    assert.ok(matchesAnimatic(record, current.snapshot));
+    assert.ok(matchesAnimatic(legacy, current.snapshot));
+    assert.deepEqual(moved.plan.effectRender!.pictureLayers.map(p => p.clipId), clips.slice(2).map(c => c.id));
+    assert.equal(moved.plan.effectRender!.pictureLayers[0]!.fadeIn!.startFrame, moved.startFrame);
+    assert.equal(record.snapshot, signed);
+    clips[2]!.fade = { inFrames: 13 };
+    assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+  });
+
+  it("ignores pending effects outside the scene but keeps active effects on the film clock (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+    const start = clips[2]!.startFrame;
+    const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42, startFrame: 0, durationFrames: start });
+    effect.reaction.enabled = true;
+    timeline.tracks.push({ id: "tr_fx", kind: "effect", name: "Dust", order: 4, muted: false, clips: [], effects: [effect] });
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const decision = () => animaticDecision(value, capture());
+    assert.ok(decision().ok, "the earlier effect ends exactly at this scene");
+    effect.durationFrames += 24;
+    assert.equal(decision().ok, false, "a crossing effect still needs analysis");
+    effect.reaction.enabled = false;
+    const approved = ok(decision());
+    clips[0]!.durationFrames++;
+    for (const clip of clips.slice(1)) clip.startFrame++;
+    assert.equal(matchesAnimatic(approved, ok(decision()).snapshot), false, "the scene now sees a different phase");
   });
 
   it("requires a selected master, retains a crossing read and adds no face for off-screen speech (#3823, #3824)", () => {
