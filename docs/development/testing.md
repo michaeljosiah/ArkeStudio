@@ -167,6 +167,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+For a picture finding, run client `topview-return` and coordinator
+`animatic-approval`, `return-conform` and `timeline-selection`. Check the
+flagged segment before and after moving its boundary across the finding.
+Watch and allow the change, place the take and undo. Reopen the finding
+and verify that Redo leaves the previous picture in place. A different
+return with identical bytes needs its own review.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the

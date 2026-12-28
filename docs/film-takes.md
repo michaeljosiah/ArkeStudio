@@ -257,6 +257,12 @@ belongs in the shot, watch the full interval, explain why and choose
 exclusions in the new Take Score. Pricing and approval are separate for
 this job.
 
+An unresolved picture change stops you from using that part of the take.
+The Cut shows the frame to check. If the return covers several shots, you
+can still use a separate segment that contains no flagged frames. **Reopen
+finding** keeps the current edit in place. If you undo a placement, check
+the reopened finding before you try **Redo**.
+
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
 If all the sound checks finish and hear no words, you can request the missing

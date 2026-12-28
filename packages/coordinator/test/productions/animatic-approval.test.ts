@@ -8,7 +8,7 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
 import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
-import { setTrim } from "../../src/takes/review.js";
+import { acceptTake, setTrim } from "../../src/takes/review.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -208,6 +208,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.match(remakeDifference(hd.request, draft.request)!, /higher/);
   assert.match(remakeDifference(draft.request, { ...hd.request, inputImages: [] })!, /references/);
   assert.match(remakeDifference(draft.request, { ...hd.request, durationFrames: 95 })!, /settings/);
+  let cleanTakeId = "";
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
     let price = 1600000, balance = 5000000, calls = 0, prices = 0, now = Date.now();
     let issue: Error | undefined;
@@ -465,6 +466,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
         } },
       });
       assert.ok(clean);
+      cleanTakeId = clean.id;
       const shotId = "sh_12";
       const revision = () => {
         const state = production().timeline;
@@ -474,9 +476,24 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       const use = (takeId: string) => applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: revision(),
         sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", shotId, takeId }] });
       const undo = () => applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: revision() });
-      await use(arrived[0]!.id);
-      assert.equal((await inspectTakeScore(store, inspection)).ok, false, "a flash and an extra cut need review");
+      const held = arrived[0]!.id;
+      const before = production();
+      await assert.rejects(use(held), /picture at frame 7/);
+      await assert.rejects(acceptTake(store, before, { shotId, takeId: held, by: "user" }), /picture at frame 7/);
+      assert.deepEqual(production().timeline, before.timeline);
+      assert.deepEqual(production().selections, before.selections);
+      assert.deepEqual(production().reviews, before.reviews);
+      const [allowed, reopened] = before.findingReviews!;
+      const { format: _format, by: _by, ts: _ts, ...fields } = allowed!;
+      const allow = { ...fields, kind: "review-return-finding", worldId: store.worldId,
+        requestId: ulid(), previousId: reopened!.requestId } as const;
+      await reviewReturnFinding(store, allow);
+      await use(held);
+      assert.equal((await inspectTakeScore(store, inspection)).ok, false, "the extra cut still needs review");
       await undo();
+      await reviewReturnFinding(store, { ...allow, requestId: ulid(), previousId: allow.requestId, decision: { kind: "reopen" } });
+      await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: revision() }), /picture at frame 7/);
+      assert.deepEqual(production().selections, before.selections);
       await use(clean.id);
       await store.close();
       store = await WorldStore.open(dir);
@@ -513,14 +530,14 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   });
   await store.close();
   store = await WorldStore.open(dir);
-  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen"]);
+  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen", "allow", "reopen"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);
   timeline.revision++;
   timeline.mix.speechFirst = !timeline.mix.speechFirst;
   await save();
-  const [allowed, reopened] = production().findingReviews!;
+  const [allowed, reopened] = production().findingReviews!.slice(-2);
   const { format: _format, by: _by, ts: _ts, ...decision } = allowed!;
   await assert.rejects(reviewReturnFinding(store, { ...decision, kind: "review-return-finding", worldId: store.worldId,
     requestId: ulid(), previousId: reopened!.requestId }), /changed/);
@@ -536,7 +553,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await assert.rejects(approveAnimatic(store, { ...second, requestId: ulid() }), /Another approval/);
 
   await t.test("restores the exact previous picture through Cut history and preserves charges and review evidence", async () => {
-    const takeId = allowed!.sourceId;
+    const takeId = cleanTakeId;
     const shotId = "sh_12";
     const previous = structuredClone(production().selections);
     const take = () => production().takes.find(item => item.id === takeId)!;
