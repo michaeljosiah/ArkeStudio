@@ -16,6 +16,9 @@ import {
   sceneFootageIssue,
   finalSceneForReview,
   filmReviewEvidence,
+  filmDraftReason,
+  FilmDeliveryReviewSchema,
+  filmDeliveryOptions,
   ulid,
   animaticContinuity,
   animaticDecision,
@@ -975,6 +978,24 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const receipt = { finalReviewIds: [value.finalSceneReviews[0]!.requestId] };
     assert.deepEqual(evidence(episode), receipt);
     assert.deepEqual(one(range.startFrame), receipt);
+    const firstEpisode = { kind: "episode" as const, episodeId: "ep_one" };
+    const second = value.episodes[1]!;
+    value.scenes.push(scene("sc_waiting", 3, [{ id: "sh_5" }]));
+    second.scenes.push("sc_waiting");
+    const draft = evidence(episode);
+    assert.deepEqual(draft, { draftMissingScene: 2 }, "a listed scene is absent from Picture");
+    const recorded = FilmDeliveryReviewSchema.parse({ ...draft, timelineRevision: timeline.revision, options: filmDeliveryOptions("master") });
+    assert.match(filmDraftReason(recorded)!, /Scene 2 .*missing from Picture/);
+    assert.deepEqual(evidence(firstEpisode), {}, "the other episode has no animatic approval");
+    assert.deepEqual(one(range.startFrame), receipt, "the reviewed scene can still deliver independently");
+    second.scenes.pop();
+    value.episodes[0]!.scenes = ["sc_waiting"];
+    assert.deepEqual(evidence(episode), receipt, "another episode can remain unfinished");
+    second.scenes.unshift("sc_a");
+    assert.deepEqual(evidence(episode), { draftReviewFrame: 0 }, "a second scene on Picture still needs its own review");
+    second.scenes.shift();
+    value.episodes[0]!.scenes = ["sc_a"];
+    value.scenes.pop();
     clips[0]!.durationFrames += 7;
     for (const clip of clips.slice(1)) clip.startFrame += 7;
     timeline.revision++;

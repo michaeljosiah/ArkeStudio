@@ -21,6 +21,8 @@ export const FilmDeliveryReviewSchema = z.object({
   /** A draft at the requested resolution. Never a finished delivery. */
   draftSlateFrame: z.number().int().nonnegative().optional(),
   draftReviewFrame: z.number().int().nonnegative().optional(),
+  /** One-based position in the episode list. An unplaced scene has no Cut frame. */
+  draftMissingScene: z.number().int().positive().optional(),
   finalReviewIds: z.array(UlidSchema).min(1).optional(),
 }).strict();
 export type FilmDeliveryReview = z.infer<typeof FilmDeliveryReviewSchema>;

@@ -542,10 +542,16 @@ frame named in the warning. Even a one-frame excerpt uses the review
 for that scene. Export again after confirmation to get a new file with
 the review on its record. The earlier draft keeps its label.
 
-You can export a reviewed episode while another still has slates.
+Once you approve an animatic in an episode, **Export episode** checks
+every scene in that episode. If the draft button names a missing scene,
+open **Find a scene in this episode** in the Cut. Check the list and lay
+out that scene on Picture. Review each finished scene before exporting
+the episode again. A draft contains only the saved interval.
 
-The check applies to scenes with an approved animatic. Other scenes keep
-the existing **Export with gaps** option.
+You can export a reviewed scene on its own and finish an episode while
+others still have slates. Episodes without an animatic approval keep
+their existing export options. **Export with gaps** remains available
+for films without an animatic approval.
 
 ## When dialogue is missing or plays twice
 

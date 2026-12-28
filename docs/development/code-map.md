@@ -817,6 +817,10 @@ for the encoder, naming the file and recording the frame in `filmDelivery`.
 `filmReviewEvidence` in `final-scene.ts` checks each approved scene used
 by that delivery once. An unreviewed scene sets `draftReviewFrame` on
 the receipt. A reviewed delivery records the matching `finalReviewIds`.
+An episode containing an approved animatic also checks every listed scene
+against base Picture. The receipt records the first absent scene by its
+one-based episode position in `draftMissingScene`. Each placed scene
+needs a current review before the episode can leave draft status.
 The Cut and Production Chat use the same evidence before export.
 `deriveProductionReadiness` keeps the receipt visible and the export check
 open until a finished film replaces it.
