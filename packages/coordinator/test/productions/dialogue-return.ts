@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, topviewReturnReview, ulid,
+  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnSyncIntervals, topviewReturnReview, topviewSentTake, ulid,
   storyTimelineFingerprint, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -62,6 +62,11 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
   assert.equal(pass.mediaHash, filed[0]!.mediaHash);
   assert.deepEqual(segments.map(take => [take.segment?.inSec, take.segment?.outSec]), [[0, 3], [3, 6]]);
   const review = () => topviewReturnReview(production(), segments[0]!, "sh_12", store.getBundle().artifacts)!;
+  const sent = review().decision;
+  assert.ok(matchesSentTake(sent), "the saved order still matches the quote and request after reopening");
+  assert.deepEqual(topviewSentTake(production(), pass, "sh_12")?.decision, sent);
+  assert.deepEqual(topviewSentTake(production(), segments[1]!, "sh_13")?.decision, sent);
+  assert.equal(topviewSentTake(production(), segments[1]!, "sh_12"), null);
   assert.equal(review().info?.hasAudio, true);
   assert.ok(review().picture?.samples.length);
   assert.deepEqual(review().cuts, [3 * review().fps]);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
+import { creditText, matchesSentTake, remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+  type DomainEvent, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
@@ -41,7 +42,7 @@ type Cut = {
 
 /** The sealed request can outlive a change to an earlier scene. Use the
  * current slot for navigation and the request for every displayed cue. */
-function ScoreTiming({ score, worldId, cut }: { score: TakeRequest; worldId: string; cut?: Cut }) {
+function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldId: string; cut?: Cut; sent?: boolean }) {
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
@@ -54,6 +55,7 @@ function ScoreTiming({ score, worldId, cut }: { score: TakeRequest; worldId: str
         </div> : <strong>{piece.shotId}</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+        {sent && <p>Approved Cut frames {piece.startFrame}–{piece.endFrame - 1}</p>}
       </div>;
     })}
     {score.dialogueCues?.map((cue, index) => {
@@ -73,6 +75,33 @@ function ScoreTiming({ score, worldId, cut }: { score: TakeRequest; worldId: str
       </div>;
     })}
   </>;
+}
+
+/** The saved order can outlive both the approval media and the live
+ * references. Never illustrate it with today's files or price. */
+export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
+  const { request: score, quote, approval, approvedAt } = decision;
+  if (!matchesSentTake(decision)) return <p>Sent Take Score unavailable. The saved request, approval or quote changed.</p>;
+  return <details aria-label="Sent Take Score" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+    <summary>Sent Take Score · {score.provider} {score.model}</summary>
+    <p>Scene {score.sceneId} · {score.resolution}p · {score.aspectRatio} · {score.frameRate} fps · {score.duration} s</p>
+    <p>Approved {approvedAt} · Quoted {creditText(quote.payableMicros)} credits
+      {approval.budgetMicros !== undefined && <> · Budget {creditText(approval.budgetMicros)} credits</>}
+    </p>
+    <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound.</p>
+    <ScoreTiming score={score} worldId={approval.worldId} sent />
+    <strong>Generation prompt</strong>
+    <pre className="fy-scoresent__prompt">{score.prompt}</pre>
+    <ol aria-label="Sent references">
+      {[...score.inputImages, ...score.inputAudios].map(item => <li key={item.name}>
+        <strong>{item.name}</strong>
+        {item.bindings.map((binding, i) => <p key={i}>{binding.role} · {binding.subject} · {binding.shotId}</p>)}
+        <code>{item.digest}</code>
+      </li>)}
+    </ol>
+    <p>Destination · {score.endpoint}</p>
+    <p>Request digest · <code>{quote.digest}</code></p>
+  </details>;
 }
 
 /** Changing a group, approval or resolution discards its inspection and quote. */
