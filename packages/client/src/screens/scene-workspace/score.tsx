@@ -4,6 +4,7 @@ import {
   actionLinkChoices,
   characterLabels,
   openingFinding,
+  turnFindings,
   planCast,
   sceneScore,
   sceneUnderLook,
@@ -135,6 +136,9 @@ export function SceneScoreRead({
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
+  const turns = useMemo(() => new Map(coverage
+    ? turnFindings(production, scene, { score, coverage }).map(note => [note.beat, note.message])
+    : []), [coverage, production, scene, score]);
   const picture = (shotId: string): string | null => {
     const path = shotPicturePath(production, artifacts, shotId);
     return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
@@ -219,6 +223,7 @@ export function SceneScoreRead({
             {beat.feel === undefined ? null : <span className="fy-score__feel" title={beat.feel}><Pulse size={13} />{beat.feel}</span>}
             {beat.shotIds.length === 0 ? null : <span className="fy-score__strip">{beat.shotIds.map((shotId) => <span key={shotId}>{still(shotId, "strip")}</span>)}</span>}
           </header>
+          {turns.has(beat.number) && <p className="fy-score__act">Suggestion · {turns.get(beat.number)}</p>}
           <ol className="fy-score__lines">{beat.lines.map(line)}</ol>
         </section>
       ))}

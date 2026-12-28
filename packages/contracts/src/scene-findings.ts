@@ -2,6 +2,7 @@ import { effectiveFraming, sortScenes, type Shot } from "./scene.js";
 import { linearizeSceneFlow, orderedShots, type SceneRecord } from "./scene-flow.js";
 import { sceneUnderLook } from "./production-look.js";
 import { productionShape } from "./production-shape.js";
+import { sceneScore, scoreCoverage, type SceneScore } from "./arke-score.js";
 import type { ProductionBundle } from "./client-state.js";
 
 /**
@@ -40,6 +41,44 @@ function name(shot: Shot): string {
   return shot.number !== undefined ? `Shot ${shot.number}` : shot.id;
 }
 
+function linearVideo(production: Pick<ProductionBundle, "meta">): boolean {
+  const shape = productionShape(production.meta);
+  return shape.medium === "video" && shape.dispatchCapability === "video" && !shape.isBranching;
+}
+
+/** SPEC-069 R-64. Only the director names a turn. Coverage can show whether
+ * a shot belongs to it alone. How long to hold that shot is a creative call. */
+export function turnFindings(
+  production: Pick<ProductionBundle, "meta">,
+  scene: SceneRecord,
+  options: { score?: SceneScore; coverage?: ReturnType<typeof scoreCoverage>; shotIds?: ReadonlySet<string> } = {},
+): Array<{ beat: number; message: string; shotId?: string }> {
+  if (!scene.score?.beats?.some(beat => beat.turn?.trim()) || !linearVideo(production) || linearizeSceneFlow(scene).kind === "invalid") return [];
+  const score = options.score ?? sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
+  const coverage = options.coverage ?? scoreCoverage(scene);
+  return score.beats.flatMap(beat => {
+    const turn = beat.turn?.trim();
+    if (!turn) return [];
+    // Each fresh link counts once. A shot spanning another beat or carrying
+    // even one stale, missing or ambiguous citation falls short of its total.
+    const fresh = new Map<Shot, number>();
+    for (const line of beat.lines) {
+      if (!line.blockId) continue;
+      for (const { shot, status } of coverage.get(line.blockId) ?? []) {
+        if (status !== "fresh" || (options.shotIds && !options.shotIds.has(shot.id))) continue;
+        const count = (fresh.get(shot) ?? 0) + 1;
+        if (count === shot.covers?.length) return [];
+        fresh.set(shot, count);
+      }
+    }
+    const shared = fresh.keys().next().value;
+    return [{
+      beat: beat.number, ...(shared ? { shotId: shared.id } : {}),
+      message: `Beat ${beat.number} · “${turn}” has no confirmed shot of its own. Try holding on the reaction.`,
+    }];
+  });
+}
+
 /** SPEC-069 R-64. Compare the written headings in this episode. The Cut can open
  * on a different shot. Only a known tight size warrants a suggestion here. */
 export function openingFinding(
@@ -47,8 +86,7 @@ export function openingFinding(
   scene: SceneRecord,
   openingShotId?: string,
 ): (SceneFinding & { about: string }) | null {
-  const shape = productionShape(production.meta);
-  if (shape.medium !== "video" || shape.dispatchCapability !== "video" || shape.isBranching || !scene.inherits) return null;
+  if (!linearVideo(production) || !scene.inherits) return null;
   const owners = production.episodes.filter(episode => episode.scenes.includes(scene.id));
   if (production.episodes.length && owners.length !== 1) return null;
   const order = owners[0]?.scenes ?? sortScenes(production.scenes).map(item => item.id);
