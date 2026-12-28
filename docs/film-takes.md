@@ -97,6 +97,15 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+To rebuild a scene from its shots, turn on **Animatic**, open the scene
+and choose **Lay out again**. Check the before and after frames for each
+track. Look for recordings, fades, chosen blockouts and subtitles you
+want to keep. The replacement can also move later scenes.
+
+Choose **Cancel** to keep your edit. **Apply layout** replaces the scene
+in one step. If the layout changes while you’re checking it, close the
+review and open it again. **Undo** restores the previous tracks.
+
 ## Check continuity at a cut
 
 Turn on **Animatic**, clear the clip selection and open **Take Score timing**.

@@ -1,6 +1,7 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
 import { RoughCutStart } from "./rough-cut-start.js";
+import { SceneLayoutReview } from "./editor-scene-layout.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -432,6 +433,7 @@ function CutEditorScreen() {
   /** Timeline zoom (R-19c): a view scale on the canvas, 1× to 4× in halves; never written. */
   const [zoom, setZoom] = useState(phone ? Math.max(1, 6 * 346 / Math.max(1, (typeof window === "undefined" ? 390 : window.innerWidth) - 44)) : compact ? 2.4 : 1);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [reviewLayout, setReviewLayout] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
@@ -1113,11 +1115,13 @@ function CutEditorScreen() {
    * Lay out a scene (design turn 293e): Arke's assembly, which puts it between the scenes around
    * it in story order. `again` lays a scene that is on the timeline out afresh in its place.
    */
-  const layOutScene = (sceneId: string, again = false) => {
+  const layOutScene = (sceneId: string, again = false, digest?: string) => {
     if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
+    if (animatic && again && !digest) { setReviewLayout(sceneId); return; }
+    setReviewLayout(null);
     setTimelineCommandError(null);
     setInFlight({ revision: timelineRevision, since: Date.now() });
-    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again);
+    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again, digest);
   };
   /** Materialise the song's anchors as the first assembly (SPEC-037 R-13): an empty batch, fenced by the spine. */
   const openOnTimeline = () => {
@@ -2371,6 +2375,10 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
+          production={production} timeline={editableTimeline} sceneId={reviewLayout} artifacts={worldArtifacts}
+          disabled={commandsDisabled || !animatic || openScene?.sceneId !== reviewLayout}
+          onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout, true, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
           {assemblyScene ? <>
             <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>

@@ -4,6 +4,7 @@ import {
   AUDIO_TRACK_KINDS,
   animaticPictures,
   assembleSceneCommands,
+  sceneAssemblyDigest,
   assemblyLabel,
   ProductionTimelineSchema,
   SelectionsSchema,
@@ -166,7 +167,7 @@ function planTakeSwitches(
 
 /** Scene assembly plans against the same migrated track identities the write will persist. */
 export async function assembleTimelineScene(store: WorldStore, productionId: string, sceneId: string,
-  fence: { baseRevision: number | null; sourceFingerprint: string }, again = false): Promise<{ dropped: string[] }> {
+  fence: { baseRevision: number | null; sourceFingerprint: string }, again = false, assemblyDigest?: string): Promise<{ dropped: string[] }> {
   const production = store.getBundle().productions.find(candidate => candidate.meta.id === productionId);
   if (!production) throw new TimelineCommandRefused("This production is no longer open");
   if (production.spine !== null) throw new TimelineCommandRefused("this production is cut to a song; open it on the timeline and place its shots there");
@@ -177,12 +178,26 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   const timeline = migrateLegacyCut(seed, production, artifacts).timeline;
   const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, ...(again ? { again } : {}) });
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
+  const changed = "The scene layout changed. Review the replacement again before applying it.";
+  if (assemblyDigest && (!again || assemblyDigest !== sceneAssemblyDigest(production, timeline, sceneId, assembly))) {
+    throw new TimelineCommandRefused(changed);
+  }
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
   return applyTimelineCommand(store, productionId, { kind: "commands", commands: assembly.commands, ...fence,
     label: assemblyLabel(scene.title, again), notes: assembly.notes }, async current => {
     // An episode reorder changes the proposed ripple without editing the Cut.
     if (current.spine || storyTimelineFingerprint(current) !== fence.sourceFingerprint) {
       throw new TimelineCommandRefused("The story order changed. Check the scene’s neighbours before laying it out again.");
+    }
+    // The write gate may have waited behind a scene or media edit.
+    if (assemblyDigest) {
+      if (current.timeline?.status !== "ready") throw new TimelineCommandRefused(changed);
+      const artifacts = store.getBundle().artifacts;
+      const timeline = migrateLegacyCut(current.timeline.timeline, current, artifacts).timeline;
+      const latest = assembleSceneCommands({ production: current, timeline, sceneId, artifacts, again });
+      if ("refused" in latest || assemblyDigest !== sceneAssemblyDigest(current, timeline, sceneId, latest)) {
+        throw new TimelineCommandRefused(changed);
+      }
     }
   });
 }

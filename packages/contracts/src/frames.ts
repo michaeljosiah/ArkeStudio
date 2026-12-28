@@ -3686,6 +3686,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: z.string().min(1),
       again: z.literal(true).optional(),
+      assemblyDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("cancel-export"), worldId: UlidSchema, exportId: z.string().min(1) }).strict(),

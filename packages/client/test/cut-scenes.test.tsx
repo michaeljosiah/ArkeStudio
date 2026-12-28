@@ -148,6 +148,47 @@ it("opens the Inspector on the scene, over the film's own settings (293c)", asyn
   assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
 });
 
+it("shows the exact scene replacement before losing hand edits in Animatic (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const saved = production.timeline;
+    if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+    saved.timeline = applyTimelineCommands(saved.timeline, [{ kind: "set-clip-gain", clipId: "cl_maren", gainDb: -6 }]);
+  });
+  const again = () => all("[data-testid=scene-panel] button").find(item => item.textContent === "Lay out again")!;
+  const button = (label: string) => all('[role="dialog"] button').find(item => item.textContent === label)!;
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(again());
+  assert.deepEqual([...sent], []);
+  const review = find('[role="dialog"]');
+  assert.match(review.textContent!, /Review scene layout/);
+  assert.match(review.textContent!, /Dialogue.*Maren.*480–539/);
+  assert.match(review.textContent!, /Maren.*-6 dB/);
+  assert.match(review.textContent!, /Shot 12/);
+  await click(button("Cancel"));
+  assert.deepEqual([...sent], []);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  await click(again());
+  const changed = structuredClone(mounted!);
+  const scene = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots[0]!.title = "A different shot title";
+  await act(async () => { __setStateForTest(changed); });
+  assert.match(find('[role="dialog"]').textContent!, /changed/i);
+  assert.equal(button("Apply layout"), undefined);
+  await click(button("Cancel"));
+  await click(again());
+  await click(button("Apply layout"));
+  assert.equal(sent.length, 1);
+  const message = sent[0]!;
+  assert.ok(message.kind === "timeline-assemble" && message.sceneId === "sc_04" && message.again === true);
+  assert.match(String(message.assemblyDigest), /^sha256:[a-f0-9]{64}$/);
+});
+
 it("says where a scene not laid out goes, and has nothing to lay out again (293e)", async () => {
   await mount("/cut?scene=sc_05");
   const panel = find("[data-testid=scene-panel]");

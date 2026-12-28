@@ -1,0 +1,88 @@
+import { useMemo, useState } from "react";
+import {
+  applyTimelineCommands, assembleSceneCommands, sceneAssemblyDigest,
+  type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type TimelineClip,
+} from "@arke-studio/contracts";
+import { EditorDialog } from "../components/editor-dialog.js";
+import { Button } from "../components/ui.js";
+
+/** Use the actual Undo entry. A ripple also reaches clips on other tracks
+ * and can remove a hand-placed recording that never belonged to a shot. */
+function preview(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, artifacts: readonly ArtifactSidecar[]) {
+  try {
+    const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, again: true });
+    if ("refused" in assembly) return { refused: assembly.refused };
+    const next = applyTimelineCommands(timeline, assembly.commands);
+    const entry = next.history.undo.at(-1);
+    if (entry?.kind !== "change") return { refused: "There are no layout changes to review." };
+    return { entry, digest: sceneAssemblyDigest(production, timeline, sceneId, assembly),
+      tracks: new Map([...timeline.tracks, ...next.tracks].map(track => [track.id, track.name])) };
+  } catch (error) {
+    return { refused: error instanceof Error ? error.message : "Check this scene on the Cut." };
+  }
+}
+
+function clipLine(clip: TimelineClip) {
+  const { source } = clip;
+  const title = source.kind === "shot" ? `Shot ${source.shotNumber} · ${source.label}` : source.label;
+  return [
+    title, `frames ${clip.startFrame}–${clip.startFrame + clip.durationFrames - 1}`,
+    clip.sourceInFrames && `from source frame ${clip.sourceInFrames}`,
+    source.kind === "shot" && source.animaticBlockoutId && "Stage blockout",
+    clip.gainDb !== undefined && `${clip.gainDb} dB`, clip.audio === "mute" && "muted",
+    clip.speed && `${clip.speed}×`, clip.reverse && "reversed", clip.loop && "loop",
+    clip.fade && "picture fade", clip.soundFade && "audio fade", clip.anchor && "anchored",
+    clip.soundGate && "gated", clip.soundTame && "tamed", clip.role,
+    clip.motion && "motion", clip.visual && "appearance", clip.reframe && "reframed", clip.mirror && "mirrored",
+  ].filter(Boolean).join(" · ");
+}
+
+export function SceneLayoutReview({ production, timeline, sceneId, artifacts, disabled, onApply, onClose }: {
+  production: ProductionBundle;
+  timeline: ProductionTimeline;
+  sceneId: string;
+  artifacts: readonly ArtifactSidecar[];
+  disabled: boolean;
+  onApply: (digest: string) => void;
+  onClose: () => void;
+}) {
+  const proposal = useMemo(() => preview(production, timeline, sceneId, artifacts), [production, timeline, sceneId, artifacts]);
+  const [opened] = useState(proposal.digest);
+  const { entry, tracks } = proposal;
+  const current = entry && proposal.digest === opened;
+  const verb = (before: unknown, after: unknown) => !before ? "Add" : !after ? "Remove" : "Change";
+  return <EditorDialog open title="Review scene layout" width={560} onClose={onClose}>
+    {current ? <div className="fy-scene-layout" tabIndex={0} role="region" aria-label="Changes on the Cut">
+        <p>Lay out the shots in script order. Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
+        {entry.clips.map(({ trackId, before, after }) => <p key={(before ?? after)!.id}>
+          <strong>{verb(before, after)} · {tracks.get(trackId)}</strong>
+          {before && <span>Before · {clipLine(before)}</span>}
+          {after && <span>After · {clipLine(after)}</span>}
+        </p>)}
+        {entry.cues.map(({ before, after }) => <p key={(before ?? after)!.id}>
+          <strong>{verb(before, after)} subtitle</strong>
+          {before && <span>Before · {before.text} · frames {before.startFrame}–{before.endFrame - 1}</span>}
+          {after && <span>After · {after.text} · frames {after.startFrame}–{after.endFrame - 1}</span>}
+        </p>)}
+        {entry.tracks.map(({ trackId, before, after }) => <p key={trackId}>{verb(before, after)} track · {tracks.get(trackId)}
+          {before?.endFrame !== after?.endFrame && <span>End frame · {before?.endFrame ?? "automatic"} → {after?.endFrame ?? "automatic"}</span>}
+          {before?.rides && <span>Volume changes before · {before.rides.map(ride => ride.startFrame).join(", ")}</span>}
+          {after?.rides && <span>Volume changes after · {after.rides.map(ride => ride.startFrame).join(", ")}</span>}
+        </p>)}
+        {entry.effectClips?.map(({ trackId, before, after }) => <p key={(before ?? after)!.id}>
+          <strong>{verb(before, after)} effect · {tracks.get(trackId)}</strong>
+          {before && <span>Before · frames {before.startFrame}–{before.startFrame + before.durationFrames - 1} · {before.cueOverrides.length} beat corrections</span>}
+          {after && <span>After · frames {after.startFrame}–{after.startFrame + after.durationFrames - 1} · {after.cueOverrides.length} beat corrections</span>}
+        </p>)}
+        {entry.library && <p>Library · {entry.library.before.length} → {entry.library.after.length} items</p>}
+        {entry.transitions?.before.filter(join => !entry.transitions!.after.some(next =>
+          next.leftClipId === join.leftClipId && next.rightClipId === join.rightClipId)).map(join =>
+          <p key={join.leftClipId}>Remove {join.durationFrames}-frame crossfade · {join.leftClipId} → {join.rightClipId}</p>)}
+      </div>
+      : <p className="fy-scene-layout" role="alert">{proposal.refused ?? "The layout changed. Close this review and check the new layout."}</p>}
+    <div className="fy-scene-layout__actions">
+      <Button onClick={onClose}>Cancel</Button>
+      {current && opened && <Button variant="primary" disabled={disabled} onClick={() => onApply(opened)}>Apply layout</Button>}
+    </div>
+  </EditorDialog>;
+}
