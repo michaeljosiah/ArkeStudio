@@ -696,7 +696,10 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
     if (selection?.startFrameArtifactId && index.artifacts.get(selection.startFrameArtifactId)?.boundaryExtraction) continue;
     const drawing = activeShotFrame(production, artifacts, shot.id, index);
     if (drawing) frames.set(clip.id, { still: true, path: drawing.path });
-    else if (accepted || selection?.startFrameArtifactId !== undefined) continue;
+    else if (accepted || selection?.startFrameArtifactId) continue;
+    // Clearing a drawing saves null. Respect a movie already chosen on this
+    // clip, but never turn the clear itself into a choice of Stage footage.
+    else if (selection?.startFrameArtifactId === null && !clip.source.animaticBlockoutId) continue;
     const pin = shot.staging?.playblast;
     if (!pin && !clip.source.animaticBlockoutId) continue;
     // Keep Edit Stage reachable when the chosen movie no longer fits. A

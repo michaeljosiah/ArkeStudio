@@ -639,6 +639,7 @@ it("opens Stage and explicitly replaces a chosen blockout without a drawing (#38
   const group = '[aria-label="Animatic picture"]';
   await mount("/cut?episode=ep_two", state => {
     rehearsalPictures(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
     const saved = state.world!.productions[0]!.timeline;
     if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
     const clip = saved.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_13")!;

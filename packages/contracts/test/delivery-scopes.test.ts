@@ -401,6 +401,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(captureAnimaticRange(value, [board, movie, { ...board, supersedes: movie.id }], page.id).ok, false);
     value.selections.sh_3 = { trimInSec: 0, acceptedTakeId: TAKE_A };
     assert.equal(capture().ok, false, "a vanished accepted clip stays visible as a fault");
+    value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
+    assert.equal(capture().ok, false, "clearing a drawing cannot select a movie");
     value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "preserve the selected drawing");
     const decision = () => ok(animaticDecision(value, ok(capture()).range));
@@ -413,6 +415,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(drawing, decision().snapshot), false);
     const selected = basePictureTrack(switched)!.clips.find(item => item.id === clip.id)!;
     assert.match(genericEditorRequestRefusal(timeline, [{ kind: "place", trackId: "tr_picture", clip: selected }])!, /Animatic/);
+    value.selections.sh_3.startFrameArtifactId = null;
+    assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS, "an explicit movie survives clearing the drawing");
+    value.selections.sh_3.startFrameArtifactId = "ar_01J8G0000000000000000000ZW";
+    assert.equal(capture().ok, false, "a missing selected drawing remains a fault");
+    value.selections.sh_3.startFrameArtifactId = PLATE;
     value.timeline.timeline = undoTimelineHistory(switched);
     assert.ok(matchesAnimatic(drawing, decision().snapshot));
     value.timeline.timeline = redoTimelineHistory(value.timeline.timeline);

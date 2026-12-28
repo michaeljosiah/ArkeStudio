@@ -9,6 +9,7 @@ import { reviewReturnFinding } from "../../src/productions/return-finding.js";
 import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
 import { acceptTake, setTrim } from "../../src/takes/review.js";
+import { clearShotFrame } from "../../src/takes/boundary.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -88,6 +89,9 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   assert.equal(production().selections.sh_12?.startFrameArtifactId, drawingId);
 
   // Re-export the move after clearing the drawing. Neither action chooses a substitute.
+  assert.deepEqual(await clearShotFrame(store, "saltlight", shot.id), { ok: true, cleared: true });
+  assert.equal(production().selections.sh_12?.startFrameArtifactId, null);
+  assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
   const replacement = "ar_01J8G0000000000000000000ZW";
   shot.staging!.playblast!.artifactId = replacement;
   const info = JSON.parse(await readFile(path + ".json", "utf8"));
@@ -96,8 +100,6 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   await store.commit({ kind: "stage-playblast", source: "test", files: [
     { path: "productions/saltlight/scenes/04-the-verse-rises.json", action: "replace",
       baseHash: sha256(await readFile(sceneFile)), content: JSON.stringify(scene) },
-    { path: "productions/saltlight/selections.json", action: "replace",
-      baseHash: sha256(await readFile(join(root, "selections.json"))), content: JSON.stringify({ sh_12: { trimInSec: 0 } }) },
     { path: "artifacts/gate-new.mp4.json", action: "create", baseHash: null, content: JSON.stringify({
       ...info, id: replacement, file: "gate-new.mp4", hash: sha256(replacementBytes), supersedes: blockoutId }) },
   ] });
