@@ -804,6 +804,10 @@ A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
 them to a new request digest, price check and explicit approval.
+Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
+compare successful inspections and prices with contracts `takeRequestChanges`
+and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
+digest and quote can authorize a job.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
 in the local Take Score. `happyWanBody` omits that metadata. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
