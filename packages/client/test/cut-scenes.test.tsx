@@ -188,6 +188,35 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+it("offers a shared shot for a declared turn and leaves approval available (#3818)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    for (const shot of page.shots) delete shot.audio;
+    page.script = { blocks: [
+      { id: "blk_first", kind: "action", text: "A knock." },
+      { id: "blk_next", kind: "action", text: "Her face falls." },
+    ] };
+    page.score = { beats: [{ id: "bt_next", from: "blk_next", turn: "She knows" }] };
+    page.shots[1]!.covers = page.script.blocks.map(block => ({ blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` }));
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = all(".fy-taketiming p").find(item => item.textContent?.includes("She knows"))!;
+  assert.match(note.textContent!, /Beat 2.*shot of its own/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /sc_04\?view=score&beat=2$/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.equal(all(".fy-taketiming button").find(item => item.textContent === "Approve animatic")?.hasAttribute("disabled"), false);
+  assert.deepEqual(sent, []);
+});
+
 it("shows a continuity change on the film clock with a seek and a link to the opening shot (#3823)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -222,6 +251,8 @@ async function mountQuietScene() {
     const page = production.scenes.find(item => item.id === "sc_04")!;
     if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
     page.shots = page.shots.filter(shot => shot.number >= 12);
+    page.inherits = { timeOfDay: "Night" };
+    for (const shot of page.shots) shot.framing = { size: "Close-up" };
     delete page.script;
     for (const shot of page.shots) delete shot.audio;
     for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
@@ -241,6 +272,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
   assert.equal(button("Build Take Score"), undefined);
+  assert.match(find(".fy-taketiming__review").textContent!, /wider view to establish the time of day/);
+  assert.ok(find(".fy-taketiming__review a").getAttribute("href")?.endsWith("shot=" + capture.range.slots[0]!.shotId));
+  const beforeOpening = sent.length;
+  await click(button("Go to opening"));
+  assert.equal(sent.length, beforeOpening, "a suggestion only navigates");
   sent = [];
   assert.equal(button("Approve animatic").hasAttribute("disabled"), false);
   await act(async () => {
