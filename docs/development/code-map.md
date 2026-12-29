@@ -1167,6 +1167,12 @@ ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
 Otherwise the monitor labels the guide gap separately, since a guide can
 contain silence. No preview writes a trim, moves a pause or changes the mix.
+`approvedTakeRange` also returns scene-local word edges from the matching
+animatic decision when every reading is measured and complete. In Take
+diagnostics, `returnScenePauses` compares the previous and next lines
+outside a continuous order. It checks the performance IDs and master
+edges against the scene and uses the in-point from `returnDialogueAudition`.
+It skips overlapping readings and orders that omit a shot in the middle.
 Single-shot slips and neighbouring cuts share `returnTiming`. Compare every
 line with its measured first word when possible. With no measurements,
 retain the guide comparison. A mix of reference types cannot suggest a slip.

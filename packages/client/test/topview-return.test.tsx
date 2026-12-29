@@ -933,7 +933,19 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => button("Pause return")!.click());
     assert.ok(button("Play with approved sound"));
     assert.ok(button("Listen to return"));
+    late.sceneSpeech = [
+      { performanceId: "question", start: 3, end: 16 },
+      { performanceId: "read", start: 36, end: 78 },
+      { performanceId: "answer", start: 168, end: 195 },
+    ];
+    const early = structuredClone(late);
+    early.dialogue.cues[0]!.master = { firstWordFrame: 40, lastWordEnd: 60 };
+    early.sceneSpeech![1] = { performanceId: "read", start: 64, end: 84 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
+    assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);
     await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
+    assert.match(container.textContent!, /Before this take · Master pause 20 frames · Return pause 20 frames · same length/);
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());
     expectPictureFrame(video, 4);
     assert.equal(video.muted, true);

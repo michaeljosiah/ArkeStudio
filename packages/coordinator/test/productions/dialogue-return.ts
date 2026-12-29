@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -206,6 +206,17 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   const change = choice();
   assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
   assert.equal(change.shift, 24);
+  const review = topviewReturnReview(production, source, piece.shotId, artifacts)!;
+  assert.deepEqual(review.sceneSpeech?.map(line => line.start), [18, 90]);
+  assert.equal(review.dialogue.cues[0]!.lastWordEnd, 78);
+  assert.equal(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue), null,
+    "at the original start the last six frames of speech would be missing");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, 12), [
+    { side: "after", master: 36, words: 24 },
+  ], "the other line belongs to the scene even though it was outside this order");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, change.shift), [
+    { side: "after", master: 36, words: 36 },
+  ]);
   scan.cuts = [3];
   assert.equal(choice(), null, "a further cut removes the handle");
   scan.cuts = [];

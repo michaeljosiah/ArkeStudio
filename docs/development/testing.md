@@ -450,6 +450,14 @@ Check the voice and picture together, one Undo and restoration. A cut
 in the spare tail or a different final word offset must stop the move.
 Trim the picture manually and verify restoration leaves the trim alone.
 
+In `return-mapping.test.ts`, a reply comes 24 frames early with no head
+handle. The opening pause drops from 91 to 67 frames and the next pause
+grows from 54 to 78. Check the labels in `topview-return.test.tsx` and
+verify that trying the mix changes no selection. In `topview-dialogue`,
+order just the first shot. Starting at frame zero would cut off the last
+six frames of speech. Starting at frame 12 leaves a 24-frame pause before
+the unrequested reply. Starting at frame 24 restores all 36 frames.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
