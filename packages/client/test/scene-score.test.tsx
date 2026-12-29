@@ -185,6 +185,42 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("shows the speaker's planned visibility for each current angle of one line (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [first, reverse] = scene.shots;
+    const block = scene.script!.blocks[1]!;
+    const link = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` as const };
+    first!.covers![1] = link;
+    first!.description = "The rail.";
+    first!.staging = { version: 1, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    reverse!.covers!.push(link);
+    reverse!.description = "The lamps as @maren-kest speaks.";
+    reverse!.visualFacts = { composition: "other", onScreenCharacters: [], confirmedAt: "2026-01-01T00:00:00.000Z" };
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.deepEqual([...lines[1]!.querySelectorAll("div > span")].map(el => el.textContent),
+      ["Speaker on screen", "Speaker off screen"]);
+    assert.doesNotMatch(lines[0]!.textContent!, /Speaker/);
+    assert.equal(all(m, ".fy-score__words").filter(el => el.textContent === block.text).length, 1);
+    assert.equal(commands().length, 0);
+  });
+
+  it("asks for the speaker when a current line names a missing character (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const block = scene.script!.blocks[1]!;
+    block.speaker = "missing-character";
+    scene.shots[0]!.covers![1]!.textDigest = `sha256:${sha256Hex(block.text)}`;
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const coverage = all(m, ".fy-score__coverage")[1]!.textContent!;
+    assert.match(coverage, /Check speaker/);
+    assert.doesNotMatch(coverage, /Speaker (on|off) screen/);
+  });
+
   it("reviews all linked shots on demand and sends one versioned confirmation for the chosen view", async () => {
     const state = withScript();
     const scene = state.world!.productions.find((item) => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
@@ -197,6 +233,7 @@ describe("the Score tab", () => {
     const lines = all(m, ".fy-score__coverage");
     assert.equal(lines.length, 4, "one entry per block even with two views");
     assert.equal(lines[2]!.textContent, "No linked shot");
+    assert.doesNotMatch(lines[1]!.textContent!, /Speaker (on|off) screen/, "the citation needs confirmation first");
     assert.deepEqual([...lines[0]!.querySelectorAll("div > button:first-child")].map((el) => el.textContent),
       scene.shots.map((shot) => `Shot ${shot.number}`));
     assert.equal(commands().length, 0);

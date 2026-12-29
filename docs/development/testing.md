@@ -154,6 +154,12 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
 
+In `cut-scenes.test.tsx`, reconnect after sending a Take Score approval.
+Give the queued job a simulated storage hold. Check the deficit and
+Diagnostics link, then distinguish a submission advisory from a finished
+result waiting to save. A different job’s hold must stay off the score.
+Clear the hold and verify the same job ID and one approval.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
@@ -223,6 +229,18 @@ and a range touching either edge. The animatic must play the same mix.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
+
+In the same native fixture, leave the approved drawings on Picture.
+Try a master from the Cut and Production Chat. Both should identify the
+slate before encoding. Check the draft filename and persisted receipt.
+Place footage, then export the same range and check the draft mark clears.
+Contracts `production-readiness.test.ts` checks that a draft at frame zero
+cannot satisfy the export check even when the source fingerprint matches.
+Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
+slate, an unaffected episode and a placed still. Client `exports.test.tsx`
+also checks that an existing film without an animatic approval can still
+export gaps at all resolutions.
+
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
 the large context window and switch to compact mode on a small one.
@@ -231,6 +249,15 @@ In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
 expiry and changed bytes while waiting for the first URL.
+
+The same offline suite exercises a camera reference. The [Omni Reference
+rates](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
+put a four-second HappyWan take at 720p at four credits with a clip.
+Check that the [estimate](https://docs.topview.ai/reference/estimate-task-credits)
+receives only settings with `hasReferenceVideo` enabled. A two-credit
+estimate must still block a four-credit balance. Refuse a second clip, a
+duplicate composition picture, changed bytes, lost permission or edit mode.
+The provider double checks the exact order and task body without uploading.
 
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
@@ -397,6 +424,10 @@ In `character-dialog.test.tsx`, move between identical lines with
 **Next unrecorded line**. Check that a recording on a second angle counts
 once, that moving sends no request and that the old price and pending
 upload prompt stay off the new line. The music video picker stays unchanged.
+Use a simulated voice upload request in **Generate a line**. Check that
+the permission prompt is inside the native character dialog and that
+**Not now** has focus. Tab through both choices and press Escape. Focus
+should return to **Generate** with the price unchanged and no new request.
 
 In `delivery-scopes.test.ts`, check the profile and reverse separately.
 Keep the same wardrobe and room references when a person turns away.
@@ -498,6 +529,16 @@ In the client’s `topview-return.test.tsx`, approve three existing clips
 and one drawing. Replace the drawing with its measured return. The same
 Take Score should remain available. Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
+
+#### Check who is visible during a line
+
+Link a line to two shots. Place the speaker in Stage in the first.
+In the reverse angle, mention the speaker in the description and confirm
+a composition showing only the listener. **Score → Read → Shot coverage**
+should show the line once and identify the speaker as on screen, then
+off screen. Check the reverse angle in **Direction**. Change the words
+and check that both links need review before the labels return. Run
+`scene-score.test.tsx` and `shot-direction.test.tsx` in the client.
 
 #### Review a turn in the Score
 
@@ -604,6 +645,12 @@ another production or quote cannot confirm it.
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
 
+At 24 fps, start a one-frame effect a quarter second in. At 30 display
+updates per second, only update 8 falls inside the cue. Check that a
+successful start counts before update 9. Refuse playback, pause, mute,
+seek, delay readiness and move the source out of sync. None of those
+attempts should count.
+
 Open a current measured pass with approved Dialogue in Take diagnostics.
 Use the keyboard to jump to a passage and **Watch with master**. Pause,
 seek or mute the master and confirm no decision is offered. Finish a clean
@@ -684,6 +731,13 @@ sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
+
+For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
+the coordinator’s `takes/export-range`. Open the second placed scene in the
+Cut. Check frames 420–1607 in the layout fixture and an exclusive end of 1608
+on the request. Compare the first and last frames and crossing sound with
+**Watch scene**. Check a temporary track inside and outside the range,
+an approved slate, the size limit and the separate whole-film action.
 
 To compare exact scene and episode seeks, run
 `node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`
@@ -2523,6 +2577,11 @@ and the authored/staged footer commands. Run alongside art-direction-step, gener
 dispatch-bar and chrome tests. Typecheck after test changes.
 
 ## Scenes, shots and Stage on touch (turn 168)
+
+The small, phone and desktop runs also open the character dialog and Record
+a line. Check the portrait placement, a long word, keyboard navigation to the
+next unrecorded line and focus after Escape. The fixture never starts the
+microphone. Baseline comparisons skip this new interaction.
 
 From the repository root, run `node scripts/smoke-scenes-layout.mjs`. It bundles the actual app and all client styles with `scenes-layout-fixture.ts`, serves local fixture media, and uses headless Chrome at 360, 375, 390, 600, 984 and 1360 CSS pixels. The check renders all eight turn-168 master frames beside the live Scenes, scene, shot, field, action sheet, Arke and Stage views. It checks horizontal overflow, native sheets, omitted phone Flow, and all four Stage gestures through real touch input. The printed temporary directory retains PNGs, layout measurements and the gesture camera poses. Set `ARKE_CHROME` if Chrome is elsewhere.
 

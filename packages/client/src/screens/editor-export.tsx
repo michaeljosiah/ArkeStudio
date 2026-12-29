@@ -5,11 +5,12 @@ import { firstAssemblyScene } from "../lib/film-delivery.js";
 import {
   deriveSpineCut,
   resolvePictureTimeline,
-  episodeTimelineRange,
+  type RenderScope,
   PRESETS,
   defaultExportPreset,
   filmDeliveryOptions,
   filmReturnWarning,
+  draftSlateFrame,
   filmDeliveryRefusal,
   temporarySoundWarning,
   productionShape,
@@ -32,6 +33,7 @@ import {
 } from "../lib/store.js";
 import { effectExportRefusal } from "../lib/editor-effect-export.js";
 import { storyShotCount } from "./production-story.js";
+import type { CutScene } from "./cut-scenes.js";
 
 /**
  * `Add to the library` (SPEC-039 R-8, amended 2026-09-02): the target's picker — scenes on the
@@ -57,6 +59,7 @@ function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): stri
 
 export function ExportSheet({
   open,
+  openScene,
   playable = false,
   onClose,
   onPrepareAssembly,
@@ -69,6 +72,7 @@ export function ExportSheet({
   commandsDisabled,
 }: {
   open: boolean;
+  openScene?: CutScene | null;
   /** Open with the playable edition unfolded, as Publish's Create edition asks. */
   playable?: boolean;
   onClose: () => void;
@@ -115,8 +119,14 @@ export function ExportSheet({
       ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState, scope: { kind: "production" }, preset })
       : null;
   if (plan !== null && !plan.ok && blockedBy === null) blockedBy = plan.reason;
-  const deliveryRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => filmDeliveryRefusal(production, delivery) ?? effectExportRefusal({ production,
-    timeline: timelineState.timeline, artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates }) : () => null;
+  const draft = production && plan?.ok ? draftSlateFrame(production, plan.plan) : null;
+  const deliveryRefusal = (delivery: RenderPlan) => {
+    if (!production || !ready) return null;
+    const hold = filmDeliveryRefusal(production, delivery);
+    if (hold || !plan?.ok) return hold;
+    return effectExportRefusal({ production, timeline: timelineState.timeline,
+      artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates });
+  };
   const productionRefusal = plan?.ok ? deliveryRefusal(plan.plan) : null;
   /*
    * Nothing to render, said before the encode (issue 453): an empty plan is `concat=n=0`, which is
@@ -153,6 +163,36 @@ export function ExportSheet({
   const noAudio = plan?.ok === true && plan.plan.audio.length === 0;
   const revision = ready ? timelineState.timeline.revision : null;
   const episodic = production !== null && productionShape(production.meta).isEpisodic;
+  // SPEC-038 R-93–95. Watch scene already knows the exact interval. Use the
+  // same window as an episode for sound, subtitles, size and delivery checks.
+  const windowAction = (scope: Exclude<RenderScope, { kind: "production" }>) => {
+    if (!production || !ready) return null;
+    const result = buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState,
+      scope, preset, ...(subtitleChoice ? { subtitles: subtitleChoice } : {}) });
+    if (!result.ok) return <span className="fy-mono fy-exsheet__refused">{result.reason}</span>;
+    const delivery = result.plan;
+    const copy = copyOf(delivery);
+    const refused = deliveryRefusal(delivery) ?? (copy?.ok === false ? copy.reason : null);
+    const audio = exportAudioStatus(production, delivery);
+    const warning = preset === "review-cut" ? filmReturnWarning(production, delivery) : null;
+    const slate = draftSlateFrame(production, delivery);
+    const episode = scope.kind === "episode";
+    const target = episode ? scope.episodeId : { startFrame: scope.startFrame, endFrame: scope.endFrame };
+    return <>
+      {warning && <span className="fy-exsheet__refused" role="status">{warning}</span>}
+      {audio && <span className="fy-exsheet__refused" role="status">
+        {audio}
+        {!!delivery.unmeasuredAudio?.length &&
+          <span className="fy-clipmenu__note">{delivery.unmeasuredAudio.map(item => item.label).join(", ")}</span>}
+      </span>}
+      {refused !== null ? <span className="fy-mono fy-exsheet__refused">{refused}</span> : (
+        <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped || !worldId || !prodId}
+          onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, target, subtitleChoice, fitsInMb)}>
+          {slate !== null ? `Export draft · slate at frame ${slate}` : episode ? "Export episode" : "Export scene"}
+        </button>
+      )}
+    </>;
+  };
   const chip = (on: boolean, label: string, pick: () => void, disabled = false) => (
     <button key={label} type="button" className="fy-exsheet__chip" aria-pressed={on} disabled={disabled} onClick={pick}>
       {label}
@@ -267,23 +307,26 @@ export function ExportSheet({
             {sizeRefusal}
           </div>
         )}
-        {blockedBy === null && gaps > 0 && (
+        {draft !== null ? (
+          <div className="fy-exsheet__warn" role="status">
+            Draft only · The approved scene has a slate at Cut frame {draft}. Place footage or a still on Picture for final delivery.
+          </div>
+        ) : blockedBy === null && gaps > 0 && (
           <div className="fy-exsheet__warn" role="status">
             {gaps} shot{gaps === 1 ? " has" : "s have"} no accepted take. Exporting now writes a black slate where {gaps === 1 ? "it sits" : "they sit"}.
+          </div>
+        )}
+        {ready && openScene?.stretch && (
+          <div className="fy-exsheet__episodes" role="group" aria-label="Export open scene">
+            <span className="fy-mono">Scene {openScene.number} · {openScene.title}</span>
+            <span className="fy-exsheet__data">Cut frames {openScene.stretch.startFrame}–{openScene.stretch.endFrame - 1}</span>
+            {windowAction({ kind: "range", startFrame: openScene.stretch.startFrame, endFrame: openScene.stretch.endFrame })}
           </div>
         )}
         {episodic && production !== null && ready && (
           <div className="fy-exsheet__episodes">
             <span className="fy-exsheet__name">Episodes</span>
             {production.episodes.map((episode) => {
-              const range = episodeTimelineRange(production, timelineState.timeline, episode.id);
-              const episodePlan = range.ok ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState,
-                scope: { kind: "episode", episodeId: episode.id }, preset }) : null;
-              const episodeCopy = episodePlan?.ok ? copyOf(episodePlan.plan) : null;
-              const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason
-                : episodePlan?.ok ? deliveryRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
-              const episodeAudio = episodePlan?.ok ? exportAudioStatus(production, episodePlan.plan) : null;
-              const episodeWarning = episodePlan?.ok && preset === "review-cut" ? filmReturnWarning(production, episodePlan.plan) : null;
               // A duplicate order should never be minted (issue 947), but a person reading this
               // list still needs to tell two same-numbered rows apart at a glance.
               const duplicateOrder = production.episodes.filter((e) => e.order === episode.order).length > 1;
@@ -294,19 +337,7 @@ export function ExportSheet({
                     {String(episode.order).padStart(2, "0")}
                   </span>
                   <span className="fy-exsheet__eptitle">{episode.release?.title ?? episode.title}</span>
-                  {episodeWarning && <span className="fy-exsheet__refused" role="status">{episodeWarning}</span>}
-                  {episodeAudio && <span className="fy-exsheet__refused" role="status">
-                    {episodeAudio}
-                    {episodePlan?.ok && !!episodePlan.plan.unmeasuredAudio?.length &&
-                      <span className="fy-clipmenu__note">{episodePlan.plan.unmeasuredAudio.map(item => item.label).join(", ")}</span>}
-                  </span>}
-                  {refused !== null ? (
-                    <span className="fy-mono fy-exsheet__refused">{refused}</span>
-                  ) : (
-                    <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped} onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, episode.id, subtitleChoice, fitsInMb)}>
-                      Export episode
-                    </button>
-                  )}
+                  {windowAction({ kind: "episode", episodeId: episode.id })}
                 </div>
               );
             })}
@@ -332,7 +363,7 @@ export function ExportSheet({
             onClose();
           }}
         >
-          {gaps > 0 ? "Export with gaps" : "Export film"}
+          {draft !== null ? "Export draft" : gaps > 0 ? "Export with gaps" : "Export film"}
         </button>
       </div>
     </EditorDialog>
