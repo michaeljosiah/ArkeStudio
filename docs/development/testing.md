@@ -373,6 +373,12 @@ saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
 
+The two-shot `topview-dialogue` test also shares one image between a
+drawing and a face. Check the version of the pictured character on the
+job, pass and both segments after reopening. The other speaker has no
+picture reference. Cited feedback should leave every take and selection
+unchanged.
+
 Step one frame into the second segment before its words arrive. The old
 player must stop. Check the new player shows source frame 51 and seeks to
 51/24 seconds when ready. Opening the first segment starts at frame 0.

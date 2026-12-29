@@ -807,6 +807,15 @@ cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
 
+If a character or room looks wrong, open **Takes**, choose the take and
+select **Reject**. Under **Drifted from**, choose the sheet and describe
+what changed. New Topview orders list the sheet versions used for the
+whole pass. A voice alone doesn’t add an appearance reference. An older
+take may have no saved sheet to cite.
+
+Feedback keeps the current edit. To put the previous picture back,
+[review the placement](#restore-a-previous-picture-after-adjusting-the-mix).
+
 In **Take diagnostics → Picture continuity**, compare **First** and
 **Last**. Select any picture on the strip to see its planned scene frame.
 **Cast references** lists the people whose pictures went into that shot.
