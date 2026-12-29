@@ -41,12 +41,12 @@ async function run(args: string[], input?: Uint8Array): Promise<Buffer> {
  * bottom. H.264 with B-frames in MP4, as a generated take arrives, so a seek lands between
  * keyframes and the first frame's stamp is the container's to say.
  */
-async function numbered(dir: string, name: string, source: number, frames: number, timescale?: number): Promise<void> {
+async function numbered(dir: string, name: string, source: number, frames: number, timescale?: number, rate = String(RATE)): Promise<void> {
   const pixels = new Uint8Array(frames * WIDTH * HEIGHT);
   for (let i = 0; i < frames; i++) for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
     pixels[i * WIDTH * HEIGHT + y * WIDTH + x] = y >= HEIGHT * 2 / 3 ? level(source) : level(x < WIDTH / 2 ? i % LEVELS : Math.floor(i / LEVELS) % LEVELS);
   }
-  await run(["-y", "-f", "rawvideo", "-pixel_format", "gray", "-video_size", `${WIDTH}x${HEIGHT}`, "-framerate", String(RATE), "-i", "pipe:0",
+  await run(["-y", "-f", "rawvideo", "-pixel_format", "gray", "-video_size", `${WIDTH}x${HEIGHT}`, "-framerate", rate, "-i", "pipe:0",
     "-c:v", "libx264", "-bf", "2", "-g", "12", "-crf", "6", "-pix_fmt", "yuv420p", ...(timescale ? ["-video_track_timescale", String(timescale)] : []), join(dir, name)], pixels);
 }
 
@@ -89,6 +89,23 @@ async function composited(dir: string, clips: readonly Placed[]): Promise<string
   await run(buildFfmpegArgs(plan, dir, output, "unused.ttf", []));
   return shown(output);
 }
+
+test("29.97 fps footage at the exact viewer tolerance, deep in a 24 fps Cut and after a seek (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-fractional-"));
+  try {
+    const clip = { path: "fractional.mp4", source: 6 };
+    await numbered(dir, clip.path, clip.source, 3260, undefined, "30000/1001");
+    // In 1/30000 s ticks each Cut frame is 1250 ticks, each source frame 1001,
+    // and the Viewer's inclusive 0.1 ms margin is 3. The markers show the last two digits.
+    const expected = (start: number, count: number) => Array.from({ length: count }, (_, i) =>
+      `6:${Math.floor(((start + i) * 1250 + 3) / 1001) % 100}`);
+    // Source frame 3253 starts exactly 0.1 ms after Cut frame 2605. Rounding its
+    // timestamp to the nearest microsecond used to hold frame 3252 one frame too long.
+    assert.deepEqual(await composited(dir, [{ ...clip, frames: 2607 }]), expected(0, 2607));
+    // Exercise the same boundary after input seeking, with just a short HD encode.
+    assert.deepEqual(await plain(dir, [{ ...clip, inFrames: 602, frames: 4 }]), expected(602, 4));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 const CUTS: Array<{ name: string; clips: Placed[]; expected: string[] }> = [
   { name: "a one-frame clip between two longer ones",

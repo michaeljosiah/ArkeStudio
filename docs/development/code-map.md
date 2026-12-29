@@ -1220,6 +1220,16 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
+Both picture paths in `buildFfmpegArgs` use `PICTURE_CLOCK` in contracts
+`cut.ts` before sampling footage. Three ticks per microsecond represent
+24, 25 and 30 fps and common fractional source rates exactly. Keep the
+same 0.1 ms tolerance as the viewer (SPEC-037 R-40). Client `pictureSeekSec`
+in `cut-playback.ts` rounds up to the browser’s microsecond clock before
+clamping to the end of the span or source. The plain Cut, retained
+animatic and compositor share this seek. The native regression
+in `coordinator/test/media/export-frame-exact-native.test.ts` reads the
+source frame numbers back from both exported movies.
+
 For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
 collects the Take Score files used by the scoped picture and audio.
 Coordinator `productions/return-delivery.ts` checks each original file
