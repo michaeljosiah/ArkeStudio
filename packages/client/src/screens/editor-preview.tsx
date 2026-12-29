@@ -32,6 +32,7 @@ import type { EffectAuthoringProps } from "../lib/editor-effect-authoring.js";
 const TRIM_STEP_SEC = 0.1;
 
 interface CutPreviewProps {
+  onPicture?: ((seconds: number) => void) | undefined;
   slug: string | undefined;
   spans: PlaybackSpan[];
   totalSec: number;
@@ -78,6 +79,7 @@ export function CutPreview(props: CutPreviewProps) {
 }
 
 function LegacyCutPreview({
+  onPicture,
   slug,
   spans,
   totalSec,
@@ -91,6 +93,7 @@ function LegacyCutPreview({
   letterbox,
   frameHeight = PRESETS["review-cut"].height,
 }: {
+  onPicture?: ((seconds: number) => void) | undefined;
   slug: string | undefined;
   spans: PlaybackSpan[];
   totalSec: number;
@@ -144,6 +147,7 @@ function LegacyCutPreview({
     const paint = (nowMs: number) => {
       const at = timeRef.current;
       layers.current?.paint(spanAt(spans, at), slug, pictureClass, at, playing, nowMs, discontinuityRef?.current, ready);
+      if (playing && onPicture && layers.current?.showing(at, 0.08)) onPicture(at);
       syncCue(at);
     };
     const tick = (nowMs: number) => {
@@ -154,7 +158,7 @@ function LegacyCutPreview({
     paint(performance.now());
     if (playing) animation = requestAnimationFrame(tick);
     return () => { disposed = true; refresh.current = null; if (animation !== undefined) cancelAnimationFrame(animation); };
-  }, [playing, spans, slug, timeRef, discontinuityRef, pictureClass, syncCue]);
+  }, [playing, spans, slug, timeRef, discontinuityRef, pictureClass, syncCue, onPicture]);
   useEffect(() => { refresh.current?.(); }, [time]);
 
   const current = spanAt(spans, time);

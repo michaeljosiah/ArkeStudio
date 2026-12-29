@@ -3,10 +3,12 @@ import { canonicalJson } from "./canonical-json.js";
 import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
-import { performanceWords } from "./performance-words.js";
-import { orderedShots } from "./scene-flow.js";
+import { performanceWords, wordDifferences } from "./performance-words.js";
+import { ScriptBlockSchema, type ScriptBlock } from "./scene.js";
+import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
 import { animaticLayers, type AnimaticRange } from "./take-timing.js";
+import { MixSettingsSchema } from "./timeline.js";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 export const AnimaticApprovalSchema = z.object({
@@ -47,6 +49,13 @@ export interface AnimaticIssue {
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
+// The range plan is scene-local. Include partial frames on either edge,
+// without adding a frame for a rounding error at an exact boundary.
+function soundFrames(cue: { startSec: number; endSec: number }, fps: number) {
+  const start = Math.floor(cue.startSec * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil(cue.endSec * fps - 1e-7)) };
+}
+
 interface SpokenInterval {
   startFrame: number;
   endFrame: number;
@@ -79,12 +88,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   const readings: (NonNullable<AnimaticIssue["words"]> & { label: string; measured?: SpokenInterval })[] = [];
   const { startFrame, endFrame } = range;
   const soundIssue = (cue: { startSec: number; endSec: number }, reason: string, words?: AnimaticIssue["words"]) => {
-    // The range plan is scene-local. Include partial frames on either edge,
-    // without adding a frame for a rounding error at an exact boundary.
-    const fps = range.plan.frameRate;
-    const first = Math.floor(cue.startSec * fps + 1e-7);
-    const after = Math.ceil(cue.endSec * fps - 1e-7);
-    issues.push({ reason, startFrame: startFrame + first, endFrame: startFrame + Math.max(first + 1, after), ...(words ? { words } : {}) });
+    const { start, end } = soundFrames(cue, range.plan.frameRate);
+    issues.push({ reason, startFrame: startFrame + start, endFrame: startFrame + end, ...(words ? { words } : {}) });
   };
   const reads = new Set<string>();
   const wordExceptions: string[] = [];
@@ -117,14 +122,24 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
     reads.add(read.id);
     const played = voices.filter(item => item.clipId && range.cues[item.clipId]?.sourceId === read.id);
-    if (!played.length) issues.push({ ...placement, reason: `Place the selected reading for “${label}” on Dialogue from the Cut Library.` });
+    // A selected alternate may need its first word check before it can replace a clip.
+    // Keep a reviewed exception tied to listening on the Cut.
+    const words = performanceWords(read, line.text, production.performanceWordChecks);
+    const target = { performanceId: read.id, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash };
+    if (!played.length) {
+      if (words.status === "unchecked") {
+        issues.push({ ...placement, reason: `Check the selected reading for “${label}” before placement.`, words: target });
+      } else if (words.status === "match" || words.status === "exception") {
+        issues.push({ ...placement, reason: `Place the selected reading for “${label}” on Dialogue from the Cut Library.` });
+      } else {
+        issues.push({ ...placement, reason: `Choose another reading for “${label}”. The selected recording could not be matched to the script.` });
+      }
+    }
     if (played.length > 1) {
       for (const cue of played) soundIssue(cue, `“${label}” plays more than once. Keep one placement on Dialogue.`);
     }
     if (played.length !== 1) continue;
     const cue = played[0]!;
-    const words = performanceWords(read, line.text, production.performanceWordChecks);
-    const target = { performanceId: read.id, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash };
     if (words.status === "stale" || production.performanceReview.reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") {
       issues.push({ ...placement, reason: `Choose a current, accepted reading for “${label}”.` });
     } else if (words.status === "unchecked") {
@@ -132,9 +147,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     } else if (words.status === "unavailable") {
       soundIssue(cue, `No usable word comparison for “${label}”. Check the line and choose another reading.`);
     } else if (words.status === "mismatch") {
-      const differences = [words.missing.length && `Missing “${words.missing.join(" ")}”.`,
-        words.extra.length && `Extra “${words.extra.join(" ")}”.`].filter(Boolean).join(" ");
-      soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
+      soundIssue(cue, `Script “${line.text}”. ${wordDifferences(words)}`, { ...target, transcript: words.comparison.observedText });
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
     } else if (read.file.endsWith(".wav")) {
@@ -183,7 +196,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
 
 // Keep the signed snapshot and its original place in the film intact. Only the
 // comparison runs on scene time, including for approvals made before this change.
-function sceneMaterial(snapshot: string) {
+export function sceneMaterial(snapshot: string) {
   const value = JSON.parse(snapshot) as AnimaticRange;
   const origin = value.startFrame;
   const { plan } = value;
@@ -211,8 +224,12 @@ function sceneMaterial(snapshot: string) {
     range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
     effectRender,
   } };
-  // Subtracting a film offset can leave binary residue in windowed cue times.
-  return canonicalJson(JSON.parse(JSON.stringify(local, (key, item) =>
+  return comparisonKey(local);
+}
+
+// Subtracting a film offset can leave binary residue in windowed cue times.
+function comparisonKey(value: unknown) {
+  return canonicalJson(JSON.parse(JSON.stringify(value, (key, item) =>
     key.endsWith("Sec") && typeof item === "number" ? Math.round(item * 1e9) / 1e9 : item)));
 }
 
@@ -220,6 +237,151 @@ export function matchesAnimatic(record: Pick<AnimaticApproval, "snapshot">, snap
   if (record.snapshot === snapshot) return true;
   try { return sceneMaterial(record.snapshot) === sceneMaterial(snapshot); }
   catch { return false; }
+}
+
+// A prior approval can come from an older world. Compare only the fields
+// we can identify on both sides. Never use this summary to grant approval.
+const scriptReview = z.object({
+  productionId: z.string(), sceneId: z.string(),
+  script: z.object({ blocks: z.array(ScriptBlockSchema) }).nullable(),
+});
+
+/** SPEC-023 R-13. Pair even identical speeches by block. An insertion or
+ * removal shifts line numbers without reordering the surviving lines. */
+export function animaticScriptChanges(record: Pick<AnimaticApproval, "snapshot" | "productionId">, scene: SceneRecord) {
+  let old;
+  try { old = scriptReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== scene.id || old.productionId !== record.productionId) return null;
+  const index = (blocks: ScriptBlock[]) => new Map(blocks.map((block, i) => [block.id, { ...block, number: i + 1 }]));
+  const prior = old.script?.blocks ?? [];
+  const current = scene.script?.blocks ?? [];
+  const approved = index(prior);
+  const now = index(current);
+  if (approved.size !== prior.length || now.size !== current.length) return null;
+  const shared = prior.filter(block => now.has(block.id));
+  const moved = new Set(current.filter(block => approved.has(block.id))
+    .filter((block, i) => block.id !== shared[i]?.id).map(block => block.id));
+  return [...new Set([...now.keys(), ...approved.keys()])].flatMap(id => {
+    const before = approved.get(id);
+    const after = now.get(id);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(before ? "Removed" : "Added");
+    else {
+      if (before.kind !== after.kind) reasons.push("Line type");
+      if (before.speaker !== after.speaker) reasons.push("Speaker");
+      if (before.text !== after.text) reasons.push("Words");
+      if (moved.has(id)) reasons.push("Order");
+    }
+    return reasons.length ? [{ id, before, after, reasons }] : [];
+  });
+}
+
+const pictureReview = z.object({
+  sceneId: z.string(), productionId: z.string(), startFrame: z.number().int(),
+  plan: z.object({ frameRate: z.number().positive() }),
+  sources: z.array(z.object({ id: z.string(), path: z.string(), kind: z.string(), hash: z.string().nullable() })).readonly(),
+  slots: z.array(z.object({
+    clipId: z.string(), shotId: z.string(), number: z.number().int(), startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive(),
+    still: z.boolean(), sourceId: z.string(), path: z.string(), sourceInSec: z.number().finite(),
+  })).min(1).readonly(),
+});
+
+function pictureWindows(range: z.infer<typeof pictureReview>) {
+  const sources = new Map(range.sources.map(source => [source.id, source]));
+  if (range.slots.some(slot => sources.get(slot.sourceId)?.path !== slot.path ||
+    slot.startFrame < range.startFrame || slot.startFrame >= slot.endFrame)) return null;
+  return new Map(range.slots.map(slot => {
+    const source = sources.get(slot.sourceId)!;
+    const key = JSON.stringify([slot.clipId, slot.shotId]);
+    return [key, {
+      number: slot.number, start: slot.startFrame - range.startFrame, end: slot.endFrame - range.startFrame,
+      fps: range.plan.frameRate, sourceInSec: slot.sourceInSec, sourceId: slot.sourceId, hash: source.hash, path: slot.path,
+      kind: slot.still ? "Drawing" : source.kind === "take" ? "Footage" : "Blockout",
+    }];
+  }));
+}
+
+export function animaticPictureChanges(record: Pick<AnimaticApproval, "snapshot">, range: AnimaticRange) {
+  let old;
+  try { old = pictureReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== range.sceneId || old.productionId !== range.productionId) return null;
+  const prior = pictureWindows(old);
+  const current = pictureWindows(range);
+  if (!prior || !current || prior.size !== old.slots.length || current.size !== range.slots.length) return null;
+  return [...new Set([...current.keys(), ...prior.keys()])].flatMap(key => {
+    const before = prior.get(key), after = current.get(key);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(after ? "Added" : "Removed");
+    else {
+      if (before.start !== after.start || before.end !== after.end || before.fps !== after.fps) reasons.push("Timing");
+      if (before.sourceId !== after.sourceId || before.path !== after.path || before.hash !== after.hash || before.kind !== after.kind) reasons.push("Picture");
+      if (Math.abs(before.sourceInSec - after.sourceInSec) > 1e-9) reasons.push("Trim");
+    }
+    return reasons.length ? [{ key, before, after, reasons }] : [];
+  });
+}
+
+const soundReview = pictureReview.pick({ sceneId: true, productionId: true, sources: true }).extend({
+  cues: z.record(z.string(), z.object({ label: z.string(), sourceId: z.string().optional() })),
+  plan: z.object({
+    frameRate: z.number().positive(), mix: MixSettingsSchema,
+    audio: z.array(z.object({
+      clipId: z.string().optional(), path: z.string(), role: z.string(), gainDb: z.number().finite(),
+      startSec: z.number().nonnegative(), endSec: z.number().positive(), sourceInSec: z.number().nonnegative(),
+      ducks: z.boolean().optional(), loopSec: z.number().positive().optional(),
+      fadeIn: z.unknown().optional(), fadeOut: z.unknown().optional(), gate: z.unknown().optional(), rides: z.unknown().optional(),
+    })),
+  }),
+});
+
+// A different selection can reuse a filename. Pair the saved clips, then
+// compare their filed sources. Never guess from a speaker or label.
+function soundWindows(range: z.infer<typeof soundReview>) {
+  const sources = new Map(range.sources.map(source => [source.id, source]));
+  const fps = range.plan.frameRate;
+  return new Map(range.plan.audio.flatMap(item => {
+    const { clipId, path, startSec, endSec, sourceInSec, gainDb, role, ...processing } = item;
+    const cue = clipId && range.cues[clipId];
+    const source = cue && cue.sourceId && sources.get(cue.sourceId);
+    if (!clipId || !cue || !source || source.path !== path || startSec >= endSec) return [];
+    return [[clipId, {
+      ...soundFrames(item, fps), fps, label: cue.label, sourceId: source.id, hash: source.hash, path, gainDb, role, sourceInSec,
+      timing: comparisonKey({ fps, startSec, endSec }), processing,
+    }] as const];
+  }));
+}
+
+export function animaticSoundChanges(record: Pick<AnimaticApproval, "snapshot">, range: AnimaticRange) {
+  let old;
+  try { old = soundReview.parse(JSON.parse(record.snapshot)); }
+  catch { return null; }
+  if (old.sceneId !== range.sceneId || old.productionId !== range.productionId) return null;
+  const prior = soundWindows(old), current = soundWindows(range);
+  if (prior.size !== old.plan.audio.length || current.size !== range.plan.audio.length) return null;
+  const cues = [...new Set([...current.keys(), ...prior.keys()])].flatMap(key => {
+    const before = prior.get(key), after = current.get(key);
+    const reasons: string[] = [];
+    if (!before || !after) reasons.push(after ? "Added" : "Removed");
+    else {
+      if (before.timing !== after.timing) reasons.push("Timing");
+      if (before.sourceId !== after.sourceId || before.hash !== after.hash || before.path !== after.path) reasons.push("Recording");
+      if (Math.abs(before.sourceInSec - after.sourceInSec) > 1e-9) reasons.push("Trim");
+      if (before.role !== after.role) reasons.push("Role");
+      if (before.gainDb !== after.gainDb) reasons.push("Level");
+      const controls = { fadeIn: "Fade in", fadeOut: "Fade out", gate: "Gate", rides: "Level rides", ducks: "Ducking", loopSec: "Loop" };
+      for (const key of Object.keys(controls) as (keyof typeof controls)[]) {
+        if (comparisonKey(before.processing[key] ?? null) !== comparisonKey(after.processing[key] ?? null)) reasons.push(controls[key]);
+      }
+    }
+    return reasons.length ? [{ key, before, after, reasons }] : [];
+  });
+  const mix = MixSettingsSchema.keyof().options.flatMap(key => {
+    const before = old.plan.mix[key], after = range.plan.mix[key];
+    return before === after ? [] : [{ key, before, after }];
+  });
+  return { cues, mix };
 }
 
 export async function animaticDigest(snapshot: string): Promise<string> {

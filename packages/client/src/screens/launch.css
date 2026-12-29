@@ -663,3 +663,15 @@
   .fy-launch__tagline { font-size: var(--text-xl); }
   .fy-launch__line { margin-top: 14px; max-width: 320px; font-size: var(--text-sm); line-height: 1.65; }
 }
+
+/* First local session, turns 304a and 304f. The setup frame owns narrow-window layout. */
+.ij-welcome{overflow-wrap:anywhere}
+.ij .ij-welcome h2{font-size:clamp(26px,3vw,42px);line-height:1.14;letter-spacing:-.04em;text-wrap:balance;margin-bottom:18px}
+.ij-welcome>.ij-primary{width:100%;justify-content:center;min-height:55px;margin-top:8px}
+.ij-welcome .ij-link{display:inline-flex;align-items:center;justify-content:center;color:inherit;font:var(--type-label);border:0;background:none;cursor:pointer;min-height:44px;padding:0 2px}
+.ij-welcome .ij-link:hover{text-decoration:underline}
+.ij-alternatives,.ij-folder{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ij-alternatives{margin-top:10px}
+.ij-folder{border-top:1px solid var(--launch-panel-line);padding-top:12px;margin-top:28px;font:var(--type-meta);color:var(--launch-ink-dim)}
+.ij-folder span{flex:1}
+.ij-folder .ij-link{font:inherit}

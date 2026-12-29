@@ -271,7 +271,7 @@ export function exportCut(
   productionId: string,
   preset: import("@arke-studio/contracts").ExportPreset,
   timelineRevision: number | null,
-  episodeId?: string,
+  scope?: string | import("@arke-studio/contracts").CutRange,
   subtitles?: { trackId: `tr_${string}`; mode: "none" | "burn-in" | "sidecar" | "burn-in+sidecar"; sidecar?: "srt" | "vtt" },
   /** A copy that fits this many megabytes (issue 3354); absent exports at the preset's quality. */
   fitsInMb?: number,
@@ -282,7 +282,7 @@ export function exportCut(
     productionId,
     preset,
     timelineRevision,
-    ...(episodeId !== undefined ? { episodeId } : {}),
+    ...(typeof scope === "string" ? { episodeId: scope } : scope ? { range: scope } : {}),
     ...(subtitles !== undefined && subtitles.mode !== "none" ? { subtitles } : {}),
     ...(fitsInMb !== undefined ? { fitsInMb } : {}),
   });
@@ -307,8 +307,10 @@ export function sendTimelineAssemble(
   baseRevision: number | null,
   sourceFingerprint: string,
   again = false,
+  assemblyDigest?: string,
 ): void {
-  send({ kind: "timeline-assemble", worldId, productionId, sceneId, baseRevision, sourceFingerprint, ...(again ? { again: true as const } : {}) });
+  send({ kind: "timeline-assemble", worldId, productionId, sceneId, baseRevision, sourceFingerprint,
+    ...(again ? { again: true as const } : {}), ...(assemblyDigest ? { assemblyDigest } : {}) });
 }
 
 export function cancelExport(worldId: string, exportId: string): void {

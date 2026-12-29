@@ -194,9 +194,11 @@ const StudioImageSchema = z.object({ slug: SlugSchema, path: z.string().min(1) }
 
 export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("import-world"), requestId: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("check-onboarding") }).strict(),
+  z.object({ kind: z.literal("check-onboarding"), scope: z.literal("workspace").optional() }).strict(),
   z.object({ kind: z.literal("save-onboarding"), plan: OnboardingPlanSchema,
-    action: z.enum(["save", "install", "finish"]).default("save") }).strict(),
+    action: z.enum(["save", "install", "finish"]).default("save"),
+    /** Deliberate acceptance of a writer whose files were already present. Skip never sets this. */
+    verifyLocal: z.literal(true).optional() }).strict(),
   StudioAssistantCommandSchema,
   VoiceConversationCommandSchema,
   TextDraftCommandSchema,
@@ -1928,6 +1930,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   InspectTakeSchema,
   z.object({ kind: z.literal("apply-return-conform"), worldId: UlidSchema, productionId: SlugSchema,
     requestId: UlidSchema, sourceId: TakeIdSchema, groupId: z.string().min(1).max(200),
+    sourceInFrame: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     sound: z.enum(["take", "master"]).optional(),
     expectedDigest: FullSha256Schema }).strict(),
   ReviewFindingSchema,
@@ -1937,11 +1940,15 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     baseRevision: z.number().int().nonnegative(), timelineHash: FullSha256Schema }).strict(),
   z.object({ kind: z.literal("check-performance-words"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema, expectedHash: FullSha256Schema,
+    alternateFor: PerformanceIdSchema.nullable().optional(),
     expectedTextHash: FullSha256Schema, measureTiming: z.literal(true).optional(), exception: z.object({
       expectedTranscriptHash: FullSha256Schema, reason: z.string().trim().min(1).max(1000),
     }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("review-final-scene"), requestId: UlidSchema, worldId: UlidSchema,
+    productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: FullSha256Schema, previousId: UlidSchema.nullable() }).strict(),
   z.object({ kind: z.literal("approve-animatic"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    speechFree: z.array(z.object({ artifactId: ArtifactIdSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()).optional(),
     previousId: UlidSchema.nullable() }).strict(),
   z.object({ kind: z.literal("place-selected-performance"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema, expectedTimelineRevision: z.number().int().nonnegative(),
@@ -1952,6 +1959,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     productionId: SlugSchema, lineKey: z.string().min(1).max(300), expectedSelectionHash: z.string().nullable() }).strict(),
   z.object({ kind: z.literal("review-performance"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema, decision: z.enum(["accept", "reject"]), note: z.string().max(1000).optional(),
+    checkedReading: z.object({ hash: FullSha256Schema, textHash: FullSha256Schema, exceptionId: UlidSchema.optional() }).strict().optional(),
     expectedReviewHash: z.string().nullable(), expectedSelectionHash: z.string().nullable(),
     // An accept from the character dialog also chooses the read for the scene (SPEC-044 R-15):
     // a generated line arrives unreviewed and one press accepts, selects and chooses.
@@ -3687,6 +3695,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: z.string().min(1),
       again: z.literal(true).optional(),
+      assemblyDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("cancel-export"), worldId: UlidSchema, exportId: z.string().min(1) }).strict(),

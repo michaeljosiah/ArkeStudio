@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { returnPictureChange, returnVoiceChange, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { pauseComparison } from "./return-conform-preview.js";
 import { Button } from "./ui.js";
 
-function useConform(worldId: string, productionId: string | undefined) {
+function useConform(worldId: string, productionId: string | undefined, sourceInFrame?: number) {
   const connected = useConnection() === "open";
   const pending = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ function useConform(worldId: string, productionId: string | undefined) {
     pending.current = requestId;
     setNotice("");
     setBusy(true);
-    if (send({ kind: "apply-return-conform", requestId, worldId, productionId, sourceId, expectedDigest, groupId, ...(sound ? { sound } : {}) })) return;
+    if (send({ kind: "apply-return-conform", requestId, worldId, productionId, sourceId, expectedDigest, groupId, sourceInFrame, ...(sound ? { sound } : {}) })) return;
     pending.current = null;
     setBusy(false);
     setNotice("Reconnect to Studio to update the Cut.");
@@ -85,22 +85,29 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
 
 /** Active only after the director compares or plays a proposed cut.
  * No spend, sound replacement or delivery approval is part of this edit. */
-export function ReturnConformAction({ world, review, groupId, disabled }: {
+export function ReturnConformAction({ world, review, groupId, sourceInFrame, disabled }: {
   world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
+  sourceInFrame?: number | undefined;
 }) {
   const productionId = review.retake?.record.productionId;
-  const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId);
+  const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
   const production = world.productions.find(item => item.meta.id === productionId);
-  const change = groupId && production && returnPictureChange(production, review, groupId);
+  const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}
-    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : !change || isRemoteSession() ?
+    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null :
+      sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame) ?
+      <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :
+      !change || isRemoteSession() ?
       <p>Preview only. Check the filed segments, picture findings and current edit in Studio.</p> : <>
-      <p>Replace the drawings in scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
-        Keep the approved sound. The return stays muted. Undo restores the drawings and timing together.</p>
-      <Button size="sm" disabled={disabled || !connected}
-        onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>Use proposed cuts muted</Button>
+      <p>{sourceInFrame === undefined ? "Replace the picture in" :
+        <>Use source frames {sourceInFrame}–{change.proposal.sourceEnd - 1} for</>}{" "}
+        scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
+        Keep the approved sound. The return stays muted. Undo restores picture and timing together.</p>
+      <Button size="sm" disabled={disabled || !connected} onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>
+        {sourceInFrame === undefined ? "Use proposed cuts muted" : "Use slot muted"}
+      </Button>
     </>}
   </section>;
 }

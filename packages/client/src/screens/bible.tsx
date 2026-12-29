@@ -6,6 +6,7 @@ import { updateRichModeGate, type RichModeGate } from "../components/editor/rich
 import { Button, Callout, IconButton } from "../components/ui.js";
 import { HeldBar } from "../components/held-bar.js";
 import { PageSheet } from "../components/page-sheet.js";
+import { ToolProgress } from "./tool-progress.js";
 import { useMediaQuery } from "../lib/media-query.js";
 import { Speaker } from "../components/icons.js";
 import { Loading } from "../components/loading.js";
@@ -384,6 +385,7 @@ export function BibleScreen() {
         {compact && <Button className="fy-bible-contents" onClick={() => setContentsOpen(true)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" /></svg>Contents</Button>}
       </div>
 
+      <ToolProgress inEditor />
       <div className="fy-biblegrid">
         <div className="fy-biblegrid__main" ref={editorHost}>
           {richMode ? (
