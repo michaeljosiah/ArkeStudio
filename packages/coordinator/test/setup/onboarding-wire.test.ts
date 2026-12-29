@@ -97,6 +97,32 @@ it("a lightweight first run can finish while optional AI detection is waiting", 
   } finally { release.resolve(); await session.close(); }
 });
 
+it("a name-only first world can be recovered by its reservation after restarting offline (#3968)", async () => {
+  const root = await tempDir("arke-first-world-");
+  const genesisId = "gen-firstworld";
+  const create = { kind: "create-world", name: "River light", genesisId };
+  const confirmed = (f: Frame) => f.kind === "event" && f.event.type === "genesis.loaded" &&
+    f.event.genesisId === genesisId && f.event.formHandoff === "completed";
+  let session = await start(root);
+  try {
+    session.send(create);
+    const first = await session.until(confirmed);
+    assert.ok(first.kind === "event" && first.event.type === "genesis.loaded" && first.event.worldId);
+    const id = first.event.worldId;
+    await session.close();
+    session = await start(root);
+    session.send({ kind: "genesis-load", genesisId });
+    const recovered = await session.until(confirmed);
+    assert.ok(recovered.kind === "event" && recovered.event.type === "genesis.loaded");
+    assert.equal(recovered.event.worldId, id);
+    const afterLoad = session.frames.length;
+    session.send(create);
+    await session.until(confirmed, afterLoad);
+    assert.deepEqual(session.coordinator.getState().worlds.map(w => w.worldId), [id]);
+    assert.equal(session.coordinator.getState().world?.meta.name, "River light");
+  } finally { await session.close(); }
+});
+
 it("authenticated first run checks, saves, reopens and imports without any AI service", async () => {
   const root = await tempDir("arke-onboarding-wire-");
   const sourceRoot = await tempDir("arke-onboarding-source-");
