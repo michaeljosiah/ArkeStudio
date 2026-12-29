@@ -531,6 +531,11 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
+   Under the words, **Direction for shot** shows the acting notes used
+   in the prompt. **Playing**, **Body** and **Eyes** guide the speaker.
+   **Listener** describes the reaction. Check the shot numbers when a
+   line crosses a cut. A shot with a manual video prompt uses that text
+   instead of the automatic acting notes. Check it in **Generation prompt**.
    Under **Sound in this take**, a sound shorter than a millisecond
    shows six decimal places. The first interval is on the take clock.
    **From** tells you where to start in the original recording.

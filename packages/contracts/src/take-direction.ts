@@ -240,17 +240,22 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     // When rounding erases it, keep the pictures touched by the audio.
     const start = item.startSec * fps, end = item.endSec * fps;
     const collapsed = Math.round(start) === Math.round(end);
+    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
+    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
+    const { playing, body, eyes, listener } = line.staves ?? {};
+    const notes = { ...(playing && { playing }), ...(body && { body }), ...(eyes && { eyes }), ...(listener && { listener }) };
+    const performance = Object.values(notes);
     dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
+      ...(automatic.length && performance.length && { direction: {
+        shots: automatic.map(piece => shots.find(shot => shot.id === piece.shotId)!.number),
+        ...notes,
+      } }),
       startFrame: collapsed ? Math.floor(start + 1e-9) : Math.round(start),
       endFrame: collapsed ? Math.ceil(end - 1e-9) : Math.round(end),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
-    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
     bindings.push({ role: "guide", subject: who, shotId, path: item.path,
       ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
-    const playing = line.staves;
-    const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
-    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     const [from, to] = takeCueTimes(item.startSec, item.endSec);
     const [guideIn, guideOut] = takeCueTimes(guide.sourceInSec, guide.sourceOutSec);
     directions.push(`[${from}–${to}s] ${who}, use ${happyWanReference(guide)} from ${guideIn}s to ${guideOut}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,

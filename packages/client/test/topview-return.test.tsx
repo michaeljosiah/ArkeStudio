@@ -537,6 +537,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     bindings: [{ role: "guide", shotId: "sh_12", playsIn: ["sh_12", "sh_13"], path: "guide.wav", subject: "Ife" }] });
   decision.request.dialogueCues!.push({ performanceId: "tail", speaker: "Ife", text: "Wait.",
     startFrame: 133, endFrame: 133, wholeReading: false,
+    direction: { shots: [13], playing: "Stay calm.", listener: "Step back." },
     guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 1 / 48000, startSample: 0, endSample: 1 } });
   decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
     staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
@@ -559,6 +560,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
     assert.match(sent.textContent!, /Less than one frame · Take frame 132“Wait\.”/);
     assert.equal(decision.request.dialogueCues!.at(-1)!.startFrame, 133, "keep the old sealed cue unchanged");
+    assert.match(sent.textContent!, /Direction for shot 13.*Playing · Stay calm\..*Listener · Step back\./);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
@@ -1626,6 +1628,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.ok(inspection?.kind === "inspect-take-score" && inspection.resolution === 480);
     const inspected = { ...draft, dialogueCues: [{ speaker: "Mira", text: "Has it arrived?", startFrame: 53, endFrame: 95,
       performanceId: "read", wholeReading: false,
+      direction: { shots: [13], playing: "Lower the voice.", body: "Lean forward.", eyes: "Watch the door.", listener: "Look up." },
       guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4.25, startSample: 120000, endSample: 204000 } },
       { speaker: "Ife", text: "Yes.", startFrame: 132, endFrame: 133, performanceId: "answer", wholeReading: false,
         guide: { name: "Audio2", sourceInSec: 0, sourceOutSec: 1 / 48000, startSample: 0, endSample: 1 } }] };
@@ -1640,6 +1643,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.doesNotMatch(JSON.stringify([sent, inspected]), /@key|@mira/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
+    assert.match(container.textContent!, /Direction for shot 13.*Playing · Lower the voice\..*Body · Lean forward\..*Eyes · Watch the door\..*Listener · Look up\./);
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);
     assert.ok(Array.from(container.querySelectorAll("p")).some(p => p.textContent === "Audio2 · 0.000000–0.000021 s · Sample 0"));
     assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);

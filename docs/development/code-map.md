@@ -1040,6 +1040,10 @@ direction. Keep `whereabouts` local. The three nights in
 fixture in `coordinator/test/productions/topview-dialogue.test.ts` checks
 the outgoing prompt and refusal of an earlier authorization after an edit.
 Dialogue timing still comes from the selected recordings on the Cut.
+For each cue, `directTake` uses the same Playing, Body, Eyes and Listener
+notes for the prompt and `TakeDialogueCue.direction`. The listed shots
+exclude video overrides. `ScoreTiming` renders these notes from the request
+in both the current and Sent Take Score. Older orders omit the field.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
 set get their `@sheet-id` on picture bindings, camera direction, dialogue
