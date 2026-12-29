@@ -134,7 +134,12 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
 }
 
-export type PauseRevision = Pick<NonNullable<ReturnType<typeof changedPause>>, "clipId" | "approvedFrame" | "workingFrame" | "changes">;
+export interface PauseRevision {
+  clipId: string;
+  approvedFrame: number;
+  workingFrame: number;
+  changes: NonNullable<ReturnType<typeof returnScenePauses>>;
+}
 
 /** An ordinary clip from the same movie cannot stand in for a line. Only
  * consider the bindings heard in the inspected or delivered interval. */
