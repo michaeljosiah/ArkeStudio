@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
-import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, sha256Hex,
+import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, performanceLineKey, sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
@@ -186,6 +186,43 @@ it("opens the Inspector on the scene, over the film's own settings (293c)", asyn
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_04" && assemble.again === true);
   await click(all("[data-testid=scene-panel] button").find(button => button.textContent === "Open scene page")!);
   assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
+});
+
+it("shows both lines in screenplay order before applying a shared shot layout (#3822)", async () => {
+  await mount("/cut?scene=sc_05", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_05")!;
+    if (!("shots" in page)) assert.fail("Expected shot fixture");
+    const shot = page.shots[0]!;
+    page.script = { blocks: [
+      { id: "blk_ask", kind: "dialogue", speaker: "maren-kest", text: "Is it here?" },
+      { id: "blk_answer", kind: "dialogue", speaker: "bray-half-hitch", text: "Yes." },
+    ] };
+    shot.covers = page.script.blocks.map(block => ({ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) }));
+    production.performances = [];
+    production.performanceReview = { selections: {}, reviews: [], reviewHash: null, selectionHash: null };
+    for (const block of [...page.script.blocks].reverse()) {
+      const id = "pf_" + ulid();
+      const target = { productionId: production.meta.id, sceneId: page.id, sceneVersion: 1, shotId: shot.id, blockId: block.id,
+        speakerSheetId: block.speaker!, authoredTextHash: "sha256:" + sha256Hex(block.text) };
+      production.performances.push({ id, target, kind: "scratch", provenance: { outputHash: target.authoredTextHash,
+        outputTechnical: { durationSec: 2.25 } } } as never);
+      production.performanceReview.reviews.push({ performanceId: id, decision: "accept" } as never);
+      production.performanceReview.selections[performanceLineKey(target)] =
+        { performanceId: id, target, selectedBy: "user", selectedAt: "2026-12-21T00:00:00Z" };
+    }
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(all("[data-testid=scene-notice] button").find(item => item.textContent === "Review layout with reads")!);
+  const dialog = find('[role="dialog"]').textContent!;
+  assert.match(dialog, /screenplay order/);
+  assert.match(dialog, /Is it here\? · frames 1608–1661.*Yes\. · frames 1662–1715/);
+  assert.match(dialog, /hold 12 extra frames for dialogue/);
+  await click(all('[role="dialog"] button').find(item => item.textContent === "Cancel")!);
+  assert.deepEqual(sent, []);
 });
 
 it("offers a measured layout separately from ordinary Lay out for a new scene (#3822)", async () => {

@@ -116,9 +116,11 @@ or ask Arke for a fresh preview before you approve.
 ### Lay out a new scene with its readings
 
 In a saved Cut, open an unplaced scene and turn on **Animatic**. If you
-have selected recordings, choose **Review layout with reads**. Each read
-starts with its shot. A longer recording holds the picture for the extra
-frames shown. A shorter reading leaves the rest of the shot in place.
+have selected recordings, choose **Review layout with reads**. The first
+read starts with its shot. If two people speak in the same shot, check
+their lines in screenplay order. Each reply starts on the first whole
+frame after the previous recording ends. Studio holds the picture for
+the extra frames shown and keeps any longer hold you directed.
 The screenplay and source files stay as they were.
 
 Check the Dialogue track and where later scenes will start. Studio leaves
@@ -129,7 +131,7 @@ footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.
 
-For several readings on one shot, a line across a cut or a different
+For a longer pause, overlapping voices, a line across a cut or a different
 start, use **Lay out** and review the readings individually on Dialogue.
 If speech already plays there, check it before placing another line.
 
