@@ -728,6 +728,12 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+In the same view, `LineSpeaker` uses the first unambiguous covering shot
+to address one existing dialogue block with `set-beat-line`. The speaker
+picker uses `pickableSheets` and excludes retired characters. It keeps
+the original mention text and never refreshes a citation. The command
+goes through `useSceneWriter` with the current scene version.
+
 Read, shot Direction and the Take Score use `takeShotCast` in contracts
 `take-direction.ts` to identify the planned on-screen cast per angle.
 Read labels only current links. Confirmed visual facts take precedence

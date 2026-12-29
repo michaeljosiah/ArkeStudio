@@ -504,6 +504,13 @@ off screen. Check the reverse angle in **Direction**. Change the words
 and check that both links need review before the labels return. Run
 `scene-score.test.tsx` and `shot-direction.test.tsx` in the client.
 
+Remove the speaker from a line containing a character mention. Leave
+one shot current and one stale. In **Shot coverage**, choose a speaker
+and cancel, then save. Check for one versioned command, the original
+mention and both previous citation digests. A refusal keeps the choice.
+Ambiguous links and a line with surrounding spaces must prevent a write.
+Run the manual beat line cases in `scene-commands.test.ts` as well.
+
 #### Review a turn in the Score
 
 Give two beats a shared shot and record a turn on the second. Open

@@ -20,9 +20,19 @@ the listener. The two shots still use one reading. Open the shot’s
 
 The labels describe the plan. A confirmed composition decides who is
 in frame. Otherwise Studio uses the characters mentioned in the shot
-description and placed in Stage. If you see **Check speaker**, check
-the line’s character in the script. Resolve any changed or ambiguous
-link before relying on that angle.
+description and placed in Stage. Resolve any changed or ambiguous link
+before relying on that angle.
+
+If you see **Check speaker**, use **Choose speaker** under the line.
+To correct a name, use **Change speaker**. Check the character’s name
+and @handle, then choose **Save speaker**. One change covers every
+angle of that line. **Cancel** leaves it alone.
+
+The words stay as written. Any shot that needed a coverage check still
+needs one. Review the reading for the new speaker before approving the
+scene again. Earlier recordings stay available. If the line has no shot
+or an ambiguous link, repair the link first. If Studio warns about spaces
+or length, check the original script before changing the speaker.
 
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
