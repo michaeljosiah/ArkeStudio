@@ -979,6 +979,9 @@ revision and live selections under the world gate, then uses ordinary Undo.
 The same entry is available to Redo. Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
+It compares settled frames on both sides of a local fade lasting up to
+200 ms. The same pixels must pass through an intermediate shade. One
+finding covers the change, including any quarter-second sample inside it.
 Contracts `return-picture.ts` checks its source hash and duration. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
 and possible flashes, flares or abrupt changes. These checks do not establish
@@ -1000,7 +1003,7 @@ the original pass and shot. Older footage remains in the comparison history.
 
 `filmReturnWarning` in contracts `film-delivery.ts` checks the measured
 strip again against the source frames used for delivery. New findings
-retain the next native timestamp as the exclusive end. Older strips use
+retain the first native timestamp after the change as the exclusive end. Older strips use
 the probed rate or the request rate to estimate one source frame. The
 check follows playback direction, speed and a held segment end. The export
 sheet, coordinator and Production Chat share `filmDeliveryRefusal`.

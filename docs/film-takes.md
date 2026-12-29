@@ -387,6 +387,12 @@ cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
 
+In **Picture continuity**, compare **First** and **Last** and step through
+the strip. Check who enters and leaves and how they got there. A figure
+that fades in beside a closed car door can trigger **Abrupt picture change**.
+Studio looks for short changes in a settled shot. It cannot identify people
+or tell whether a door opened. Check the footage even if the strip is clear.
+
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
@@ -407,7 +413,8 @@ edit before allowing a new exception. You can also trim out the flagged
 frame or use another take. An export outside that footage stays available.
 If the shot holds on a flagged last frame, shortening the source to
 exclude that frame also clears the hold. Use the source time in seconds
-when the recording and the Cut have different frame rates.
+when the recording and the Cut have different frame rates. For a short fade,
+trim past the whole change. A clip starting midway through it still needs review.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the
