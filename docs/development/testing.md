@@ -303,7 +303,11 @@ In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
 the reopened scene with and without an explicit camera choice. Disable the
 route before pricing, replace the original with same-size bytes between
 quote and approval, then change the retained copy before upload. Each
-change must stop the next step. The fake queue admits one current decision.
+change must stop the next step. Approve twice and check the real queue
+with an offline provider. Expect one job, the reviewed request with one
+camera clip and no duplicate drawing, and one ledger entry. Quote three
+credits and settle at 2.4. The take must keep the settled cost after
+reopening the Cut and restoring the Stage picture.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
