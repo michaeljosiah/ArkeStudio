@@ -21,6 +21,7 @@ import { RehearsalSessionSchema } from "./rehearsal.js";
 import { PerformanceBibleStateSchema } from "./performance-bible.js";
 import { PerformanceRecordSchema, PerformanceReviewStateSchema, emptyPerformanceReviewState } from "./performance.js";
 import { AnimaticApprovalSchema } from "./animatic-approval.js";
+import { FinalSceneReviewSchema } from "./final-scene.js";
 import { z } from "zod";
 import { EffectAnalysisProjectionSchema } from "./editor-effect-analysis.js";
 import { ImageInspectionSettingsSchema } from "./world-chat-images.js";
@@ -186,6 +187,7 @@ export const ProductionBundleSchema = valueSchema(z
     rehearsalHashes: z.record(z.string(), z.string()).optional(),
     performances: z.array(PerformanceRecordSchema).default([]),
     animaticApprovals: z.array(AnimaticApprovalSchema).optional(),
+    finalSceneReviews: z.array(FinalSceneReviewSchema).optional(),
     performanceWordChecks: z.array(PerformanceWordCheckSchema).optional(),
     findingReviews: z.array(FindingReviewSchema).optional(),
     returnSyncReviews: z.array(ReturnSyncReviewSchema).optional(),

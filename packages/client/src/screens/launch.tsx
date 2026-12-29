@@ -4,6 +4,7 @@ import { LOCAL_AI_RUNTIMES, type ComponentHealth } from "@arke-studio/contracts"
 import { isRemoteSession } from "../lib/remote-session.js";
 import type { StartupState } from "../arke-bridge.js";
 import { SetupTransferControl } from "../components/setup-transfer-control.js";
+import { FirstRunWelcome } from "./first-run-welcome.js";
 import { ArrowRight, Check, CircleAlert, Laptop, LinkOff, Unplug } from "../components/icons.js";
 import { reconnectNow, refreshComfyUi, refreshOllama, restartComfyUi, setupRetry, useEnvCheck, useSetup, useStore } from "../lib/store.js";
 
@@ -170,7 +171,7 @@ function Wordmark() {
 export function StartupScreen() {
   const { connection, state } = useStore();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state: intent } = useLocation();
   const pressed = pathname === "/starting";
   const env = useEnvCheck();
   const setup = useSetup();
@@ -261,21 +262,29 @@ export function StartupScreen() {
   // After the press, the surface goes on by itself the moment the studio is ready. A failed
   // host start stops it: the way in shows the failure instead.
   const failed = startup?.status === "failed";
+  const onboarding = state?.app.onboarding;
+  const fresh = !failed && connection !== "auth-refused" && remote === null && !isRemoteSession() &&
+    onboarding?.plan.step === "choose" && onboarding.plan.persona === null &&
+    state?.worlds.length === 0 && !state.app.builds.some(build => build.status === "running");
   useEffect(() => {
-    if (!pressed || !settled || failed) return;
+    if (!pressed || !settled || failed || fresh) return;
     const to = destination();
     if (to !== null) navigate(to, { replace: true });
     // destination reads state, which settled already tracks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pressed, settled, failed]);
+  }, [pressed, settled, failed, fresh]);
 
-  const press = () => navigate("/starting", { replace: true });
+  const press = () => navigate("/starting", { replace: true, state: { startLocal: remote === null && !isRemoteSession() } });
   const background = () => {
     const to = destination();
     if (to !== null) navigate(to, { replace: true });
   };
 
   const showSetup = pressed && setupRun && !settled && !failed;
+
+  if (fresh) return <div className="ij fy-onboarding" data-screen="first-run-welcome"><LaunchFrame>
+    <FirstRunWelcome workspace={onboarding.workspace} connected={ready} startLocal={pressed && intent?.startLocal === true} />
+  </LaunchFrame></div>;
 
   // The local way's one action, in whatever state the studio is in. The states replace the
   // button, never the screen (158g, 158h).

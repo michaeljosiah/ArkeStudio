@@ -8,9 +8,10 @@ import { sceneCommandCandidate, SceneCommandSchema, sceneScore, scoreCoverage, s
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { SceneScoreRead } from "../src/screens/scene-workspace/score.js";
 import { App } from "../src/App.js";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { showPassage } from "./scene-adaptation-fixture.js";
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): a film's scene opens on its Score, a
@@ -19,6 +20,11 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+Object.defineProperty(dom.HTMLElement.prototype, "innerText", {
+  get(this: HTMLElement) { return this.textContent ?? ""; },
+  set(this: HTMLElement, value: string) { this.textContent = value; },
+  configurable: true,
+});
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1280, innerHeight: 800 });
 Object.assign(globalThis, {
   window: dom.window,
@@ -96,6 +102,67 @@ function withScript(): ClientState {
 }
 
 describe("the Score tab", () => {
+  it("drafts only the selected exchange in scene chat and preserves unsent words (#3851)", async () => {
+    const state = withScript();
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "tomas", name: "Tomas" });
+    const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const blocks = scene.script!.blocks;
+    blocks[2]!.speaker = "tomas";
+    blocks[2]!.text = blocks[1]!.text;
+    scene.shots[0]!.covers![1]!.textDigest = `sha256:${sha256Hex(blocks[1]!.text)}`;
+    const before = structuredClone(scene);
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {},
+      send: (json: string) => sent.push(JSON.parse(json) as ClientMessage) } as unknown as ArkeBridge);
+    const m = await mount(state, SCENE_PATH + "?view=score&shot=" + scene.shots[0]!.id);
+    const button = (name: string) => all(m, ".fy-score button").find(el => el.textContent === name) as HTMLButtonElement;
+    assert.equal(button("Suggest dialogue shots"), undefined);
+    await click(button("Shot coverage"));
+    await act(async () => {
+      button("Suggest dialogue shots").click();
+      await import("../src/screens/scene-workspace/dialogue-shots.js");
+    });
+    const notice = () => q(m, ".fy-score__exchange [role=status]")!.textContent!;
+    const select = async (label: string, value: string) => act(async () => {
+      const field = q(m, `.fy-score__exchange select[aria-label="${label}"]`)!;
+      Object.defineProperty(field, "value", { configurable: true, value });
+      field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.match(notice(), /first and last blocks/);
+    assert.ok(button("Draft in scene chat").disabled);
+    await select("First block", "blk_verse");
+    await select("Last block", "blk_rail");
+    assert.match(notice(), /ending after/);
+    await select("Last block", "blk_verse");
+    assert.match(notice(), /two speakers/);
+    await select("Last block", "blk_added-hear");
+    assert.match(notice(), /1 of 2 blocks/);
+    const missing = structuredClone(state);
+    const record = missing.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    delete record.script!.blocks[2]!.speaker;
+    await act(async () => __setStateForTest(missing));
+    assert.match(notice(), /current character/);
+    assert.ok(button("Draft in scene chat").disabled);
+    await act(async () => __setStateForTest(state));
+    await click(button("Draft in scene chat"));
+    assert.match(notice(), /edit the draft/);
+    const editor = document.querySelector<HTMLElement>(".fy-global-chat .fy-cx__editor")!;
+    assert.match(editor.textContent!, /sc_04.*version 2.*blk_verse through blk_added-hear/);
+    assert.match(editor.textContent!, /existing shots are enough/);
+    assert.doesNotMatch(editor.textContent!, /blk_rail|blk_lamps|About shot/);
+    await act(async () => {
+      editor.textContent = "Hold this two-shot until Tomas looks away.";
+      editor.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click(document.querySelector<HTMLElement>('[aria-label="Close Chat"]')!);
+    await click(button("Draft in scene chat"));
+    assert.match(notice(), /already has a draft/);
+    assert.equal(editor.textContent, "Hold this two-shot until Tomas looks away.");
+    assert.deepEqual(scene, before);
+    assert.deepEqual(sent.filter(m => ["scene-command", "world-chat-send", "world-chat-create", "conversation-action-decide"].includes(m.kind)), []);
+  });
+
   it("is a film's first tab, and its scene opens on it", async () => {
     const m = await mount(withScript());
     assert.deepEqual(all(m, ".fy-sw__tab").map((candidate) => candidate.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);
@@ -141,12 +208,225 @@ describe("the Score tab", () => {
     assert.equal(beats[0]!.querySelector(".fy-score__feel")?.textContent, "held breath");
     assert.equal(beats[1]!.querySelector(".fy-score__turn") === null, true, "a beat says only what it records");
     assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 2 beats · 2 set-ups");
+    assert.doesNotMatch(beats[0]!.textContent!, /shot of its own/);
+    await click(all(m, ".fy-score button").find(item => item.textContent === "Shot coverage")!);
+    assert.match(beats[0]!.textContent!, /Beat 1.*dread → doubt.*shot of its own/);
+    assert.doesNotMatch(beats[1]!.textContent!, /shot of its own/);
+  });
+
+  it("asks about an adapted detail on the line that names it without changing coverage (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    scene.source = [{ chapter: "ebb", hash: "sha256:" + "c".repeat(64) }];
+    production.adaptation = showPassage("The verse");
+    const m = await mount(state);
+    const sent = captureCommands();
+    assert.doesNotMatch(q(m, ".fy-score")!.textContent!, /earlier shot/);
+    await click(all(m, ".fy-score button").find(item => item.textContent === "Shot coverage")!);
+    const rows = all(m, ".fy-score__line").filter(row => row.textContent?.includes("earlier shot"));
+    assert.equal(rows.length, 1);
+    assert.match(rows[0]!.textContent!, /The verse, under the water.*“The verse”.*earlier shot/);
+    assert.deepEqual(sent(), []);
+  });
+
+  it("offers the opening shot only while reviewing coverage (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.shots[0]!.framing = { size: "Close-up" };
+    const m = await mount(state);
+    const button = (label: string) => all(m, ".fy-score button").find(item => item.textContent === label);
+    assert.equal(button("Open first shot") === undefined, true);
+    await click(button("Shot coverage")!);
+    assert.match(q(m, ".fy-score")!.textContent!, /Try a wider view to establish the place and time/);
+    await click(button("Open first shot")!);
+    assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"));
   });
 
   it("opens a shot's page from the picture beside its line", async () => {
     const m = await mount(withScript());
     await click(all(m, ".fy-score__line")[3]!.querySelector("button.fy-score__still") as HTMLElement);
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
+  });
+
+  it("shows the speaker's planned visibility for each current angle of one line (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [first, reverse] = scene.shots;
+    const block = scene.script!.blocks[1]!;
+    const link = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` as const };
+    first!.covers![1] = link;
+    first!.description = "The rail.";
+    first!.staging = { version: 1, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    reverse!.covers!.push(link);
+    reverse!.description = "The lamps as @maren-kest speaks.";
+    reverse!.visualFacts = { composition: "other", onScreenCharacters: [], confirmedAt: "2026-01-01T00:00:00.000Z" };
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.deepEqual([...lines[1]!.querySelectorAll("div > span")].map(el => el.textContent),
+      ["Speaker on screen", "Speaker off screen"]);
+    assert.doesNotMatch(lines[0]!.textContent!, /Speaker/);
+    assert.equal(all(m, ".fy-score__words").filter(el => el.textContent === block.text).length, 1);
+    assert.equal(commands().length, 0);
+  });
+
+  it("asks for the speaker when a current line names a missing character (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const block = scene.script!.blocks[1]!;
+    block.speaker = "missing-character";
+    scene.shots[0]!.covers![1]!.textDigest = `sha256:${sha256Hex(block.text)}`;
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const coverage = all(m, ".fy-score__coverage")[1]!.textContent!;
+    assert.match(coverage, /Check speaker/);
+    assert.doesNotMatch(coverage, /Speaker (on|off) screen/);
+  });
+
+  it("repairs a missing speaker once across two angles without rewriting mentions or accepting coverage (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const block = scene.script!.blocks[1]!;
+    delete block.speaker;
+    block.text = "Call @maren-kest.";
+    scene.shots[1]!.covers!.push({ blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` });
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "retired-maren", retired: true }, { ...person, id: "guest-maren", production: "elsewhere" });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const line = all(m, ".fy-score__coverage")[1]!;
+    const button = (label: string) => [...line.querySelectorAll("button")].find(el => el.textContent === label)!;
+    assert.ok(button("Choose speaker"));
+    await click(button("Choose speaker"));
+    const select = line.querySelector("select")!;
+    assert.equal(line.querySelectorAll("select").length, 1);
+    assert.ok(select.querySelector('option[value="maren-kest"]'));
+    assert.equal(select.querySelector('option[value="guest-maren"], option[value="retired-maren"]'), null);
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: "maren-kest" });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(commands().length, 0, "choosing alone sends nothing");
+    await click(button("Save speaker"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "set-beat-line", shotId: scene.shots[0]!.id, blockId: block.id, text: block.text, speaker: "maren-kest" });
+    assert.equal(command.kind, "set-beat-line");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, { ...command, textDigest: `sha256:${sha256Hex(block.text)}` });
+    assert.deepEqual(next.script!.blocks[1], { ...block, speaker: "maren-kest" });
+    assert.deepEqual(scoreCoverage(next).get(block.id)!.map(link => link.status), ["changed", "fresh"]);
+    assert.ok(button("Save speaker").disabled);
+    await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+      worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "The scene changed." }));
+    assert.equal(button("Save speaker").disabled, false);
+    await click(button("Cancel"));
+    assert.equal(line.querySelector("select"), null);
+    assert.equal(commands().length, 1);
+  });
+
+  it("distinguishes characters with one name and clears the proposed change when the scene moves (#3818)", async () => {
+    const state = withScript();
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "other-maren" });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    await click(all(m, ".fy-score__coverage button").find(button => button.textContent === "Change speaker")!);
+    const select = all(m, ".fy-score__coverage")[1]!.querySelector("select")!;
+    assert.ok(select.querySelector('option[value="maren-kest"]')!.hasAttribute("disabled"));
+    assert.match(select.querySelector('option[value="other-maren"]')!.textContent!, /@other-maren/);
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: "other-maren" });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(all(m, ".fy-score__coverage button").find(button => button.textContent === "Save speaker")!.hasAttribute("disabled"), false);
+    const next = structuredClone(state);
+    next.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!.version++;
+    await act(async () => __setStateForTest(next));
+    assert.equal(all(m, ".fy-score__coverage")[1]!.querySelector("select"), null);
+    assert.equal(commands().length, 0);
+  });
+
+  it("does not reassign ambiguous, unlinked or whitespace-sensitive dialogue (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [first, other] = scene.shots;
+    first!.covers!.push({ ...first!.covers![1]! });
+    const block = { ...scene.script!.blocks[1]!, id: "blk_end", speaker: "unknown", text: "  Hold." };
+    scene.script!.blocks.push(block);
+    other!.covers!.push({ blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.match(lines[1]!.textContent!, /Ambiguous link/);
+    assert.match(lines[2]!.textContent!, /No linked shot/);
+    for (const line of lines.slice(1, 3)) assert.doesNotMatch(line.textContent!, /(Choose|Change) speaker/);
+    await click(all(m, ".fy-score__coverage button").find(button => button.textContent === "Choose speaker")!);
+    assert.match(lines[4]!.textContent!, /surrounding spaces/);
+    assert.equal(lines[4]!.querySelector("select"), null);
+    assert.equal(commands().length, 0);
+  });
+
+  for (const kind of ["action", "dialogue"] as const) it(`edits the exact ${kind} once, keeps both angles and recovers a refused draft (#3818)`, async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const index = kind === "action" ? 0 : 1;
+    const block = scene.script!.blocks[index]!;
+    const link = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` as const };
+    scene.shots[0]!.covers![index] = link;
+    scene.shots[1]!.covers!.push(link);
+    const commands = captureCommands();
+    const m = await mount(state);
+    const toggle = () => click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const button = (text: string) => [...all(m, ".fy-score__coverage")[index]!.querySelectorAll("button")].find(el => el.textContent === text)!;
+    await toggle();
+    assert.ok(button(`Edit ${kind}`));
+    await click(button(`Edit ${kind}`));
+    const source = () => q(m, ".fy-score__coverage textarea") as HTMLTextAreaElement;
+    const props = () => {
+      const element = source() as unknown as Record<string, { value: string; onChange(event: { currentTarget: { value: string } }): void }>;
+      return element[Object.keys(element).find(key => key.startsWith("__reactProps$"))!]!;
+    };
+    assert.equal(props().value, block.text);
+    const change = (value: string) => act(async () => props().onChange({ currentTarget: { value } }));
+    await change("  ");
+    assert.ok(button("Save words").disabled);
+    const text = kind === "action" ? "@maren-kest lets go." : "Under the water.";
+    await change(text);
+    await toggle();
+    await toggle();
+    assert.equal(props().value, text);
+    assert.equal(commands().length, 0);
+    await click(button("Save words"));
+    assert.ok(button("Save words").disabled);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "set-beat-line", shotId: scene.shots[0]!.id, blockId: block.id, text,
+      ...(block.speaker ? { speaker: block.speaker } : {}) });
+    assert.equal(command.kind, "set-beat-line");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, { ...command, textDigest: `sha256:${sha256Hex(text)}` });
+    assert.deepEqual(next.script!.blocks[index], { ...block, text });
+    assert.deepEqual(scoreCoverage(next).get(block.id)!.map(item => item.status), ["changed", "changed"]);
+    await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+      worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "The scene changed." }));
+    assert.equal(props().value, text);
+    assert.equal(button("Save words").disabled, false);
+    const moved = structuredClone(state);
+    moved.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!.version++;
+    await act(async () => __setStateForTest(moved));
+    assert.equal(props().value, text);
+    assert.ok(button("Save words").disabled, "a changed base needs another look");
+    await click(button("Discard draft"));
+    await toggle();
+    await toggle();
+    assert.equal(source(), null);
+    assert.equal(commands().length, 1);
   });
 
   it("reviews all linked shots on demand and sends one versioned confirmation for the chosen view", async () => {
@@ -161,6 +441,7 @@ describe("the Score tab", () => {
     const lines = all(m, ".fy-score__coverage");
     assert.equal(lines.length, 4, "one entry per block even with two views");
     assert.equal(lines[2]!.textContent, "No linked shot");
+    assert.doesNotMatch(lines[1]!.textContent!, /Speaker (on|off) screen/, "the citation needs confirmation first");
     assert.deepEqual([...lines[0]!.querySelectorAll("div > button:first-child")].map((el) => el.textContent),
       scene.shots.map((shot) => `Shot ${shot.number}`));
     assert.equal(commands().length, 0);

@@ -209,6 +209,7 @@ export * from "./rehearsal.js";
 export * from "./performance-bible.js";
 
 export * from "./dialogue-timing.js";
+export * from "./scene-dialogue-assembly.js";
 
 export * from "./prompt-review.js";
 
@@ -277,6 +278,7 @@ export * from "./turn-action-sequencing.js";
 export * from "./human-decision.js";
 export * from "./production-readiness.js";
 export * from "./film-delivery.js";
+export * from "./final-scene.js";
 export * from "./production-card-preview.js";
 export * from "./own-card-rule.js";
 export { audiblePerformanceBrief, characterPerformanceDirection, compileAudiobookPerformance, renderPerformancePassage, type PerformancePassage, type PerformanceState } from "./audiobook-performance.js";

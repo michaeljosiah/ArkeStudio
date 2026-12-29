@@ -54,6 +54,25 @@ for (const persona of ["lightweight", "guided"] as const) it(`a ${persona} save 
   } finally { release.resolve(); await session.close(); }
 });
 
+it("Welcome checks the folder and finishes directly without starting AI discovery (#3967)", async () => {
+  const root = await tempDir("arke-onboarding-welcome-");
+  let detections = 0;
+  const session = await start(root, { detectHarnesses: async () => { detections++; return []; } });
+  try {
+    const baseline = detections;
+    session.send({ kind: "check-onboarding", scope: "workspace" });
+    const preview = await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.workspace?.ready === true);
+    assert.ok(preview.kind === "event" && preview.event.type === "onboarding.changed");
+    assert.deepEqual(preview.event.onboarding.plan, NEW_ONBOARDING);
+    assert.equal(preview.event.onboarding.workspace?.path, root);
+    const plan = { ...NEW_ONBOARDING, persona: "lightweight", step: "done" };
+    session.send({ kind: "save-onboarding", action: "finish", plan });
+    await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === "done");
+    assert.equal(detections, baseline);
+    assert.deepEqual((await new AppSettingsFile(join(root, "settings.json")).load()).onboarding, plan);
+  } finally { await session.close(); }
+});
+
 it("a lightweight first run can finish while optional AI detection is waiting", async () => {
   const root = await tempDir("arke-onboarding-lightweight-");
   const entered = deferred(), release = deferred();
@@ -76,6 +95,32 @@ it("a lightweight first run can finish while optional AI detection is waiting", 
     release.resolve();
     await session.until(finished, atRelease);
   } finally { release.resolve(); await session.close(); }
+});
+
+it("a name-only first world can be recovered by its reservation after restarting offline (#3968)", async () => {
+  const root = await tempDir("arke-first-world-");
+  const genesisId = "gen-firstworld";
+  const create = { kind: "create-world", name: "River light", genesisId };
+  const confirmed = (f: Frame) => f.kind === "event" && f.event.type === "genesis.loaded" &&
+    f.event.genesisId === genesisId && f.event.formHandoff === "completed";
+  let session = await start(root);
+  try {
+    session.send(create);
+    const first = await session.until(confirmed);
+    assert.ok(first.kind === "event" && first.event.type === "genesis.loaded" && first.event.worldId);
+    const id = first.event.worldId;
+    await session.close();
+    session = await start(root);
+    session.send({ kind: "genesis-load", genesisId });
+    const recovered = await session.until(confirmed);
+    assert.ok(recovered.kind === "event" && recovered.event.type === "genesis.loaded");
+    assert.equal(recovered.event.worldId, id);
+    const afterLoad = session.frames.length;
+    session.send(create);
+    await session.until(confirmed, afterLoad);
+    assert.deepEqual(session.coordinator.getState().worlds.map(w => w.worldId), [id]);
+    assert.equal(session.coordinator.getState().world?.meta.name, "River light");
+  } finally { await session.close(); }
 });
 
 it("authenticated first run checks, saves, reopens and imports without any AI service", async () => {

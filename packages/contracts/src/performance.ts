@@ -96,6 +96,15 @@ export function emptyPerformanceReviewState(): z.infer<typeof PerformanceReviewS
 }
 export type PerformanceReviewState = z.infer<typeof PerformanceReviewStateSchema>;
 
+/** SPEC-069 R-10. Several camera angles can cover one spoken occurrence. */
+export function readingSelectionConflict(scene: SceneRecord, target: PerformanceTarget, selections: PerformanceReviewState["selections"]) {
+  if (!target.blockId) return;
+  const other = orderedShots(scene).find(shot => shot.id !== target.shotId &&
+    shot.covers?.some(cover => cover.blockId === target.blockId) &&
+    selections[performanceLineKey({ ...target, shotId: shot.id })]?.performanceId);
+  if (other) return `Shot ${other.number} already has a reading for this line. Choose another reading on that shot or clear its selection first.`;
+}
+
 export const PerformanceGenerationQuoteSchema = z.object({
   operationId: z.string().uuid(), target: PerformanceTargetSchema, authoredText: z.string().min(1),
   voiceAssignment: VoiceAssignmentSchema, cadencePlan: CadencePlanSchema, cadencePlanHash: FullSha256Schema,

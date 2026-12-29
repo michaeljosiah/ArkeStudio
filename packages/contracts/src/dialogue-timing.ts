@@ -3,9 +3,11 @@ import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js"
 import { orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
 import { basePictureTrack, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
-import type { FrameRate } from "./world.js";
+import { FrameRateSchema, type FrameRate } from "./world.js";
 import type { PerformanceRecord } from "./performance.js";
 
+// Adding measured seconds and a frame offset can straddle the same edge by a fraction of a nanosecond.
+const edgeTolerance = 1e-9;
 export type DialogueSlot = { shotId: string; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip" };
 
 /** Saved editor placement wins. A missing/duplicate picture placement is not an inferred slot. */
@@ -51,7 +53,7 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
   const slotDurationSec = slot.endSec-slot.startSec;
   return { ok: true, timing: { shotId: slot.shotId, sourceInSec, sourceOutSec, spokenSec, speechStartSec, speechEndSec,
     requiredMinimumSec, slotDurationSec, deltaSec: slotDurationSec-requiredMinimumSec,
-    audioOverflowSec: Math.max(0,speechEndSec-slot.endSec), unusedSlotSec: Math.max(0,slot.endSec-speechEndSec), intent } };
+    audioOverflowSec: speechEndSec > slot.endSec + edgeTolerance ? speechEndSec-slot.endSec : 0, unusedSlotSec: Math.max(0,slot.endSec-speechEndSec), intent } };
 }
 /** The lane, mixed playback and any effects bound to the clip share one physical source. */
 export function performanceSound(production: ProductionBundle, source: Extract<TimelineClip["source"], { kind: "performance" }>,
@@ -65,6 +67,13 @@ export function performanceSound(production: ProductionBundle, source: Extract<T
     measured?.sourceHash !== choice.sourceHash || !measured.mediaInfo.hasAudio || !read.provenance.outputTechnical.durationSec ||
     choice.offsetSec + read.provenance.outputTechnical.durationSec > measured.mediaInfo.durationSec + 1e-6) return null;
   return { path: root + "/takes/" + pass.id + "/" + pass.media, offsetSec: choice.offsetSec, hash: choice.sourceHash };
+}
+
+/** Include the last audible sample in both the placement preview and the saved clip. */
+export function performanceClipFrames(spokenSec: number, rate: FrameRate): number {
+  // Ignore floating-point noise at an exact boundary. A billionth of a
+  // frame is far below a single sample, even at the highest audio rate.
+  return Math.max(1, Math.ceil(spokenSec * FrameRateSchema.parse(rate) - 1e-9));
 }
 
 /** Export and readiness must agree when picture or dialogue edits invalidate a placement. */
@@ -101,7 +110,7 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
   for (const timing of timings) {
     const own = slots.filter(s => s.shotId === timing.shotId);
     if (own.length !== 1) problems.push(`${timing.shotId}: choose one unambiguous picture placement.`);
-    if (timing.speechEndSec > timelineEndSec) problems.push(`${timing.shotId}: speech exceeds the production timeline by ${timing.speechEndSec-timelineEndSec}s.`);
+    if (timing.speechEndSec > timelineEndSec + edgeTolerance) problems.push(`${timing.shotId}: speech exceeds the production timeline by ${timing.speechEndSec-timelineEndSec}s.`);
     if (timing.audioOverflowSec > 0 && timing.intent.overflow.mode === "forbid") problems.push(`${timing.shotId}: speech exceeds its slot by ${timing.audioOverflowSec}s; review an overlap or extend picture.`);
     if (timing.intent.overflow.mode === "overlap") {
       const partnerId = timing.intent.overflow.withShotId;
@@ -127,5 +136,6 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
   return [...new Set(problems)];
 }
 function overlapSeconds(a: DialogueTiming,b: DialogueTiming): number {
-  return Math.max(0,Math.min(a.speechEndSec,b.speechEndSec)-Math.max(a.speechStartSec,b.speechStartSec));
+  const seconds = Math.min(a.speechEndSec,b.speechEndSec)-Math.max(a.speechStartSec,b.speechStartSec);
+  return seconds > edgeTolerance ? seconds : 0;
 }

@@ -9,7 +9,7 @@ import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate,
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { buildRenderPlan, filmDeliveryRefusal, filmReturnWarning, DEFAULT_MIX, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
+import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
@@ -20,6 +20,9 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { AnimaticReview } from "../src/screens/editor-animatic-review.js";
+import { previewLoaded } from "./take-preview-fixture.js";
 
 async function confirmTopviewRights(container: HTMLElement) {
   const checkbox = container.querySelector('[aria-label="Topview approval"] input[type="checkbox"]')!;
@@ -162,20 +165,108 @@ it("checks the held frame of a short segment and a native 25 fps flash on a 24 f
   assert.equal(returnPictureHold(production, first), null);
   first.segment!.inSec = 0;
   assert.equal(held(3), null, "a shorter native frame has already ended");
+  Object.assign(strip.samples[1]!, { finding: "change", at: .2, endSec: .32 });
+  assert.match(held(6)!, /Cut frame 6.*source frame 4/, "a local fade spans the quarter-second strip sample");
+  assert.equal(held(8), null);
+  first.segment!.inSec = .28;
+  assert.match(returnPictureHold(production, first)!, /frame 4/);
+  first.segment!.inSec = .32;
+  assert.equal(returnPictureHold(production, first), null);
 });
 
-it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
-  const { production, world, take, decision } = returnedPass();
+function approveSilentScene({ production, world }: ReturnType<typeof returnedPass>) {
   const page = production.scenes.find(scene => scene.id === "sc_04")!;
   if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene");
   delete page.script;
   for (const shot of page.shots) delete shot.audio;
   for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+
   const capture = captureAnimaticRange(production, world.artifacts, page.id);
   assert.ok(capture.ok);
   const approval = animaticDecision(production, capture.range);
   assert.ok(approval.ok);
   production.animaticApprovals![0]!.snapshot = approval.snapshot;
+  return capture.range;
+}
+
+for (const stage of [false, true]) it("keeps existing approved footage when a return replaces one " + (stage ? "blockout" : "drawing") + " (#3823)", () => {
+  const pass = returnedPass(false);
+  const { production, world, take, decision, scan, path } = pass;
+  const shotId = "sh_12", digest = decision.request.approvalDigest;
+  const scene = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  const shot = scene.shots.find(item => item.id === shotId)!;
+  if (stage) {
+    const movie = { ...world.artifacts[0]!, id: "ar_" + ulid(), file: "rail.mp4", hash: digest,
+      kind: "video" as const, production: production.meta.id, origin: { by: "system" as const, producedBy: "stage:" + shotId },
+      mediaInfo: { durationSec: 4, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+    world.artifacts.push(movie);
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 4, aspect: "16:9",
+      evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+    production.selections[shotId] = { trimInSec: 0 };
+    const file = digest.slice(7) + ".mp4";
+    production.animaticApprovals![0]!.media = [{ path: "artifacts/rail.mp4", file, hash: digest }];
+    decision.request.inputImages = [];
+    decision.request.inputVideos = [{ name: "Video1", digest, durationSec: 4,
+      bindings: [{ role: "camera", subject: "shot 12", shotId, path: path.replace(".png", ".mp4") }] }];
+  } else {
+    const drawing = { ...world.artifacts[0]!, id: "ar_" + ulid(), kind: "image" as const, file: "old.png", hash: digest };
+    world.artifacts.push(drawing);
+    production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: drawing.id };
+    decision.request.inputImages = [{ name: "Image1", digest, bindings: [{ role: "composition", shotId, path, subject: "shot 12" }] }];
+  }
+  assert.deepEqual(approveSilentScene(pass).slots.map(slot => slot.still), [!stage, false, false, false]);
+  take.coversShots = [shotId];
+  production.takes = production.takes.filter(item => item.segment?.passTakeId !== take.id);
+  scan.cuts = [];
+  const strip = take.params.topviewPicture as { samples: { finding?: string }[] };
+  delete strip.samples[1]!.finding;
+  decision.request.pieces = [{ clipId: "cl_12", shotId, startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 }];
+  Object.assign(decision.request, { durationFrames: 96 }, happyWanEstimate(96, 24, 720, stage));
+  const matching = () => topviewReturnReview(production, take, shotId, world.artifacts)?.remake;
+  assert.ok(matching());
+  if (stage) {
+    delete production.selections[shotId];
+    assert.ok(production.timeline?.status === "ready");
+    production.timeline.hash = digest;
+    const preview = topviewReturnReview(production, take, shotId, world.artifacts)!;
+    assert.ok(returnPictureChange(production, preview, "cl_12", 0), "a silent Stage shot can have no selection record");
+    delete preview.decision.request.inputVideos;
+    assert.equal(returnPictureChange(production, preview, "cl_12", 0), null, "no unrelated camera input can replace it");
+    production.selections[shotId] = { trimInSec: 0 };
+  }
+  production.selections[shotId]!.acceptedTakeId = take.id;
+  assert.ok(matching(), "the other three approved movies stay in the comparison");
+  const played = captureAnimaticRange(production, world.artifacts, scene.id);
+  assert.ok(played.ok);
+  const current = approvedTakeRange(production, world.artifacts, played.range, production.animaticApprovals![0]!);
+  assert.equal(current?.range.slots[0]?.path, stage ? "artifacts/rail.mp4" : "artifacts/old.png");
+  const panel = renderToStaticMarkup(<MemoryRouter><AnimaticReview production={production} sceneId={scene.id} worldId={world.meta.worldId}
+    range={played.range} current={current} decision={animaticDecision(production, played.range)} disabled={false}
+    playheadFrame={420} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
+  assert.match(panel, /keeps the approved picture references/);
+  const neighbour = production.selections.sh_13!;
+  const id = neighbour.acceptedTakeId!;
+  const measured = production.takeMediaInfo[id]!;
+  const hash = measured.sourceHash;
+  measured.sourceHash = "sha256:" + "b".repeat(64);
+  assert.equal(matching(), null, "replacing an approved file requires review");
+  measured.sourceHash = hash;
+  assert.ok(matching());
+  production.selections[shotId]!.trimInSec = 1 / 24;
+  assert.equal(matching(), null, "a source trim changes the replacement");
+  if (stage) {
+    production.selections[shotId]!.trimInSec = 0;
+    shot.staging!.version++;
+    assert.equal(matching(), null, "a revised Stage needs a new approval");
+  }
+});
+
+it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
+  const pass = returnedPass();
+  const { production, world, take, decision } = pass;
+  approveSilentScene(pass);
   take.coversShots = ["sh_12"];
   decision.request.pieces = [
     { clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 },
@@ -255,8 +346,25 @@ it("isolates one return and its internal cut from other selections, trims, mixes
   assert.equal(plan(), null);
 });
 
+it("keeps later mix edits separate from picture restoration and refuses a later trim (#3827)", () => {
+  const { production, segment, timeline, hash } = switchedPass();
+  const plan = () => returnRestoration(production, segment.id, "sh_13");
+  const mixed = applyTimelineCommands(timeline, [{ kind: "set-mix", mix: { duckingDb: -12 } }]);
+  production.timeline = { status: "ready", hash, timeline: mixed };
+  assert.equal(plan()?.laterMixEdits, 1);
+  production.timeline.timeline = applyTimelineCommands(mixed, [{ kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 }]);
+  assert.equal(plan(), null, "a later trim is never part of the picture shortcut");
+  production.timeline.timeline = applyTimelineCommands(timeline, [
+    { kind: "set-mix", mix: { speechFirst: false } },
+    { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 },
+  ]);
+  assert.equal(plan(), null, "a batch that also changes picture cannot be skipped");
+});
+
 it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {
-  const { world, production, segment, timeline, hash } = switchedPass();
+  const { world, production, segment, timeline: placed, hash } = switchedPass();
+  const timeline = applyTimelineCommands(placed, [{ kind: "set-mix", mix: { speechFirst: false } }]);
+  production.timeline = { status: "ready", hash, timeline };
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -276,6 +384,7 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
     assert.match(container.textContent!, /sh_12 · Previous picture/);
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
     assert.match(container.textContent!, /sh_13 · Cut frames/);
+    assert.match(container.textContent!, /later mix settings will stay in place/);
     await click("Cancel");
     assert.equal(sent.length, 0);
     await click("Review restoration");
@@ -386,6 +495,27 @@ function talkingPass() {
   return { ...pass, cue, second, word };
 }
 
+it("links a changed speaking passage back to its own Cut without enabling a stale review (#3828)", () => {
+  const { world, production, segment, decision } = talkingPass();
+  const approval = production.animaticApprovals![0]!;
+  const before = structuredClone(production);
+  const render = () => renderToStaticMarkup(<MemoryRouter>
+    <TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />
+  </MemoryRouter>);
+  const html = render();
+  assert.match(html, /no longer matches the approved Take Score/);
+  assert.ok(html.includes(`href="/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${decision.request.sceneId}"`));
+  assert.match(html, /Take Score timing/);
+  assert.doesNotMatch(html, /Watch with master|Allow sync exception/);
+  assert.deepEqual(production, before);
+  const scenes = production.scenes;
+  production.scenes = scenes.filter(scene => scene.id !== decision.request.sceneId);
+  assert.doesNotMatch(render(), /Compare this scene/, "avoid a stale link after scene removal");
+  production.scenes = scenes;
+  approval.requestId = ulid();
+  assert.doesNotMatch(render(), /Compare this scene/, "an older approval cannot be restored by undoing a trim");
+});
+
 it("reads the same Sent Take Score from a segment or the original after the scene changes (#3826)", async () => {
   const { world, production, segment, take, decision } = talkingPass();
   const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
@@ -395,7 +525,12 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   delete production.animaticApprovals;
   shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
   segment.prompt = "A segment note.";
-  decision.request.prompt = "Keep still.\nThey walk on.";
+  decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
+  decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
+    bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
+  Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
+  decision.request.inputAudios.push({ name: "Audio1", digest: "sha256:" + sha256Hex("voice"), durationSec: 3,
+    bindings: [{ role: "guide", shotId: "sh_12", playsIn: ["sh_12", "sh_13"], path: "guide.wav", subject: "Ife" }] });
   decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
     staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
   decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
@@ -412,8 +547,12 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.ok(sent);
     assert.equal(sent.querySelector("pre")?.textContent, decision.request.prompt);
     assert.match(sent.textContent!, /HappyWan.*720p.*24 fps.*2.40 credits.*3.00 credits/);
+    assert.match(sent.textContent!, /Keep 133 frames \(5\.542 s\).*No spare frames at the start.*Trim 11 frames from the end \(133–143\)/);
+    assert.match(sent.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
-    assert.match(sent.textContent!, /Image1.*composition.*shot 13/);
+    assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
+    assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
+    assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
     assert.doesNotMatch(sent.textContent!, /before pricing/);
     assert.ok(sent.textContent!.includes(decision.quote.digest));
@@ -433,6 +572,18 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
     await render(segment);
     assert.match(container.textContent!, /Request spoken dialogue.*Voice matching is unverified/);
+    const second = decision.request.pieces[1]!;
+    Object.assign(second, { sceneStart: 51, startFrame: 351, endFrame: 444, takeEnd: 143 });
+    Object.assign(decision.request, { durationFrames: 143 }, happyWanEstimate(143, 24, 720));
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /Trim the last frame \(143\).*Scene frame 50 stays in the Cut/);
+    Object.assign(second, { sceneStart: 50, startFrame: 350, endFrame: 444, takeEnd: 144 });
+    Object.assign(decision.request, { durationFrames: 144 }, happyWanEstimate(144, 24, 720));
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /No spare frames at either end/);
+    assert.doesNotMatch(container.textContent!, /between these shots|Trim 0/);
     decision.request.prompt = "A later edit.";
     await render(segment);
     assert.match(container.textContent!, /Sent Take Score unavailable/);
@@ -520,6 +671,59 @@ it("scrubs the whole return against pinned pictures, skipping the intervening sc
   assert.equal(review().slots[1]!.picture, null);
 });
 
+// Chromium truncates seeks to microseconds. Each 24 fps fixture must land
+// inside the requested picture, within one microsecond of the Cut's sample.
+function expectPictureFrame(video: HTMLVideoElement, frame: number) {
+  const us = Math.floor(video.currentTime * 1e6);
+  assert.equal(Math.floor(us * 24 / 1e6), frame);
+  assert.ok(Math.abs(us - frame * 1e6 / 24 - 100) <= 1);
+}
+
+it("starts the approved Stage movie at its own shot, follows single frames and clears the tail (#3827)", async () => {
+  const { world, production, review, decision } = returnedPass(false);
+  const digest = decision.request.approvalDigest, file = digest.slice(7) + ".mp4";
+  const path = `productions/${production.meta.id}/animatics/${file}`;
+  production.animaticApprovals![0]!.media = [{ path: "artifacts/gate.mp4", file, hash: digest }];
+  decision.request.inputImages = [];
+  decision.request.inputVideos = [{ name: "Video1", digest, durationSec: 83 / 24,
+    bindings: [{ role: "camera", subject: "shot 13", shotId: "sh_13", path }] }];
+  const { slots } = review();
+  assert.equal(topviewFrame(slots, 49)?.picture, null);
+  assert.deepEqual(topviewFrame(slots, 50), { shotId: "sh_13", sceneFrame: 120, picture: path, cameraFrame: 0 });
+  assert.equal(topviewFrame(slots, 132)?.cameraFrame, 82);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const click = (label: string) => act(async () => {
+    Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor world={world} review={review()} /></MemoryRouter>));
+    const camera = container.querySelector<HTMLVideoElement>('[aria-label="Approved Stage blockout"]')!;
+    const source = container.querySelector<HTMLVideoElement>('[aria-label="Returned picture"]')!;
+    source.pause = camera.pause = () => {};
+    assert.ok(camera.src.endsWith(path));
+    assert.equal(camera.muted, true);
+    Object.defineProperty(camera, "readyState", { value: 2 });
+    Object.defineProperty(source, "readyState", { value: 2 });
+    await click("Next frame");
+    assert.equal(camera.currentTime, .041767);
+    expectPictureFrame(source, 51);
+    await click("Previous frame");
+    expectPictureFrame(camera, 0);
+    expectPictureFrame(source, 50);
+    await click("Last · 144");
+    assert.equal(container.querySelector('[aria-label="Approved Stage blockout"]'), null);
+    assert.equal(container.querySelector("video"), source);
+    assert.match(container.textContent!, /Outside the planned edit/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+  production.animaticApprovals![0]!.media[0]!.hash = "sha256:" + "b".repeat(64);
+  assert.equal(review().slots[1]!.picture, null);
+});
+
 it("separates missing, ambiguous, moved and superseded segments and ignores scans of other bytes", () => {
   const { production, segment, first, review, scan } = returnedPass();
   scan.cuts = [];
@@ -565,6 +769,39 @@ it("keeps a late return visible but out of a newer scene approval (#3827)", () =
   assert.match(returnPictureHold(production, segment)!, /Restore the original pass/);
 });
 
+it("holds the selected frame as local words arrive, but starts another segment at its own mark (#3827)", async () => {
+  const { world, production, segment, first, second } = talkingPass();
+  delete production.takeChecks![segment.id];
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const render = (take: Take) => act(async () => root.render(<MemoryRouter><TopviewReturn world={world}
+    production={production} take={take} shotId={take.coversShots[0]!} /></MemoryRouter>));
+  const player = () => container.querySelector("video")!;
+  try {
+    await render(segment);
+    const initial = player();
+    let stopped = false;
+    initial.pause = () => { stopped = true; };
+    await act(async () => { Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Next frame")!.click(); });
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    production.takeChecks![segment.id] = second;
+    await render(segment);
+    assert.ok(stopped, "the old review stops when its evidence changes");
+    assert.notEqual(player(), initial);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    await act(async () => { player().dispatchEvent(new window.Event("loadedmetadata")); });
+    expectPictureFrame(player(), 51);
+    await render(first);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 0\b/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
   const { world, production, segment, scan } = talkingPass();
   scan.cuts.unshift(12 / 24);
@@ -576,8 +813,8 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
   const plays: HTMLVideoElement[] = [];
   let paused = true;
   try {
-    await act(async () => root.render(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13"
-      onPlay={video => { plays.push(video); }} />));
+    await act(async () => root.render(<MemoryRouter><TopviewReturn world={world} production={production} take={segment} shotId="sh_13"
+      onPlay={video => { plays.push(video); }} /></MemoryRouter>));
     const video = container.querySelector("video")!;
     Object.defineProperty(video, "readyState", { value: 1 });
     Object.defineProperty(video, "paused", { get: () => paused });
@@ -587,15 +824,15 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
       Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
     });
     await click("Previous frame");
-    assert.equal(video.currentTime, 49 / 24);
+    expectPictureFrame(video, 49);
     assert.match(container.querySelector("label")!.textContent!, /Scene frame 49/);
     await click("Next frame");
-    assert.equal(video.currentTime, 50 / 24);
+    expectPictureFrame(video, 50);
     assert.match(container.querySelector("label")!.textContent!, /Scene frame 120/);
     await click("Frame 12");
-    assert.equal(video.currentTime, 0.5);
+    expectPictureFrame(video, 12);
     await click("Possible flash · frame 3");
-    assert.equal(video.currentTime, .125);
+    assert.equal(video.currentTime, .125, "a finding keeps its measured timestamp");
     assert.match(container.textContent!, /People are not identified automatically/);
     assert.doesNotMatch(container.textContent!, /Prepare retake/, "a changed scene cannot prepare a retake");
     await click("Last · 144");
@@ -604,17 +841,17 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     assert.equal(video.currentTime, 0);
     assert.match(container.textContent!, /24 frames before cue start/);
     await click("First word · 21");
-    assert.equal(video.currentTime, 21 / 24);
+    expectPictureFrame(video, 21);
     assert.match(container.textContent!, /Heard here · Open/);
     await click("Cue · 45");
-    assert.equal(video.currentTime, 45 / 24);
+    expectPictureFrame(video, 45);
     await click("door · 59");
-    assert.equal(video.currentTime, 59 / 24);
+    expectPictureFrame(video, 59);
     assert.match(container.textContent!, /Heard here · door/);
     await click("Listen to return");
     assert.equal(plays[0], video);
     assert.equal(video.muted, false);
-    assert.equal(video.currentTime, 59 / 24);
+    expectPictureFrame(video, 59);
     await act(async () => { video.currentTime = 63 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.match(container.querySelector("label")!.textContent!, /Source frame 63/);
     await click("Frame 12");
@@ -719,7 +956,7 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
     video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
     await act(async () => button("Try return dialogue in mix")!.click());
-    assert.equal(video.currentTime, 0);
+    expectPictureFrame(video, 0);
     assert.equal(video.muted, true);
     assert.match(container.textContent!, /Return audio during dialogue only · Master voices muted/);
     await act(async () => button("Pause return")!.click());
@@ -739,7 +976,7 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
     assert.match(container.textContent!, /Before this take · Master pause 20 frames · Return pause 20 frames · same length/);
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());
-    assert.equal(video.currentTime, 4 / 24);
+    expectPictureFrame(video, 4);
     assert.equal(video.muted, true);
     assert.match(container.textContent!, /Source frame 4 · sh_12 · Scene frame 24/);
     assert.match(container.textContent!, /Picture and voice start at source frame 4/);
@@ -787,7 +1024,7 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.match(container.textContent!, /Manual source frames 51–133/);
     assert.match(container.textContent!, /Source frame 51 · sh_13 · Scene frame 120 · Slot preview/);
     await click("Play with approved sound");
-    assert.equal(video.currentTime, 51 / 24);
+    expectPictureFrame(video, 51);
     assert.equal(video.muted, true);
     assert.match(container.textContent!, /Approved mix · Return muted · Through source frame 133/);
     await click("Pause return");
@@ -796,17 +1033,17 @@ it("previews a manual source interval at the approved scene slot and restores th
     await click("Next frame");
     assert.match(container.textContent!, /Scene frame 121 · Slot preview/);
     await click("Show last frame");
-    assert.equal(video.currentTime, 133 / 24);
+    expectPictureFrame(video, 133);
     assert.match(container.textContent!, /Scene frame 202 · Slot preview/);
     await click("Play slot muted");
-    assert.equal(video.currentTime, 51 / 24);
+    expectPictureFrame(video, 51);
     assert.equal(video.muted, true);
     assert.equal(paused, false);
     await act(async () => { video.currentTime = 134 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.equal(paused, true);
-    assert.equal(video.currentTime, 133 / 24);
+    expectPictureFrame(video, 133);
     await click("Restore plan");
-    assert.equal(video.currentTime, 50 / 24);
+    expectPictureFrame(video, 50);
     assert.equal(button("Use earlier frame"), undefined);
     const dialogue = compareReturnWords([
       { performanceId: "one", speaker: "Ife", text: "Wait.", startFrame: 60, endFrame: 70, wholeReading: true },
@@ -823,7 +1060,7 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.match(container.textContent!, /Through source frame 49/);
     await act(async () => { video.currentTime = 50 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.ok(paused);
-    assert.equal(video.currentTime, 49 / 24);
+    expectPictureFrame(video, 49);
     await click("Listen to return");
     assert.equal(video.muted, false);
     assert.doesNotMatch(container.textContent!, /Approved mix/);
@@ -832,7 +1069,7 @@ it("previews a manual source interval at the approved scene slot and restores th
     await click("sh_13 · 50");
     assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
     await click("Compare first word at cue");
-    assert.equal(video.currentTime, 55 / 24);
+    expectPictureFrame(video, 55);
     assert.match(container.textContent!, /First word source frames 55–137/);
     dialogue.cues[0]!.master = { firstWordFrame: 61, lastWordEnd: 65 };
     dialogue.cues[1]!.master = { firstWordFrame: 95, lastWordEnd: 99 };
@@ -845,10 +1082,10 @@ it("previews a manual source interval at the approved scene slot and restores th
     dialogue.cues[1]!.master.firstWordFrame = 91;
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible }} />));
     await click("Compare first word with master");
-    assert.equal(video.currentTime, 54 / 24);
+    expectPictureFrame(video, 54);
     assert.match(container.textContent!, /First word source frames 54–136/);
     await click("Next line · 95");
-    assert.equal(video.currentTime, 95 / 24);
+    expectPictureFrame(video, 95);
     assert.equal(button("Restore plan"), undefined);
     assert.deepEqual(production, before);
     assert.deepEqual(sent, []);
@@ -876,6 +1113,7 @@ it("applies only the compared cut, with a single fenced request and no automatic
   current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
   current.slots[0]!.picture = path;
   current.picture!.samples.forEach(sample => { sample.excepted = true; });
+  current.retake.record.snapshot = JSON.stringify({ plan: { audio: [] } });
   current.mapping = returnWindows(current.slots, scan, current.fps, probe.mediaInfo.durationSec);
   const before = structuredClone(production);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -896,7 +1134,7 @@ it("applies only the compared cut, with a single fenced request and no automatic
     video.pause = () => {};
     assert.equal(use(), undefined);
     await act(async () => button("Proposed cut · 40")!.click());
-    assert.equal(video.currentTime, 40 / 24);
+    expectPictureFrame(video, 40);
     assert.match(container.textContent!, /scene frames 0–132/);
     await act(async () => { video.dispatchEvent(new window.Event("play")); });
     assert.equal(use()!.disabled, true);
@@ -914,6 +1152,30 @@ it("applies only the compared cut, with a single fenced request and no automatic
     assert.match(container.textContent!, /Compare the changed Cut again/);
     assert.deepEqual(production, before);
     assert.equal(sent.length, 1);
+    assert.equal(button("Use slot muted"), undefined);
+    await act(async () => button("Preview slot")!.click());
+    await act(async () => button("Use earlier frame")!.click());
+    expectPictureFrame(video, 49);
+    assert.match(container.textContent!, /Use source frames 49–131 for scene frames 50–132/);
+    assert.equal(sent.length, 1);
+    await act(async () => { button("Use slot muted")!.click(); button("Use slot muted")!.click(); });
+    assert.equal(sent.length, 2);
+    const one = sent[1]!;
+    assert.ok(one.kind === "apply-return-conform");
+    assert.deepEqual(one, { ...msg, requestId: one.requestId, groupId: "cl_13", sourceInFrame: 49, expectedDigest: one.expectedDigest });
+    assert.notEqual(one.expectedDigest, msg.expectedDigest);
+    assert.deepEqual(production, before);
+    await act(async () => emitEvent({ type: "return-conform.result", at: new Date().toISOString(),
+      worldId: one.worldId, requestId: one.requestId, productionId: one.productionId, status: "refused", reason: "Changed." }));
+    const record = { ...current.retake.record, snapshot: JSON.stringify({
+      plan: { audio: [{ role: "dialogue", startSec: 49 / 24, endSec: 51 / 24 }] },
+    }) };
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, retake: { ...current.retake!, record } }} />));
+    assert.match(container.textContent!, /Moving picture under dialogue needs a new sync review/);
+    assert.equal(button("Use slot muted"), undefined);
+    await act(async () => button("Use later frame")!.click());
+    assert.ok(button("Use slot muted"));
+    assert.equal(sent.length, 2);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
@@ -957,29 +1219,29 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     assert.match(container.textContent!, /sh_13 would start 15 frames earlier/);
     assert.match(container.textContent!, /Guide gap 68 frames · Word gap 74 frames · 6 frames longer/);
     await click("Proposed cut · 35");
-    assert.equal(video.currentTime, 40 / 24);
+    expectPictureFrame(video, 40);
     assert.match(container.textContent!, /Source frame 40 · Approved sh_12 · Scene frame 35 · Proposed sh_13/);
     await click("Previous frame");
     assert.match(container.textContent!, /Scene frame 34 · Proposed sh_12/);
     await click("Approved cut · 50");
-    assert.equal(video.currentTime, 55 / 24);
+    expectPictureFrame(video, 55);
     assert.match(container.textContent!, /Approved sh_13 · Scene frame 50 · Proposed sh_13/);
     await click("Ade · first word 90");
-    assert.equal(video.currentTime, 95 / 24);
+    expectPictureFrame(video, 95);
     assert.match(container.textContent!, /In cue/);
     await click("Previous frame");
-    assert.equal(video.currentTime, 94 / 24);
+    expectPictureFrame(video, 94);
     assert.doesNotMatch(container.textContent!, /In cue/, "scene frame 89 is before the approved cue despite source time 94");
     await click("Play proposed cuts");
-    assert.equal(video.currentTime, 5 / 24);
+    expectPictureFrame(video, 5);
     assert.equal(video.muted, true);
     assert.equal(paused, false);
     await act(async () => { video.currentTime = 138 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.equal(paused, true);
-    assert.equal(video.currentTime, 137 / 24);
+    expectPictureFrame(video, 137);
     assert.match(container.textContent!, /Scene frame 132 · Proposed sh_13/);
     await click("Return to approved plan");
-    assert.equal(video.currentTime, 0);
+    expectPictureFrame(video, 0);
     assert.doesNotMatch(container.textContent!, /Return to approved plan/);
     const measured = structuredClone(current.dialogue);
     measured.cues[0]!.master = { firstWordFrame: 14, lastWordEnd: 20 };
@@ -989,7 +1251,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     assert.match(container.textContent!, /Master 92 · on cue/);
     assert.match(container.textContent!, /Master pause 72 frames · Return pause 74 frames · 2 frames longer/);
     await click("Proposed cut · 37");
-    assert.equal(video.currentTime, 40 / 24);
+    expectPictureFrame(video, 40);
     await click("Return to approved plan");
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
@@ -1066,7 +1328,16 @@ it("saves only the reviewed voice and frames and requires another watch after re
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
-  const { world, production, review, take, first } = returnedPass(false);
+  const { world, production, review, take, first, decision } = returnedPass(false);
+  const image = decision.request.inputImages[0]!;
+  image.bindings.push(
+    { role: "face", subject: "Ade", path: image.bindings[0]!.path, shotId: "sh_12" },
+    { role: "body", subject: "Ife", path: image.bindings[0]!.path, shotId: "sh_13" },
+    { role: "wardrobe", subject: "Ife", path: image.bindings[0]!.path, shotId: "sh_13" },
+  );
+  decision.request.inputAudios.push({ name: "Audio1", digest: image.digest, durationSec: 1, bindings: [
+    { role: "guide", subject: "Niko", shotId: "sh_12", playsIn: ["sh_13"], path: "voice.wav" },
+  ] });
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1085,6 +1356,9 @@ it("requires continuous playback and a reason, including for silent footage, and
     await render();
     const video = container.querySelector("video")!;
     let paused = true, start = .5;
+    let present: VideoFrameRequestCallback;
+    video.requestVideoFrameCallback = callback => { present = callback; return 1; };
+    video.cancelVideoFrameCallback = () => {};
     Object.defineProperties(video, {
       readyState: { value: 1 }, paused: { get: () => paused },
       played: { get: () => ({ length: 1, start: () => start, end: () => video.currentTime }) },
@@ -1093,6 +1367,26 @@ it("requires continuous playback and a reason, including for silent footage, and
     video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
     const end = () => act(async () => { video.currentTime = 1.25; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.equal(button("Listen to return"), undefined);
+    const strip = container.querySelector('[aria-label="Picture continuity"]')!;
+    assert.match(strip.textContent!, /First · 0.*Planned scene frame 0 · Cast references · Ade/);
+    assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
+    await click("Frame · 54");
+    assert.equal(video.currentTime, 2.25);
+    assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
+    assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
+    await click("Watch around frame 54");
+    assert.equal(video.currentTime, 1.25);
+    assert.equal(video.muted, true);
+    const frame = (mediaTime: number) => act(async () => {
+      video.currentTime = mediaTime;
+      present(0, { mediaTime } as VideoFrameCallbackMetadata);
+    });
+    await frame(3.2);
+    assert.equal(paused, false);
+    await frame(3.25);
+    assert.equal(paused, true, "stop on the last frame without waiting for a coarser timeupdate");
+    assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
+    assert.equal(sent.length, 0);
     await click("Possible flash · frame 3");
     assert.equal(button("Allow exception"), undefined);
     await click("Watch change");
@@ -1169,8 +1463,126 @@ it("compares ordered bytes, bindings, voice guides and quote expiry without chan
   assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt) - 1), []);
 });
 
-it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async () => {
+it("requires one chosen playable Stage camera input and carries the same shot through pricing (#3824, #3826)", async t => {
   const { world, production, decision } = returnedPass();
+  const record = production.animaticApprovals![0]!;
+  const { request } = decision;
+  const first = { clipId: "one", number: 12, still: false, path: "artifacts/move.mp4" };
+  record.snapshot = JSON.stringify({ slots: [first, { ...first, clipId: "two", number: 13 }] });
+  request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
+  request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
+    bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
+  Object.assign(request, happyWanEstimate(133, 24, 720, true));
+  t.mock.method(globalThis, "fetch", async (url: string) => new Response(url.endsWith(".mp4") ? "move" : "picture"));
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  const state = cutLayoutFixture();
+  const route = (maxVideo: 0 | 1) => {
+    state.app.manifest!.takeRoutes = [{ id: "topview-happywan", provider: "topview", model: "HappyWan",
+      qualification: "preview", pricing: "live-credits", exactVoicePlayback: false, durationSeconds: [2, 45],
+      resolutions: [480, 720, 1080], maxImages: 50, maxAudio: 10, maxAudioSeconds: 45, maxVideo }];
+    __setStateForTest({ ...state, world }, { connection: "open" });
+  };
+  route(0);
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label)!;
+  const toggle = (checked: boolean) => act(() => {
+    const input = container.querySelector<HTMLInputElement>('[name="cameraReference"]')!;
+    const key = Object.keys(input).find(name => name.startsWith("__reactProps"))!;
+    (input as unknown as Record<string, { onChange(event: unknown): void }>)[key]!.onChange({ target: { checked } });
+  });
+  const props = { record, worldId: world.meta.worldId, urlFor: (path: string) => "/media/" + path };
+  const panel = () => <TakeRequestPanel {...props} clipIds={["one", "two"]} disabled={false} />;
+  try {
+    await act(() => root.render(panel()));
+    assert.match(container.textContent!, /cannot use a Stage movie/);
+    assert.ok(button("Build Take Score").disabled);
+    await act(() => route(1));
+    assert.match(container.textContent!, /Split this take/);
+    assert.equal(container.querySelector('[name="cameraReference"]'), null);
+    record.snapshot = JSON.stringify({ slots: [first, { ...first, clipId: "two", still: true }] });
+    await act(() => root.render(panel()));
+    assert.match(container.textContent!, /Use the Stage camera clip for shot 12/);
+    assert.ok(button("Draft · 480p").disabled);
+    await toggle(true);
+    assert.equal(sent.length, 0);
+    await act(() => button("Build Take Score").click());
+    const inspection = sent[0];
+    assert.ok(inspection?.kind === "inspect-take-score" && inspection.cameraClipId === "one");
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request } }));
+    await previewLoaded(container, "img");
+    const rights = container.querySelector<HTMLInputElement>('[name="referenceRights"]')!;
+    assert.ok(rights.disabled);
+    const video = await previewLoaded(container, "video");
+    assert.equal((video as HTMLVideoElement).muted, true);
+    assert.equal(container.querySelector("audio"), null);
+    assert.match(container.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12/s);
+    assert.match(container.textContent!, /the silent Stage movie for shot 12/);
+    assert.equal(rights.disabled, false);
+    await toggle(false);
+    assert.equal(container.querySelector("video"), null);
+    assert.ok(button("Build Take Score").disabled);
+    assert.equal(sent.length, 1);
+    const original = structuredClone(decision);
+    original.quote.digest = original.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(original.request));
+    await act(() => root.render(<TakeRequestPanel key="retake" {...props} clipIds={["one", "two"]} disabled={false}
+      retake={{ sourceId: "tk_" + ulid(), resolution: 720, sound: "checked-return-or-master", sent: original }} />));
+    assert.ok(!container.querySelector<HTMLInputElement>('[name="cameraReference"]')!.checked);
+    assert.equal(sent.length, 1, "the sent camera choice cannot start a retake");
+    assert.ok(button("Build Take Score").disabled);
+    assert.ok(button("Rebuild with master only").disabled);
+    await toggle(true);
+    assert.equal(button("Rebuild with master only").disabled, false);
+    await act(() => button("Rebuild with master only").click());
+    const retake = sent[1];
+    assert.ok(retake?.kind === "inspect-take-score" && retake.retakeFor && retake.cameraClipId === "one");
+    assert.equal(retake.sound, "mute-return-keep-master");
+    const revised = { ...request, retakeFor: retake.retakeFor, prompt: "Keep the camera move. Avoid sudden flashes." };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: retake.requestId, result: { ok: true,
+        digest: "sha256:" + sha256Hex(takeRequestMaterial(revised)), request: revised } }));
+    await previewLoaded(container, "img");
+    await previewLoaded(container, "video");
+    assert.match(container.textContent!, /Since the sent Take Score/);
+    assert.ok(!container.querySelector<HTMLInputElement>('[name="referenceRights"]')!.checked);
+    assert.doesNotMatch(container.textContent!, /Approve and generate|API balance [0-9]/);
+    await toggle(false);
+    assert.equal(container.querySelector("video"), null);
+    assert.ok(button("Build Take Score").disabled);
+    assert.deepEqual(sent.map(message => message.kind), ["inspect-take-score", "inspect-take-score"]);
+    await act(() => root.render(<MakeFinal {...props} request={request} />));
+    await act(() => button("Make final").click());
+    assert.ok(button("Build Take Score").disabled);
+    await toggle(true);
+    await act(() => button("Build Take Score").click());
+    const remake = sent[2];
+    assert.ok(remake?.kind === "inspect-take-score" && remake.cameraClipId === "one" && remake.resolution === 1080);
+    const final = { ...request, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080, true) };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: remake.requestId, result: { ok: true, digest: decision.quote.digest, request: final } }));
+    await previewLoaded(container, "img");
+    await previewLoaded(container, "video");
+    await confirmTopviewRights(container);
+    await act(() => button("Check live price and balance").click());
+    const quote = sent[3];
+    assert.ok(quote?.kind === "quote-topview" && quote.cameraClipId === "one" && quote.resolution === 1080);
+    assert.equal(sent.length, 4);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
+it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async t => {
+  const { world, production, decision } = returnedPass();
+  decision.request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
+  t.mock.method(globalThis, "fetch", async () => new Response("picture"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1186,7 +1598,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   } });
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label);
   const click = (label: string) => act(async () => { button(label)!.click(); });
-  const props = { record: production.animaticApprovals![0]!, worldId: world.meta.worldId, urlFor: () => null };
+  const props = { record: production.animaticApprovals![0]!, worldId: world.meta.worldId, urlFor: () => "/media/frame" };
   const draft = { ...decision.request, resolution: 480 as const, ...happyWanEstimate(133, 24, 480) };
   const final = { ...draft, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080) };
   try {
@@ -1203,6 +1615,8 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request: inspected } }));
     assert.match(container.textContent!, /Take frames 50–132 · Scene frames 120–202/);
+    assert.match(container.textContent!, /Keep 133 frames \(5\.542 s\).*Trim 11 frames from the end \(133–143\)/);
+    assert.match(container.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(container.textContent!, /Cut frames 427–509/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
@@ -1212,7 +1626,11 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
     assert.equal(sent.length, 1, "navigation never refreshes a quote or sends media");
     assert.equal(draft.pieces[1]!.startFrame, 420, "the sealed request stays on its original clock");
+    const image = await previewLoaded(container, "img");
     await confirmTopviewRights(container);
+    assert.ok(!button("Check live price and balance")!.disabled);
+    await act(() => { image.dispatchEvent(new window.Event("error")); });
+    assert.ok(button("Check live price and balance")!.disabled);
     await click("Refresh Take Score");
     const retry = sent.at(-1)!;
     assert.ok(retry.kind === "inspect-take-score");
@@ -1221,6 +1639,10 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: retry.requestId, result: { ok: true, digest: newDigest, request: changed } }));
     assert.match(container.textContent!, /Image1 media changed/);
+    for (let i = 0; i < 100 && !container.textContent?.includes("Cannot verify Image1"); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.match(container.textContent!, /Cannot verify Image1/);
+    assert.equal(container.querySelector("figure img"), null, "do not fall back to the replaced picture");
+    assert.ok(container.querySelector<HTMLInputElement>('input[name="referenceRights"]')!.disabled);
     assert.match(container.textContent!, /Previous generation promptThey walk on\./);
     assert.ok(button("Check live price and balance")!.hasAttribute("disabled"), "rebuild resets rights");
     assert.equal(sent.length, 2, "refresh only inspects the local request");
@@ -1244,6 +1666,7 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
       }
     }
     assert.match(container.textContent!, /480p → 1080p · Estimated credits 1.80 → 6.00/);
+    await previewLoaded(container, "img");
     assert.ok(button("Check live price and balance")!.disabled);
     await confirmTopviewRights(container);
     await click("Check live price and balance");
@@ -1307,8 +1730,12 @@ it("offers a retake for checked word differences without copying the transcript 
   }
 });
 
-it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async () => {
+it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async t => {
   const { world, production, review, take, decision } = returnedPass();
+  decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+  const original = structuredClone(decision);
+  const image = { ...decision.request.inputImages[0]!, digest: "sha256:" + sha256Hex("retake") };
+  t.mock.method(globalThis, "fetch", async () => new Response("retake"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1335,14 +1762,64 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
     assert.equal(inspection.retakeFor, take.id);
     assert.deepEqual(inspection.clipIds, ["one", "two"]);
     assert.equal(inspection.resolution, 1080);
+    const request = { ...decision.request, inputImages: [image], retakeFor: take.id, resolution: 1080 as const,
+      ...happyWanEstimate(133, 24, 1080), prompt: "They walk on. Avoid sudden flashes." };
+    const digest = "sha256:" + sha256Hex(takeRequestMaterial(request));
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
       worldId: inspection.worldId, productionId: inspection.productionId, requestId: inspection.requestId,
-      result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, retakeFor: take.id, resolution: 1080 } } }));
+      result: { ok: true, digest, request } }));
+    await previewLoaded(container, "img");
+    assert.match(container.textContent!, /Since the sent Take Score/);
+    assert.match(container.textContent!, /Resolution · 720p → 1080p/);
+    assert.match(container.textContent!, /Image1 media changed/);
+    assert.match(container.textContent!, /Previous generation promptThey walk on\./);
+    assert.doesNotMatch(container.textContent!, /Approve and generate|API balance [0-9]|Refresh price|Budget ·/);
     assert.equal(sent.length, 1);
     await confirmTopviewRights(container);
     await click("Check live price and balance");
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "quote-topview"]);
     assert.ok(sent[1]?.kind === "quote-topview" && sent[1].retakeFor === take.id);
+    const quote = { ...decision.quote, id: ulid(), digest, payableMicros: 3200000, listMicros: 3200000,
+      balanceMicros: 9000000, expiresAt: new Date(Date.now() + 60000).toISOString() };
+    const respond = async (requestId: string, price: number) => act(async () => emitEvent({ type: "topview.result",
+      requestId, at: new Date().toISOString(), worldId: inspection.worldId, productionId: inspection.productionId,
+      result: { kind: "quote", quote: { ...quote, id: ulid(), payableMicros: price } } }));
+    await respond(sent[1].requestId, 3200000);
+    assert.match(container.textContent!, /Since the sent quote/);
+    assert.match(container.textContent!, /Topview estimate · 2.40 credits → 3.20 credits/);
+    assert.match(container.textContent!, /API balance · 7.00 credits → 9.00 credits/);
+    assert.ok(Array.from(container.querySelectorAll("button")).find(b => b.textContent?.startsWith("Approve and generate"))?.hasAttribute("disabled"));
+    await click("Refresh price and balance");
+    assert.ok(sent[2]?.kind === "quote-topview");
+    await respond(sent[2].requestId, 3100000);
+    assert.match(container.textContent!, /Since the previous live check/);
+    assert.match(container.textContent!, /Topview estimate · 3.20 credits → 3.10 credits/);
+    assert.doesNotMatch(container.textContent!, /Since the sent quote/);
+    assert.equal(sent.length, 3);
+    assert.deepEqual(decision, original);
+    await click("Close retake");
+    const changed = structuredClone(current);
+    changed.decision.request.prompt = "Unverified prompt";
+    await act(async () => root.render(<ReturnPictureStrip review={changed} worldId={world.meta.worldId}
+      slug={world.meta.slug} seek={() => {}} />));
+    await click("Prepare retake");
+    await click("Build Take Score");
+    const reopened = sent.at(-1)!;
+    assert.ok(reopened.kind === "inspect-take-score");
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
+      worldId: reopened.worldId, productionId: reopened.productionId, requestId: reopened.requestId,
+      result: { ok: true, digest, request } }));
+    assert.match(container.textContent!, /Sent comparison unavailable/);
+    assert.doesNotMatch(container.textContent!, /Unverified prompt|Since the sent|Previous generation prompt|Approve and generate/);
+    assert.equal(sent.length, 4);
+
+    // An inspection can also start with just the source ID and resolution.
+    await act(async () => root.render(<TakeRequestPanel record={record} worldId={world.meta.worldId} clipIds={["one", "two"]}
+      urlFor={() => null} disabled={false} retake={{ sourceId: take.id, resolution: 720 }} />));
+    await click("Build Take Score");
+    const fresh = sent.at(-1);
+    assert.ok(fresh?.kind === "inspect-take-score" && fresh.retakeFor === take.id && fresh.resolution === 720);
+    assert.equal(sent.length, 5);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);

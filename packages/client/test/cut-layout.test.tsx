@@ -96,6 +96,10 @@ it("separates a changed delivery preset from a matching source revision on a rea
   assert.match(source.textContent ?? "", /Cut revision .*Matches the current production.*Delivery settings match/);
   await click(find('[aria-label="Resolution"] button[aria-pressed="false"]'));
   assert.match(source.textContent ?? "", /Matches the current production.*Delivery settings have changed/);
+  await act(async () => __applyEventForTest({ type: "export.progress", at: "2026-12-09T01:01:00Z", worldId: world.meta.worldId,
+    productionId: production.meta.id, exportId: "ex_01J8F3K2QW9VZX4N7M0RTYB6HH", status: "done", percent: 100, output: "exports/cut-draft-master.mp4",
+    error: null, deliveryKind: "video", sourceFingerprint: productionExportFingerprint(world, production), filmDelivery: { ...review, draftSlateFrame: 0 } }));
+  assert.match(find('[data-testid="film-delivery-source"]').textContent!, /Draft with a slate at Cut frame 0/);
 });
 
 it("shows a single empty-cut blocker and prepares a scene without writing until the author confirms", async () => {

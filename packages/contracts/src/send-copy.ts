@@ -225,6 +225,8 @@ export function masterOutput(crf: number, pixelFormat = true): string[] {
 export function sendCopyOutput(copy: SendCopyPass, hasAudio: boolean, outFile: string, pixelFormat: boolean): string[] {
   return [
     ...(hasAudio ? (copy.pass === 1 ? ["-c:a", "pcm_s16le"] : ["-c:a", "aac", "-b:a", `${SEND_COPY.audioKbps}k`]) : []),
+    // Two-loop AAC search can push a limited transient past full scale at 96 kbit/s (#3828).
+    ...(hasAudio && copy.pass === 2 && (copy.gainDb ?? 0) > 0 ? ["-aac_coder", "fast"] : []),
     "-c:v", "libx264", "-b:v", `${copy.videoKbps}k`, "-pass", String(copy.pass), "-passlogfile", copy.passLog,
     // 4:2:0, which every phone plays. Left to choose, FFmpeg makes H.264 4:4:4 of a picture that
     // reaches it as RGB; the effects export already asks for this, so it is not asked twice there.
