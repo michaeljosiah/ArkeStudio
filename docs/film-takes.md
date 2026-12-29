@@ -209,6 +209,12 @@ Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
 edit. Check the joins and export warnings separately.
 
+Listen across the first and last cuts, especially when room tone starts
+before the scene or music continues after it. The scene plays only the
+part within its shots. To hear a sound over black at the end of the film,
+leave enough black frames on Picture and check the whole Cut. Extending
+the sound alone won’t lengthen the film.
+
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
@@ -471,8 +477,12 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
-   Match the guide name, such
-   as **Audio1**, to the player below. The seconds and samples refer to
+   If you see **Less than one frame**, use **Go to cue** to see which
+   picture contains the sound. A single sample can fall just before the
+   picture changes. If the excerpt is too short to hear, try including
+   the neighbouring shot and review the new Take Score.
+   Match the guide name, such as **Audio1**, to the player below.
+   The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
    to check where the line continues. Use **Edit shot** to open the source,
    then review any changes before generating.
@@ -547,6 +557,12 @@ You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
+
+For three visits to the same gate, select just the arrivals. Check each
+take range against the scene frames where it lands. Shots apart in the
+scene must repeat one camera set-up at one location. A view from the hall
+into the kitchen still belongs to the hall. For a camera inside the
+kitchen, build a separate take or include the shots between them.
 
 If the speaker starts in shot 12 and the last words play over a reaction
 in shot 13, check the voice guide under **Take Score**. **Recorded for**
@@ -649,7 +665,8 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
-Studio checks permission again before each file and before placing the order.
+Studio checks permission again before refreshing the balance and price,
+before sending each file and before placing the order.
 If permission changes or the quote expires, Studio stops. Files already sent
 may still be with Topview. Check Activity and review the request again before
 making another attempt.
@@ -684,7 +701,17 @@ the film. A removed clip has only its approved position.
 For a changed picture, check the filename and short file fingerprint.
 If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
-watch the retained version.
+watch the retained version. **Play approval** pauses the working Cut.
+Playing the Cut pauses the approval, so you hear one mix at a time.
+Pause the Cut and choose **Match Cut frame** to compare the same moment
+in the scene. If today’s picture is missing, choose **Go to shot** in
+the missing pictures list, then **Match Cut frame**. The saved version
+shows that point in the scene even if an earlier scene changed length.
+The gap stays on the Cut until you repair it.
+
+If the saved sound is unavailable, you can still compare frames. Restore
+the missing audio from the project backup and reopen the comparison
+before listening.
 
 Open **Sound changes since approval** to compare recordings, trims, levels
 and timing. A latch moved six frames earlier should start at scene frame
@@ -891,6 +918,44 @@ word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
 
+### Use the take’s own dialogue
+
+If you requested spoken dialogue, check the words in each returned shot.
+Listen to the whole take for the right speakers, off-screen lines, extra
+voices and background noise. A transcript cannot tell you who spoke.
+
+Place the complete returned picture at the approved cuts. Leave **Own
+sound** muted. In **Take diagnostics**, choose **Use checked take dialogue**.
+The Cut plays the movie only during the approved readings. The same
+Dialogue clips keep their level, fades and timing. No full soundtrack
+plays underneath. Check the pause and both sides of each picture cut.
+
+Production Chat can still report the approved scene when those checks
+pass. A new Take Score uses your original voice guides. Watch the
+finished scene with its chosen sound before making a final export.
+
+The switch needs complete, separate recordings on frame boundaries, a
+current approval and matching first and last spoken frames for every line.
+It stays unavailable for a changed pause, incomplete checks, or
+an unresolved picture finding. A gate or loudness correction measured on
+the original recording also needs attention. Keep the master in these
+cases and review sync below.
+
+For one shot that speaks late, choose **Try return dialogue in mix**.
+If every line is late by the same number of frames and there is enough
+footage at the end, choose **Use picture and dialogue from frame…**.
+Studio skips those opening frames in both picture and sound. The cuts,
+pause, effects and music stay put. **Restore master and picture start**
+reverses that slip. If you trimmed the source again, Studio leaves your
+new in point alone and offers **Restore master dialogue**.
+
+**Undo** reverses the switch for the whole take. To keep later edits,
+choose **Restore master dialogue** in Take diagnostics. Restore the master
+before placing a different reading or changing a line’s timing. This keeps
+the whole pass together until you choose which sound to use. The original
+files and selections stay in place. A new Take Score still uses the recordings
+you approved. Neither switch sends files or orders a generation.
+
 ### Review a voice against the muted picture
 
 In **Review sync with the master**, choose **Go to frame** to inspect a
@@ -989,6 +1054,11 @@ to choose another take. A segment ends at its own cut even when the
 original movie runs longer.
 
 ## Review the finished scene
+
+In **Animatic → Take Score timing**, **Awaiting final review** marks footage
+on the Cut until the director confirms this scene’s picture and sound.
+A drawing or Stage blockout stays **Provisional**. Use **Watch in Takes**
+to inspect an individual clip while other shots are still being made.
 
 When footage covers every shot and the approved scene is current, choose
 **Watch final scene** and **Play scene**. Check the cuts, the words you

@@ -166,6 +166,12 @@ copy, return different bytes at the same preview path. Refresh and check
 that the named reference fails and the live price check stays disabled.
 Restore the bytes and refresh again. No provider connection is needed.
 
+In the Topview provider double, withdraw permission before the first
+dispatch price check and again in a separate run after the last file
+uploads. Check that the next balance and estimate calls never happen.
+Neither run should submit a task. Also withdraw during the final estimate
+to check that the last permission check still prevents submission.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
@@ -195,6 +201,19 @@ Check a landscape insert in a portrait project against the Cut. Fail one
 of two sounds during play. The picture and both sounds should stop until
 you close and reopen the player. Run the bundle budget check after a
 client build to keep this viewer on demand.
+
+Run `node --import tsx --test --test-name-pattern="reopens one mixed animatic" packages/contracts/test/delivery-scopes.test.ts`.
+This reopens the saved timeline for a later scene with two voices,
+room tone, temporary music and a hit in a one-frame picture gap. It
+checks source frames, sample offsets and gain against the full film.
+The room starts before the scene. Music continues over twelve frames
+of black in the film. Both the scene and episode end at the last shot.
+
+In the player, use local clips and a spoken recording. Seek rapidly
+from footage to a drawing, a gap and back into a word. Pause and resume.
+Check **Loop scene** in saved Preview and **Loop whole video** in the Cut.
+During playback the monitor fades a sound out before pausing its media
+element. Check its gain and the next cue, as well as the paused flag.
 
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
@@ -414,6 +433,23 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+
+With the same returned picture muted, try the right words six frames
+early. There should be no dialogue switch. Match both measured readings
+and switch once. Decode all 144 frames of the 1080p master. Compare each
+voice’s timing and level with the Cut mix and check the quiet pause.
+Check the guides on a fresh inspection, a one-frame delivery, Undo,
+Redo and reloading. Remove the checks or change the movie bytes. Delivery must
+stop and restoring the original voices must remain possible. The client
+`topview-return.test.tsx` checks that restoration sends no replacement
+clips and never retries on reconnect.
+
+The same test models a single-shot return on a copy. Move its words
+one second late. The preview and Cut should start at source frame 24.
+Check the voice and picture together, one Undo and restoration. A cut
+in the spare tail or a different final word offset must stop the move.
+Trim the picture manually and verify restoration leaves the trim alone.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.

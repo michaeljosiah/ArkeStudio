@@ -200,14 +200,29 @@ it("refuses expired approvals, full, short or unavailable funds, altered inputs 
     await assert.rejects(submit());
     assert.ok(!calls.some(path => path.endsWith("/credential") || path.endsWith("/submit")));
   }
-  const { mock, topview, submit, bodies } = setup();
+  const { mock, topview, submit, uploads, bodies } = setup();
   mock.storage = "bucket.s3.amazonaws.com.invalid";
   await assert.rejects(submit(), /preflight/);
   mock.storage = "bucket.s3.amazonaws.com";
-  topview.revalidate = async () => { mock.price = "3"; };
+  topview.revalidate = async () => { if (uploads.length === 2) mock.price = "3"; };
   await assert.rejects(submit(), /price changed/);
+  assert.deepEqual(uploads, ["frame", "read"]);
   assert.equal(bodies.length, 0);
 });
+
+for (const transferred of [0, 2]) {
+  it(`checks permission before refreshing the price after ${transferred} uploads (#3826)`, async () => {
+    const { topview, submit, calls, uploads, bodies } = setup();
+    topview.revalidate = async () => {
+      if (uploads.length === transferred) throw new Error("Permission withdrawn");
+    };
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => error.submissionRejected === true);
+    assert.deepEqual(uploads, ["frame", "read"].slice(0, transferred));
+    assert.equal(calls.filter(path => path.endsWith("/detail")).length, transferred ? 1 : 0);
+    assert.equal(calls.filter(path => path.endsWith("/estimate")).length, transferred ? 1 : 0);
+    assert.deepEqual(bodies, []);
+  });
+}
 
 it("stops at the next transfer when permission changes during a credential or final price check (#3826)", async () => {
   for (const after of [0, 1, 2]) {
@@ -343,6 +358,7 @@ it("requires the reviewed budget and rechecks both raw price and funds after upl
     if (scenario === "low approval") approval.budgetMicros = 1600000;
     if (scenario === "low wallet") mock.balance = "1.90";
     topview.revalidate = async () => {
+      if (uploads.length !== 2) return;
       if (scenario === "price changed") mock.price = "1.70";
       if (scenario === "wallet changed") mock.balance = "2.00";
     };
