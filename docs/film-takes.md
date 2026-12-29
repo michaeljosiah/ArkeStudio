@@ -546,8 +546,11 @@ the original recordings and the selected voices alone.
    Match the guide name, such as **Audio1**, to the player below.
    The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
-   to check where the line continues. Use **Edit shot** to open the source,
-   then review any changes before generating.
+   to check where the line continues. **Go to cue** shows the picture at
+   that moment. **Edit direction in shot** opens the shot that supplied
+   the reading, even if you only ordered the reaction. If the words or
+   speaker changed, check the line in the scene and rebuild the Take Score.
+   Use **Edit shot** to change the picture. Review changes before generating.
 4. Check the pictures, voices, prompt, timing and sound plan. HappyWan
    starts at frame 0 and takes whole seconds. At 24 fps, a 133-frame
    edit needs a six-second request. Keep frames 0–132 and trim 133–143.
