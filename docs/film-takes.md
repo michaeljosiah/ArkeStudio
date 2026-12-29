@@ -715,8 +715,10 @@ local movie. For a short take, check the trim and speed or **Open shot**
 to choose another take. A segment ends at its own cut even when the
 original movie runs longer.
 
-When footage covers every shot, watch the scene with its sound. The frame
-count alone can’t tell you whether the words and picture agree.
+When footage covers every shot, watch the scene with its sound. Open
+the exported movie and listen through the last frame. Compare the final
+word, effect and room sound with the Cut. A movie can have the right
+number of pictures and still end a sound early.
 
 ## When a picture won’t load
 

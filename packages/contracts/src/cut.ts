@@ -964,7 +964,8 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
   }
   // Convert the finished RGB picture before the look, subtitles or copy resize.
   // Implicit conversion can write BT.601 pixels without any colour tags (#3839).
-  filters.push(`[${last}]scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1[hd]`);
+  // Limit the picture here. An output -frames:v can stop the muxer before the last AAC packet (#3828).
+  filters.push(`[${last}]trim=end_frame=${endFrame - startFrame},scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1[hd]`);
   return { last: "hd", inputIndex };
 }
 
@@ -1363,9 +1364,13 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    */
   const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy, master);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
+  // A limiter can flush the right samples with a gap in their timestamps. Count the
+  // delivered samples after it, so the last packet cannot lengthen a composited movie.
+  const countSamples = plan.effectRender !== undefined && audioGraph.hasAudio;
+  if (countSamples) filters.push("[aout]asetpts=N/SR/TB[delivered]");
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
-  if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
-  if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
+  if (audioGraph.hasAudio) args.push("-map", countSamples ? "[delivered]" : "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
+  if (plan.effectRender) args.push("-pix_fmt", "yuv420p");
   // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
   if (copy === undefined) args.push(...masterOutput(PRESETS[plan.preset].crf, plan.effectRender === undefined), outFile);
   else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));
