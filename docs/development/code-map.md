@@ -952,9 +952,11 @@ or in an editor request raises the world to at least schema 202 in the
 same commit. See `carriesTemporaryTrack` in `productions/timeline-record.ts`.
 Clearing the mark omits the field on the track. The sound itself stays in
 the mix. `temporaryAudio` in `film-delivery.ts` matches clips to the
-scoped render plan after mute, solo and trimming. Animatic shows their
-Cut frames. Review copies warn. The export sheet, Production Chat and
-the coordinator check other presets before encoding.
+scoped render plan after mute, solo and trimming. `soundFrames` includes
+partial frames at either edge. Animatic shows the first and last Cut
+frames. Production Chat’s `get_scene_animatic` returns the clip ID and
+the same interval with an exclusive end. Review copies warn. The export
+sheet, Production Chat and the coordinator check other presets before encoding.
 `draftSlateFrame` in the same module matches slates in the scoped plan to
 current base Picture clips via `clipSceneIds` for scenes with an animatic
 approval. Black under a placed still stays eligible. The export sheet and
