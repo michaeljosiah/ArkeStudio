@@ -820,6 +820,9 @@ for a shared boundary. It checks the resulting pictures, sound and other tracks.
 The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
+`isStagePicture` identifies camera references for grouping, inspection and
+the request panel. Suggestions allow one per group. The Cut groups the
+approved references after an exact return and labels the footage playing now.
 `takeGuideIssue` counts complete readings by output hash for suggestions and
 manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.
@@ -936,6 +939,11 @@ picture explicitly. The current animatic validates the Stage pin. `directTake`
 requires a silent movie. Inspection verifies both the live file and the
 retained copy, then uses the copy. `TopviewTakes` repeats the route and file
 checks when rebuilding the request for pricing, approval and upload.
+The HappyWan preview allows one such input. `editor-take-request.tsx`
+matches the selected clips to the saved approval, including for retakes
+and remakes. `take-previews.tsx` verifies the silent movie alongside the
+pictures and guides in `takeMediaInputs` order. `editor-topview.tsx`
+includes the camera in the rights check and quotes the same clip.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.

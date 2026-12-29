@@ -264,7 +264,12 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
   }
 }
 
-/** SPEC-069 R-22. Suggest a partition, never a booking. At each cut compare
+/** The only moving artifact in an animatic slot is a Stage blockout. */
+export function isStagePicture(slot: Pick<Slot, "still" | "path">) {
+  return !slot.still && slot.path.startsWith("artifacts/");
+}
+
+/** SPEC-069 R-22, R-70. Suggest a partition, never a booking. At each cut compare
  * up to three neighbours plus the best remaining groups. In order, avoid
  * splitting speech, isolated shots, extra paid seconds, breaking a shared
  * set-up, then extra requests. Keep an overlong shot visible for repair. */
@@ -277,8 +282,10 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   for (let i = slots.length - 1; i >= 0; i--) {
     const choices = [];
     const from = (slots[i]!.startFrame - startFrame) / plan.frameRate;
+    let cameras = 0;
     for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
       const last = slots[end - 1]!, rest = best[end]!;
+      if (isStagePicture(last) && ++cameras > 1) break;
       const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
       if (seconds === null && end > i + 1) break;
       const at = (last.endFrame - startFrame) / plan.frameRate;

@@ -19,7 +19,8 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
-import { returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { AnimaticReview } from "../src/screens/editor-animatic-review.js";
 import { previewLoaded } from "./take-preview-fixture.js";
 
 async function confirmTopviewRights(container: HTMLElement) {
@@ -236,6 +237,14 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   }
   production.selections[shotId]!.acceptedTakeId = take.id;
   assert.ok(matching(), "the other three approved movies stay in the comparison");
+  const played = captureAnimaticRange(production, world.artifacts, scene.id);
+  assert.ok(played.ok);
+  const current = approvedTakeRange(production, world.artifacts, played.range, production.animaticApprovals![0]!);
+  assert.equal(current?.range.slots[0]?.path, stage ? "artifacts/rail.mp4" : "artifacts/old.png");
+  const panel = renderToStaticMarkup(<MemoryRouter><AnimaticReview production={production} sceneId={scene.id} worldId={world.meta.worldId}
+    range={played.range} current={current} decision={animaticDecision(production, played.range)} disabled={false}
+    playheadFrame={420} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
+  assert.match(panel, /keeps the approved picture references/);
   const neighbour = production.selections.sh_13!;
   const id = neighbour.acceptedTakeId!;
   const measured = production.takeMediaInfo[id]!;
@@ -425,7 +434,10 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   delete production.animaticApprovals;
   shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
   segment.prompt = "A segment note.";
-  decision.request.prompt = "Keep still.\nThey walk on.";
+  decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
+  decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
+    bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
+  Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
   decision.request.inputAudios.push({ name: "Audio1", digest: "sha256:" + sha256Hex("voice"), durationSec: 3,
     bindings: [{ role: "guide", shotId: "sh_12", playsIn: ["sh_12", "sh_13"], path: "guide.wav", subject: "Ife" }] });
   decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
@@ -448,6 +460,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
+    assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
     assert.doesNotMatch(sent.textContent!, /before pricing/);
@@ -1345,6 +1358,105 @@ it("compares ordered bytes, bindings, voice guides and quote expiry without chan
   const renewed = { ...quote, id: ulid(), expiresAt: new Date(Date.parse(quote.expiresAt) + 60000).toISOString() };
   assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt)), ["Previous quote expired"]);
   assert.deepEqual(topviewQuoteChanges(quote, renewed, Date.parse(quote.expiresAt) - 1), []);
+});
+
+it("requires one chosen playable Stage camera input and carries the same shot through pricing (#3824, #3826)", async t => {
+  const { world, production, decision } = returnedPass();
+  const record = production.animaticApprovals![0]!;
+  const { request } = decision;
+  const first = { clipId: "one", number: 12, still: false, path: "artifacts/move.mp4" };
+  record.snapshot = JSON.stringify({ slots: [first, { ...first, clipId: "two", number: 13 }] });
+  request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
+  request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
+    bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
+  Object.assign(request, happyWanEstimate(133, 24, 720, true));
+  t.mock.method(globalThis, "fetch", async (url: string) => new Response(url.endsWith(".mp4") ? "move" : "picture"));
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  const state = cutLayoutFixture();
+  const route = (maxVideo: 0 | 1) => {
+    state.app.manifest!.takeRoutes = [{ id: "topview-happywan", provider: "topview", model: "HappyWan",
+      qualification: "preview", pricing: "live-credits", exactVoicePlayback: false, durationSeconds: [2, 45],
+      resolutions: [480, 720, 1080], maxImages: 50, maxAudio: 10, maxAudioSeconds: 45, maxVideo }];
+    __setStateForTest({ ...state, world }, { connection: "open" });
+  };
+  route(0);
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(b => b.textContent === label)!;
+  const toggle = (checked: boolean) => act(() => {
+    const input = container.querySelector<HTMLInputElement>('[name="cameraReference"]')!;
+    const key = Object.keys(input).find(name => name.startsWith("__reactProps"))!;
+    (input as unknown as Record<string, { onChange(event: unknown): void }>)[key]!.onChange({ target: { checked } });
+  });
+  const props = { record, worldId: world.meta.worldId, urlFor: (path: string) => "/media/" + path };
+  const panel = () => <TakeRequestPanel {...props} clipIds={["one", "two"]} disabled={false} />;
+  try {
+    await act(() => root.render(panel()));
+    assert.match(container.textContent!, /cannot use a Stage movie/);
+    assert.ok(button("Build Take Score").disabled);
+    await act(() => route(1));
+    assert.match(container.textContent!, /Split this take/);
+    assert.equal(container.querySelector('[name="cameraReference"]'), null);
+    record.snapshot = JSON.stringify({ slots: [first, { ...first, clipId: "two", still: true }] });
+    await act(() => root.render(panel()));
+    assert.match(container.textContent!, /Use the Stage camera clip for shot 12/);
+    assert.ok(button("Draft · 480p").disabled);
+    await toggle(true);
+    assert.equal(sent.length, 0);
+    await act(() => button("Build Take Score").click());
+    const inspection = sent[0];
+    assert.ok(inspection?.kind === "inspect-take-score" && inspection.cameraClipId === "one");
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request } }));
+    await previewLoaded(container, "img");
+    const rights = container.querySelector<HTMLInputElement>('[name="referenceRights"]')!;
+    assert.ok(rights.disabled);
+    const video = await previewLoaded(container, "video");
+    assert.equal((video as HTMLVideoElement).muted, true);
+    assert.equal(container.querySelector("audio"), null);
+    assert.match(container.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12/s);
+    assert.match(container.textContent!, /the silent Stage movie for shot 12/);
+    assert.equal(rights.disabled, false);
+    await toggle(false);
+    assert.equal(container.querySelector("video"), null);
+    assert.ok(button("Build Take Score").disabled);
+    assert.equal(sent.length, 1);
+    await act(() => root.render(<TakeRequestPanel key="retake" {...props} clipIds={["one", "two"]} disabled={false}
+      retake={{ sourceId: "tk_" + ulid(), resolution: 720, sound: "checked-return-or-master" }} />));
+    assert.ok(button("Build Take Score").disabled);
+    assert.ok(button("Rebuild with master only").disabled);
+    await toggle(true);
+    assert.equal(button("Rebuild with master only").disabled, false);
+    await act(() => button("Rebuild with master only").click());
+    const retake = sent[1];
+    assert.ok(retake?.kind === "inspect-take-score" && retake.retakeFor && retake.cameraClipId === "one");
+    assert.equal(retake.sound, "mute-return-keep-master");
+    await act(() => root.render(<MakeFinal {...props} request={request} />));
+    await act(() => button("Make final").click());
+    assert.ok(button("Build Take Score").disabled);
+    await toggle(true);
+    await act(() => button("Build Take Score").click());
+    const remake = sent[2];
+    assert.ok(remake?.kind === "inspect-take-score" && remake.cameraClipId === "one" && remake.resolution === 1080);
+    const final = { ...request, resolution: 1080 as const, ...happyWanEstimate(133, 24, 1080, true) };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: remake.requestId, result: { ok: true, digest: decision.quote.digest, request: final } }));
+    await previewLoaded(container, "img");
+    await previewLoaded(container, "video");
+    await confirmTopviewRights(container);
+    await act(() => button("Check live price and balance").click());
+    const quote = sent[3];
+    assert.ok(quote?.kind === "quote-topview" && quote.cameraClipId === "one" && quote.resolution === 1080);
+    assert.equal(sent.length, 4);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async t => {

@@ -1,5 +1,5 @@
 import {
-  animaticDecision, approvedTakeRange, captureAnimaticRange, latestAnimatic, productionFrameRate,
+  animaticDecision, approvedTakeRange, captureAnimaticRange, isStagePicture, latestAnimatic, productionFrameRate,
   productionShape, suggestTakeGroups, type WorldBundle,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -36,14 +36,15 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
     rows.push({ key: `check:${i}`, value: { kind: "check", reason, shotId, startFrame, endFrame } });
   });
   // One returned movie may span a drawing and a Stage slot. Match by Cut clip.
-  const originals = new Map(current?.range.slots.map(slot => [slot.clipId, slot]));
-  suggestTakeGroups(range, production.performances).forEach(({ slots, seconds }, i) => {
+  const playing = new Map(range.slots.map(slot => [slot.clipId, slot]));
+  suggestTakeGroups(current?.range ?? range, production.performances).forEach(({ slots, seconds }, i) => {
     rows.push({ key: `group:${i}`, value: { kind: "suggestion", happyWanSeconds: seconds,
-      shots: slots.map(({ number, shotId, clipId, setUp, startFrame, endFrame, still, path }) => {
-        const original = originals.get(clipId);
+      shots: slots.map(original => {
+        const slot = playing.get(original.clipId)!;
+        const { number, shotId, clipId, setUp, startFrame, endFrame } = slot;
         return { number, shotId, clipId, setUp, startFrame, endFrame,
-          picture: still ? "drawing" : path.startsWith("artifacts/") ? "blockout" : "footage",
-          ...(original && original.path !== path ? { approvedReference: original.still ? "drawing" : "blockout" } : {}),
+          picture: slot.still ? "drawing" : isStagePicture(slot) ? "blockout" : "footage",
+          ...(original.path !== slot.path ? { approvedReference: original.still ? "drawing" : "blockout" } : {}),
         };
       }),
     } });

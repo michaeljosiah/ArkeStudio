@@ -267,6 +267,14 @@ change must stop the next step. The fake queue admits one current decision.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
+Run client `topview-return.test.tsx` with provider `manifest.test.ts`.
+An image-only route or two blockouts must offer a way to revise the
+group. With one blockout, choose the camera clip before building. The
+movie must play from verified bytes before pricing. Clear the choice,
+then check a retake and **Make final**. Each starts unchecked. Compare
+the clip ID on inspection and quote, then the reference order, duration
+and picture frames in the saved decision. These checks use doubles.
+
 In the return monitor, compare a numbered Stage movie with a numbered
 return at 24 and 30 fps on a 24 fps Cut. Step forward and back through
 the second shot. Read the decoded numbers on both sides. The Stage movie

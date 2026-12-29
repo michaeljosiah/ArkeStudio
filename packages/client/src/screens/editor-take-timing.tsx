@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
+  isStagePicture,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
@@ -56,7 +57,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
           artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
-            production={production} worldId={review.worldId}
+            production={production} worldId={review.worldId} references={current?.range ?? capture.range}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />}
@@ -107,7 +108,7 @@ function PictureCut({ range, production, artifacts, disabled, onCommands }:
 function workingPicture(production: ProductionBundle, scene: string, slot: AnimaticRange["slots"][number]) {
   if (slot.still) return { name: "Drawing · Provisional" };
   const shot = slot.shotId;
-  if (slot.path.startsWith("artifacts/")) return { name: "Stage blockout · Provisional",
+  if (isStagePicture(slot)) return { name: "Stage blockout · Provisional",
     action: "Edit Stage", path: `scenes/${scene}/shots/${shot}?view=stage` };
   const accepted = production.selections[shot]?.acceptedTakeId;
   const take = takesForShot(production, shot).find(item => item.id === accepted);
@@ -116,13 +117,13 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
     action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
 }
 
-function Group({ range, onSeek, request, readLabels, production, worldId }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
-  range: AnimaticRange; request: (ids: string[]) => React.ReactNode;
+function Group({ range, references, onSeek, request, readLabels, production, worldId }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
+  range: AnimaticRange; references: AnimaticRange; request: (ids: string[]) => React.ReactNode;
 }) {
   const { slots, plan } = range;
   const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
     [slots, range.sceneId, production]);
-  const groups = useMemo(() => suggestTakeGroups(range, production.performances), [range, production.performances]);
+  const groups = useMemo(() => suggestTakeGroups(references, production.performances), [references, production.performances]);
   const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),

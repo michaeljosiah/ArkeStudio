@@ -411,7 +411,8 @@ In Production Chat, try “What still needs a picture in this scene?”
 or “Which shots could I request together?” Chat can read the saved Cut,
 point to missing frames and suggest groups. After a return replaces a
 drawing or a Stage movie, Chat can name the approved reference for each
-shot. A saved approval describes the edit. Open **Take Score timing**
+shot. Chat keeps two approved Stage movies in separate suggestions even
+if returned footage now plays on the Cut. Open **Take Score timing**
 to check the files, review the exact request and decide whether to spend.
 
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
@@ -423,6 +424,11 @@ it before delivery. Choosing a take does not record a viewing.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
+
+Each suggestion includes at most one Stage movie. If a line crosses between
+two blockouts, listen to both parts. You can approve a drawing for one shot
+to keep them together. A retake still uses the approved references, even
+when the Cut plays the returned footage.
 
 HappyWan receives each **complete voice guide** once, even if you use only
 a few words or repeat the same recording. Suggested takes allow up to ten
@@ -454,9 +460,19 @@ spoken cue and the samples to play from the recording can be shorter.
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
 9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
 WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
-Watching a Stage blockout grants no permission to send the movie. Check
-the ordered references before approving a price. A camera reference can
-change the cost even when the length of the take stays the same.
+
+If you approved a Stage blockout, select **Use the Stage camera clip** for
+that shot before building the Take Score. The choice starts off, including
+for a retake or **Make final**. For two moves, split the take or choose a
+drawing for one shot and approve the scene again.
+
+Play **Video1** in the ordered references. Check its length, framing and
+placement. It replaces that shot’s composition image. The people’s own
+references and the prompt guide the acting. A camera clip has a higher
+published rate. Review the price and balance before approving generation.
+Watching the movie or building the Take Score leaves it on this computer.
+Camera following and voice matching remain unverified with the live service.
+
 Keep the original Stage export and the approved copy available. If either
 changes, restore it or watch and approve a fresh blockout. Muting a movie
 on the Cut still leaves its audio in the file. Only a silent Stage export

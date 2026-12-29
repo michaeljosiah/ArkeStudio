@@ -6,7 +6,7 @@ import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
-import { takeTiming, type AnimaticRange } from "./take-timing.js";
+import { isStagePicture, takeTiming, type AnimaticRange } from "./take-timing.js";
 import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "camera", "guide"];
@@ -94,7 +94,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       }
       durations.set(piece.path, movie.mediaInfo.durationSec);
       bindings.push({ role: "camera", subject: "shot " + shot.number, shotId, path: piece.path });
-    } else if (!piece.still && piece.path.startsWith("artifacts/")) {
+    } else if (isStagePicture(piece)) {
       problems.add(`Shot ${shot.number} uses a Stage blockout. Choose its camera reference or approve a drawing for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
