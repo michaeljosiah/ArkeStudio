@@ -568,6 +568,45 @@ it("locates imported dialogue without a script and a missing reading without cha
   assert.deepEqual(next.world!.productions[0]!.timeline, before);
 });
 
+it("compares another recording with the script before choosing it (#3819)", async () => {
+  const id = "pf_" + ulid(), selected = "pf_" + ulid(), hash = await animaticDigest("recording");
+  const text = "Listen, Bray.", textHash = await animaticDigest(text);
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    delete page.script;
+    page.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: text };
+    const target = { sceneId: page.id, productionId: production.meta.id, sceneVersion: 1, shotId: "sh_12",
+      speakerSheetId: "maren-kest", authoredTextHash: textHash };
+    const createdAt = new Date().toISOString();
+    const recording = { id, target, createdAt, kind: "scratch", file: "read.wav",
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number];
+    production.performances.push(recording, { ...recording, id: selected },
+      { ...recording, id: "pf_" + ulid(), target: { ...target, authoredTextHash: hash } });
+    production.performanceReview.selections["sc_04/sh_12/legacy"] = { target, performanceId: selected, selectedBy: "user", selectedAt: createdAt };
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const others = all(".fy-taketiming summary").find(item => item.textContent === "Other readings (1)")!;
+  const list = others.parentElement!;
+  list.setAttribute("open", "");
+  assert.match(list.textContent!, /Listen, Bray.*Check words locally/);
+  await click(list.querySelector("button")!);
+  const check = ClientMessageSchema.parse(sent[0]);
+  assert.ok(check.kind === "check-performance-words" && check.performanceId === id && check.alternateFor === selected);
+  const next = structuredClone(mounted!);
+  next.world!.productions[0]!.performanceWordChecks = [{ requestId: check.requestId, ts: new Date().toISOString(),
+    performanceId: id, comparison: { status: "compared", audioHash: hash, targetTextHash: textHash, observedText: "Listen. Listen.",
+      transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch",
+      differences: [], boundaryAlignment: "unavailable" } }];
+  await act(async () => { __setStateForTest(next); });
+  assert.match(list.textContent!, /Missing “bray”. Extra “listen”/);
+  assert.equal(list.querySelector("button"), null);
+  assert.equal(sent.length, 1);
+});
+
 it("checks a reading on the Cut and sends only a reason bound to the displayed transcript (#3819)", async () => {
   const id = "pf_" + ulid(), hash = await animaticDigest("recording"), text = "Listen, Bray.";
   const textHash = await animaticDigest(text), observedText = "Listen, Ray.";

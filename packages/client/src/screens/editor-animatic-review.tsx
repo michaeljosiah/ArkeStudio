@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
+  orderedShots, performanceLineKey, performanceWords, resolvePerformanceLine, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
@@ -123,6 +124,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
+    <OtherReadings production={production} sceneId={sceneId} worldId={worldId} disabled={disabled} />
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
@@ -280,7 +282,48 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
-function WordCheck({ words, worldId, productionId, disabled, measureTiming }: {
+const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId, disabled }:
+  Pick<ReviewProps, "production" | "sceneId" | "worldId" | "disabled">) {
+  const sheets = useStoreSelector(store => store.state?.world?.sheets);
+  const scene = production.scenes.find(item => item.id === sceneId);
+  if (!scene) return null;
+  const shots = orderedShots(scene);
+  const { reviews, selections } = production.performanceReview;
+  const items = production.performances.flatMap(read => {
+    const target = read.target;
+    if (target.productionId !== production.meta.id || target.sceneId !== sceneId) return [];
+    const selected = selections[performanceLineKey(target)]?.performanceId ?? null;
+    if (selected === read.id || reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") return [];
+    const line = resolvePerformanceLine(scene, target.shotId, target.blockId);
+    if (!line.ok || line.speakerSheetId !== target.speakerSheetId || line.blockId !== target.blockId) return [];
+    const words = performanceWords(read, line.text, production.performanceWordChecks);
+    if (words.status === "stale") return [];
+    const shot = shots.find(item => item.id === target.shotId)!;
+    const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
+      shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
+    const speaker = sheets?.find(sheet => sheet.id === target.speakerSheetId)?.name ?? target.speakerSheetId;
+    const source = read.kind === "scratch" ? "Recording" : read.kind === "generated-tts" ? "Generated voice" : "Converted voice";
+    return [<li key={read.id}>
+      Shot {shot.number}{lines.length > 1 && ` · Line ${lines.findIndex(block => block.id === target.blockId) + 1}`} · {speaker} · “{line.text}”
+      <p>{source} · {new Date(read.createdAt).toLocaleString()} · {read.id.slice(-6)}</p>
+      {words.status === "unchecked" && <WordCheck worldId={worldId} productionId={production.meta.id}
+        disabled={disabled} alternateFor={selected} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
+          expectedTextHash: target.authoredTextHash }} />}
+      {words.status === "mismatch" && <p>Transcript “{words.comparison.observedText}”. {wordDifferences(words)}</p>}
+      {words.status === "match" && <p>Words match the script.</p>}
+      {words.status === "exception" && <p>Reviewed exception · {words.check.reason}</p>}
+      {words.status === "unavailable" && <p>No usable word comparison.</p>}
+    </li>];
+  });
+  return items.length ? <details>
+    <summary>Other readings ({items.length})</summary>
+    <p>Check words before choosing a reading. This leaves the selected reading and the Cut unchanged.</p>
+    <ul>{items}</ul>
+  </details> : null;
+});
+
+function WordCheck({ words, worldId, productionId, disabled, measureTiming, alternateFor }: {
+  alternateFor?: string | null;
   measureTiming?: true;
   words: NonNullable<AnimaticIssue["words"]>; worldId: string; productionId: string; disabled: boolean;
 }) {
@@ -303,6 +346,7 @@ function WordCheck({ words, worldId, productionId, disabled, measureTiming }: {
     setNotice("");
     try {
       if (send({ kind: "check-performance-words", worldId, productionId, requestId, ...target,
+        ...(alternateFor !== undefined ? { alternateFor } : {}),
         ...(measureTiming ? { measureTiming } : {}),
         ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) return;
     } catch { /* Keep the typed reason on a failed send. */ }

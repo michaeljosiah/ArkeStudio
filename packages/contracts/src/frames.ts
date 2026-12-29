@@ -1937,6 +1937,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     baseRevision: z.number().int().nonnegative(), timelineHash: FullSha256Schema }).strict(),
   z.object({ kind: z.literal("check-performance-words"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema, expectedHash: FullSha256Schema,
+    alternateFor: PerformanceIdSchema.nullable().optional(),
     expectedTextHash: FullSha256Schema, measureTiming: z.literal(true).optional(), exception: z.object({
       expectedTranscriptHash: FullSha256Schema, reason: z.string().trim().min(1).max(1000),
     }).strict().optional() }).strict(),
