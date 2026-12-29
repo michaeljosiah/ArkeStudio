@@ -1468,8 +1468,27 @@ describe("one timeline, three delivery scopes (#682)", () => {
     page.shots[1]!.description = "A pause as @ade speaks from outside.";
     page.shots[1]!.visualFacts = { composition: "other", confirmedAt: AT, onScreenCharacters: [] };
     const castWorld = { ...world, sheets: [{ id: "ade", type: "character", name: "Ade" }] } as WorldBundle;
-    assert.deepEqual(directTake(castWorld, value, range, [range.slots[1]!.clipId], 720).bindings.map(item => item.role),
-      ["composition", "guide"]);
+    const inspect = () => directTake(castWorld, value, range, [range.slots[1]!.clipId], 720);
+    const alone = inspect();
+    assert.deepEqual(alone.bindings.map(item => item.role), ["composition", "guide"]);
+    // Another Ade can appear in the reaction without becoming the person speaking off screen.
+    castWorld.sheets.push({ ...castWorld.sheets[0]!, id: "ade-young", name: "ADE" });
+    castWorld.referenceKits.push({ sheetId: "ade-young", compilations: [], tiles: [], mainPhoto: { file: "face.jpg" },
+      bodyReference: "build", looks: ["coat", "build"].map(id => ({ id, kind: "costume", file: id + ".png" })) } as unknown as WorldBundle["referenceKits"][number]);
+    assert.deepEqual(inspect(), alone, "a namesake outside the take changes nothing");
+    const listener = page.shots[1]!;
+    listener.visualFacts!.onScreenCharacters.push({ characterId: "ade-young", presentation: "face-profile", depth: "midground" });
+    listener.looks = [{ sheetId: "ade-young", lookId: "coat" }];
+    const together = inspect();
+    assert.deepEqual(together.bindings.slice(1).map(item => [item.role, item.subject]), [
+      ["face", "ADE (@ade-young)"], ["body", "ADE (@ade-young)"], ["wardrobe", "ADE (@ade-young)"], ["guide", "Ade (@ade)"],
+    ]);
+    assert.match(together.direction, /ADE \(@ade-young\) in the midground, face in profile/);
+    assert.match(together.direction, /Ade \(@ade\) speaks off screen/);
+    assert.deepEqual(together.dialogueCues, [{ ...alone.dialogueCues![0], speaker: "Ade (@ade)" }]);
+    castWorld.sheets.reverse();
+    assert.deepEqual(inspect(), together, "sheet order must not change a quote");
+    delete listener.looks;
     delete page.shots[1]!.visualFacts;
     assert.throws(() => directTake(castWorld, value, range, [range.slots[1]!.clipId], 720), /face image.*body image.*wardrobe image/);
     value.performanceReview.selections = {};

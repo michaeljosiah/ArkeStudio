@@ -983,6 +983,12 @@ For automatic shots, `shot.visualFacts` supplies the confirmed composition,
 depth and view of each person. These stay with the picture even when
 another shot supplies the voice. A video override owns its shot’s direction.
 Dialogue timing still comes from the selected recordings on the Cut.
+Before assigning roles, `directTake` collects the distinct characters
+visible or heard in the chosen clips. Only names that collide within this
+set get their `@sheet-id` on picture bindings, camera direction, dialogue
+cues and voice guides. Keep these labels out of the spoken text and manual
+prompts. The crossing-line case in `contracts/test/delivery-scopes.test.ts`
+checks a listener and an off-screen speaker with the same name.
 For a crossing line, the guide binding keeps the performance’s original
 `shotId` for rights checks. Optional `playsIn` lists the distinct shots
 under the cue in take order. Contracts `takeReferencePieces` resolves each
