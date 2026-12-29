@@ -194,7 +194,7 @@ const StudioImageSchema = z.object({ slug: SlugSchema, path: z.string().min(1) }
 
 export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("import-world"), requestId: z.string().min(1) }).strict(),
-  z.object({ kind: z.literal("check-onboarding") }).strict(),
+  z.object({ kind: z.literal("check-onboarding"), scope: z.literal("workspace").optional() }).strict(),
   z.object({ kind: z.literal("save-onboarding"), plan: OnboardingPlanSchema,
     action: z.enum(["save", "install", "finish"]).default("save") }).strict(),
   StudioAssistantCommandSchema,

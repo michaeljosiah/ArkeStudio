@@ -54,6 +54,25 @@ for (const persona of ["lightweight", "guided"] as const) it(`a ${persona} save 
   } finally { release.resolve(); await session.close(); }
 });
 
+it("Welcome checks the folder and finishes directly without starting AI discovery (#3967)", async () => {
+  const root = await tempDir("arke-onboarding-welcome-");
+  let detections = 0;
+  const session = await start(root, { detectHarnesses: async () => { detections++; return []; } });
+  try {
+    const baseline = detections;
+    session.send({ kind: "check-onboarding", scope: "workspace" });
+    const preview = await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.workspace?.ready === true);
+    assert.ok(preview.kind === "event" && preview.event.type === "onboarding.changed");
+    assert.deepEqual(preview.event.onboarding.plan, NEW_ONBOARDING);
+    assert.equal(preview.event.onboarding.workspace?.path, root);
+    const plan = { ...NEW_ONBOARDING, persona: "lightweight", step: "done" };
+    session.send({ kind: "save-onboarding", action: "finish", plan });
+    await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === "done");
+    assert.equal(detections, baseline);
+    assert.deepEqual((await new AppSettingsFile(join(root, "settings.json")).load()).onboarding, plan);
+  } finally { await session.close(); }
+});
+
 it("a lightweight first run can finish while optional AI detection is waiting", async () => {
   const root = await tempDir("arke-onboarding-lightweight-");
   const entered = deferred(), release = deferred();
