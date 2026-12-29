@@ -119,7 +119,7 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   if (plan.effectRender) plan.effectRender = animaticLayers(plan.effectRender);
   if (plan.effectRender?.issues.length) return refuse("Resolve the picture effects before final review.");
   if (plan.items.some(item => item.type !== "clip")) return refuse("Check the missing footage on Picture.");
-  const refusal = filmDeliveryRefusal(production, plan);
+  const refusal = filmDeliveryRefusal(production, plan, artifacts);
   if (refusal) return refuse(refusal);
   // Use full measured identities, including layers beneath an insert. An
   // older short hash can be completed by the retained approval of that file.

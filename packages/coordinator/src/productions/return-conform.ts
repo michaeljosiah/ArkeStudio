@@ -1,19 +1,58 @@
 import {
-  canonicalJson, captureAnimaticRange, retainedMediaPath, returnPictureChange, topviewReturnReview,
+  canonicalJson, captureAnimaticRange, retainedMediaPath, returnPictureChange, returnVoiceChange, topviewReturnReview,
   type ClientMessage, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { hashContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
-import { applyHumanTimelineCommand } from "./timeline.js";
+import { applyHumanTimelineCommand, applyTimelineCommand } from "./timeline.js";
 
 type Request = Extract<ClientMessage, { kind: "apply-return-conform" }>;
+
+async function verify(store: WorldStore, path: string | null, hash: string) {
+  if (!path || !await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null)) {
+    throw new Error("The return or approved media changed. Restore the original files first.");
+  }
+}
+
+/** Use the same fenced placement route as a selected performance. A
+ * client can choose the source, never author a replacement clip. */
+async function applyVoices(store: WorldStore, request: Request) {
+  const { sourceId, productionId, requestId, expectedDigest, sound } = request;
+  const current = (production?: ProductionBundle) => {
+    const change = production && returnVoiceChange(production, store.getBundle().artifacts, sourceId);
+    if (request.groupId !== "dialogue" || !change || change.expectedDigest !== expectedDigest || change.sound !== sound) {
+      throw new Error("The Cut, words or take changed. Review the dialogue again.");
+    }
+    return change;
+  };
+  const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
+  await applyTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
+    requestId, label: sound === "take" ? "Use checked take dialogue" : "Restore master dialogue" }, async production => {
+    const { checked, timelineHash } = current(production);
+    await verify(store, "productions/" + productionId + "/timeline.json", timelineHash);
+    for (const command of commands) {
+      if (command.kind !== "place" || command.clip.source.kind !== "performance") continue;
+      const source = command.clip.source;
+      const read = production.performances.find(item => item.id === source.performanceId);
+      if (!read || read.provenance.outputHash !== source.sourceHash) throw new Error("Restore the original master first.");
+      await verify(store, "productions/" + productionId + "/performances/" + read.id + "/" + read.file, source.sourceHash);
+    }
+    if (!checked) return;
+    const { record } = checked;
+    if (sha256(record.snapshot) !== record.digest) throw new Error("Review the scene approval again.");
+    await verify(store, checked.sourcePath, checked.sourceHash);
+    for (const item of record.media) await verify(store, retainedMediaPath(record, item.path), item.hash);
+  });
+}
 
 /** SPEC-069 R-32–33. The inspected shift can change picture only. Rebuild
  * it under the same write gate that journals selections and Cut history. */
 export async function applyReturnConform(store: WorldStore, request: Request) {
   const { productionId, sourceId, groupId, requestId, expectedDigest } = request;
   if (request.worldId !== store.worldId) throw new Error("Reopen the return’s world.");
+  if (request.sound && request.sourceInFrame !== undefined) throw new Error("Review the picture slot separately from the dialogue.");
+  if (request.sound) return applyVoices(store, request);
   const current = (production?: ProductionBundle) => {
     const source = production?.takes.find(item => item.id === sourceId && !item.segment);
     const shotId = source?.coversShots[0];
@@ -39,15 +78,10 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
       throw new Error("This would change another selection. Keep the current edit.");
     }
     if (sha256(record.snapshot) !== record.digest) throw new Error("Review the scene approval again.");
-    const verify = async (path: string | null, hash: string) => {
-      if (!path || !await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null)) {
-        throw new Error("The return or approved media changed. Restore the original files first.");
-      }
-    };
-    await verify(sourcePath, sourceHash);
+    await verify(store, sourcePath, sourceHash);
     for (const item of record.media) {
-      await verify(item.path, item.hash);
-      await verify(retainedMediaPath(record, item.path), item.hash);
+      await verify(store, item.path, item.hash);
+      await verify(store, retainedMediaPath(record, item.path), item.hash);
     }
     const artifacts = store.getBundle().artifacts;
     const before = captureAnimaticRange(production, artifacts, record.sceneId);

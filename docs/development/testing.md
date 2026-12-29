@@ -166,6 +166,12 @@ copy, return different bytes at the same preview path. Refresh and check
 that the named reference fails and the live price check stays disabled.
 Restore the bytes and refresh again. No provider connection is needed.
 
+In the Topview provider double, withdraw permission before the first
+dispatch price check and again in a separate run after the last file
+uploads. Check that the next balance and estimate calls never happen.
+Neither run should submit a task. Also withdraw during the final estimate
+to check that the last permission check still prevents submission.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
@@ -195,6 +201,19 @@ Check a landscape insert in a portrait project against the Cut. Fail one
 of two sounds during play. The picture and both sounds should stop until
 you close and reopen the player. Run the bundle budget check after a
 client build to keep this viewer on demand.
+
+Run `node --import tsx --test --test-name-pattern="reopens one mixed animatic" packages/contracts/test/delivery-scopes.test.ts`.
+This reopens the saved timeline for a later scene with two voices,
+room tone, temporary music and a hit in a one-frame picture gap. It
+checks source frames, sample offsets and gain against the full film.
+The room starts before the scene. Music continues over twelve frames
+of black in the film. Both the scene and episode end at the last shot.
+
+In the player, use local clips and a spoken recording. Seek rapidly
+from footage to a drawing, a gap and back into a word. Pause and resume.
+Check **Loop scene** in saved Preview and **Loop whole video** in the Cut.
+During playback the monitor fades a sound out before pausing its media
+element. Check its gain and the next cue, as well as the paused flag.
 
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
@@ -414,6 +433,23 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+
+With the same returned picture muted, try the right words six frames
+early. There should be no dialogue switch. Match both measured readings
+and switch once. Decode all 144 frames of the 1080p master. Compare each
+voice’s timing and level with the Cut mix and check the quiet pause.
+Check the guides on a fresh inspection, a one-frame delivery, Undo,
+Redo and reloading. Remove the checks or change the movie bytes. Delivery must
+stop and restoring the original voices must remain possible. The client
+`topview-return.test.tsx` checks that restoration sends no replacement
+clips and never retries on reconnect.
+
+The same test models a single-shot return on a copy. Move its words
+one second late. The preview and Cut should start at source frame 24.
+Check the voice and picture together, one Undo and restoration. A cut
+in the spare tail or a different final word offset must stop the move.
+Trim the picture manually and verify restoration leaves the trim alone.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
@@ -568,6 +604,13 @@ Check the scene notice at desktop width and the inspector at 860 px.
 At 390 px, open **Details** on an empty Cut with Animatic on. Check the
 scene name in the review, cancel and reopen. Apply once and check that the
 phone still edits the whole film. Without Animatic the action stays hidden.
+
+For a shared shot, select the reply first and reverse the coverage list.
+Check screenplay order, the frame after a partial final sample, the
+later scene’s new start and Cancel. Contracts `dialogue-timing` compares
+an exact fit with a one-sample collision. Coordinator `topview-dialogue`
+reopens the layout, approves the scene and inspects two separate cues
+that share one guide. This test makes no provider call.
 
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
@@ -863,6 +906,24 @@ the current digest and that staged shots cannot confirm coverage.
 For an action with zero or two citations on one shot, selecting the shot
 sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
+
+### Planning a conversation
+
+Follow [Plan a conversation](../film-takes.md#plan-a-conversation).
+To check the same passage without sending a message, run the #3851
+cases with the scripted responder. From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="#3851" test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts`.
+The opening shot plays two seconds of off-screen speech, then holds
+for two seconds. Check the selected recording, bytes, pause and the
+existing takes through the proposal, approval, retry, reopen, undo,
+refusal and stale-script cases. The two speakers then say the same words.
+Only the first occurrence gets the listener’s reaction.
+
+From `packages/client`, run
+`node --import tsx --test --test-name-pattern="#3851" test/scene-score.test.tsx test/global-chat.test.ts test/production-card-body.test.tsx ../contracts/test/film-direction.test.ts`.
+At phone and desktop widths use Enter to draft the request and return
+with **Show passage**. Leave an unsent message in the scene thread
+and repeat. Check the message survives and the selected line has focus.
 
 ### Dialogue across a picture cut
 
@@ -3244,6 +3305,13 @@ the second limiter on a raised master. The analysis test compares PCM with that 
 For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
+
+In `export-sound-format-native.test.ts`, also decode the composited
+91-frame movie. Only the last partial AAC packet contains a tone.
+Check all 91 pictures and the tone in the last 480 samples before the
+end. A decoder can return padding beyond the end. Ignore that padding
+when checking the cue. The send-copy and crossfade contract tests check
+the picture filter’s exact frame limit.
 
 Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
 `packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A

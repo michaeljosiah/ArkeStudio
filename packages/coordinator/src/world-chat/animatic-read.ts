@@ -23,9 +23,12 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   ];
 
   const { range } = capture;
-  const decision = animaticDecision(production, range);
+  const played = animaticDecision(production, range);
   const current = approved && approved.digest === sha256(approved.snapshot)
-    ? approvedTakeRange(production, bundle.artifacts, range, approved, decision) : null;
+    ? approvedTakeRange(production, bundle.artifacts, range, approved, played) : null;
+  // As in the Cut, checked movie voices can play while the approved guides
+  // still supply the next Take Score. Only a verified replacement qualifies.
+  const decision = current && !played.ok ? animaticDecision(production, current.range) : played;
   const rows: ProductionReadRow[] = [{
     key: "scene", value: { ...info, startFrame: range.startFrame, endFrame: range.endFrame,
       status: current ? "approved" : approved ? "changed" : "unapproved",

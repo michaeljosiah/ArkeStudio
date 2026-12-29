@@ -661,7 +661,7 @@ describe("Library saved performances (#2100)", () => {
   });
 
   it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
-    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "none", "exact"]) {
+    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none", "exact"]) {
       const state = stateWithPerformance(), production = state.world!.productions[0]!;
       const saved = production.timeline, original = production.performances[0]!;
       if (saved?.status !== "ready" || original.kind !== "generated-tts") throw new Error("fixture timeline");
@@ -673,6 +673,7 @@ describe("Library saved performances (#2100)", () => {
       clip.startFrame = 6;
       if (edit === "trim") clip.durationFrames--;
       if (edit === "gain") clip.gainDb = -3;
+      if (edit === "checked take") clip.source.takeSound = { takeId: "tk_01J8F0000000000000000000B2", sourceHash: original.provenance.outputHash, offsetSec: 0 };
       if (edit === "overlap") clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_13" };
       const atBell = edit === "collision" || edit === "exact";
       if (atBell) lane.clips.push({ id: "cl_bell", startFrame: 56, durationFrames: 6, sourceInFrames: 0,
