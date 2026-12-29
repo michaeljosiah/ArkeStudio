@@ -166,6 +166,12 @@ copy, return different bytes at the same preview path. Refresh and check
 that the named reference fails and the live price check stays disabled.
 Restore the bytes and refresh again. No provider connection is needed.
 
+In the Topview provider double, withdraw permission before the first
+dispatch price check and again in a separate run after the last file
+uploads. Check that the next balance and estimate calls never happen.
+Neither run should submit a task. Also withdraw during the final estimate
+to check that the last permission check still prevents submission.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.

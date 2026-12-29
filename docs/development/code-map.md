@@ -1042,6 +1042,8 @@ model routing. Coordinator `productions/topview.ts` owns expiring quotes, permis
 and single-use queue grants. Before fetching a price it checks the director's
 rights declaration and uses `audio/reference-inputs.ts` to verify guides without
 writing upload rights. A different permission basis requires a fresh quote.
+At dispatch, the Topview client rechecks the grant before both price
+requests, after receiving each upload URL and before submitting the task.
 Inspection includes a guide’s measured boundary silence in the request
 digest. The rights confirmation names the affected files. Only a matching
 review can acknowledge `boundary-silence` at the audio gate. The provider

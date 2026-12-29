@@ -145,6 +145,9 @@ export class TopviewClient implements ProviderClient {
     const { request, quote, approval } = permit.decision;
     const files = new Map<string, string>();
     const check = async () => {
+      // Preparing the bytes or finishing the last upload can outlive the grant.
+      await permit.revalidate();
+      input.signal?.throwIfAborted();
       const terms = await this.topviewPricing(key, request, input.signal);
       const reason = topviewRefusal(request, terms, quote);
       if (reason) return reject(reason);

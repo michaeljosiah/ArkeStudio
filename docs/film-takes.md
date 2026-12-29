@@ -642,7 +642,8 @@ local until you approve the job. Changing the voice permission clears the
 price. Review the new price and the risk of a different final charge before
 choosing **Approve and generate**.
 
-Studio checks permission again before each file and before placing the order.
+Studio checks permission again before refreshing the balance and price,
+before sending each file and before placing the order.
 If permission changes or the quote expires, Studio stops. Files already sent
 may still be with Topview. Check Activity and review the request again before
 making another attempt.
