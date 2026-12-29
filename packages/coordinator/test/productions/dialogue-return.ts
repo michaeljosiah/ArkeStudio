@@ -20,6 +20,7 @@ import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
+import { animaticRows } from "../../src/world-chat/animatic-read.js";
 import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 import { readCompletedExports } from "../../src/productions/export-receipts.js";
 
@@ -223,9 +224,16 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const { plan } = captured.range;
   const final = finalSceneForReview(production(), store.getBundle().artifacts, captured.range);
   if (!final.ok) throw new Error(final.reason);
+  const chat = animaticRows(store.getBundle(), productionId, score.sceneId);
+  assert.match(JSON.stringify(chat[0]?.value), /"status":"approved"/);
+  assert.deepEqual(chat.filter(row => row.key.startsWith("check:")), []);
+  assert.match(JSON.stringify(chat[0]?.value), /"editDigest":"sha256:/);
   assert.deepEqual(final.plan.audio.map(item => item.path), [change.checked.sourcePath, change.checked.sourcePath],
     "final viewing plays the two checked lines even though a new Score keeps the original guides");
   const incomplete = { ...production(), takeChecks: {} };
+  const missing = animaticRows({ ...store.getBundle(), productions: [incomplete] }, productionId, score.sceneId);
+  assert.match(JSON.stringify(missing[0]?.value), /"status":"changed"/);
+  assert.ok(missing.some(row => row.key.startsWith("check:")), "missing evidence still needs repair");
   assert.match(filmDeliveryRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
   assert.equal(returnVoiceChange(incomplete, store.getBundle().artifacts, pass.id)?.sound, "master");
   const pcm = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);
@@ -236,7 +244,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     assert.ok(Math.abs(rises.length - 96000 / (2 * Math.PI * (9 + index))) < 4, "one complete reading on the Cut");
   }
   assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001), "keep the pause on the Cut");
-  assert.equal((await deliver(13, 14))?.status, "done", "a checked voice needs no master playback review");
+  const excerpt = await deliver(13, 14);
+  assert.equal(excerpt?.status, "done", "a checked voice needs no master playback review");
+  assert.equal(excerpt?.filmDelivery?.draftReviewFrame, 13, "verified dialogue still needs a final scene viewing");
   const film = await deliver(0, 144);
   assert.ok(film?.status === "done" && film.output, film?.error ?? "Expected the rendered scene");
   const output = join(store.dir, film.output);

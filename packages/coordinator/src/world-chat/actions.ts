@@ -264,6 +264,7 @@ import type { WorldBundle } from "@arke-studio/contracts";
 import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds } from "../productions/scene-commands.js";
 import { afterTakeCard, arkeSceneCommand, sceneActionCommands, sequenceTurnActions, spottingCard, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
 import { SCENE_SOUND_SUFFIX, sceneSoundFence, sceneSoundTargetId } from "./scene-sound-read.js";
+import { animaticFence, animaticTargetId } from "./animatic-read.js";
 import { modelActionInputRefusal } from "./model-action-input.js";
 import { filePlayblast, conversationStagePlayblastArtifact } from "../productions/stage-playblast.js";
 import {
@@ -873,6 +874,9 @@ export function currentWorldObservation(
         return { target: targetId, fence: scriptAgainstChapterFence(bundle, productionId, sceneId, chapter[0]!, chapter[1]!) };
       }
       if (sceneId && suffix === "script") return { target: targetId, fence: sceneScriptFence(production, sceneId) };
+      if (productionId && sceneId && targetId === animaticTargetId(productionId, sceneId)) {
+        return { target: targetId, fence: animaticFence(bundle, productionId, sceneId) };
+      }
       // The scene's Sound board (get_scene_sound), on what it read of the scene and the cut both.
       if (productionId && sceneId && suffix === SCENE_SOUND_SUFFIX && chapter.length === 0) return { target: targetId, fence: sceneSoundFence(bundle, productionId, sceneId) };
       if (sceneId && suffix === undefined) return { target: targetId, fence: sceneFence(production, sceneId) };
