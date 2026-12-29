@@ -447,9 +447,19 @@ spoken cue and the samples to play from the recording can be shorter.
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
 9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
 WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
-Watching a Stage blockout grants no permission to send the movie. Check
-the ordered references before approving a price. A camera reference can
-change the cost even when the length of the take stays the same.
+
+If you approved a Stage blockout, select **Use the Stage camera clip** for
+that shot before building the Take Score. The choice starts off, including
+for a retake or **Make final**. For two moves, split the take or choose a
+drawing for one shot and approve the scene again.
+
+Play **Video1** in the ordered references. Check its length, framing and
+placement. It replaces that shot’s composition image. The people’s own
+references and the prompt guide the acting. A camera clip has a higher
+published rate. Review the price and balance before approving generation.
+Watching the movie or building the Take Score leaves it on this computer.
+Camera following and voice matching remain unverified with the live service.
+
 Keep the original Stage export and the approved copy available. If either
 changes, restore it or watch and approve a fresh blockout. Muting a movie
 on the Cut still leaves its audio in the file. Only a silent Stage export
@@ -687,6 +697,11 @@ sound** mutes the return and plays the mix saved with its animatic. You can
 also try this after choosing a different start in **Preview slot**. The mix
 keeps the approved timing while you move the picture.
 
+If the Sent Take Score includes a Stage camera clip, the left side shows
+the silent blockout saved with that approval. Use **Next frame** to compare
+the move with the return. The blockout starts at the first frame of its
+shot. Extra footage after the planned edit has no approved picture.
+
 If the local words check finishes while you compare frames, the player
 stops on the current frame. Play the passage again to review it with
 the new timings. Opening another shot starts at that shot’s first frame.
@@ -758,8 +773,8 @@ on the reaction, then **Use earlier frame** to try a different start.
 Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
-Choose it to replace just that drawing. Both cuts stay put and the mix
-plays once. **Undo** restores the drawing and its timing together. You
+Choose it to replace just that drawing or Stage blockout. Both cuts stay
+put and the mix plays once. **Undo** restores the picture and timing. You
 can also choose **Review restoration** on the take while this is the
 latest edit.
 
@@ -767,16 +782,16 @@ A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
 Extra frames outside a filed segment are also for comparison only.
 
-### Move a cut between two drawings
+### Move a cut between two shots
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
 in Take diagnostics. For example, a turn that happens six frames early can
 give those six frames to the reaction. **Play proposed cuts** to see both
 shots together. Pause and check the change against the approved sound.
 
-Choose **Use proposed cuts muted** to replace the indicated drawings with
+Choose **Use proposed cuts muted** to replace the indicated pictures with
 the filed footage. The scene starts and ends on the same frames. The
-original mix plays once. In the Cut, **Undo** restores the drawings and
+original mix plays once. In the Cut, **Undo** restores the pictures and
 timing together, even after you reopen the world.
 
 If you see **Preview only**, check the findings and missing frames first.
@@ -788,7 +803,8 @@ speech before delivery.
 
 Open **Animatic → Take Score timing** again. When a measured Topview
 return fits the approved shot exactly, the Cut plays the footage and
-**Build Take Score** still uses the approved drawing. Keep the return
+**Build Take Score** can still use the approved reference. Choose the
+camera clip again if you used a Stage blockout. Keep the return
 silent or muted so the approved mix plays once. Check the composition
 image before requesting a new price.
 
@@ -815,10 +831,30 @@ local movie. For a short take, check the trim and speed or **Open shot**
 to choose another take. A segment ends at its own cut even when the
 original movie runs longer.
 
-When footage covers every shot, watch the scene with its sound. Open
-the exported movie and listen through the last frame. Compare the final
-word, effect and room sound with the Cut. A movie can have the right
-number of pictures and still end a sound early.
+## Review the finished scene
+
+When footage covers every shot and the approved scene is current, choose
+**Watch final scene** and **Play scene**. Check the cuts, the words you
+hear, the faces you see and the pauses between lines. Listen through the
+last frame. You can pause and resume.
+
+This review covers picture and sound. Check the subtitles for your
+chosen export separately. A scene with an audio-reactive effect can’t
+use this review yet. A preview of the base effect can miss the reaction.
+
+If playback finishes with a missing picture or sound, Studio names the
+first affected shot or cue and its Cut frames. Choose **Go to Cut frame**
+to close the review and find it. Check the source and play the scene
+again from the start. If the timing feels wrong, close the review and go back
+to the Cut or Take diagnostics. When the whole scene looks and sounds
+right, choose **Confirm final review**. Studio checks the local files
+again before saving.
+
+**Final review saved** applies to this picture and mix. Changing a trim,
+source or sound cue can call for another viewing. Moving the whole scene
+later in the film keeps its review when the scene itself plays the same.
+The approved animatic stays available for comparison. Confirming final
+review leaves the Cut unchanged and starts no export or generation.
 
 ## When a picture won’t load
 
@@ -856,6 +892,10 @@ The scene runs from its first Picture clip through its last. Everything
 between them plays, including inserts. The file cuts sound and subtitles
 at those edges. To keep a longer tail, include it in the picture timing
 or export the film. A scene that hasn’t been placed has no range to export.
+
+Open the exported movie and listen through the last frame. Compare the
+final word, effect and room sound with the Cut. A movie can have the
+right number of pictures and still end a sound early.
 
 ## When a drawing plays in Animatic but the export shows a slate
 

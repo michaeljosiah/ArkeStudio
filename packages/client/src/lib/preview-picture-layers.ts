@@ -34,6 +34,19 @@ export class PreviewPictureLayers {
 
   constructor(private host: HTMLElement, private retainedUrl?: (path: string) => string | null) {}
 
+  /** The transport can keep time while a decoder is still loading. */
+  showing(at: number, tolerance: number) {
+    const span = this.span;
+    return !!span && this.pictures.length > 0 && this.pictures.every(picture => {
+      const element = this.elements.get(picture.layer);
+      if (!element || element.hidden || !picture.path) return false;
+      if (picture.still) return (element as HTMLImageElement).naturalWidth > 0;
+      const video = element as HTMLVideoElement;
+      return !video.paused && !video.error && !video.seeking && video.readyState >= 2 &&
+        Math.abs(video.currentTime - (picture.sourceSec + at - span.startSec)) <= tolerance;
+    });
+  }
+
   // SPEC-069 R-18. A file can disappear after planning. Even a covered picture
   // must report the failure, without interrupting the Cut's clock or sound.
   private reportMissing(): void {

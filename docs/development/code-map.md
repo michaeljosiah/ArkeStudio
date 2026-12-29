@@ -853,6 +853,19 @@ Contracts `final-scene.ts` checks footage on the working shot clips.
 when the next request still uses the approved drawings. The first missing
 frame is on the film clock. A missing probe uses `SourceMeasurement`.
 
+For final scene review, `finalSceneForReview` projects the working Cut
+at the master preset and checks the latest animatic and delivery findings.
+`sceneMaterial` compares the scene on its own clock. The approval ID and
+full source hashes bind the review to a specific edit. Client
+`editor-final-scene.tsx` uses the Cut monitor and its audio graph.
+Each picture span, shot and sound cue has its own playback check. When
+one falls short, the monitor maps that interval to the Cut. Jumping
+there discards the viewing and sends no decision. Only
+the director can send `review-final-scene`. Coordinator
+`productions/final-scene.ts` rebuilds the range under the world gate,
+checks the physical sources and journals the decision in
+`productions/<id>/final-scene-reviews.jsonl`. The world scan restores it.
+
 For SPEC-069 R-34, `take-timing.ts` marks the selected separated effects
 and room recordings in the scene’s audio plan. `editor-sound-approval.tsx`
 plays one checked file at a time. The approval command carries each
@@ -935,6 +948,11 @@ picture explicitly. The current animatic validates the Stage pin. `directTake`
 requires a silent movie. Inspection verifies both the live file and the
 retained copy, then uses the copy. `TopviewTakes` repeats the route and file
 checks when rebuilding the request for pricing, approval and upload.
+The HappyWan preview allows one such input. `editor-take-request.tsx`
+matches the selected clips to the saved approval, including for retakes
+and remakes. `take-previews.tsx` verifies the silent movie alongside the
+pictures and guides in `takeMediaInputs` order. `editor-topview.tsx`
+includes the camera in the rights check and quotes the same clip.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
@@ -1015,8 +1033,10 @@ including unmatched cuts and single-shot results. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
 hash-matched measurements. Client `components/topview-return.tsx` in Take diagnostics
 scrubs muted footage against the retained composition at the same source frame,
-mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
-the Cut. Unknown costs remain unknown on all shot segments.
+mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33).
+For an approved camera input, `topviewFrame` also supplies the shot-local
+frame. The muted Stage player follows the return through `syncMediaElement`.
+Review leaves the Cut alone. Unknown costs remain unknown on all shot segments.
 The return monitor keeps the cursor for that source, shot and approval.
 New speech measurements restart playback and clear viewing evidence
 without losing the frame the director selected.
@@ -1054,7 +1074,7 @@ scene edges fixed. It can also compare a shared first-word offset when a
 single-shot slip cannot fit. Client `components/return-conform-preview.tsx`
 shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
-approved drawing at the same scene frame. This comparison cannot apply
+approved picture at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
 Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
@@ -1075,7 +1095,7 @@ For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links, muting a return over a drawing
-and any internal picture cuts
+or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
@@ -1171,8 +1191,9 @@ movies, the first ready frame follows the current Cut time, even when
 the decoder element and the transport's seek counter are unchanged.
 For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
 checks the filed evidence and timing, then rebuilds the range with its
-original drawings. Footage already in the approval stays in the range
-for the full comparison. Only an unchanged approval and audible mix can use
+original drawings or explicitly requested Stage movies. Footage already in
+the approval stays in the range for the full comparison.
+Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
 

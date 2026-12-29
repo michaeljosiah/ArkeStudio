@@ -267,6 +267,20 @@ change must stop the next step. The fake queue admits one current decision.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
+Run client `topview-return.test.tsx` with provider `manifest.test.ts`.
+An image-only route or two blockouts must offer a way to revise the
+group. With one blockout, choose the camera clip before building. The
+movie must play from verified bytes before pricing. Clear the choice,
+then check a retake and **Make final**. Each starts unchecked. Compare
+the clip ID on inspection and quote, then the reference order, duration
+and picture frames in the saved decision. These checks use doubles.
+
+In the return monitor, compare a numbered Stage movie with a numbered
+return at 24 and 30 fps on a 24 fps Cut. Step forward and back through
+the second shot. Read the decoded numbers on both sides. The Stage movie
+starts at zero while the return keeps its offset. Include frames 1, 25
+and 50, where a seek to the exact boundary can show the previous picture.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
@@ -543,9 +557,13 @@ point to the take. The composition input should still point to the retained
 drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 
 In the client’s `topview-return.test.tsx`, approve three existing clips
-and one drawing. Replace the drawing with its measured return. The same
-Take Score should remain available. Change a neighbouring clip’s hash or
+and one drawing. Repeat with a silent Stage movie. Replace the reference
+with its measured return. The same Take Score should remain available.
+Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
+For joined shots, step from return frame 49 to 50. The second shot starts
+at scene frame 120 and Stage frame zero. Check the next frame, the tail
+and a changed reference hash.
 
 #### Check who is visible during a line
 
@@ -590,6 +608,23 @@ out or the filed segment stops early. Play the piece at double speed and
 then in reverse. The hold should move to the start. In client
 `test/cut-scenes.test.tsx`, seek to the first held frame and verify that
 neither seeking nor displaying **Measure media** sends a command.
+
+#### Confirm the finished scene
+
+In client `test/cut-scenes.test.tsx`, let the clock finish with a stalled
+decoder. Confirmation must stay disabled. Jump to shot 12 at Cut frame
+420. Then play every picture with no audio context and check the
+one-frame latch at 564. Neither jump saves a review. Play all the working shots,
+then confirm once. Only that last step should send a decision. In
+contracts `test/delivery-scopes.test.ts`, ripple the preceding episode,
+then change a visible fade, the mix or the measured source. Only the
+unchanged scene keeps its review.
+
+Run `node --import tsx --test test/productions/animatic-approval.test.ts`
+from `packages/coordinator`. Check an exact return against the saved
+drawing, replace the file before confirmation, restore it and retry twice.
+Reopen the world and check for one final review, the original approval and
+the same timeline revision. A trim should make the review unavailable.
 
 #### Find dialogue that prevents approval
 
@@ -719,6 +754,12 @@ Undo, then **Preview slot** on the reaction. Move the source three frames
 earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A slip across even one frame of dialogue stays in preview.
+
+In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
+and file a measured return. Change the blockout bytes before applying.
+Expect no switch. Restore the file, place the return muted, reopen and
+restore the previous picture. Verify the exact clip, cleared drawing,
+original approval, recorded cost and single queued job.
 
 #### Optional Topview check outside CI
 

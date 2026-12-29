@@ -5,6 +5,8 @@ import {
   approvedReturnSound, returnDialogueAudition, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
+import { pictureSeekSec } from "../lib/cut-playback.js";
+import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
@@ -69,9 +71,24 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
   </section>;
 }
 
-function ApprovedPicture({ src }: { src: string }) {
+function ApprovedPicture({ src, seconds, running }: { src: string; seconds: number | undefined; running: boolean }) {
   const [failed, setFailed] = useState(false);
+  const camera = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const player = camera.current;
+    return () => { player?.pause(); };
+  }, [failed]);
+  useEffect(() => {
+    const player = camera.current;
+    if (!player || seconds === undefined) return;
+    const sync = () => syncMediaElement(player, { src, targetSec: pictureSeekSec(seconds, Infinity), playing: running,
+      nowMs: performance.now(), discontinuity: running ? -1 : seconds });
+    onMediaReady(player, () => { if (camera.current === player) sync(); });
+    sync();
+  }, [src, seconds, running]);
   return failed ? <p>Approved picture unavailable.</p>
+    : seconds !== undefined ? <video ref={camera} muted playsInline aria-label="Approved Stage blockout"
+      style={{ width: "100%" }} onError={() => setFailed(true)} />
     : <img src={src} alt="Approved composition" style={{ width: "100%" }} onError={() => setFailed(true)} />;
 }
 
@@ -145,8 +162,9 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     sourceIn === undefined || sourceEnd === undefined || sceneStart === undefined ? null : { sourceIn, sourceEnd, sceneStart }),
   [review.approved, review.fps, sourceIn, sourceEnd, sceneStart]);
   const dialogueMix = useMemo(() => returnDialogueAudition(review), [review]);
-  const position = useRef(frame / review.fps);
-  const seek = useCallback((at: number, seconds = at / review.fps) => {
+  // A frame seek samples inside its picture. Timed viewing intervals keep their own start.
+  const position = useRef(pictureSeekSec(frame / review.fps, Infinity));
+  const seek = useCallback((at: number, seconds = pictureSeekSec(at / review.fps, Infinity)) => {
     sync.current = null;
     setSyncKey(null);
     setSyncInterrupted(false);
@@ -220,7 +238,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     finishSync(player);
     previewEnd.current = null;
     player.pause();
-    player.currentTime = (end - 1) / review.fps;
+    player.currentTime = pictureSeekSec((end - 1) / review.fps, end / review.fps);
     setCursor(end - 1);
     return true;
   }, [review.fps, finishSync]);
@@ -243,7 +261,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     const player = video.current;
     if (!mix || !player?.paused || watching.current || previewEnd.current !== null) return;
     if (mix.returnPath) seek(mix.sourceIn);
-    else player.currentTime = frame / review.fps;
+    else player.currentTime = pictureSeekSec(frame / review.fps, mix.sourceEnd / review.fps);
     previewEnd.current = mix.sourceEnd;
     setSound(mix);
     setRunning(false);
@@ -308,7 +326,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   return <section aria-label="Compare approved picture and return">
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
       <div>Approved picture
-        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} />
+        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} running={running}
+          seconds={planned.cameraFrame === undefined ? undefined : planned.cameraFrame / review.fps} />
           : <p>{planned ? "Approved picture unavailable." : "Outside the planned edit."}</p>}</div>
       <div>Returned picture
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}

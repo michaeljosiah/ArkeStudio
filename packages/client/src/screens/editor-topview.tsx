@@ -57,6 +57,8 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     show({ kind: "refused", reason: "The price check was interrupted. Reconnect and check the live price again." });
   }, [connected, quote, submitted, setBusy, resetRemake, result?.kind]);
   const audio = score.inputAudios.length;
+  const camera = score.inputVideos?.[0]?.bindings[0];
+  const cameraClipId = camera && score.pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
   const pauses = score.inputAudios.filter(item => item.boundarySilence).map(item => item.name);
   const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
@@ -112,6 +114,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
       microUsdPerCredit: rateMicros, allowUploadAndSpend: true, acceptsUnreservedPrice: true,
     } : {
       ...base, kind: "quote-topview", sceneId, approvalId, resolution, sound: score.sound, clipIds: score.pieces.map(piece => piece.clipId),
+      ...(cameraClipId ? { cameraClipId } : {}),
       ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
     })) return;
     pending.current = null;
@@ -130,7 +133,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     {storageWait && <JobStorageWaitNotice wait={storageWait} connected={connected} />}
   </>;
   return <section aria-label="Topview approval">
-    <p>Topview · HappyWan · Preview integration. Camera clips are unavailable. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
+    <p>Topview · HappyWan · Preview integration. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
     {!!audio && <label>Permission for all voice guides
       <select value={basis} disabled={locked} onChange={event => { setBasis(event.target.value as Basis | ""); reviewRights(false); }}>
         <option value="">Choose the basis for cloud use</option>
@@ -151,7 +154,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     </>}
     <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
-      I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
+      I have permission to send the prompt, {score.inputImages.length} images{camera && ", the silent Stage movie for " + camera.subject}, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
       {score.sound === "checked-return-or-master" && <> This includes generating spoken dialogue from these voices.</>}
       {pauses.length > 0 && <> I want to keep the silence in {pauses.join(", ")}.</>}
     </label>

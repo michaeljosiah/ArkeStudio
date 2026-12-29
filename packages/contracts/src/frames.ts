@@ -1941,6 +1941,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     expectedTextHash: FullSha256Schema, measureTiming: z.literal(true).optional(), exception: z.object({
       expectedTranscriptHash: FullSha256Schema, reason: z.string().trim().min(1).max(1000),
     }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("review-final-scene"), requestId: UlidSchema, worldId: UlidSchema,
+    productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: FullSha256Schema, previousId: UlidSchema.nullable() }).strict(),
   z.object({ kind: z.literal("approve-animatic"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
     speechFree: z.array(z.object({ artifactId: ArtifactIdSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()).optional(),

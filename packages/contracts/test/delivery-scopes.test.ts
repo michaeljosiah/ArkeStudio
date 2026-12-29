@@ -15,6 +15,8 @@ import {
   captureAnimaticRange,
   planPictureCut,
   sceneFootageIssue,
+  finalSceneForReview,
+  ulid,
   animaticContinuity,
   animaticDecision,
   sha256Hex,
@@ -997,6 +999,69 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(rooms, /room image/);
     kit.mainPhoto = { file: "original.jpg", source: "legacy" };
     assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+  });
+
+  it("keeps a final review on its scene through a ripple but rechecks the visible fade, voice mix and footage (#3828)", () => {
+    const value = production();
+    value.meta.frameRate = 24;
+    const fourth = take("tk_01J8E0000000000000000000T4", "sh_4");
+    value.takes.push(fourth);
+    value.selections.sh_4 = { acceptedTakeId: fourth.id, trimInSec: 4 };
+    const info = value.takeMediaInfo[TAKE_C]!;
+    info.mediaInfo.hasVideo = true;
+    value.takeMediaInfo[fourth.id] = structuredClone(info);
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const clips = basePictureTrack(timeline)!.clips;
+    clips[2]!.fade = { inFrames: 12 };
+    clips[2]!.audio = clips[3]!.audio = "mute";
+    value.takeMediaInfo[fourth.id]!.mediaInfo.durationSec = 6.25;
+    clips[3]!.sourceInFrames = 6;
+    const capture = () => ok(captureAnimaticRange(value, [], "sc_b")).range;
+    const range = capture();
+    const review = () => finalSceneForReview(value, [], capture());
+    assert.equal(review().ok, false, "an unapproved scene cannot have a delivery review");
+    const { snapshot } = ok(animaticDecision(value, range));
+    const approvalId = ulid();
+    value.animaticApprovals = [{ format: 1, requestId: approvalId, productionId: value.meta.id, sceneId: range.sceneId,
+      sceneVersion: range.sceneVersion, revision: timeline.revision, approvedAt: AT, digest: "sha256:" + sha256Hex(snapshot),
+      snapshot, media: range.slots.map(slot => ({ path: slot.path, hash: info.sourceHash, file: info.sourceHash.slice(7) + ".mp4" })) }];
+    const first = ok(review());
+    assert.equal(first.reviewed, false);
+    assert.equal(first.plan.preset, "master");
+    value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
+      approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
+    clips[0]!.durationFrames += 7;
+    for (const clip of clips.slice(1)) clip.startFrame += 7;
+    timeline.revision++;
+    assert.equal(ok(review()).reviewed, true);
+    assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    const shifted = capture(), reaction = shifted.slots[1]!;
+    const earlier = ok(planPictureCut(value, [], shifted, reaction.clipId, reaction.startFrame - shifted.startFrame - 6));
+    const moved = applyTimelineCommands(timeline, earlier.commands);
+    value.timeline = { status: "ready", timeline: moved };
+    assert.equal(review().ok, false, "changing a shot boundary invalidates the approved viewing");
+    value.timeline = { status: "ready", timeline: undoTimelineHistory(moved) };
+    assert.ok(ok(review()).reviewed, "Undo restores the reviewed frames");
+    value.timeline = { status: "ready", timeline };
+    const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
+      startFrame: 0, durationFrames: capture().startFrame });
+    effect.reaction.enabled = true;
+    timeline.tracks.push({ id: "tr_fx", kind: "effect", name: "Dust", order: 4, muted: false, clips: [], effects: [effect] });
+    assert.ok(ok(review()).reviewed, "a reaction ending at the scene is outside the review");
+    effect.durationFrames++;
+    const blocked = review();
+    assert.ok(!blocked.ok && /Audio-reactive/.test(blocked.reason), "a base effect cannot stand in for a reaction");
+    timeline.tracks.pop();
+    clips[2]!.fade = { inFrames: 13 };
+    assert.equal(review().ok, false);
+    clips[2]!.fade = { inFrames: 12 };
+    timeline.mix.speechFirst = !timeline.mix.speechFirst;
+    assert.equal(review().ok, false);
+    timeline.mix.speechFirst = !timeline.mix.speechFirst;
+    assert.equal(ok(review()).reviewed, true);
+    info.sourceHash = "sha256:" + "d".repeat(64);
+    assert.equal(review().ok, false);
   });
 
   it("pairs identical speeches by block and separates a rewrite from a move or an insertion (#3818, #3823)", () => {

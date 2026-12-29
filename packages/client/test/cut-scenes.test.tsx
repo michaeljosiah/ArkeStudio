@@ -452,6 +452,91 @@ it("seeks to the first held frame on the film clock without changing a saved app
   assert.deepEqual(sent, []);
 });
 
+it("requires playback of the working scene and a separate human confirmation before saving final review (#3828)", async t => {
+  const next = await sceneWithFootage();
+  const button = (label: string) => all('[role="dialog"] button, [aria-label="Scene footage"] button')
+    .find(item => item.textContent === label)!;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  let token = 0, now = Date.now();
+  const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = callback => { callbacks.set(++token, callback); return token; };
+  globalThis.cancelAnimationFrame = id => { callbacks.delete(id); };
+  t.mock.method(Date, "now", () => now);
+  t.after(() => {
+    globalThis.requestAnimationFrame = oldRequest;
+    globalThis.cancelAnimationFrame = oldCancel;
+  });
+  const play = async (decode: boolean) => {
+    await click(button("Watch final scene"));
+    const video = find('[role="dialog"] video') as HTMLVideoElement;
+    assert.match(video.src, /cut-shot12.mp4/);
+    assert.ok(button("Confirm final review").hasAttribute("disabled"));
+    Object.defineProperty(video, "readyState", { value: decode ? 3 : 0 });
+    Object.defineProperty(video, "paused", { value: false });
+    await click(button("Play scene"));
+    await act(async () => {
+      for (let ms = 0; ms <= 49600; ms += 100) {
+        const tick = [...callbacks.values()];
+        callbacks.clear();
+        now += 100;
+        const start = ms < 4000 ? 0 : ms < 10000 ? 4000 : ms < 15000 ? 10000 : 15000;
+        video.currentTime = (ms - start) / 1000;
+        for (const frame of tick) frame(now);
+      }
+    });
+  };
+  await play(false);
+  assert.match(find('[role="dialog"] [role="status"]').textContent!, /Shot 12.*Cut frames 420–515.*didn’t play through/);
+  assert.ok(button("Confirm final review").hasAttribute("disabled"));
+  await click(button("Go to Cut frame 420"));
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:17:12");
+
+  // The pictures decode, but this test browser has no audio context.
+  const withSound = structuredClone(next);
+  const cut = withSound.world!.productions[0]!;
+  if (cut.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  const track = cut.timeline.timeline.tracks.find(item => item.id === "tr_ambience")!;
+  track.muted = false;
+  const cue = track.clips[0]!;
+  const artifactId = "ar_" + ulid();
+  cue.source = { kind: "artifact", artifactId, label: "Latch" };
+  cue.startFrame = 564;
+  cue.durationFrames = 1;
+  cut.timeline.timeline.revision++;
+  withSound.world!.artifacts.push({ ...withSound.world!.artifacts[0]!, id: artifactId, file: "latch.wav", kind: "audio",
+    hash: "sha256:" + sha256Hex("latch"), production: cut.meta.id, mediaInfo: { durationSec: 1, hasAudio: true, audioSampleRateHz: 48000 } });
+  const capture = captureAnimaticRange(cut, withSound.world!.artifacts, "sc_04");
+  if (!capture.ok) assert.fail(capture.reason);
+  const decision = animaticDecision(cut, capture.range);
+  if (!decision.ok) assert.fail(decision.reason);
+  cut.animaticApprovals = [{ ...cut.animaticApprovals![0]!, requestId: ulid(),
+    digest: await animaticDigest(decision.snapshot), snapshot: decision.snapshot }];
+  await act(async () => { __setStateForTest(withSound); });
+  assert.ok(button("Watch final scene"), find('[aria-label="Scene footage"]')?.textContent ?? "No footage panel");
+  await play(true);
+  assert.match(find('[role="dialog"] [role="status"]').textContent!, /Sound · Latch.*Cut frame 564.*didn’t play through/);
+  assert.ok(button("Confirm final review").hasAttribute("disabled"));
+  await click(button("Go to Cut frame 564"));
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:23:12");
+  assert.deepEqual(sent, []);
+  await act(async () => { __setStateForTest(next); });
+  await play(true);
+  assert.equal(button("Confirm final review").hasAttribute("disabled"), false);
+  assert.deepEqual(sent, []);
+  await click(button("Confirm final review"));
+  assert.equal(sent.length, 1);
+  const command = ClientMessageSchema.parse(sent[0]);
+  assert.ok(command.kind === "review-final-scene" && command.sceneId === "sc_04" && command.previousId === null);
+  const saved = structuredClone(next);
+  const production = saved.world!.productions[0]!;
+  production.finalSceneReviews = [{ format: 1, productionId: production.meta.id, sceneId: command.sceneId, by: "user",
+    requestId: command.requestId, ts: new Date().toISOString(), digest: command.expectedDigest, startFrame: 420, endFrame: 1608,
+    approvalId: production.animaticApprovals![0]!.requestId }];
+  await act(async () => { __setStateForTest(saved); });
+  assert.match(find('[aria-label="Scene footage"]').textContent!, /Final review saved/);
+  assert.equal(button("Watch final scene"), undefined);
+});
+
 it("offers a shared shot for a declared turn and leaves approval available (#3818)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
