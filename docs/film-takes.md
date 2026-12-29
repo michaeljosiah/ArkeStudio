@@ -313,6 +313,12 @@ Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
 
+When you build a **Take Score**, look under each shot’s frame numbers for
+**Continuity · Local only**. For example, check which hand holds the key
+on each visit to the gate. The notes show where people and props start
+and finish, including intentional jumps. Use **Edit shot** to change them.
+These notes stay out of the generation prompt and the Sent Take Score.
+
 ## Move a reaction earlier or later
 
 In **Animatic → Take Score timing**, open **Move a picture cut**. Choose
