@@ -111,6 +111,20 @@ Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
 
+## Move a reaction earlier or later
+
+In **Animatic → Take Score timing**, open **Move a picture cut**. Choose
+the shot you want to start sooner or later. **Scene frame** counts from
+zero at the start of this scene. To see the listener six frames earlier,
+change 72 to 66. Check the direction and distance, then choose **Move cut**.
+
+The first shot ends where the second begins. The scene keeps its length
+and the speaker keeps talking at the same time. Footage needs enough
+spare frames. If the trim would change sound or move a linked clip,
+Studio explains why it stopped. Play across the cut, use **Undo** to
+restore both shots together or review and approve the changed animatic
+before ordering a take.
+
 ## Check the dialogue
 
 On **Dialogue**, find a reading by the speaker and the opening words.

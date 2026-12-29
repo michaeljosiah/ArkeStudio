@@ -1727,6 +1727,7 @@ function CutEditorScreen() {
   const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
     stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
+    onCommands={sendCommands}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
