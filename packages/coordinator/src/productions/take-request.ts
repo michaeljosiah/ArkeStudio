@@ -23,7 +23,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
       const capture = captureAnimaticRange(production, world.artifacts, sceneId);
       if (!capture.ok) throw new Error(capture.reason);
-      const current = approvedTakeRange(production, world.artifacts, capture.range, approved);
+      const current = approvedTakeRange(production, world.artifacts, capture.range, approved, undefined, inspection.retakeFor);
       if (!current || approved.digest !== sha256(approved.snapshot)) {
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }

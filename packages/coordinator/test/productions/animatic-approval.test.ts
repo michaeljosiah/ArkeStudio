@@ -847,6 +847,31 @@ it("persists silent scene approval with media, fences edits and keeps the previo
         if (!capture.ok) throw new Error(capture.reason);
         return finalSceneForReview(production(), store.getBundle().artifacts, capture.range);
       };
+      // A report about the placed return holds it without changing the
+      // approved edit. The director must be able to resolve it in place.
+      const flag = { kind: "review-return-finding", worldId: store.worldId, productionId: "saltlight",
+        requestId: ulid(), previousId: null, approvalId: saved.requestId, approvalDigest: saved.digest,
+        sourceId: clean.id, sourceHash: review.picture!.sourceHash, finding: "change", at: 0,
+        decision: { kind: "flag", issue: "exit", ...findingWindow(0, 4) } } satisfies ClientMessage;
+      const placedRevision = revision();
+      await reviewReturnFinding(store, flag);
+      assert.equal(final().ok, false);
+      assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+      const flagged = topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)!;
+      assert.equal(flagged.retake?.sourceId, clean.id);
+      assert.equal(flagged.changedScene, null);
+      assert.equal(flagged.remake, null);
+      assert.equal(flagged.mapping, null);
+      const retry = await inspectTakeScore(store, { ...inspection, retakeFor: clean.id });
+      assert.ok(retry.ok && retry.request.prompt.includes("without a possible exit"));
+      const altered = structuredClone(production());
+      if (altered.timeline?.status !== "ready") throw new Error("Missing saved Cut");
+      altered.timeline.timeline.mix.speechFirst = !altered.timeline.timeline.mix.speechFirst;
+      assert.equal(topviewReturnReview(altered, clean, shotId, store.getBundle().artifacts)?.retake, null);
+      await reviewReturnFinding(store, { ...flag, requestId: ulid(), previousId: flag.requestId,
+        decision: { kind: "allow", reason: "She left through the open door.", ...findingWindow(0, 4) } });
+      assert.equal(revision(), placedRevision);
+      assert.equal(production().selections[shotId]?.acceptedTakeId, clean.id);
       const initialReview = final();
       if (!initialReview.ok) throw new Error(initialReview.reason);
       assert.equal(initialReview.reviewed, false, "placement and approval cannot stand in for final review");
@@ -904,7 +929,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   });
   await store.close();
   store = await WorldStore.open(dir);
-  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "flag", "allow", "reopen", "allow", "reopen"]);
+  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind),
+    ["allow", "flag", "allow", "reopen", "allow", "reopen", "flag", "allow"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);
@@ -960,7 +986,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   timeline.revision++;
   timeline.mix.speechFirst = !timeline.mix.speechFirst;
   await save();
-  const [allowed, reopened] = production().findingReviews!.slice(-2);
+  const [allowed, reopened] = production().findingReviews!.filter(row => row.finding === "flash").slice(-2);
   const { format: _format, by: _by, ts: _ts, ...decision } = allowed!;
   await assert.rejects(reviewReturnFinding(store, { ...decision, kind: "review-return-finding", worldId: store.worldId,
     requestId: ulid(), previousId: reopened!.requestId }), /changed/);

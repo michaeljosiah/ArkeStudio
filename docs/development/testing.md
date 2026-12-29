@@ -336,6 +336,10 @@ or exit. Check the label, selection hold and retake exclusion. The report
 must leave the measured strip, earlier decisions, selections and job count
 alone. Reject a duplicate report and a partial viewing interval. Allow a
 watched exception with a reason and check the history after reopening.
+Repeat on an exact replacement already on the Cut. The unresolved report
+must stop final review and ordinary orders. Check the same source can still
+be reviewed or requested again with the reported exclusion. A changed mix
+must stop that retake. After an exception the same edit should be playable.
 
 In client `test/topview-return.test.tsx`, build the retake with a different
 picture, prompt and resolution. Check the first inspection against Sent.
