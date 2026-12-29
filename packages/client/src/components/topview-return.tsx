@@ -125,7 +125,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   // Both sides must show the same scene time, even when a different
   // source in point was chosen to cover a neighbouring shot.
   const approvedFrame = group ? group.plannedIn + frame - group.sourceIn
-    : mapped ? mapped.plannedIn + frame - mapped.takeStart : frame;
+    : mapped ? mapped.plannedIn + frame - mapped.takeStart : sound?.returnPath ? frame - sound.sourceIn : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
   const proposed = group && topviewFrame(group.slots, frame);
   const slots = mapped ? [mapped] : group?.slots ?? review.slots;
@@ -361,7 +361,9 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
         {preparing ? "Cancel watch" : sound ? "Pause return" : "Play with approved sound"}
       </Button>}
       {!failed && !playing && !sound && !mapped && !group && dialogueMix &&
-        <Button size="sm" variant="outline" onClick={() => playMix(dialogueMix)}>Try return dialogue in mix</Button>}
+        <Button size="sm" variant="outline" onClick={() => playMix(dialogueMix)}>
+          Try return dialogue in mix{dialogueMix.sourceIn > 0 && " · Start at source frame " + dialogueMix.sourceIn}
+        </Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => step(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => step(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart >= length}
@@ -374,7 +376,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     {blocked && <p role="status">Could not play the return.</p>}
     {mixFailed && <p role="status">Could not play this mix. Check the saved media and try again.</p>}
     {sound && <p role="status">{preparing ? "Loading the approved voice…" : sound.returnPath
-      ? "Preview · Return audio during dialogue only · Master voices muted"
+      ? "Preview · Return audio during dialogue only · Master voices muted" +
+        (sound.sourceIn ? " · Picture and voice start at source frame " + sound.sourceIn : "")
       : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
