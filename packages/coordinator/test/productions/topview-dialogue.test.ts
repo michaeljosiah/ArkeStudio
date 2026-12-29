@@ -51,7 +51,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5 } = {}) {
+  sharedAction = false, leadIn = .5, alternate = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -123,9 +123,14 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
       else await writeFile(args.at(-1)!, bytes);
       return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
     } });
-    const read = await keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
+    const record = (check: boolean) => keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
       requestId: ulid(), sceneId, shotId: scene.shots[sameShot ? 0 : i].id, blockId: block.id, expectedSceneVersion: scene.version,
-      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, unchecked && !i ? undefined : async () => block.text);
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, check ? async () => block.text : undefined);
+    const read = await record(!unchecked || i !== 0);
+    if (alternate && i === 0) {
+      await writeFile(absolutePath, bytes);
+      await record(false);
+    }
     recordings.push({ path: join(root, "performances", read.id, read.file), bytes, id: read.id });
     const before = production().performanceReview;
     await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
@@ -424,6 +429,45 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
   }
   assert.equal(prices, 1);
   assert.deepEqual(await readAudioRights(fixture.store), []);
+});
+
+it("checks an alternate without changing the selection, Cut or approval on reopen (#3819)", async t => {
+  const fixture = await dialogue(t, { alternate: true });
+  const { store, base, production, blocks, recordings, cut } = fixture;
+  const selected = recordings[0]!.id;
+  const other = production().performances.find(item => item.target.blockId === blocks[0]!.id && item.id !== selected)!;
+  const request = { ...base, kind: "check-performance-words", requestId: ulid(), performanceId: other.id,
+    expectedHash: other.provenance.outputHash, expectedTextHash: other.target.authoredTextHash } satisfies ClientMessage;
+  const before = structuredClone(production());
+  const observed = "Whisper. " + blocks[0]!.text + " " + blocks[0]!.text;
+  const local = { id: "test", version: "1", async transcribe() { return observed; } };
+  await assert.rejects(checkPerformanceWords(store, request, local), /changed/);
+  await assert.rejects(checkPerformanceWords(store, { ...request, alternateFor: null }, local), /changed/);
+  const check = { ...request, alternateFor: selected };
+  await checkPerformanceWords(store, check, local);
+  await assert.rejects(checkPerformanceWords(store, { ...check, requestId: ulid(),
+    exception: { reason: "Name", expectedTranscriptHash: sha256(observed) } }), /Only check/);
+  await fixture.reopen();
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(animaticDecision(production(), cut.range), animaticDecision(before, cut.range));
+  assert.equal(production().performanceWordChecks?.[0]?.comparison.observedText, observed);
+});
+
+it("drops an alternate transcript when the director switches readings during recognition (#3819)", async t => {
+  const { store, base, production, blocks, recordings } = await dialogue(t, { alternate: true });
+  const selected = recordings[0]!.id;
+  const other = production().performances.find(item => item.target.blockId === blocks[0]!.id && item.id !== selected)!;
+  await assert.rejects(checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(),
+    performanceId: other.id, alternateFor: selected, expectedHash: other.provenance.outputHash,
+    expectedTextHash: other.target.authoredTextHash }, { id: "test", version: "1", async transcribe() {
+      const review = production().performanceReview;
+      await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
+        performanceId: other.id, expectedSelectionHash: review.selectionHash, expectedReviewHash: review.reviewHash });
+      return blocks[0]!.text;
+    } }), /changed/);
+  assert.equal(production().performanceWordChecks, undefined);
+  assert.equal(production().performanceReview.reviews.at(-1)?.performanceId, other.id);
 });
 
 it("checks a missing transcript locally and keeps a misheard name only by reviewed exception after reopen (#3819)", async t => {
