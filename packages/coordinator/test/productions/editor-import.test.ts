@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   applyTimelineCommands, audioGainDbAt, buildFfmpegArgs, buildRenderPlan, detachAudioCommands, effectiveAudioRole,
-  assembleSceneCommands, sceneAssemblyDigest,
+  assembleSceneCommands, migrateLegacyCut, sceneAssemblyDigest, seedFirstPictureTimeline,
   mediaPlacementCommands, orderedShots, seedEmptyPictureTimeline, storyTimelineFingerprint, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
@@ -246,6 +246,29 @@ it("plans imports after legacy cut migration reserves its audio track ids", asyn
   assert.equal(timeline.migratedCut, true);
   assert.deepEqual(timeline.tracks.filter(track => track.id.startsWith("tr_audio-")).map(track => [track.id, track.name, track.clips.length]),
     [["tr_audio-0", "Existing score", 1], ["tr_audio-1", "Existing ambience", 1], ["tr_audio-2", "Audio 2", 1]]);
+});
+
+it("applies a reviewed layout on the first write of a legacy Cut and can undo it (#3822)", async t => {
+  const store = await WorldStore.open(await makeTempWorld());
+  t.after(() => store.close());
+  const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;
+  const artifact = store.getBundle().artifacts.find(item => item.kind === "audio")!;
+  await store.commit({ kind: "test-cut", source: "test", files: [{ path: "productions/saltlight/cut.json", action: "create", baseHash: null,
+    content: JSON.stringify({ audio: [{ kind: "score", label: "Existing score", entries: [{ artifactId: artifact.id }] }], overlays: [] }) }] });
+  const artifacts = store.getBundle().artifacts;
+  const timeline = migrateLegacyCut(seedFirstPictureTimeline(p()), p(), artifacts).timeline;
+  const sceneId = "sc_02";
+  const plan = assembleSceneCommands({ production: p(), timeline, sceneId, artifacts, again: true });
+  if ("refused" in plan) assert.fail(plan.refused);
+  const digest = sceneAssemblyDigest(p(), timeline, sceneId, plan);
+  const apply = (hash: string) => assembleTimelineScene(store, "saltlight", sceneId,
+    { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(p()) }, true, hash);
+  await assert.rejects(apply("stale"), /layout changed/);
+  assert.notEqual(p().timeline?.status, "ready");
+  await apply(digest);
+  assert.equal(saved(p()).migratedCut, true);
+  await applyTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: saved(p()).revision });
+  assert.deepEqual(saved(p()).tracks, timeline.tracks);
 });
 
 it("checks the reviewed replacement before applying one undoable scene layout (#3822)", async t => {
