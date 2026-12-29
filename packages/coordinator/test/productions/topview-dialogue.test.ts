@@ -74,7 +74,12 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     scene.script = { blocks: [action, ...blocks] };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
   }
-  if (series) scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
+  if (series) {
+    scene.shots[0].visualFacts = { composition: "single", confirmedAt: "2026-08-01T00:00:00Z", onScreenCharacters: [
+      { characterId: "maren-kest", presentation: "face-profile", depth: "foreground" },
+    ] };
+    scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
+  }
   if (sameShot) {
     scene.shots[0].durationSec = 6;
     scene.shots[0].covers.push(...scene.shots[1].covers);
@@ -277,6 +282,8 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   const body = happyWanBody(plan.request, () => "handle");
   assert.equal(body.prompt, plan.request.prompt);
   assert.ok(!("sound" in body));
+  assert.match(body.prompt, /Shot 12[\s\S]*in the foreground, face in profile\.[\s\S]*Shot 13/);
+  assert.equal(body.prompt.match(/face in profile/g)?.length, 1);
   assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets/);
   assert.equal(prices, 2, "approval rechecks the price");
   await writeFile(recordings[0]!.path, recordings[1]!.bytes);

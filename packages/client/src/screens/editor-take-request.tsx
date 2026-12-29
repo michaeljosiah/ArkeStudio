@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, isStagePicture, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -140,7 +140,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 /** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
-  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"] };
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
   remake?: TakeRequest;
   cut?: Cut;
 }) {
@@ -151,7 +151,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const blockouts = useMemo(() => {
     try {
       const { slots } = JSON.parse(record.snapshot) as AnimaticRange;
-      return slots.filter(slot => !slot.still && slot.path.startsWith("artifacts/"));
+      return slots.filter(isStagePicture);
     } catch { return []; }
   }, [record.snapshot]);
   const cameras = blockouts.filter(slot => clipIds.includes(slot.clipId));
@@ -164,7 +164,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
-  const [previous, remember] = useState<TakeRequest>();
+  const sent = retake?.sent && matchesSentTake(retake.sent) ? retake.sent : undefined;
+  const [inspected, remember] = useState<TakeRequest>();
+  const previous = inspected ?? sent?.request;
   const lastQuote = useRef<TopviewQuote | null>(null);
   const discard = () => {
     if (result?.ok) remember(result.request);
@@ -235,8 +237,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
+      {retake && !sent && <p role="status">Studio can’t verify the original order. Sent comparison unavailable.</p>}
       {previous && changes.length > 0 && <div role="status">
-        <strong>Since the previous Take Score</strong>
+        <strong>{inspected ? "Since the previous Take Score" : "Since the sent Take Score"}</strong>
         <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
         {previous.prompt !== score.prompt && <details><summary>Previous generation prompt</summary><pre>{previous.prompt}</pre></details>}
       </div>}
@@ -273,7 +276,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled || needsCamera || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || needsCamera || !previews.ready} lastQuote={lastQuote} sentQuote={sent?.quote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;

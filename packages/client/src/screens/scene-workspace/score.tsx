@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
   actionLinkChoices,
@@ -28,6 +28,10 @@ import { usePopover } from "../../components/menu.js";
 import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
 import type { SceneWriter } from "./scene-writer.js";
+
+// Keep the chapter editor off the startup path until the director opens coverage.
+const ScoreWords = lazy(() => import("./score-words.js").then(module => ({ default: module.ScoreWords })));
+const DialogueShots = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.DialogueShots })));
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
@@ -156,6 +160,7 @@ export function SceneScoreRead({
   onOpenShot,
   onOpenBeat,
   write,
+  refusalVersion = 0,
   proposed = false,
 }: {
   world: WorldBundle;
@@ -169,6 +174,7 @@ export function SceneScoreRead({
   /** Opens a beat on its clock, in Direct. */
   onOpenBeat?: (index: number) => void;
   write?: SceneWriter["write"] | undefined;
+  refusalVersion?: number;
   /** Arke's Score, waiting on its card: drawn on a dashed, hatched ground (turn 292f). */
   proposed?: boolean;
 }) {
@@ -176,10 +182,10 @@ export function SceneScoreRead({
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
   const [showCoverage, setShowCoverage] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
-  const dialogue = useMemo(() => new Map(coverage ? scene.script?.blocks.filter(block => block.kind === "dialogue")
-    .map(block => [block.id, block]) : []), [coverage, scene]);
+  const blocks = useMemo(() => new Map(coverage ? scene.script?.blocks.map(block => [block.id, block]) : []), [coverage, scene]);
   const characters = useMemo(() => new Map(coverage ? pickableSheets(world.sheets, production.meta.id)
     .filter(sheet => sheet.type === "character" && !sheet.retired).map(sheet => [sheet.id, sheet.name]) : []), [coverage, world.sheets, production.meta.id]);
   const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
@@ -214,12 +220,14 @@ export function SceneScoreRead({
     );
   };
   const line = (entry: ScoreLine) => {
-    const links = entry.blockId && coverage?.get(entry.blockId);
-    const block = entry.blockId && dialogue.get(entry.blockId);
+    const links = entry.blockId ? coverage?.get(entry.blockId) : undefined;
+    const block = entry.blockId && links?.length && links.every(link => link.status !== "ambiguous") ? blocks.get(entry.blockId) : undefined;
+    const address = `${world.meta.worldId}/${production.meta.id}/${scene.id}/${entry.blockId}`;
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
-      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}>
+      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}
+        data-score-block={entry.blockId} tabIndex={planning && coverage ? -1 : undefined}>
         {still(entry.shotId, "line")}
         {entry.kind === "dialogue" ? (
           <div className="fy-score__say" style={colour === undefined ? undefined : ({ "--who": colour } as CSSProperties)}>
@@ -249,8 +257,14 @@ export function SceneScoreRead({
                 </> : null}
               </div>
             ))}
-            {block && links[0] && links.every(link => link.status !== "ambiguous") ? (
+            {block?.kind === "dialogue" && links[0] ? (
               <LineSpeaker key={`${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
+            ) : null}
+            {block && links[0] && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
+              <Suspense fallback={null}>
+                <ScoreWords key={address} address={address} block={block} shotId={links[0].shot.id} version={scene.version}
+                  write={write} refusalVersion={refusalVersion} />
+              </Suspense>
             ) : null}
             {entry.kind === "action" && entry.blockId ? (
               <LinkAction key={`${scene.id}:${scene.version}`} scene={scene} blockId={entry.blockId} write={write} />
@@ -266,6 +280,11 @@ export function SceneScoreRead({
       {canReview ? (
         <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
       ) : null}
+      {coverage && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
+      {coverage && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
+        <DialogueShots key={scene.id} scene={scene} world={world} productionId={production.meta.id}
+          characters={characters} coverage={coverage} />
+      </Suspense>}
       {opening && <p className="fy-score__act">
         Suggestion · {opening.message}{" "}
         <Button size="sm" variant="ghost" onClick={() => onOpenShot(opening.about)}>Open first shot</Button>

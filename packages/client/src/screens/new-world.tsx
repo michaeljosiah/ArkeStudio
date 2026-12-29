@@ -7,7 +7,7 @@ import { Working } from "../components/working.js";
 import { ApprovedGenesisContent, GenesisContentCards } from "../components/genesis-review.js";
 import { genesisMediaUrl } from "../lib/media.js";
 import { Button, Callout, cx, Select, Input, Textarea } from "../components/ui.js";
-import { useSearchParams, useNavigate } from "react-router";
+import { useLocation, useSearchParams, useNavigate } from "react-router";
 import { useRef, useState, useEffect } from "react";
 import {
   useStore, useGenesis, takeRejectedGenesisChat, listGenesisDrafts, loadGenesisDraft,
@@ -163,7 +163,9 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
   const { state, connection } = useStore();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [name, setName] = useState("");
+  const initial = useLocation().state?.firstWorldName;
+  const fromWelcome = !params.has("draft") && typeof initial === "string";
+  const [name, setName] = useState(() => fromWelcome ? initial.slice(0, 200) as string : "");
   const [logline, setLogline] = useState("");
   const [tone, setTone] = useState("");
   const [genre, setGenre] = useState("");
@@ -198,7 +200,7 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
   // so the price reviewed is the model the build runs on. Absent entries follow Settings.
   const [models, setModels] = useState<ModelChoices | undefined>(undefined);
   const [genMode, setGenMode] = useState<"form" | "chat">("form");
-  const modeTouchedRef = useRef(false);
+  const modeTouchedRef = useRef(fromWelcome);
   const genesisIdRef = useRef(draftId);
   const genesisId = genesisIdRef.current;
   const [message, setMessage] = useState("");
