@@ -453,7 +453,7 @@ function describeShape(production: ProductionBundle | undefined, writesTheSeason
      */
     bits.push(FILM_DIRECTION_CRAFT);
     if ((shape.kind === "film" || shape.isEpisodic) && !production.spine) {
-      bits.push("For an animatic or a Take Score, read get_scene_animatic for that scene. Explain any repair on the Cut. The director reviews the animatic and inspects, prices and approves each exact request in Take Score timing. Never substitute a separate generation card for that decision.");
+      bits.push("For an animatic, Take Score or final scene review, read get_scene_animatic for that scene. Explain any repair on the Cut. The director reviews the animatic and inspects, prices and approves each exact request in Take Score timing. Never substitute a separate generation card for that decision. Only the director can confirm final review.");
     }
     /*
      * The production's look (design turn 287), after the craft it qualifies: the craft says the

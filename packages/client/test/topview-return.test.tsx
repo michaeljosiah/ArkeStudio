@@ -14,7 +14,7 @@ import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
 import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
-import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
+import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
@@ -462,6 +462,41 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
+  }
+});
+
+it("shows both pauses before a director confirms, cancels or reopens a changed comparison (#3827)", async () => {
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const confirmed: number[] = [];
+  const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
+    pause={{ speaker: "Ife", shift: -frames, changes: [
+      { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
+    ] }} confirm={() => confirmed.push(frames)} />));
+  const click = (name: string) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button")).find(item => item.textContent === name);
+    assert.ok(button, name);
+    button.click();
+  });
+  try {
+    await draw(24);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 24 frames early/);
+    assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 67 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 78 frames · 24 frames longer/);
+    await click("Cancel");
+    await click("Review pause change");
+    await draw(1);
+    assert.doesNotMatch(container.textContent!, /Confirm timing/);
+    assert.deepEqual(confirmed, []);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 1 frame early/);
+    await click("Confirm timing and use take dialogue");
+    assert.deepEqual(confirmed, [1]);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
@@ -993,7 +1028,19 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => button("Pause return")!.click());
     assert.ok(button("Play with approved sound"));
     assert.ok(button("Listen to return"));
+    late.sceneSpeech = [
+      { performanceId: "question", start: 3, end: 16 },
+      { performanceId: "read", start: 36, end: 78 },
+      { performanceId: "answer", start: 168, end: 195 },
+    ];
+    const early = structuredClone(late);
+    early.dialogue.cues[0]!.master = { firstWordFrame: 40, lastWordEnd: 60 };
+    early.sceneSpeech![1] = { performanceId: "read", start: 64, end: 84 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
+    assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);
     await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
+    assert.match(container.textContent!, /Before this take · Master pause 20 frames · Return pause 20 frames · same length/);
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());
     expectPictureFrame(video, 4);
     assert.equal(video.muted, true);

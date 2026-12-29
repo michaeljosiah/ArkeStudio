@@ -1,6 +1,6 @@
 import {
-  animaticDecision, approvedTakeRange, captureAnimaticRange, isStagePicture, latestAnimatic, productionFrameRate,
-  productionShape, suggestTakeGroups, type WorldBundle,
+  animaticDecision, approvedTakeRange, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
+  productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, type WorldBundle,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
 import { productionReadFence, type ProductionReadRow } from "./production-reads.js";
@@ -15,7 +15,8 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   const shape = productionShape(production.meta);
   if (production.spine || !(shape.kind === "film" || shape.isEpisodic)) return [];
   const approved = latestAnimatic(production, sceneId);
-  const info = { sceneId, frameRate: productionFrameRate(production.meta), lastApproval: approved?.requestId ?? null };
+  const info = { sceneId, frameRate: productionFrameRate(production.meta), lastApproval: approved?.requestId ?? null,
+    ...(approved && { finalReview: "blocked" }) };
   const capture = captureAnimaticRange(production, bundle.artifacts, sceneId);
   if (!capture.ok) return [
     { key: "scene", value: { ...info, status: "unavailable", reason: capture.reason } },
@@ -29,9 +30,14 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   // As in the Cut, checked movie voices can play while the approved guides
   // still supply the next Take Score. Only a verified replacement qualifies.
   const decision = current && !played.ok ? animaticDecision(production, current.range) : played;
+  // Check what plays on the Cut. The range rebuilt for the next take can still contain drawings.
+  const gap = approved && sceneFootageIssue(production, range);
+  const final = current && !gap ? finalSceneForReview(production, bundle.artifacts, range) : null;
   const rows: ProductionReadRow[] = [{
     key: "scene", value: { ...info, startFrame: range.startFrame, endFrame: range.endFrame,
       status: current ? "approved" : approved ? "changed" : "unapproved",
+      ...(gap && { footageIssue: { shotId: gap.shotId, frame: gap.frame, reason: gap.reason } }),
+      ...(final?.ok && { finalReview: final.reviewed ? "reviewed" : "needed" }),
       ...(decision.ok ? { editDigest: sha256(decision.snapshot) } : decision.issues.length ? {} : { reason: decision.reason }),
     },
   }];
