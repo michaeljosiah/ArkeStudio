@@ -92,6 +92,56 @@ const click = async (element: HTMLElement): Promise<void> => {
 const transport = (m: Mounted): string => q(m, ".fy-swpreview__transport")?.textContent ?? "";
 
 describe("Preview transport (SPEC-036 R-28, R-29)", () => {
+  it("holds a short segment, then seeks the next trim in the same file (#3822)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const pass = production.takes.find(take => take.id === production.selections.sh_12!.acceptedTakeId)!;
+    pass.coversShots = ["sh_12", "sh_13"];
+    for (const [id, inSec, outSec] of [["sh_12", 0, 3.5], ["sh_13", 3.5, 5]] as const) {
+      const segment = { ...pass, id: "part-" + id, coversShots: [id], media: undefined,
+        segment: { passTakeId: pass.id, inSec, outSec } };
+      production.takes.push(segment);
+      production.selections[id] = { acceptedTakeId: segment.id, trimInSec: 1 / 24 };
+    }
+    const mounted = await mountPreview();
+    const video = q(mounted, 'video[aria-label="Scene preview"]') as HTMLVideoElement;
+    let paused = true;
+    Object.assign(video, { readyState: 4, currentTime: 0, duration: 12,
+      play() { paused = false; return Promise.resolve(); }, pause() { paused = true; } });
+    Object.defineProperty(video, "paused", { get: () => paused });
+    await act(async () => { __setStateForTest(state); });
+    const src = video.src;
+    assert.match(src, /clip\.mp4/);
+    assert.equal(video.currentTime, 0.041767, "even a one-frame trim seeks on first display");
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    const advance = async (ms: number) => {
+      now += ms;
+      await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    };
+    try {
+      await click(q(mounted, ".fy-swpreview__toggle")!);
+      await advance(0);
+      assert.equal(paused, false);
+      video.currentTime = 3.51;
+      await advance(3500);
+      assert.equal(paused, true, "no picture from the next segment during the hold");
+      assert.equal(video.currentTime, 3.4999);
+      await advance(500);
+      assert.equal(video.src, src);
+      assert.equal(video.currentTime, 3.541767, "the next trim is inside the ordinary drift tolerance");
+      assert.equal(paused, false);
+      await advance(6000);
+      assert.equal(paused, true);
+      assert.equal(video.currentTime, 4.9999);
+      await click(q(mounted, ".fy-swpreview__restart")!);
+      assert.equal(video.currentTime, 0.041767);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
   it("plays and pauses from one disc, and restart rewinds without playing", async () => {
     const mounted = await mountPreview();
     const toggle = () => q(mounted, ".fy-swpreview__toggle")!;

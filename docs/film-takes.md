@@ -57,6 +57,10 @@ wide shot works, keep it. You decide how long to hold the moment.
 
 ## Watch the edited scene from Preview
 
+The **Preview** strip plays shots in scene order. If a trimmed segment
+ends early, the strip holds its last picture until the next shot starts.
+Choose another shot in the strip to jump to its trimmed start.
+
 Once the scene is on the saved Cut, open the scene’s **Preview** tab and
 choose **Watch saved Cut**. This plays the shots in edit order with the
 Cut’s drawings, footage and sound. A hold or a moved reaction can make

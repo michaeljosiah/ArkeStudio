@@ -1099,6 +1099,10 @@ Production Chat's `world-chat/production-timeline.ts` uses the same position for
 scene. Explicit sequences append in the requested order. See contracts and client
 `cut-scenes` tests and the coordinator's whole-cut chat tests in `world-chat/actions.test.ts`.
 
+In the original Preview strip, `screens/scene-workspace/preview.tsx` uses
+contracts `playbackWindow` for a shot’s trim and `lib/cut-playback.ts` for
+its picture seek. The scene clock continues through a short segment’s hold.
+
 For scene and episode playback, `screens/cut-scenes.tsx` derives the start,
 last picture frame and exclusive end from the saved Cut. `lib/playback-engine.ts`
 holds that frame on completion. A seek cancels automatic replay from the start.

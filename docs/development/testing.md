@@ -164,6 +164,11 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For the original **Preview** strip run client `scene-workspace-preview`.
+Choose two segments of one movie and trim a frame from each start. The
+first segment should hold at its out-point until the second slot starts.
+Check the second trim, the final hold and Restart.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
