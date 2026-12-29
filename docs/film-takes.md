@@ -801,6 +801,10 @@ speech before delivery.
 
 ## Plan the next take after placing footage
 
+Placing a return changes only the shots shown in the preview. If the
+next shot uses a Stage movie without a drawing, it keeps that movie.
+Studio leaves its starting frame alone.
+
 Open **Animatic → Take Score timing** again. When a measured Topview
 return fits the approved shot exactly, the Cut plays the footage and
 **Build Take Score** can still use the approved reference. Choose the

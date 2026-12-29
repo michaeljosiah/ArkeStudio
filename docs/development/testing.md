@@ -746,6 +746,10 @@ between them.
 With FFmpeg and FFprobe available, run
 `node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
 in `packages/coordinator`. The offline return cuts six frames early.
+The following shot uses a Stage movie without a drawing. Both the full
+pass and the single segment must leave that shot’s selection absent.
+Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.
+
 Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,

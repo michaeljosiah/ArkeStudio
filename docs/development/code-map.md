@@ -1089,8 +1089,10 @@ The planner bounds it by the filed segment or the measured single-shot
 file. A slip across approved dialogue stays in preview because sync reviews
 belong to the original picture interval. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
-and the actual batch inside the timeline write gate. The ordinary Cut
-history owns the selection changes, mute and timing together.
+and the actual batch inside the timeline write gate. It preserves the
+following shot’s starting frame. Ordinary take acceptance still offers
+the preceding pass’s last frame (SPEC-013 R-12). The ordinary Cut history
+owns the selection changes, mute and timing together.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
