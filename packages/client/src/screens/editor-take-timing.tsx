@@ -15,7 +15,7 @@ type Props = {
   slug: string | undefined;
   pauseCut: () => void;
   worldId: string;
-  playheadFrame: number;
+  sceneFrame: number | null;
   playing?: boolean;
   disabled: boolean;
   urlFor: (path: string) => string | null;

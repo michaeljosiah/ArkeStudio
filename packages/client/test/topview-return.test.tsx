@@ -243,7 +243,7 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   assert.equal(current?.range.slots[0]?.path, stage ? "artifacts/rail.mp4" : "artifacts/old.png");
   const panel = renderToStaticMarkup(<MemoryRouter><AnimaticReview production={production} sceneId={scene.id} worldId={world.meta.worldId}
     range={played.range} current={current} decision={animaticDecision(production, played.range)} disabled={false}
-    playheadFrame={420} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
+    sceneFrame={0} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
   assert.match(panel, /keeps the approved picture references/);
   const neighbour = production.selections.sh_13!;
   const id = neighbour.acceptedTakeId!;

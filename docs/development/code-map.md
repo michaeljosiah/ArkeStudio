@@ -864,6 +864,9 @@ onto a take. `editor-animatic-review.tsx` offers approval and comparison in the 
 Its retained player uses the Cut’s existing pause control. Starting the
 working Cut pauses the comparison. Both keep their own positions. The
 approval case in `cut-scenes.test.tsx` exercises both handoffs.
+For **Match Cut frame**, `cut.tsx` subtracts the current scene start from
+the film playhead. A missing picture can prevent a new capture without
+changing the position of the scene. Pass no match outside its range.
 `animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
 The reminder uses Cut frames and links to the opening shot. These notes
