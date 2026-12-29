@@ -802,8 +802,9 @@ describe("text in the cut's plan (SPEC-065)", () => {
 
   it("a timeline with no text plans and encodes exactly as it did (R-40)", () => {
     // Recorded from the planner before the text member existed; never regenerated after it.
-    // The nine composited graphs include the explicit HD conversion added by hand for #3839.
-    // For #3828 only the picture time base changed, from 1/1000000 to 1/3000000.
+    // The nine composited graphs include the HD conversion (#3839) and the same picture limit
+    // moved from the output into the filter so audio can finish (#3828), both added by hand.
+    // Picture timestamps use the same 1/3000000 time base as the plain Cut (#3828).
     // Plain picture (#3542) and burned caption (#3073) windows exclude their end frame.
     // Its sound chains carry two steps added by hand, the 48 kHz stereo one (SPEC-038 R-51) and the recount after a delay (R-19): see the cases' header.
     // Every master's encode carries masterOutput's H.264, 4:2:0 and fast start, also added by hand (the editor review, 2026-12-17).

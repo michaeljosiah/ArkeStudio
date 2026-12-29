@@ -13,6 +13,9 @@ import { prepareConversationTakeReview } from "../../src/application/conversatio
 import { applyTimelineCommand } from "../../src/productions/timeline.js";
 import { productionFrameRate, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { wav } from "../audio/helpers.js";
+import { testRecording } from "../audio/recording.js";
+import { currentPerformanceTarget, keepPerformanceRecording } from "../../src/audio/performances.js";
+import { reviewPerformance } from "../../src/audio/performance-review.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
@@ -5199,6 +5202,27 @@ it("shows every omitted viewpoint beyond the card title limit (#967)", async () 
 describe("turn-local scene action sequencing (#1417)", () => {
   const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
   const scene = (w: Awaited<ReturnType<typeof setup>>) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
+  it("keeps the animatic read separate from a scene command receipt (#3829)", async () => {
+    const w = await setup(context);
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    const args = { productionId: PRODUCTION, sceneId: context.sceneId };
+    const { result, receipt } = await retrieval.call(lease.token, "get_scene_animatic", args);
+    assert.equal(receipt.complete, true);
+    assert.equal(receipt.target?.id, "saltlight:sc_04:animatic");
+    assert.match(JSON.stringify((result as ArkeTargetReadPage).items), /"status":"unavailable"/);
+    await assert.rejects(retrieval.call(lease.token, "get_scene_animatic", { ...args, approve: true }));
+    const edit = (check: WorldChatCheckReceipt) => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, {
+      receipts: [check], actions: [{ kind: "production-scene-command", ...args,
+        command: { kind: "edit-scene", synopsis: "A changed scene." }, checkReceiptIds: [check.id] }],
+    }));
+    assert.throws(() => edit(receipt), /requires the complete current scenes read/);
+    assert.equal(edit((await retrieval.call(lease.token, "get_scene", args)).receipt).length, 1);
+    assert.equal((await loaded(w.log)).actions.length, 0);
+  });
+
   async function insertThenPrompt(bind = true) {
     const w = await setup(context), before = structuredClone(scene(w));
     const { id: _id, number: _number, visualFacts: _facts, ...shot } = orderedShots(before)[0]!;
@@ -5243,7 +5267,7 @@ describe("turn-local scene action sequencing (#1417)", () => {
     const path = join(w.store.dir, relative);
     const raw = await readFile(path, "utf8");
     const record = JSON.parse(raw);
-    const opening = { kind: "action", id: "blk_opening", text: "Maren listens at the rail." };
+    const opening = { kind: "dialogue", id: "blk_opening", speaker: "maren-kest", text: "Don't move." };
     record.script = { blocks: [
       opening,
       { kind: "action", id: "blk_note", text: plan === "letter" ? "A sealed letter lies between them on the table." : "Neither of them moves." },
@@ -5251,11 +5275,37 @@ describe("turn-local scene action sequencing (#1417)", () => {
       { kind: "dialogue", id: "blk_second", speaker: "tomas", text: "You knew." },
     ] };
     record.shots[0].covers = [{ blockId: opening.id, textDigest: "sha256:" + createHash("sha256").update(opening.text).digest("hex") }];
+    record.shots[0].audio = { kind: "vo", speaker: opening.speaker, line: opening.text };
+    record.shots[0].durationSec = 4;
     record.score = { locks: [{ kind: "light", text: "Keep the harbour lamps lit." }],
-      lines: { blk_first: { playing: "Wait for him to turn." } } };
+      lines: { blk_opening: { pauseSec: 2 }, blk_first: { playing: "Wait for him to turn." } } };
     await w.store.commit({ kind: "dialogue-fixture", source: "test", files: [{ path: relative, action: "replace",
       baseHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`, content: JSON.stringify(record) }] });
     const before = structuredClone(scene(w));
+    // The exchange starts after an already voiced shot. Hold the reaction for two seconds after the line.
+    const { bytes, spool, tools } = await testRecording(join(w.store.dir, "opening.webm"), n => Math.round(Math.sin(n / 9) * 3000));
+    const base = { worldId: w.store.worldId, productionId: PRODUCTION };
+    const voice = await keepPerformanceRecording(w.store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId: before.id, shotId: record.shots[0].id, blockId: opening.id, expectedSceneVersion: before.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, async () => opening.text);
+    await reviewPerformance(w.store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
+      performanceId: voice.id, expectedSelectionHash: production.performanceReview.selectionHash, expectedReviewHash: production.performanceReview.reviewHash });
+    const film = (store: WorldStore) => store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+    const review = structuredClone(film(w.store).performanceReview);
+    assert.equal(Object.values(review.selections).find(entry => entry.target.blockId === opening.id)?.performanceId, voice.id);
+    const checkOpening = async (store: WorldStore) => {
+      const current = film(store);
+      const kept = current.scenes.find(item => item.id === before.id)!;
+      const first = orderedShots(kept)[0]!;
+      assert.equal(first.audio?.kind, "vo");
+      assert.equal(first.durationSec, 4);
+      assert.equal(kept.score?.lines?.[opening.id]?.pauseSec, 2);
+      assert.deepEqual(current.performanceReview, review);
+      assert.ok(currentPerformanceTarget(store, voice.target));
+      assert.deepEqual(current.performances.find(item => item.id === voice.id), voice);
+      assert.deepEqual(await readFile(join(store.dir, "productions", PRODUCTION, "performances", voice.id, voice.file)), bytes);
+      assert.deepEqual(current.takes, production.takes);
+    };
     const leases = new QueryLeaseRegistry(() => w.store.worldId);
     const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
       attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
@@ -5308,10 +5358,11 @@ describe("turn-local scene action sequencing (#1417)", () => {
     await appendTurn(w.log, input, prepared);
     await bindAll(w.lifecycle, prepared);
     assert.deepEqual(scene(w), before);
-    return { w, before, path, sceneFile, read, card: (await loaded(w.log)).actions[0]! };
+    await checkOpening(w.store);
+    return { w, before, path, sceneFile, read, checkOpening, card: (await loaded(w.log)).actions[0]! };
   }
   it("keeps a held two-shot without adding an insert or a second card on review (#3851)", async () => {
-    const { w, before, card, read } = await planExchange("hold");
+    const { w, before, card, read, checkOpening } = await planExchange("hold");
     assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
     const saved = structuredClone(scene(w));
     const added = orderedShots(saved).slice(orderedShots(before).length);
@@ -5326,15 +5377,17 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.deepEqual(prepareWorldChatActions(w.store, w.lifecycle, enough), []);
     assert.equal((await loaded(w.log)).actions.length, 1);
     assert.deepEqual(scene(w), saved);
+    await checkOpening(w.store);
   });
 
   it("links each dialogue angle to its own occurrence and the reaction to the same reading on one card (#3851)", async () => {
-    const { w, before, sceneFile, card } = await planExchange();
+    const { w, before, sceneFile, card, checkOpening } = await planExchange();
     const approve = { kind: "conversation-action-decide" as const, worldId: card.worldId, conversationId: card.conversationId,
       actionId: card.actionId, requestId: ulid(), decision: "approve" as const,
       expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending" as const };
     assert.equal((await w.lifecycle.decide(approve)).status, "completed");
     assert.equal((await w.lifecycle.decide(approve)).deduplicated, true);
+    await checkOpening(w.store);
     const saved = scene(w);
     assert.deepEqual(saved.script, before.script);
     assert.deepEqual(saved.score, before.score);
@@ -5351,7 +5404,9 @@ describe("turn-local scene action sequencing (#1417)", () => {
     closeOnCleanup(() => reopened.close());
     const current = () => reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
     assert.deepEqual(current(), saved);
+    await checkOpening(reopened);
     await restoreScene(reopened, { productionId: PRODUCTION, sceneFile, version: before.version });
+    await checkOpening(reopened);
     assert.deepEqual(current().script, before.script);
     assert.deepEqual(current().score, before.score);
     assert.equal(scoreCoverage(current()).get("blk_opening")?.[0]?.status, "fresh");
@@ -5361,12 +5416,14 @@ describe("turn-local scene action sequencing (#1417)", () => {
     const denied = await planExchange();
     assert.equal((await decide(denied.w.lifecycle, denied.w.log, denied.card, "deny")).status, "denied");
     assert.deepEqual(scene(denied.w), denied.before);
-    const { w, before, path, card } = await planExchange();
+    await denied.checkOpening(denied.w.store);
+    const { w, before, path, card, checkOpening } = await planExchange();
     const blocks = before.script!.blocks.map(block => block.id === "blk_first" ? { ...block, text: "Did you know?" } : block);
     // An external edit can change the words without advancing the version.
     await w.store.ownedWrite(() => writeFile(path, JSON.stringify({ ...before, script: { blocks } })));
     assert.equal((await decide(w.lifecycle, w.log, card)).reason, "stale");
     assert.deepEqual(scene(w).script?.blocks, blocks);
+    await checkOpening(w.store);
     assert.deepEqual(orderedShots(scene(w)), orderedShots(before));
   });
   it("adds several new shots in order on one card, each placed after the one before it (issue 3084)", async () => {

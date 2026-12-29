@@ -21,6 +21,26 @@ it("physical trim, lead-in and reaction handle retain full precision",()=>{
   assert.equal(calculateDialogueTiming(slot,null,0).ok,false);assert.equal(calculateDialogueTiming(slot,2,-1).ok,false);
   assert.equal(calculateDialogueTiming(slot,2,0,DialogueTimingIntentSchema.parse({sourceRange:{inSec:0,outSec:3}})).ok,false);
 });
+it("allows a reply exactly on the next frame but catches one sample past it (#3822)", () => {
+  const first = { ...slot, startSec: 4, endSec: 203 / 25 };
+  const next = { ...slot, shotId: "sh_b", startSec: first.endSec, endSec: 10 };
+  const b = calculateDialogueTiming(next, 1, 0);
+  assert.ok(b.ok);
+  for (const samples of [0, 1]) {
+    const a = calculateDialogueTiming(first, 2 + samples / 48000, 53 / 25);
+    assert.ok(a.ok);
+    const boundary = dialogueTimingProblems([a.timing], [first], first.endSec);
+    const pair = dialogueTimingProblems([a.timing, b.timing], [first, next], next.endSec);
+    if (!samples) {
+      assert.deepEqual(boundary, []);
+      assert.deepEqual(pair, []);
+    } else {
+      assert.match(boundary.join(" "), /exceeds the production/);
+      assert.match(boundary.join(" "), /exceeds its slot/);
+      assert.match(pair.join(" "), /overlap lacks mutual approval/);
+    }
+  }
+});
 it("overlap needs two positive mutually approved intervals and cannot exceed the timeline",()=>{
   const second={...slot,shotId:"sh_b",startSec:6,endSec:10};
   const a=calculateDialogueTiming(slot,5,0,DialogueTimingIntentSchema.parse({overflow:{mode:"overlap",withShotId:second.shotId}}));

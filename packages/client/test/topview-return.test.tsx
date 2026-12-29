@@ -345,8 +345,25 @@ it("isolates one return and its internal cut from other selections, trims, mixes
   assert.equal(plan(), null);
 });
 
+it("keeps later mix edits separate from picture restoration and refuses a later trim (#3827)", () => {
+  const { production, segment, timeline, hash } = switchedPass();
+  const plan = () => returnRestoration(production, segment.id, "sh_13");
+  const mixed = applyTimelineCommands(timeline, [{ kind: "set-mix", mix: { duckingDb: -12 } }]);
+  production.timeline = { status: "ready", hash, timeline: mixed };
+  assert.equal(plan()?.laterMixEdits, 1);
+  production.timeline.timeline = applyTimelineCommands(mixed, [{ kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 }]);
+  assert.equal(plan(), null, "a later trim is never part of the picture shortcut");
+  production.timeline.timeline = applyTimelineCommands(timeline, [
+    { kind: "set-mix", mix: { speechFirst: false } },
+    { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 },
+  ]);
+  assert.equal(plan(), null, "a batch that also changes picture cannot be skipped");
+});
+
 it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {
-  const { world, production, segment, timeline, hash } = switchedPass();
+  const { world, production, segment, timeline: placed, hash } = switchedPass();
+  const timeline = applyTimelineCommands(placed, [{ kind: "set-mix", mix: { speechFirst: false } }]);
+  production.timeline = { status: "ready", hash, timeline };
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -366,6 +383,7 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
     assert.match(container.textContent!, /sh_12 · Previous picture/);
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
     assert.match(container.textContent!, /sh_13 · Cut frames/);
+    assert.match(container.textContent!, /later mix settings will stay in place/);
     await click("Cancel");
     assert.equal(sent.length, 0);
     await click("Review restoration");

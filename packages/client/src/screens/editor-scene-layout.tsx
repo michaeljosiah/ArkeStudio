@@ -65,7 +65,7 @@ export function SceneLayoutReview({ production, timeline, sceneId, artifacts, ag
     width={560} onClose={onClose}>
     {current ? <div className="fy-scene-layout" tabIndex={0} role="region" aria-label="Changes on the Cut">
         <p>{again ? "Lay out the shots in script order." :
-          "Start each selected recording with its shot and mute the take on that shot. Hold the picture longer when the full recording needs it."} Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
+          "Start the first recording with its shot. On a shared shot, play the selected readings in screenplay order with no added pause. Mute the take and hold the picture for the full recordings."} Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
         {entry.clips.map(({ trackId, before, after }) => <p key={(before ?? after)!.id}>
           <strong>{verb(before, after)} · {tracks.get(trackId)}</strong>
           {before && <span>Before · {clipLine(before)}</span>}

@@ -3,6 +3,9 @@ import { it } from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
+import { pictureAtSec, type ExportPlan } from "@arke-studio/contracts";
+import { planSpans } from "../src/lib/plan-playback.js";
+import { spanAt } from "../src/lib/cut-playback.js";
 import { CutPreview } from "../src/screens/editor-preview.js";
 import type { PlaybackSpan } from "../src/lib/cut-playback.js";
 import { PreviewPictureLayers } from "../src/lib/preview-picture-layers.js";
@@ -20,6 +23,73 @@ it("seeks the planned frame on a retained movie inside its trim (#3828)", () => 
   assert.equal(video.currentTime, 108.541767);
   paint(15, 3);
   assert.equal(video.currentTime, 109.9999, "the next shot cannot leak through at the end");
+  layers.destroy();
+});
+
+const sharedPass: ExportPlan = {
+  preset: "review-cut", frameRate: 24, totalSec: 5, audio: [],
+  items: [
+    { type: "clip", path: "pass.mp4", inSec: 1, outSec: 3, durationSec: 4, label: "First" },
+    { type: "clip", path: "pass.mp4", inSec: 3 + 1 / 24, outSec: 4, durationSec: 1, label: "Second" },
+  ],
+  overlays: [{ path: "insert.png", still: true, startSec: 1, endSec: 3 }],
+};
+
+it("keeps the base picture inside its segment under and after an insert (#3822)", () => {
+  assert.equal(pictureAtSec(sharedPass, 2.5)?.under?.sourceSec, 2.9999);
+  assert.equal(pictureAtSec(sharedPass, 3.5)?.sourceSec, 2.9999);
+});
+
+for (const retained of [false, true]) it(`holds and resumes a shared pass in the ${retained ? "approved animatic" : "Cut"} (#3822)`, () => {
+  const { document } = parseHTML("<!doctype html><html><body></body></html>");
+  const layers = new PreviewPictureLayers(document.body, retained ? path => "blob:" + path : undefined);
+  const spans = planSpans(sharedPass);
+  const paint = (at: number, playing = true) => layers.paint(spanAt(spans, at), retained ? undefined : "film", "", at, playing, at * 1000, 0, () => {});
+  paint(0, false);
+  const video = document.querySelector("video")!;
+  let paused = true;
+  Object.assign(video, { readyState: 4, currentTime: 0, play() { paused = false; return Promise.resolve(); },
+    pause() { paused = true; }, load() {} });
+  Object.defineProperty(video, "paused", { get: () => paused });
+  paint(0);
+  assert.equal(video.currentTime, 1.0001);
+  video.currentTime = 1.97;
+  paint(1);
+  assert.equal(video.currentTime, 1.97, "a continuous base keeps running as the overlay enters");
+  video.currentTime = 3.01;
+  paint(2);
+  assert.ok(paused, "the base holds under the insert");
+  assert.equal(video.currentTime, 2.9999);
+  paint(3.5);
+  assert.equal(video.currentTime, 2.9999, "still held after the insert leaves");
+  paint(4);
+  assert.equal(document.querySelector("video"), video);
+  assert.equal(paused, false);
+  assert.equal(video.currentTime, 3.041767);
+  layers.destroy();
+});
+
+it("seeks one skipped frame between identically labelled shots without reloading the file (#3822)", () => {
+  const { document } = parseHTML("<!doctype html><html><body></body></html>");
+  const layers = new PreviewPictureLayers(document.body, () => "blob:movie");
+  const item = { type: "clip" as const, path: "pass.mp4", label: "Door", durationSec: 1 };
+  const spans = planSpans({ ...sharedPass, totalSec: 3, overlays: [], items: [
+    { ...item, inSec: 0, outSec: 1 }, { ...item, inSec: 1, outSec: 2 },
+    { ...item, inSec: 2 + 1 / 24, outSec: 4 },
+  ] });
+  assert.equal(spans.length, 3, "each segment retains its own end");
+  const paint = (at: number, playing = true) => layers.paint(spanAt(spans, at), undefined, "", at, playing, at * 1000, 0, () => {});
+  paint(0, false);
+  const video = document.querySelector("video")!;
+  Object.assign(video, { readyState: 4, currentTime: 0, paused: false, play: () => Promise.resolve(), pause() {}, load() {} });
+  paint(0);
+  video.currentTime = .99;
+  paint(1);
+  assert.equal(video.currentTime, .99, "the contiguous join runs without a seek");
+  video.currentTime = 2;
+  paint(2);
+  assert.equal(document.querySelector("video"), video);
+  assert.equal(video.currentTime, 2.041767);
   layers.destroy();
 });
 

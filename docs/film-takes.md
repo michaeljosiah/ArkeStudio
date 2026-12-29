@@ -194,6 +194,10 @@ finish the edit in Direct, leave the field and check Sheet again.
 
 ## Watch the edited scene from Preview
 
+The **Preview** strip plays shots in scene order. If a trimmed segment
+ends early, the strip holds its last picture until the next shot starts.
+Choose another shot in the strip to jump to its trimmed start.
+
 Once the scene is on the saved Cut, open the scene’s **Preview** tab and
 choose **Watch saved Cut**. This plays the shots in edit order with the
 Cut’s drawings, footage and sound. A hold or a moved reaction can make
@@ -215,6 +219,17 @@ continue through the episode. **Watch episode** starts at the episode’s
 beginning. When a scene or episode finishes, the viewer holds its last
 picture. Press **Play** to watch again, or seek to a frame to start there.
 **Loop whole video** repeats the full Cut, including the other episodes.
+
+**Next** opens the first unfinished scene in the episode’s saved order.
+It tells you what needs attention, from placing shots to checking a changed
+edit or watching the scene for final review. To work out of order, choose
+**Open scene** beneath any entry. You can open an unplaced scene even
+though it has no frame to jump to yet. A missing scene keeps its number
+so you can check the episode list.
+
+Opening a scene leaves its clips and approvals alone. Return to the episode
+with the Cut title. The count shows how many scene reviews still match the
+edit. Check the joins and export warnings separately.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
@@ -258,9 +273,11 @@ clear the clip selection and find the scene by number and title in the
 inspector. On a phone, tap **Details** to see the list. The phone keeps
 the whole film open.
 
-Check the scene name at the top of the review. Each read
-starts with its shot. A longer recording holds the picture for the extra
-frames shown. A shorter reading leaves the rest of the shot in place.
+Check the scene name at the top of the review. The first read starts
+with its shot. If two people speak in the same shot, check their lines in
+screenplay order. Each reply starts on the first whole frame at or after
+the previous recording ends. Studio holds the picture for the extra frames
+shown and keeps any longer hold you directed.
 The screenplay and source files stay as they were.
 
 Check the Dialogue track and where later scenes will start. Studio leaves
@@ -271,7 +288,7 @@ footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.
 
-For several readings on one shot, a line across a cut or a different
+For a longer pause, overlapping voices, a line across a cut or a different
 start, use **Lay out** and review the readings individually on Dialogue.
 If speech already plays there, check it before placing another line.
 
@@ -407,7 +424,12 @@ speech recognition and leaves the screenplay and the edit alone.
 
 To check another recording before choosing it, open **Take Score timing**
 and expand **Other readings**. On a narrow screen, open **Details** first.
-Find the line and recording, then choose **Check words locally** if needed.
+Compare the recordings in seconds and frames before you switch. At 24 fps,
+a two-second recording uses 48 frames. A 50-frame alternate needs two
+more frames at the same start. These lengths cover the whole recordings.
+Check trims and room before the next cue in **Review placement**.
+If Studio shows **Length unknown**, check the recording first.
+Choose **Check words locally** if needed.
 Compare the transcript and any missing or extra words.
 Even a match leaves the selected reading and the Cut unchanged.
 
@@ -514,6 +536,14 @@ On a phone, turn on **Animatic**, move the playhead into the scene and
 clear any clip selection. Tap **Details** to pause and open that scene’s
 **Take Score timing**. The timeline still shows the whole film.
 
+In Production Chat, try “What still needs a picture in this scene?”
+or “Which shots could I request together?” Chat can read the saved Cut,
+point to missing frames and suggest groups. After a return replaces a
+drawing or a Stage movie, Chat can name the approved reference for each
+shot. Chat keeps two approved Stage movies in separate suggestions even
+if returned footage now plays on the Cut. Open **Take Score timing**
+to check the files, review the exact request and decide whether to spend.
+
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
 provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
 selected footage, including the exact segment of a longer return. Watch
@@ -523,6 +553,11 @@ it before delivery. Choosing a take does not record a viewing.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
+
+Each suggestion includes at most one Stage movie. If a line crosses between
+two blockouts, listen to both parts. You can approve a drawing for one shot
+to keep them together. A retake still uses the approved references, even
+when the Cut plays the returned footage.
 
 HappyWan receives each **complete voice guide** once, even if you use only
 a few words or repeat the same recording. Suggested takes allow up to ten
@@ -546,6 +581,12 @@ If a shot has a saved description of who is on screen and how they face
 the camera, check that angle in the prompt. A profile in one shot can
 become the back of a head in the reverse. A handwritten video prompt
 keeps your own direction for that shot.
+
+When two people in the take share a name, Studio adds their `@names` to
+the picture and voice labels in the Take Score and prompt. For example,
+`Ade (@ade)` can speak off screen while `Ade (@ade-young)` listens in
+profile. Check the face, clothing and voice against those labels before
+pricing. The labels don’t change the spoken words.
 
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,
@@ -893,9 +934,7 @@ Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
-put and the mix plays once. **Undo** restores the picture and timing. You
-can also choose **Review restoration** on the take while this is the
-latest edit.
+put and the mix plays once. **Undo** restores the picture and timing.
 
 A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
@@ -918,7 +957,23 @@ Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
 
+### Restore a previous picture after adjusting the mix
+
+If you changed the mix after placing a return, open **Take diagnostics**
+on the selected take and choose **Review restoration**. Check every shot
+and frame range listed. **Restore previous picture** reverses the placement
+and its timing together. The take, its charge and your later mix settings
+stay in place. **Redo** puts the return back.
+
+This works for one shot or a group when the only later edits changed mix
+settings such as speech ducking or master loudness. If you trimmed a clip,
+switched a take or changed a track, review those edits on the Cut first.
+
 ## Plan the next take after placing footage
+
+Placing a return changes only the shots shown in the preview. If the
+next shot uses a Stage movie without a drawing, it keeps that movie.
+Studio leaves its starting frame alone.
 
 Open **Animatic → Take Score timing** again. When a measured Topview
 return fits the approved shot exactly, the Cut plays the footage and
@@ -1012,6 +1067,10 @@ between them plays, including inserts. The file cuts sound and subtitles
 at those edges. To keep a longer tail, include it in the picture timing
 or export the film. A scene that hasn’t been placed has no range to export.
 
+Open the exported movie and listen through the last frame. Compare the
+final word, effect and room sound with the Cut. A movie can have the
+right number of pictures and still end a sound early.
+
 ## When a drawing plays in Animatic but the export shows a slate
 
 Approving the animatic keeps your timing and the pictures you reviewed.
@@ -1022,11 +1081,22 @@ master resolution, the filename and export record identify it as a draft.
 Check the Cut frame named in **Export film** or the Production Chat card.
 Place footage or a still you want in the finished film on the base Picture
 track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Export again to update readiness. You can still export a finished episode
-while another has slates.
+Once the footage is in place, **Export draft** stays available until
+you [review the finished scene](#review-the-finished-scene). Check the
+frame named in the warning. Even a one-frame excerpt uses the review
+for that scene. Export again after confirmation to get a new file with
+the review on its record. The earlier draft keeps its label.
 
-The check applies to scenes with an approved animatic. Other scenes keep
-the existing **Export with gaps** option.
+Once you approve an animatic in an episode, **Export episode** checks
+every scene in that episode. If the draft button names a missing scene,
+open **Find a scene in this episode** in the Cut. Check the list and lay
+out that scene on Picture. Review each finished scene before exporting
+the episode again. A draft contains only the saved interval.
+
+You can export a reviewed scene on its own and finish an episode while
+others still have slates. Episodes without an animatic approval keep
+their existing export options. **Export with gaps** remains available
+for films without an animatic approval.
 
 ## When dialogue is missing or plays twice
 

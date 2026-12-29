@@ -177,6 +177,15 @@ records an unknown charge. With the ID, expect one poll and one fetch of the
 original task in the fixture. A second restart must leave one ledger entry
 and no new submission. This simulates process termination at saved rows.
 
+For the original **Preview** strip run client `scene-workspace-preview`.
+Choose two segments of one movie and trim a frame from each start. The
+first segment should hold at its out-point until the second slot starts.
+Check the second trim, the final hold and Restart.
+In client `cut-preview` and `plan-playback`, cover the end of a short
+segment with a still. Inspect the picture under the insert, then after
+it leaves. The base must stay held in the working and approved players.
+Check a one-frame jump within the same movie and a continuous join.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
@@ -233,13 +242,25 @@ and an unaffected episode remain available.
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
-Place footage, then export the same range and check the draft mark clears.
+Place footage and export again. The slate warning should give way to a
+draft awaiting final review. Watch the scene and confirm final review.
+In `animatic-approval.test.ts`, export the last frame alone. The new
+receipt should name the review ID and the file should lose its draft mark.
+The earlier receipt stays a draft. Change a source and check that the
+next export needs review again.
 Contracts `production-readiness.test.ts` checks that a draft at frame zero
 cannot satisfy the export check even when the source fingerprint matches.
 Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
 slate, an unaffected episode and a placed still. Client `exports.test.tsx`
 also checks that an existing film without an animatic approval can still
 export gaps at all resolutions.
+
+In the same suites, add an unplaced scene to a reviewed episode. Check
+the draft button at all four resolutions and the scene position in the
+receipt. Place an unreviewed scene before the reviewed one and check for
+a draft at frame zero. Moving the unfinished scene to a different episode
+should restore the original review IDs. Check that an excerpt of the
+reviewed scene still delivers independently.
 
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
@@ -303,6 +324,11 @@ Cut and source frame numbers on a reversed insert and the warning on a
 review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
+
+In `return-conform`, place two shots with a changed internal cut, change
+ducking and speech priority, then reopen. Restore the two shots together.
+Check the original timing and both mix entries after reopen and Redo.
+In `topview-return`, a later trim must disable this shortcut.
 
 With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
@@ -515,6 +541,10 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+In the same inspector, check **Next** and **Open scene** on a reordered
+episode with missing and unplaced entries. Neither may assemble or approve
+a scene. In `delivery-scopes`, check the progress row with a drawing,
+missing footage, a watched final scene, an earlier ripple and a changed fade.
 
 For Lay out again in Animatic, check the before and after frames for a
 hand-placed recording and a changed shot. Cancel must send nothing. Keep
@@ -538,6 +568,13 @@ Check the scene notice at desktop width and the inspector at 860 px.
 At 390 px, open **Details** on an empty Cut with Animatic on. Check the
 scene name in the review, cancel and reopen. Apply once and check that the
 phone still edits the whole film. Without Animatic the action stays hidden.
+
+For a shared shot, select the reply first and reverse the coverage list.
+Check screenplay order, the frame after a partial final sample, the
+later scene’s new start and Cancel. Contracts `dialogue-timing` compares
+an exact fit with a one-sample collision. Coordinator `topview-dialogue`
+reopens the layout, approves the scene and inspects two separate cues
+that share one guide. This test makes no provider call.
 
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
@@ -781,6 +818,10 @@ between them.
 With FFmpeg and FFprobe available, run
 `node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
 in `packages/coordinator`. The offline return cuts six frames early.
+The following shot uses a Stage movie without a drawing. Both the full
+pass and the single segment must leave that shot’s selection absent.
+Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.
+
 Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,
@@ -830,10 +871,29 @@ For an action with zero or two citations on one shot, selecting the shot
 sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
 
+### Planning a conversation
+
+Follow [Plan a conversation](../film-takes.md#plan-a-conversation).
+To check the same passage without sending a message, run the #3851
+cases with the scripted responder. From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="#3851" test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts`.
+The opening shot plays two seconds of off-screen speech, then holds
+for two seconds. Check the selected recording, bytes, pause and the
+existing takes through the proposal, approval, retry, reopen, undo,
+refusal and stale-script cases. The two speakers then say the same words.
+Only the first occurrence gets the listener’s reaction.
+
+From `packages/client`, run
+`node --import tsx --test --test-name-pattern="#3851" test/scene-score.test.tsx test/global-chat.test.ts test/production-card-body.test.tsx ../contracts/test/film-direction.test.ts`.
+At phone and desktop widths use Enter to draft the request and return
+with **Show passage**. Leave an unsent message in the scene thread
+and repeat. Check the message survives and the selected line has focus.
+
 ### Printing scene direction
 
-Use the same two client suites as for screenplay coverage. In a film
-scene, start a note under **Score → Direct**. With the cursor still in
+From `packages/client`, run
+`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+In a film scene, start a note under **Score → Direct**. With the cursor still in
 the field, click **Sheet**. Check the saved note, scene version, selected
 shot and silence. Open **Print report** at desktop and phone widths.
 Preview the pages without the app controls, chat, provider fields or
@@ -3221,6 +3281,13 @@ the second limiter on a raised master. The analysis test compares PCM with that 
 For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
+
+In `export-sound-format-native.test.ts`, also decode the composited
+91-frame movie. Only the last partial AAC packet contains a tone.
+Check all 91 pictures and the tone in the last 480 samples before the
+end. A decoder can return padding beyond the end. Ignore that padding
+when checking the cue. The send-copy and crossfade contract tests check
+the picture filter’s exact frame limit.
 
 Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
 `packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A
