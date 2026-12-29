@@ -122,14 +122,24 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
     reads.add(read.id);
     const played = voices.filter(item => item.clipId && range.cues[item.clipId]?.sourceId === read.id);
-    if (!played.length) issues.push({ ...placement, reason: `Place the selected reading for “${label}” on Dialogue from the Cut Library.` });
+    // A selected alternate may need its first word check before it can replace a clip.
+    // Keep a reviewed exception tied to listening on the Cut.
+    const words = performanceWords(read, line.text, production.performanceWordChecks);
+    const target = { performanceId: read.id, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash };
+    if (!played.length) {
+      if (words.status === "unchecked") {
+        issues.push({ ...placement, reason: `Check the selected reading for “${label}” before placement.`, words: target });
+      } else if (words.status === "match" || words.status === "exception") {
+        issues.push({ ...placement, reason: `Place the selected reading for “${label}” on Dialogue from the Cut Library.` });
+      } else {
+        issues.push({ ...placement, reason: `Choose another reading for “${label}”. The selected recording could not be matched to the script.` });
+      }
+    }
     if (played.length > 1) {
       for (const cue of played) soundIssue(cue, `“${label}” plays more than once. Keep one placement on Dialogue.`);
     }
     if (played.length !== 1) continue;
     const cue = played[0]!;
-    const words = performanceWords(read, line.text, production.performanceWordChecks);
-    const target = { performanceId: read.id, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash };
     if (words.status === "stale" || production.performanceReview.reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") {
       issues.push({ ...placement, reason: `Choose a current, accepted reading for “${label}”.` });
     } else if (words.status === "unchecked") {
