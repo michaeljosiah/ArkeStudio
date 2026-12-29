@@ -1017,6 +1017,9 @@ scene and shot ID for each piece. The Sent Take Score skips that lookup.
 Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
+`dialogueRequestIssue` in contracts `take-request.ts` supplies the reason to
+keep the master in review. The compiler uses the same check through
+`canRequestDialogue` before building an order with spoken dialogue.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
 `directTake` checks each selected shot against every slot of the approved
 scene before pricing. A split Picture clip retains the same shot ID and

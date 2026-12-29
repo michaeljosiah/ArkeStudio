@@ -729,6 +729,14 @@ your permission covers generating speech from those voices. To switch back,
 choose **Rebuild with master only**. Either change is local and clears the
 previous price and consent. **Make final** keeps the original sound choice.
 
+If a reaction shot plays only the end of a line, the Take Score names
+the speaker and marks the cue **Excerpt**. Keep the master to hear the
+rest of the sentence across the cut. To request speech instead, select
+consecutive shots that cover the full recording and check both trims.
+If two voices overlap, keep the master or choose a group with separate
+readings. Rebuild the Take Score and review its duration and inputs
+before checking the price.
+
 Asking for speech does not change the Cut. Check the words and listen to
 the returned dialogue in the approved mix before deciding which sound to
 use. Keep the master if a voice, pause or word is wrong.

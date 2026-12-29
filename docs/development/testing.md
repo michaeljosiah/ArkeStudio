@@ -560,6 +560,10 @@ Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
+Inspect the reaction alone. The request keeps the master and names
+the partial line. Add the preceding shot and check that a full reading
+enables the spoken option. Missing guides, overlapping lines and gaps
+between selected shots should each explain which change would help.
 
 In `character-dialog.test.tsx`, move between identical lines with
 **Next unrecorded line**. Check that a recording on a second angle counts

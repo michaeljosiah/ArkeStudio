@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { creditText, dialogueRequestIssue, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -232,6 +232,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const difference = score && remake ? remakeDifference(remake, score) : null;
   const previews = useTakePreviews(score && !difference ? score : null, urlFor);
   const changes = score && previous ? takeRequestChanges(previous, score) : [];
+  const speechIssue = score && dialogueRequestIssue(score);
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution
@@ -269,8 +270,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
       <ScorePlan score={score} />
-      {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
-        <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
+      {!remake && score.sound === "mute-return-keep-master" && !!score.dialogueCues?.length &&
+        (speechIssue ? <p>{speechIssue}</p> :
+          <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>)}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>

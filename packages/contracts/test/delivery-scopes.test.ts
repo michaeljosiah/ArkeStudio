@@ -32,6 +32,7 @@ import {
   animaticScriptChanges,
   animaticSoundChanges,
   directTake,
+  dialogueRequestIssue,
   happyWanEstimate,
   takeSizes,
   takeInputs,
@@ -1543,6 +1544,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
       startFrame: 0, endFrame: 36, wholeReading: false,
       guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);
     const whole = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.match(dialogueRequestIssue(draft)!, /Only part of ade’s line/);
+    assert.equal(dialogueRequestIssue(whole), null);
+    const cue = whole.dialogueCues![0]!;
+    assert.match(dialogueRequestIssue({ ...whole, dialogueCues: [{ ...cue, guide: undefined }] })!, /voice guide/);
+    assert.match(dialogueRequestIssue({ ...whole, dialogueCues: [cue, { ...cue, speaker: "Ife", startFrame: 107 }] })!,
+      /Ife’s line overlaps/);
+    assert.match(dialogueRequestIssue({ ...whole, pieces: whole.pieces.map((piece, i) =>
+      ({ ...piece, startFrame: piece.startFrame + i })) })!, /skip part of the Cut/);
     assert.deepEqual(whole.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
       startFrame: 12, endFrame: 108, wholeReading: true,
       guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 4, startSample: 0, endSample: 192000 } }]);
