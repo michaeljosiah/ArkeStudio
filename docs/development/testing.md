@@ -268,6 +268,12 @@ the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
 
+For range delivery, `topview-dialogue.test.ts` changes the second recording
+at the same path. Check that Episode 4 still exports. The reply starts one
+sample before scene frame 84. An exclusive end of 83 omits it and 84 must
+refuse. Episode 2 and the whole film must refuse before encoding. Restore
+the original bytes and check that the complete scene can export again.
+
 In that fixture the second shot has a two-line video prompt. Check the
 line break, off-screen words and guide in the sealed request. The mock
 provider body must keep that prompt and omit the local sheet notices.

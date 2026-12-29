@@ -2,7 +2,8 @@ import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
 import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
-  type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
+  type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle,
+  type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
 import { audioWorldPath } from "./storage.js";
@@ -107,12 +108,19 @@ export function placedPerformanceTimings(production: ProductionBundle): Dialogue
 }
 
 /** Revalidate immutable local bytes immediately before the existing export runner reads them. */
-export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle, signal: AbortSignal = store.closingSignal): Promise<void> {
+export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle,
+  signal: AbortSignal = store.closingSignal, plan?: RenderPlan): Promise<void> {
   signal.throwIfAborted();
   if (production.timeline?.status !== "ready") return;
+  // SPEC-038 R-93. The planned sound uses measured sample boundaries. A
+  // rounded clip edge can miss speech that reaches the delivered window.
+  // Audio-reactive effects also consume the original full-length analysis.
+  const reaction = plan?.effectRender && deliveredEffectLayers(plan.effectRender).some(({ effect }) => effect.reaction.enabled);
+  const delivered = plan && plan.scope.kind !== "production" && !reaction ? new Set(plan.audio.map(item => item.clipId)) : null;
   const seen=new Set<string>();
   for (const track of production.timeline.timeline.tracks) for (const clip of track.clips) {
     signal.throwIfAborted();
+    if (delivered && !delivered.has(clip.id)) continue;
     if (clip.source.kind !== "performance" || seen.has(clip.source.performanceId)) continue;
     const source=clip.source; seen.add(source.performanceId);
     const performance=await readPerformance(store,production.meta.id,source.performanceId);

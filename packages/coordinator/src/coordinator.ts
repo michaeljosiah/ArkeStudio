@@ -11639,7 +11639,6 @@ export class Coordinator {
            * edited picture rather than replacing it. A refusal is the plan's own words.
            */
           if (timeline?.status === "ready") {
-            await validatePlacedPerformanceBytes(store, production);
             const projected = buildRenderPlan({
               production,
               artifacts: store.getBundle().artifacts,
@@ -11656,6 +11655,7 @@ export class Coordinator {
               return;
             }
             const plan = projected.plan;
+            await validatePlacedPerformanceBytes(store, production, store.closingSignal, plan);
             const refusal = filmDeliveryRefusal(production, plan);
             if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
             if (plan.items.length === 0) {
