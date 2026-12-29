@@ -18,7 +18,7 @@ import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/nod
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
-import { acceptTake } from "../../src/takes/review.js";
+import { acceptPass, acceptTake } from "../../src/takes/review.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -283,6 +283,31 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.equal(choice(), null, "the right words six frames early still need a conform");
   await matchWords();
   await history("undo");
+  // The cached measurement still names the reviewed movie. Swap one byte
+  // on disk without changing its size, path, job or any selection.
+  const file = join(store.dir, diagnose().sourcePath!);
+  const original = await readFile(file), replaced = Buffer.from(original);
+  replaced[replaced.length - 1] = replaced.at(-1)! ^ 1;
+  const prior = structuredClone(production());
+  for (const choose of [
+    () => acceptTake(store, production(), { ...target, by: "user" }),
+    () => acceptPass(store, production(), { takeId: pass.id, by: "user" }),
+    () => placePictures(2),
+    () => history("redo"),
+  ]) {
+    await writeFile(file, replaced);
+    try {
+      await assert.rejects(choose(), /restore the original return/i);
+    } finally {
+      // A refused write rescans the world. Restore the known measurement
+      // so every route has to detect the replacement for itself.
+      await writeFile(file, original);
+      await store.reload();
+    }
+    assert.deepEqual(production().selections, prior.selections);
+    assert.deepEqual(production().timeline, prior.timeline);
+    assert.deepEqual(production().reviews, prior.reviews);
+  }
   await checkTailSlip(store, pass, segments[0]!);
   await history("redo");
   const change = choice();

@@ -31,6 +31,7 @@ import {
   productionHasScore,
 } from "@arke-studio/contracts";
 import { supersededBy } from "../productions/continuation.js";
+import { returnSelectionRefusal } from "../productions/return-delivery.js";
 import { boardSegmentBounds, boundariesOnCuts, type BoardCuts } from "./board-cuts.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { sha256 } from "../world/text-files.js";
@@ -150,6 +151,8 @@ export async function acceptTake(
       { ...input, at: store.now() },
     );
     const decision = applied.decision;
+    const refusal = await returnSelectionRefusal(store, current, [input.takeId]);
+    if (refusal) throw new Error(refusal);
 
     await store.commitUnserialised({
       kind: "take-review",
@@ -378,6 +381,8 @@ export async function acceptPass(
     const selectionFile = await readOr(store, selectionsPath, "{}");
     const { decisions, selections } = applyPassAcceptance(current, store.getBundle().artifacts,
       JSON.parse(selectionFile.raw) as Selections, { takeId: input.takeId, by: input.by, at: store.now() });
+    const refusal = await returnSelectionRefusal(store, current, [input.takeId]);
+    if (refusal) throw new Error(refusal);
     await store.commitUnserialised({
       kind: "take-review",
       source: options.source ?? `review:${input.by}`,

@@ -374,6 +374,12 @@ of the second segment. Only that segment should be held. A finding
 inside the selected segment should still block a new choice. In
 `return-conform`, Redo of a previous choice must preserve later mix edits.
 
+In the same two-shot test, replace one byte in the movie after the
+picture scan. Try accepting a segment, accepting the pass, switching both
+shots and redoing their placement. Restore and reload between attempts.
+Each refusal must preserve the reviews, selections and Cut history.
+After restoring the movie, Redo must still place both shots.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
