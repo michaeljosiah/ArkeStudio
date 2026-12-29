@@ -10,7 +10,6 @@ import {
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
-import { createAudioMediaTools } from "../../src/audio/media-tools.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
@@ -24,7 +23,7 @@ import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
-import { wav } from "../audio/helpers.js";
+import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { checkDeliverySound, checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
@@ -116,19 +115,9 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   const recordings: { path: string; bytes: Uint8Array; id: string }[] = [];
   for (const [i, block] of blocks.entries()) {
     // Tones and a transcriber double exercise timing and identity, never voice quality.
-    const bytes = wav(Array.from({ length: 96000 }, (_, n) =>
-      pause && i === 1 && n >= 36000 ? 0 : Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000)));
     const absolutePath = join(dir, block.id + ".webm");
-    await writeFile(absolutePath, bytes);
-    const spool = { async claim() { return { absolutePath, contentType: "audio/webm", sizeBytes: bytes.length }; }, async discard() {} };
-    const tools = createAudioMediaTools({ async run(tool, args) {
-      let stdout = "";
-      if (tool === "ffprobe") stdout = JSON.stringify({ format: { duration: "2", format_name: "wav" }, streams: [{
-        codec_type: "audio", codec_name: "pcm_s16le", sample_fmt: "s16", sample_rate: "48000", channels: 1, bits_per_sample: 16 }] });
-      else if (args[0] === "-version") stdout = "ffmpeg version test\n";
-      else await writeFile(args.at(-1)!, bytes);
-      return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
-    } });
+    const { bytes, spool, tools } = await testRecording(absolutePath, n =>
+      pause && i === 1 && n >= 36000 ? 0 : Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000));
     const record = (check: boolean, shotId = scene.shots[sameShot ? 0 : i].id) => keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
       requestId: ulid(), sceneId, shotId, blockId: block.id, expectedSceneVersion: scene.version,
       spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, check ? async () => block.text : undefined);
