@@ -34,6 +34,26 @@ scene again. Earlier recordings stay available. If the line has no shot
 or an ambiguous link, repair the link first. If Studio warns about spaces
 or length, check the original script before changing the speaker.
 
+### Rewrite one covered line
+
+Under **Shot coverage**, choose **Edit action** or **Edit dialogue**.
+You’ll see the original words, including any @handles. Use the writing
+editor’s keyboard shortcuts and slash menu. If a line could lose text
+in the editor, Studio opens the plain source instead. For dialogue,
+choose a speaker first.
+
+Choose **Save words** once for the whole line. Review each linked shot
+again and check the reading against the new words. Saving leaves the
+previous recordings and picture choices in place.
+
+Closing coverage or leaving the scene keeps unsaved words in this
+window. Return to the line and open **Shot coverage** to continue.
+If the scene changed, copy the words you want, choose **Discard draft**
+and start from the current line. Save or copy your draft before closing
+the window.
+
+### Link an action or confirm a changed line
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
@@ -52,6 +72,20 @@ The first selected angle without a manual prompt describes the action.
 Later automatic angles continue it. A manual prompt keeps your own words.
 If you take the reverse alone, it gets the full action. After confirming
 a changed link, review the scene again before rebuilding the take.
+
+### Review a proposed angle
+
+On a scene command card, look under the words in the screenplay. When
+the linked shots change, **Before** and **Proposed** list the views in
+order. Check that the reaction lands on the intended speaker’s line.
+**Text changed** means the shot still cites earlier words. **Check link**
+means Studio can’t tell which link to use. Review those links before
+approving.
+
+When the proposal includes staged views of the same pair, check for a
+180° warning below the screenplay. Stage needs matching positions and
+camera information to compare sides. An empty warning area alone can’t
+confirm screen direction.
 
 ### Check the opening
 
@@ -288,6 +322,12 @@ leaves more silence before the reply. **Replace reading on Cut** changes
 just this clip. Listen across the cut before approving again. **Undo**
 restores the old clip and leaves your new choice available in the Library.
 
+The last number in the range is the last frame used. A reading shown
+as **6–55** fits before a sound that starts at frame **56** on the same
+lane. If even one sample needs frame 56, Studio keeps that sample and
+asks you to review the overlap. You can keep the current reading or
+make room on the Cut.
+
 Studio offers this shortcut for a whole, checked reading. If you trimmed
 the old recording, mixed it separately or arranged an overlap, review
 that edit on the timeline first. **Cancel** leaves the edit alone.
@@ -434,6 +474,11 @@ identifies the original line’s shot. **Plays over** names the shots using
 that recording when the picture changes. For a take of the reaction alone,
 check the excerpt’s start time and listen to the full guide before pricing.
 The prompt should direct only the reaction shot.
+
+If a shot has a saved description of who is on screen and how they face
+the camera, check that angle in the prompt. A profile in one shot can
+become the back of a head in the reverse. A handwritten video prompt
+keeps your own direction for that shot.
 
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,
@@ -635,8 +680,15 @@ footage even if the strip is clear.
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
-exclusions in the new Take Score. Pricing and approval are separate for
-this job.
+exclusions in the new Take Score. **Since the sent Take Score** lists
+what changed from the original order. Open **Previous generation prompt**
+to compare the wording. If Studio can’t verify that order, check every
+input in the new request.
+
+Confirm permission and check the live price. **Since the sent quote**
+shows changes to the original terms. Refreshing compares the latest two
+checks. Review the current budget and balance before approving another
+paid job.
 
 An unresolved picture change stops you from using that part of the take.
 The Cut shows the frame to check. If the return covers several shots, you
@@ -958,6 +1010,11 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If you choose **Size → Fits in**, listen to the file you’ll send. Studio
+can raise a quiet copy towards −20 LUFS without changing your master.
+Check a soft line followed by a sharp sound, such as a door closing.
+Listen for distortion on the hit and make sure you can still hear the reply.
 
 If a recorded performance file changed, restore the original or place a
 new reading. Even a fraction of a frame of that recording can stop the

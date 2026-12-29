@@ -661,7 +661,7 @@ describe("Library saved performances (#2100)", () => {
   });
 
   it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
-    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none"]) {
+    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none", "exact"]) {
       const state = stateWithPerformance(), production = state.world!.productions[0]!;
       const saved = production.timeline, original = production.performances[0]!;
       if (saved?.status !== "ready" || original.kind !== "generated-tts") throw new Error("fixture timeline");
@@ -675,12 +675,13 @@ describe("Library saved performances (#2100)", () => {
       if (edit === "gain") clip.gainDb = -3;
       if (edit === "checked take") clip.source.takeSound = { takeId: "tk_01J8F0000000000000000000B2", sourceHash: original.provenance.outputHash, offsetSec: 0 };
       if (edit === "overlap") clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_13" };
-      if (edit === "collision") lane.clips.push({ id: "cl_bell", startFrame: 54, durationFrames: 6, sourceInFrames: 0,
+      const atBell = edit === "collision" || edit === "exact";
+      if (atBell) lane.clips.push({ id: "cl_bell", startFrame: 56, durationFrames: 6, sourceInFrames: 0,
         source: { kind: "artifact", artifactId: state.world!.artifacts[0]!.id, label: "Bell" }, role: "ambience" });
       const hash = "sha256:" + "2".repeat(64);
       const next = { ...original, id: "pf_01J8E0000000000000000000P2",
         provenance: { ...original.provenance, outputHash: hash,
-          outputTechnical: { ...original.provenance.outputTechnical, durationSec: edit === "collision" ? 2.125 : 1.5 } },
+          outputTechnical: { ...original.provenance.outputTechnical, durationSec: atBell ? (edit === "exact" ? 100000 : 100001) / 48000 : 1.5 } },
         transcript: edit === "unchecked" ? undefined : { status: "compared" as const, audioHash: hash, targetTextHash: original.target.authoredTextHash,
           observedText: original.authoredText, result: "exact" as const, differences: [], boundaryAlignment: "unavailable" as const,
           transcriber: { id: "test", version: "1", normalizationVersion: 1 } } };
@@ -697,14 +698,14 @@ describe("Library saved performances (#2100)", () => {
         await act(async () => action(screen, "Review placement")!.click());
         const sent = () => screen.sent.filter(message => message.kind === "place-selected-performance");
         assert.deepEqual(sent(), []);
-        if (edit !== "none") {
+        if (edit !== "none" && edit !== "exact") {
           assert.match(lineRow(screen).textContent!, edit === "collision" ? /another clip on this lane/ :
             edit === "unchecked" ? /Check the selected reading/ : /Review the existing edit/);
           assert.ok(action(screen, "Replace reading on Cut")!.disabled);
           assert.equal(lineRow(screen).querySelector('input[type="number"]'), null);
           continue;
         }
-        assert.match(lineRow(screen).textContent!, /Cut frames 6–53.*6–41/);
+        assert.match(lineRow(screen).textContent!, edit === "exact" ? /Cut frames 6–53.*6–55/ : /Cut frames 6–53.*6–41/);
         await act(async () => action(screen, "Cancel")!.click());
         assert.deepEqual(sent(), []);
         await act(async () => action(screen, "Review placement")!.click());

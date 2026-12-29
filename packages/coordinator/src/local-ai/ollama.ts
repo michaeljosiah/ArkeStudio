@@ -190,6 +190,7 @@ export class OllamaEngineService {
     const info = await this.request("/api/show", { method: "POST", signal: bounded,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) });
     const metadata = await info.json() as { remote_model?: unknown; remote_host?: unknown };
+    if (generation !== this.generation || this.closing) throw new Error("The local service changed during the check. Check again.");
     if (metadata.remote_model || metadata.remote_host || /(?:^|[-:])cloud(?:$|[-:])/i.test(model)) throw new Error("Choose a model that runs on this computer.");
     const response = await this.request("/api/generate", { method: "POST", signal: bounded,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, prompt: "Reply with OK.",

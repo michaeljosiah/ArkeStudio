@@ -2609,6 +2609,25 @@ button.fy-emptycard:hover { background: var(--accent); border-color: var(--neutr
  * difference matters at this size: cards turn eight providers into a scroll, rows fit them.
  */
 .fy-set { display: grid; gap: 0; align-content: start; }
+.fy-tool-progress {
+  min-width: 0;
+  padding: 0 14px;
+  margin: 8px 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: var(--type-label);
+  overflow-wrap: anywhere;
+}
+.fy-tool-progress summary { cursor: pointer; padding-block: 13px; min-height: 44px; }
+[data-screen="bible"] > .fy-tool-progress {
+  width: min(calc(100% - 40px), calc(var(--width-text) + 292px));
+  margin: 8px auto 0;
+}
+.fy-tool-progress .fy-set { grid-template-columns: minmax(0, 1fr); padding-bottom: 12px; gap: 8px; }
+.fy-tool-progress p { margin: 0; font: var(--type-meta); color: var(--muted-foreground); line-height: 1.5; }
+.fy-tool-progress .fy-set__row--stack > div:first-child { flex-wrap: wrap; }
+.fy-tool-progress .fy-set__name--wide { flex-basis: 130px; }
+.fy-tool-progress .fy-set__link { min-height: 40px; justify-self: start; }
 .fy-set__eyebrow {
   font: 500 10.5px var(--font-sans);
   letter-spacing: 0.14em;

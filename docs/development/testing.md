@@ -286,6 +286,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In client `test/topview-return.test.tsx`, build the retake with a different
+picture, prompt and resolution. Check the first inspection against Sent.
+Use the provider double to compare the first live price and balance with
+the original quote, then refresh and compare with the first live check.
+The saved quote cannot enable generation. Change the saved prompt without
+updating its digest and reopen. The panel must withhold the comparison.
+
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
@@ -447,6 +454,12 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+For a replacement next to a fixed sound, run the whole-reading case in
+`library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
+At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
+before a bell at 56. A 100,001-sample reading still needs frame 56.
+Only the exact fit can replace the original without moving the bell.
+
 Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 2.5 seconds into the recording starts at sample 120,000. The Take Score shows
 the last included sample. Its prompt must name the same audio input as the
@@ -461,6 +474,11 @@ Use a simulated voice upload request in **Generate a line**. Check that
 the permission prompt is inside the native character dialog and that
 **Not now** has focus. Tab through both choices and press Escape. Focus
 should return to **Generate** with the price unchanged and no new request.
+
+In `delivery-scopes.test.ts`, check the profile and reverse separately.
+Keep the same wardrobe and room references when a person turns away.
+In the eight-episode case in `topview-dialogue.test.ts`, check that the
+profile appears once in the reviewed prompt and in the provider body.
 
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
@@ -592,6 +610,23 @@ and cancel, then save. Check for one versioned command, the original
 mention and both previous citation digests. A refusal keeps the choice.
 Ambiguous links and a line with surrounding spaces must prevent a write.
 Run the manual beat line cases in `scene-commands.test.ts` as well.
+
+#### Rewrite a linked line
+
+In a disposable scene, link the same dialogue to two shots. In **Read**
+open **Shot coverage → Edit dialogue**. Open the slash menu, dismiss it
+and check keyboard undo and redo. Type a sentence, pause, replace it
+and press **Save words** immediately. Check that the last sentence lands
+once, even if the editor still has focus. Both shots need review. Repeat
+with an action containing an @handle. The previous recordings should
+still be available.
+
+In `scene-score.test.tsx`, check closing and reopening coverage, refusal,
+a changed scene version and discard. In the desktop app, leave the scene
+with unsaved words. Reopen it in the same window. Check another world
+with the same scene ID and verify that it has no draft. Check that raw
+HTML opens as source. Run `editor-commit.test.ts`, `editor-rich-mode.test.ts`
+and `editor-slash-commands.test.ts` with the scene tests.
 
 #### Review a turn in the Score
 
@@ -3187,6 +3222,12 @@ For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
 
+Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
+`packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A
+knock at sample 0 and one shifted by 256 samples must each stay at or below
+−0.5 dBTP. Check that a quiet passage reaches about −20 LUFS and a louder one
+keeps its original level. A reading from the limiter alone misses AAC overshoot.
+
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,
 `test/editor-effect-analysis-transport.test.ts` and `test/media/editor-effect-audio-native.test.ts`,
@@ -3837,6 +3878,31 @@ exits. Its loopback debugging port is enabled only for this explicit test. Keep
 build output frozen while packaging: the afterPack guard compares PDF assets
 against that output as well as checking the managed speech manifest.
 Use a task-owned D-drive TEMP/TMP for full local tests when C-drive space is limited.
+
+## First local world and Windows handoff (#3964, #3971)
+
+Use the [latest stable release](https://github.com/michaeljosiah/ArkeStudio/releases/latest)
+for the public download check. Match the version, x64 installer name, size and publication
+status against GitHub release metadata. The installer location and the library root are
+separate choices. Check signing on the actual binary before making a signing claim.
+
+Record the Windows candidate and observations in #2208. Use a clean isolated profile with
+no credentials, model cache or existing worlds. Keep optional services offline.
+
+1. Record installer bytes, installation path, available space on every destination and
+   peak installation space. Record the Arke folder separately. Check blocked-folder
+   recovery with a disposable directory and confirm switching folders leaves the original intact.
+2. Time from opening Welcome to a confirmed first save, then to a saved authored sentence.
+   Count the two actions plus the name separately. Repeat with keyboard, a narrow window,
+   reduced motion and a screen reader. Verify the three cards and dismiss the prompt.
+3. Quit, restart offline, reopen the same world and verify the sentence. Confirm one world
+   exists after a connection interruption. Check import, publications, sample availability
+   and the full creator, including an existing draft. Check an upgrade with a test library.
+4. Verify that manual creation opens no sign-in, transfer or generation. Exercise optional
+   tool consent and cancellation separately using test doubles. Do not use a paid probe.
+
+Record unmeasured results explicitly. Client fixtures, a production bundle and a source
+checkout do not establish installer behaviour on a clean Windows machine.
 
 ## Manual sketches and setup defaults (#2811)
 
