@@ -850,6 +850,14 @@ the mix. `temporaryAudio` in `film-delivery.ts` matches clips to the
 scoped render plan after mute, solo and trimming. Animatic shows their
 Cut frames. Review copies warn. The export sheet, Production Chat and
 the coordinator check other presets before encoding.
+`draftSlateFrame` in the same module matches slates in the scoped plan to
+current base Picture clips via `clipSceneIds` for scenes with an animatic
+approval. Black under a placed still stays eligible. The export sheet and
+Production Chat card identify the draft. The coordinator repeats the check
+for the encoder, naming the file and recording the frame in `filmDelivery`.
+`deriveProductionReadiness` keeps the receipt visible and the export check
+open until a finished film replaces it.
+
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech

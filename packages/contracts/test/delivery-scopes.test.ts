@@ -7,6 +7,7 @@ import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
   buildAnimaticPreview,
+  draftSlateFrame,
   basePictureTrack,
   genericEditorRequestRefusal,
   ProductionTimelineSchema,
@@ -347,6 +348,32 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(animaticContinuity(value, { ...range, slots: movie }), []);
     movie[1]!.sourceInSec += 1 / range.plan.frameRate;
     assert.equal(animaticContinuity(value, { ...range, slots: movie }).length, 1);
+  });
+
+  it("marks a draft only for an approved scene's slate in the selected delivery (#3828)", () => {
+    const value = production();
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const render = (scope: RenderPlan["scope"], preset: RenderPlan["preset"] = "master") =>
+      ok(buildRenderPlan({ production: value, timeline: value.timeline, artifacts: [board], scope, preset })).plan;
+    const check = (startFrame: number, endFrame: number) =>
+      draftSlateFrame(value, render({ kind: "range", startFrame, endFrame }));
+    const entire = { kind: "production" } as const;
+    assert.equal(draftSlateFrame(value, render(entire)), null, "legacy export with gaps");
+    value.animaticApprovals = [{ format: 1, requestId: "01J8G0000000000000000000T1", productionId: value.meta.id,
+      sceneId: "sc_b", revision: timeline.revision, sceneVersion: 1, approvedAt: AT, digest: `sha256:${"a".repeat(64)}`, snapshot: "{}", media: [] }];
+    assert.equal(draftSlateFrame(value, render(entire, "review-cut")), 188);
+    assert.equal(draftSlateFrame(value, render({ kind: "episode", episodeId: "ep_one" })), null);
+    assert.equal(draftSlateFrame(value, render(entire)), 188);
+    assert.equal(draftSlateFrame(value, render({ kind: "episode", episodeId: "ep_two" }, "vertical-master")), 188);
+    assert.equal(check(187, 188), null);
+    assert.equal(check(231, 232), 231);
+    const clip = basePictureTrack(timeline)!.clips.at(-1)!;
+    clip.startFrame += 12;
+    assert.equal(check(188, 200), null, "the authored gap stays black");
+    assert.equal(check(200, 201), 200);
+    clip.source = { kind: "artifact", artifactId: PLATE, label: "Still" };
+    assert.equal(draftSlateFrame(value, render(entire)), null, "a placed still is black under an image, never a slate");
   });
 
   it("checks every frame of working footage against both the filed segment and the measured movie (#3828)", () => {

@@ -10,6 +10,7 @@ import {
   defaultExportPreset,
   filmDeliveryOptions,
   filmReturnWarning,
+  draftSlateFrame,
   filmDeliveryRefusal,
   temporarySoundWarning,
   productionShape,
@@ -115,6 +116,7 @@ export function ExportSheet({
       ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState, scope: { kind: "production" }, preset })
       : null;
   if (plan !== null && !plan.ok && blockedBy === null) blockedBy = plan.reason;
+  const draft = production && plan?.ok ? draftSlateFrame(production, plan.plan) : null;
   const deliveryRefusal = production && ready && plan?.ok ? (delivery: RenderPlan) => filmDeliveryRefusal(production, delivery) ?? effectExportRefusal({ production,
     timeline: timelineState.timeline, artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates }) : () => null;
   const productionRefusal = plan?.ok ? deliveryRefusal(plan.plan) : null;
@@ -267,7 +269,11 @@ export function ExportSheet({
             {sizeRefusal}
           </div>
         )}
-        {blockedBy === null && gaps > 0 && (
+        {draft !== null ? (
+          <div className="fy-exsheet__warn" role="status">
+            Draft only · The approved scene has a slate at Cut frame {draft}. Place footage or a still on Picture for final delivery.
+          </div>
+        ) : blockedBy === null && gaps > 0 && (
           <div className="fy-exsheet__warn" role="status">
             {gaps} shot{gaps === 1 ? " has" : "s have"} no accepted take. Exporting now writes a black slate where {gaps === 1 ? "it sits" : "they sit"}.
           </div>
@@ -280,6 +286,7 @@ export function ExportSheet({
               const episodePlan = range.ok ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState,
                 scope: { kind: "episode", episodeId: episode.id }, preset }) : null;
               const episodeCopy = episodePlan?.ok ? copyOf(episodePlan.plan) : null;
+              const episodeDraft = episodePlan?.ok ? draftSlateFrame(production, episodePlan.plan) : null;
               const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason
                 : episodePlan?.ok ? deliveryRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
               const episodeAudio = episodePlan?.ok ? exportAudioStatus(production, episodePlan.plan) : null;
@@ -304,7 +311,7 @@ export function ExportSheet({
                     <span className="fy-mono fy-exsheet__refused">{refused}</span>
                   ) : (
                     <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped} onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, episode.id, subtitleChoice, fitsInMb)}>
-                      Export episode
+                      {episodeDraft === null ? "Export episode" : `Export draft · slate at frame ${episodeDraft}`}
                     </button>
                   )}
                 </div>
@@ -332,7 +339,7 @@ export function ExportSheet({
             onClose();
           }}
         >
-          {gaps > 0 ? "Export with gaps" : "Export film"}
+          {draft !== null ? "Export draft" : gaps > 0 ? "Export with gaps" : "Export film"}
         </button>
       </div>
     </EditorDialog>

@@ -769,7 +769,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { filmDeliveryOptions, filmDeliveryRefusal, productionExportFingerprint } from "@arke-studio/contracts";
+import { draftSlateFrame, filmDeliveryOptions, filmDeliveryRefusal, productionExportFingerprint, type FilmDeliveryReview } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -11528,7 +11528,7 @@ export class Coordinator {
           ? episodeTimelineRange(production, production.timeline.timeline, msg.episodeId) : null;
         const deliveredFrames = msg.range ?? (episodeRange?.ok ? episodeRange : undefined);
         const sourceFingerprint = deliveredFrames ? cutRangeFingerprint(wholeFingerprint, deliveredFrames) : wholeFingerprint;
-        const filmDelivery = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
+        const filmDelivery: FilmDeliveryReview = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every
@@ -11661,6 +11661,8 @@ export class Coordinator {
             if (unverified) { emitProgress(attemptId, "failed", 0, null, unverified); return; }
             const refusal = filmDeliveryRefusal(production, plan);
             if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
+            const draft = draftSlateFrame(production, plan);
+            if (draft !== null) filmDelivery.draftSlateFrame = draft;
             if (plan.items.length === 0) {
               emitProgress(attemptId, "failed", 0, null, "nothing to export: the timeline holds no picture in this range");
               return;
@@ -11686,7 +11688,8 @@ export class Coordinator {
             // A stretch's file says its frames (issue 3427), so it is never taken for the whole film.
             const partStem = range !== undefined ? `frames-${range.startFrame}-${range.endFrame}`
               : msg.episodeId !== undefined ? (production.episodeFiles[msg.episodeId] ?? msg.episodeId) : null;
-            const stem = partStem === null ? `${msg.productionId}-${msg.preset}${sized}-${attemptSuffix}` : `${msg.productionId}-${partStem}-${msg.preset}${sized}-${attemptSuffix}`;
+            const stem = [msg.productionId, partStem, draft === null ? null : "draft", msg.preset + sized, attemptSuffix]
+              .filter(part => part !== null).join("-");
             const effectAnalysis = plan.effectRender ? await this.effectAnalysis.readyForExport(store, msg.productionId, plan.effectRender, plan.revision) : undefined;
             const handle = plan.effectRender ? runEffectExport(store, plan, `${stem}.mp4`, runner, this.opts.effectRasterHost,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
