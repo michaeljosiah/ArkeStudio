@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import {
-  DEFAULT_SHOT_SEC, captureAnimaticRange, characterLabels, effectiveFraming, framingClause, orderedShots,
-  performanceLineKey, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook, scoreCoverage, sha256Hex, stagePlayblastIsStale,
+  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, effectiveFraming, framingClause, orderedShots,
+  performanceLineKey, pickableArtifacts, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
+  scoreCoverage, sha256Hex, stagePlayblastIsStale, stageSourceFingerprintInput,
   type ProductionBundle, type SceneRecord, type SceneScore, type ScoreLine, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
+import { artifactsForProduction } from "../../lib/artifact-view.js";
 import { mediaTakeFor, reviewableTakesForShot } from "../../lib/selectors.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
 import { sceneHeading } from "./score.js";
@@ -25,6 +27,9 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
   const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
   const board = timeline && sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots, spots: scene.score?.spots });
   const capture = useMemo(() => captureAnimaticRange(production, world.artifacts, scene.id), [production, world.artifacts, scene.id]);
+  const frames = useMemo(() => timeline && animaticPictures(production, world.artifacts, timeline).frames, [production, world.artifacts, timeline]);
+  const shelf = pickableArtifacts(artifactsForProduction(world.artifacts, production.meta.id));
+  const aspect = productionAspect(production.meta);
   const duration = board ? board.sec : shots.reduce((sum, shot) => sum + (shot.durationSec ?? DEFAULT_SHOT_SEC), 0);
   const episode = production.episodes.find(item => item.scenes.includes(scene.id));
   const labels = characterLabels(world.sheets);
@@ -93,14 +98,22 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       };
       const take = takes.get(clips[0]?.takeId ?? accepted ?? "");
       const poster = take && mediaTakeFor(production, take);
-      const picture = poster ? takePicturePath(production, poster.id) : shotPicturePath(production, world.artifacts, shot.id);
+      const pin = shot.staging?.playblast;
+      const frame = clips[0] && frames?.get(clips[0].clipId);
+      let picture: string | null;
+      if (frame?.still) picture = frame.path;
+      else if (frame) {
+        const opening = shelf.find(item => item.id === pin?.openingFrameArtifactId && item.kind === "image");
+        picture = opening ? "artifacts/" + opening.file : null;
+      } else picture = poster ? takePicturePath(production, poster.id) : shotPicturePath(production, world.artifacts, shot.id);
       const gap = !capture.ok && capture.pictureGaps?.find(slot => slot.shotId === shot.id);
       const setup = score.setUps.find(item => item.letter === score.setUpOf.get(shot.id));
       const framing = effectiveFraming(look, shot);
       const camera = [shot.camera || setup?.camera, framingClause(framing)].filter(Boolean).join(" · ");
-      const staleStage = shot.staging?.playblast && stagePlayblastIsStale(scene, shot.staging, {
-        durationSec: shot.durationSec ?? DEFAULT_SHOT_SEC, aspect: productionAspect(production.meta), lens: framing.lens,
-      });
+      // A production Look influences the prompt. Stage draws with the scene and shot lens.
+      const staleStage = shot.staging && pin && (stagePlayblastIsStale(scene, shot.staging, {
+        durationSec: shot.durationSec ?? DEFAULT_SHOT_SEC, aspect, lens: effectiveFraming(scene, shot).lens,
+      }) || (pin.sourceFingerprint && pin.sourceFingerprint !== sha256Hex(stageSourceFingerprintInput(scene, shot, aspect))));
       const stale = shot.covers?.some(cover => !coverage.get(cover.blockId)?.some(link => link.shot.id === shot.id && link.status === "fresh"));
       const content = lines.filter(line => line.shotId === shot.id);
       return <section key={shot.id} aria-label={`Shot ${shot.number}`} aria-current={shot.id === selected || undefined}>
@@ -112,7 +125,7 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
           <small>Shot {shot.number}{setup && ` · Camera ${setup.letter}`}{shot.id === selected && " · Selected"}</small>
           <h3>{shot.title}</h3>
           {clips.length ? clips.map(clip => <p key={clip.clipId}>
-            {label(clip.takeId ?? accepted)} · {seconds(clip.atSec)}–{seconds(clip.atSec + clip.sec)}
+            {frames?.get(clip.clipId)?.still === false ? "Stage blockout" : label(clip.takeId ?? accepted)} · {seconds(clip.atSec)}–{seconds(clip.atSec + clip.sec)}
             {clip.takeId && (takes.get(clip.takeId)?.coversShots.length ?? 0) > 1 && " · Shared clip"}
           </p>) : <p>{label(accepted)} · {board ? "Outside the Cut" : "Planned · " + seconds(shot.durationSec ?? DEFAULT_SHOT_SEC)}</p>}
           {stale && <b>Check coverage</b>}

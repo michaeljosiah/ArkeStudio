@@ -184,6 +184,8 @@ of the whole selected reading. The voice may continue into another shot.
 **Check coverage** means the link to the script needs review in Read.
 When a beat changes inside a shot, its intent and sound cue appear at
 the line where it starts. Opening Sheet pauses **Sound → Watch**.
+When the shot uses a **Stage blockout**, Sheet shows its opening frame.
+If the camera has changed, check the shot in Stage before printing.
 
 Use **Print report** for a copy without controls or chat. Return to
 **Direct** to continue an unfinished note. Sheet leaves that draft in

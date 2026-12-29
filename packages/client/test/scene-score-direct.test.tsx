@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
-  performanceLineKey, seedStoryPictureTimeline, sha256Hex,
+  performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
   type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
 } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -178,6 +178,49 @@ describe("the Score's Direct view", () => {
     assert.match(report.textContent!, /Take 1 · 0 s–1 s.*Take 3 · 1 s–3 s/s);
     assert.match(report.textContent!, /Shot 13.*3 s–4 s/s);
     assert.doesNotMatch(report.textContent!, /Private|seedance|clip\.mp4|references\//);
+  });
+
+  it("checks the Stage camera separately from the prompt lens, even at the same version (#3833)", async () => {
+    const state = scored();
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    production.meta.look = { lens: { length: "long" } };
+    production.meta.aspect = "16:9";
+    const scene = production.scenes[0]!;
+    if (!("shots" in scene)) throw new Error("Expected the linear scene");
+    const shot = scene.shots[0]!;
+    delete shot.framing;
+    delete scene.defaults;
+    shot.durationSec = 4;
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    const movie = "ar_01J8G0000000000000000000B9", opening = "ar_01J8G0000000000000000000C1";
+    shot.staging.playblast = { artifactId: movie, openingFrameArtifactId: opening, version: 1, durationSec: 4, aspect: "16:9",
+      lens: "", evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+    const base = { ...state.world!.artifacts[0]!, production: production.meta.id,
+      origin: { by: "system" as const, producedBy: "stage:" + shot.id } };
+    const drawing = "ar_01J8G0000000000000000000C2";
+    state.world!.artifacts.push(
+      { ...base, id: movie, file: "blockout.mp4", kind: "video", mediaInfo: { durationSec: 4, hasAudio: false, frameRate: 30, width: 1280, height: 720 } },
+      { ...base, id: opening, file: "opening.png", kind: "image" },
+      { ...base, id: drawing, file: "drawing.png", kind: "image" },
+    );
+    production.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: drawing };
+    const timeline = seedStoryPictureTimeline(production);
+    const clip = timeline.tracks[0]!.clips[0]!;
+    assert.ok(clip.source.kind === "shot" && clip.source.shotId === shot.id);
+    clip.source.animaticBlockoutId = movie;
+    production.timeline = { status: "ready", timeline };
+    const m = await mount(structuredClone(state));
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = () => q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report(), /long lens/);
+    assert.doesNotMatch(report(), /Blockout needs review/);
+    const picture = () => q(m, '[aria-label="Direction sheet"] [aria-label="Shot 12"] img')?.getAttribute("src");
+    assert.match(picture()!, /opening\.png/);
+    assert.match(report(), /Stage blockout/);
+    shot.staging.keys[0]!.p[0]++;
+    await act(async () => __setStateForTest(state));
+    assert.match(report(), /Blockout needs review/);
+    assert.match(picture()!, /drawing\.png/);
   });
 
   it("follows changed direction and flags a changed blockout in a silent scene (#3833)", async () => {
