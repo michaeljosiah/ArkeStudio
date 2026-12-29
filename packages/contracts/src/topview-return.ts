@@ -164,7 +164,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
       Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1) return null;
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
-    if (!strip || strip.samples.some(item => item.finding && !item.excepted)) return null;
+    if (!strip || openPictureFinding(strip, take)) return null;
     replacements.set(slot.path, source.mediaHash);
     const { acceptedTakeId: _take, ...previous } = selection;
     selections[slot.shotId] = previous;
@@ -185,6 +185,13 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
   const local = frame - slot.takeStart;
   return { shotId: slot.shotId, sceneFrame: slot.sceneStart + local, picture: slot.picture,
     ...(slot.picture?.endsWith(".mp4") ? { cameraFrame: local } : {}) };
+}
+
+// Reconstruct an earlier choice with the same interval used to select it.
+function openPictureFinding(picture: NonNullable<ReturnType<typeof returnPicture>>, take: Take) {
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  return picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
 }
 
 /** SPEC-069 R-33, R-68. Check the original strip even when selecting a
@@ -210,9 +217,7 @@ export function returnPictureHold(production: ProductionBundle, take: Take, arti
   if (source.params.topviewPicture === undefined) return null;
   const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
-  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
-  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
-    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
+  const open = openPictureFinding(picture, take);
   if (open) return `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.`;
   // A job can arrive between changing the scene and approving the revision.
   if (artifacts && !currentScene(production, artifacts, request, current)) {

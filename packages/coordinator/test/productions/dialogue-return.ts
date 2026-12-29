@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
-  applyTimelineCommands, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
+  applyTimelineCommands, returnPictureHold, ReturnPictureSchema, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -257,11 +257,28 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(production().timeline, edited.timeline);
   await history("undo");
   assert.equal(diagnose().changedScene, null);
-  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
-    sourceFingerprint: storyTimelineFingerprint(production()), commands: score.pieces.flatMap((piece, index) => [
+  const placePictures = (count: number) => applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: score.pieces.slice(0, count).flatMap((piece, index) => [
       { kind: "switch-take" as const, shotId: piece.shotId, takeId: segments[index]!.id },
       { kind: "set-clip-audio" as const, clipId: TimelineClipIdSchema.parse(piece.clipId), audio: "mute" as const },
     ]) });
+  await placePictures(1);
+  const firstOnly = structuredClone(production());
+  const source = firstOnly.takes.find(item => item.id === pass.id)!;
+  const strip = ReturnPictureSchema.parse(source.params.topviewPicture);
+  source.params.topviewPicture = strip;
+  const artifacts = store.getBundle().artifacts;
+  const current = () => topviewReturnReview(firstOnly, segments[0]!, target.shotId, artifacts)!.changedScene;
+  assert.equal(current(), null);
+  const boundary = strip.samples.find(sample => sample.at === segments[1]!.segment!.inSec)!;
+  boundary.finding = "change";
+  assert.match(returnPictureHold(firstOnly, segments[1]!, artifacts)!, /picture at frame/);
+  assert.equal(current(), null, "a finding in the next segment cannot invalidate the clean selection");
+  assert.equal(returnPictureHold(firstOnly, segments[0]!, artifacts), null);
+  strip.samples[0]!.finding = "flash";
+  assert.equal(current(), score.sceneId, "a finding inside the selected segment still blocks reconstruction");
+  await history("undo");
+  await placePictures(2);
   const before = structuredClone(timeline().tracks);
   assert.equal(choice(), null, "the right words six frames early still need a conform");
   await matchWords();

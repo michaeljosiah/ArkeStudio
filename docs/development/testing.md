@@ -367,8 +367,10 @@ recut, only the unique current segment is eligible.
 In the native two-shot `topview-dialogue` case, change the gain on one
 reading before reapproval. Diagnostics should still show the footage.
 Accept and Use should leave selections, reviews and the Cut unchanged.
-Undo the gain change and use that same candidate. In `return-conform`,
-Redo of a previous choice must still preserve later mix edits.
+Undo the gain change and use the first segment. Flag the first frame
+of the second segment. Only that segment should be held. A finding
+inside the selected segment should still block a new choice. In
+`return-conform`, Redo of a previous choice must preserve later mix edits.
 
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
