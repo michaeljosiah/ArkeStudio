@@ -14,6 +14,7 @@ import {
   trimCeilingSec,
   ulid,
   type AudioDesign,
+  type ArtifactSidecar,
   type ProductionBundle,
   type ReviewDecision,
   hasOwnFrame,
@@ -53,9 +54,9 @@ async function readOr(store: WorldStore, path: string, fallback: string): Promis
 /** The ordinary clip-selection rules, factored so a board can apply every member in one commit. */
 export function applyTakeAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   selections: Selections,
-  input: { takeId: string; shotId: string; by: string; at: string },
+  input: { takeId: string; shotId: string; by: string; at: string; reviewedConform?: boolean },
 ): { decision: ReviewDecision; selections: Selections } {
   const take = production.takes.find((candidate) => candidate.id === input.takeId);
   if (!take) throw new Error(`take ${input.takeId} is not in this production`);
@@ -69,7 +70,7 @@ export function applyTakeAcceptance(
   if (take.kind === "frame" || take.kind === "still") {
     throw new Error(`take ${input.takeId} is a still — accept it as this shot's frame, not as footage`);
   }
-  const hold = returnPictureHold(production, take);
+  const hold = returnPictureHold(production, take, artifacts, input.reviewedConform);
   if (hold) throw new Error(hold);
   const decision: ReviewDecision = {
     ts: input.at,
@@ -114,7 +115,7 @@ export function applyTakeAcceptance(
     }
   }
   const following = index >= 0 ? ordered[index + 1] : undefined;
-  if (following && !hasOwnFrame(next[following.id], artifacts)) {
+  if (following && !input.reviewedConform && !hasOwnFrame(next[following.id], artifacts)) {
     const frameSourceTakeId = take.segment?.passTakeId ?? take.id;
     next[following.id] = { trimInSec: 0, ...next[following.id], startFrameTakeId: frameSourceTakeId as never };
   }
@@ -319,7 +320,7 @@ export async function recutPass(
  */
 export function applyPassAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   before: Selections,
   input: { takeId: string; by: string; at: string },
 ): { decisions: ReviewDecision[]; selections: Selections } {

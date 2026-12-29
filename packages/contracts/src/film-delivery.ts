@@ -1,13 +1,17 @@
 import { z } from "zod";
 import type { ProductionBundle } from "./client-state.js";
+import type { ArtifactSidecar } from "./artifact.js";
+import { verifiedVoiceClips } from "./return-voices.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
-import { pictureSourceSec } from "./editor-clip-speed.js";
+import { UlidSchema } from "./ids.js";
+import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
+import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { basePictureTrack, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -16,6 +20,12 @@ const options = z.object({
 export type FilmDeliveryOptions = z.infer<typeof options>;
 export const FilmDeliveryReviewSchema = z.object({
   timelineRevision: z.number().int().nonnegative().nullable(), options,
+  /** A draft at the requested resolution. Never a finished delivery. */
+  draftSlateFrame: z.number().int().nonnegative().optional(),
+  draftReviewFrame: z.number().int().nonnegative().optional(),
+  /** One-based position in the episode list. An unplaced scene has no Cut frame. */
+  draftMissingScene: z.number().int().positive().optional(),
+  finalReviewIds: z.array(UlidSchema).min(1).optional(),
 }).strict();
 export type FilmDeliveryReview = z.infer<typeof FilmDeliveryReviewSchema>;
 
@@ -45,7 +55,7 @@ export function* filmDialogueOverlaps(production: ProductionBundle, plan: Render
     const saved = TopviewDecisionSchema.safeParse(take.params.topviewDecision);
     if (!saved.success) continue;
     const { request } = saved.data;
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     if (!request.inputAudios.length) continue;
     const guides = new Set(request.inputAudios.map(item => item.digest));
     const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
@@ -70,6 +80,36 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
 }
 
+/** Include partial frames on either edge without adding a frame for rounding error.
+ * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
+export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
+  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
+}
+
+// R-20, R-36. Follow the actual mix after mute, solo and range trimming.
+// A track label is editorial metadata. It does not alter the approved sound.
+export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
+  if (production.timeline?.status !== "ready") return [];
+  const tracks = new Map<string, string>();
+  for (const track of production.timeline.timeline.tracks) {
+    if (track.temporary) for (const clip of track.clips) tracks.set(clip.id, track.name);
+  }
+  if (!tracks.size) return [];
+  return plan.audio.flatMap(cue => {
+    if (!cue.clipId) return [];
+    const name = tracks.get(cue.clipId);
+    if (!name) return [];
+    const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
+    return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
+  }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
+export function temporarySoundWarning(production: ProductionBundle, plan: RenderPlan) {
+  const first = temporaryAudio(production, plan)[0];
+  return first ? `Temporary track “${first.name}” plays at Cut frame ${first.startFrame}. Replace or mute it, or clear Temporary track in the sound clip’s settings.` : null;
+}
+
 // Splitting a line is harmless if both sides still play the same samples.
 function firstMissing(audio: RenderPlan["audio"], path: string | undefined, offset: number, start: number, end: number) {
   const parts = audio.filter(item => item.path === path && Math.abs(item.sourceInSec - item.startSec - offset) < 1e-7);
@@ -91,7 +131,7 @@ function pictureWindows(plan: RenderPlan) {
       const startSec = (Math.max(startFrame, layer.startFrame) - startFrame) / plan.frameRate;
       const endSec = (Math.min(endFrame, layer.endFrame) - startFrame) / plan.frameRate;
       const sourceAt = (frame: number) => pictureSourceSec(layer, startFrame + frame, plan.frameRate);
-      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt }] : [];
+      return startSec < endSec ? [{ path: layer.path, startSec, endSec, sourceAt, sourceOutSec: layer.sourceOutSec }] : [];
     }).sort((a, b) => a.startSec - b.startSec);
   }
   // Plain clips and inserts have already been trimmed to this export.
@@ -100,11 +140,27 @@ function pictureWindows(plan: RenderPlan) {
   const base = plan.items.flatMap(item => {
     const startSec = at;
     at += item.durationSec;
-    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec) }] : [];
+    return item.type === "clip" ? [{ path: item.path, startSec, endSec: at, sourceAt: source(startSec, item.inSec),
+      sourceOutSec: item.outSec }] : [];
   });
   const inserts = plan.overlays.filter(item => !item.still).map(item =>
-    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec) }));
+    // Plain overlays pass through at EOF. Only the base and compositor hold the last picture.
+    ({ ...item, sourceAt: source(item.startSec, item.sourceInSec), sourceOutSec: Infinity }));
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
+}
+
+/** SPEC-069 R-36. Segments, inserts and detached audio all read the
+ * original file. Verify each used Take Score return once per export. */
+export function filmReturnSources(production: ProductionBundle, plan: RenderPlan) {
+  const passes = production.takes.filter(take => !take.segment && take.provider === "topview" &&
+    take.params.topviewDecision !== undefined && take.media);
+  if (!passes.length) return [];
+  const used = new Set(plan.audio.map(item => item.path));
+  for (const picture of pictureWindows(plan)) used.add(picture.path);
+  return passes.flatMap(take => {
+    const path = `productions/${production.meta.id}/takes/${take.id}/${take.media}`;
+    return used.has(path) ? [{ path, id: take.id, hash: take.mediaHash }] : [];
+  });
 }
 
 const approvedSound = z.object({
@@ -117,7 +173,7 @@ const approvedSound = z.object({
   })) }),
 });
 
-export function filmDialogueWarning(production: ProductionBundle, plan: RenderPlan) {
+export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
   const overlap = filmDialogueConflict(production, plan);
   if (overlap || production.timeline?.status !== "ready") return overlap;
   const root = "productions/" + production.meta.id;
@@ -125,16 +181,41 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
     ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
   if (!passes.size) return null;
   const timeline = production.timeline.timeline;
+  // R-34–35. Recheck the exact original order, approved picture and word
+  // edges. A bare audio clip from the same movie cannot stand in for a line.
+  const checked = verifiedVoiceClips(production, artifacts, plan);
+  if (!checked) return "Check the take’s dialogue and picture again or restore the master recordings in Take diagnostics.";
   const scenes = sceneStretches(production, timeline);
   const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
   for (const picture of pictureWindows(plan)) {
     const pass = passes.get(picture.path);
     if (!pass) continue;
-    const saved = TopviewDecisionSchema.safeParse(pass.params.topviewDecision);
-    if (!saved.success) continue;
-    const { request } = saved.data;
+    const request = TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
+    // A finding can reopen after the footage is already on Picture. Follow
+    // the frames this export samples, including a reversed or slipped insert.
+    if (pass.params.topviewPicture !== undefined) {
+      const strip = request?.productionId === production.meta.id && measuredReturnPicture(production, pass, request);
+      const start = Math.round(picture.startSec * plan.frameRate);
+      const origin = Math.round(plan.range.startSec * plan.frameRate);
+      if (!strip) return "The picture check changed at Cut frame " + (origin + start) + ". Review the source file or choose a review cut.";
+      const open = strip.samples.filter(item => item.finding && !item.excepted);
+      if (open.length) {
+        const out = picture.sourceOutSec ?? strip.durationSec;
+        const rate = production.takeMediaInfo[pass.id]?.mediaInfo.frameRate || request.frameRate;
+        const end = Math.round(picture.endSec * plan.frameRate);
+        for (let i = start; i < end; i++) {
+          // Apply the renderer's tolerance before clamping to the exclusive
+          // segment end. A native frame can straddle two Cut frame numbers.
+          const shown = Math.min(picture.sourceAt(i) + PICTURE_SAMPLE_TOLERANCE_SEC, out - 1e-9);
+          const hit = open.find(item => item.at <= shown && shown < (item.endSec ?? item.at + 1 / rate));
+          if (hit) return "Check the picture at Cut frame " + (origin + i) +
+            ". Open Take diagnostics at source frame " + hit.frame + " (" + hit.at.toFixed(3) + " s) or choose a review cut.";
+        }
+      }
+    }
+    if (!request) continue;
     const scene = scenes.get(request.sceneId);
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
@@ -167,6 +248,12 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
         const from = Math.max(picture.startSec, start, origin + line.startSec);
         const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
+        const voice = checked.get(line.clipId);
+        if (voice?.takeId === pass.id) {
+          const supplied = plan.audio.filter(item => item.clipId === line.clipId);
+          const at = (piece.takeStart + (voice.slip?.frames ?? 0)) / request.frameRate - start;
+          if (firstMissing(supplied, picture.path, at, from, end) === null) continue;
+        }
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {
           const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
@@ -207,6 +294,35 @@ export function filmDialogueWarning(production: ProductionBundle, plan: RenderPl
   return null;
 }
 
-export function filmDialogueRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmDialogueWarning(production, plan);
+export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
+  return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan, artifacts) ?? temporarySoundWarning(production, plan);
+}
+
+/** SPEC-069 R-36, R-61. Limit the picture check to scenes the director
+ * opted into by approving an animatic. Ordinary exports with gaps stay available. */
+export function draftSlateFrame(production: ProductionBundle, plan: RenderPlan): number | null {
+  if (!production.animaticApprovals?.length || production.timeline?.status !== "ready") return null;
+
+  // Items are already trimmed to this delivery. A slate is an unresolved
+  // base clip. Black may be intentional or carry a placed still.
+  const slates = new Set<number>();
+  let at = plan.range.startSec;
+  for (const item of plan.items) {
+    if (item.type === "slate") slates.add(Math.round(at * plan.frameRate));
+    at += item.durationSec;
+  }
+  if (!slates.size) return null;
+  const { timeline } = production.timeline;
+  const base = basePictureTrack(timeline);
+  if (!base) return null;
+  const owners = clipSceneIds(production, timeline);
+  const approved = new Set(production.animaticApprovals.map(record => record.sceneId));
+  const start = Math.round(plan.range.startSec * plan.frameRate);
+  for (const clip of orderedTrackClips(base)) {
+    const frame = Math.max(start, clip.startFrame);
+    if (frame >= clip.startFrame + clip.durationFrames || !slates.has(frame)) continue;
+    const owner = owners.get(clip.id);
+    if (owner && approved.has(owner)) return frame;
+  }
+  return null;
 }

@@ -1,11 +1,28 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
-import { returnConforms, type ReturnConform } from "./return-conform.js";
+import { returnConforms, returnSlotConform, type ReturnConform } from "./return-conform.js";
+import { returnSpeechFrames } from "./return-sync.js";
+import type { AnimaticRange } from "./take-timing.js";
 import { orderedShots } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import type { topviewReturnReview } from "./topview-return.js";
 import type { ReturnSlot } from "./return-mapping.js";
 import { basePictureTrack, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
+
+/** A slip needs one unchanged shot, with no linked or overlapping edit. */
+export function returnSlotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
+  const picture = basePictureTrack(timeline);
+  if (!picture || picture.muted) return null;
+  const matches = picture.clips.filter(item => item.source.kind === "shot" && item.source.shotId === shotId);
+  const clip = matches[0];
+  if (!clip || matches.length !== 1 || clip.id !== clipId || clip.durationFrames !== duration ||
+    clip.sourceInFrames !== sourceIn || clip.speed || clip.reverse || clip.loop || clip.linkedClipId || clip.performanceSourceClipId ||
+    clip.motion || clip.fade || clip.soundFade || clip.soundGate || clip.soundTame ||
+    timeline.transitions?.some(edge => edge.leftClipId === clip.id || edge.rightClipId === clip.id) ||
+    timeline.tracks.some(track => track.clips.some(item => item.anchor?.clipId === clip.id ||
+      item.linkedClipId === clip.id || item.performanceSourceClipId === clip.id))) return null;
+  return clip;
+}
 
 /** R-32–R-33. Translate a freshly measured preview into ordinary Cut edits.
  * The caller switches the corresponding filed segments in the same batch.
@@ -13,7 +30,7 @@ import { basePictureTrack, type ProductionTimeline, type TimelineClipCommand } f
  */
 export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly ReturnSlot[], proposal: ReturnConform) {
   const picture = basePictureTrack(timeline);
-  if (!picture || picture.muted || proposal.slots.length < 2) return null;
+  if (!picture || picture.muted || !proposal.slots.length) return null;
   const shrink: TimelineClipCommand[] = [], left: TimelineClipCommand[] = [];
   const right: TimelineClipCommand[] = [], grow: TimelineClipCommand[] = [];
   let origin: number | undefined;
@@ -24,14 +41,8 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     if (!slot?.segmentId || !slot.filed || slot.shotId !== part.shotId || seen.has(slot.shotId) ||
       slot.sceneStart !== before || part.approvedStart !== before || part.sceneStart !== after) return null;
     seen.add(slot.shotId);
-    const matches = picture.clips.filter(item => item.source.kind === "shot" && item.source.shotId === slot.shotId);
-    const clip = matches[0];
-    if (!clip || matches.length !== 1 || clip.id !== part.clipId || clip.durationFrames !== slot.takeEnd - slot.takeStart ||
-      clip.sourceInFrames || clip.speed || clip.reverse || clip.loop || clip.linkedClipId || clip.performanceSourceClipId ||
-      clip.motion || clip.fade || clip.soundFade || clip.soundGate || clip.soundTame ||
-      timeline.transitions?.some(edge => edge.leftClipId === clip.id || edge.rightClipId === clip.id) ||
-      timeline.tracks.some(track => track.clips.some(item => item.anchor?.clipId === clip.id ||
-        item.linkedClipId === clip.id || item.performanceSourceClipId === clip.id))) return null;
+    const clip = returnSlotClip(timeline, slot.shotId, part.clipId, slot.takeEnd - slot.takeStart);
+    if (!clip) return null;
     origin ??= clip.startFrame - before;
     if (origin < 0 || clip.startFrame !== origin + before) return null;
 
@@ -61,10 +72,19 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
   return [...shrink, ...left, ...right.reverse(), ...grow];
 }
 
+type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
+
+/** Sync reviews cover the original source frames under each voice. */
+export function slotShiftsDialogue(review: Review, clipId: string, sourceInFrame: number) {
+  const slot = review.mapping?.windows.find(item => item.clipId === clipId);
+  if (!slot || !review.retake || slot.plannedIn === sourceInFrame) return false;
+  const { plan } = JSON.parse(review.retake.record.snapshot) as AnimaticRange;
+  return plan.audio.some(line => line.role === "dialogue" && returnSpeechFrames(slot, line, review.fps));
+}
+
 /** A deliberate picture-only choice. Both the inspector and the writer
  * derive the batch from the filed pass. The client sends no edit commands. */
-export function returnPictureChange(production: ProductionBundle, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  groupId: string) {
+export function returnPictureChange(production: ProductionBundle, review: Review, groupId: string, sourceInFrame?: number) {
   const state = production.timeline;
   const { mapping, picture, retake, sourcePath, slots, cuts } = review;
   if (state?.status !== "ready" || !state.hash || !mapping || !retake || !sourcePath || !picture ||
@@ -72,25 +92,35 @@ export function returnPictureChange(production: ProductionBundle, review: NonNul
     picture.samples.some(sample => sample.finding && !sample.excepted)) return null;
   const source = production.takes.find(take => take.id === retake.sourceId);
   if (!source || source.qc?.status === "degraded" || source.segment || source.mediaHash !== picture.sourceHash) return null;
-  const proposal = returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined).find(item => item.id === groupId);
+  const slot = mapping.windows.find(item => item.clipId === groupId);
+  if (!slot) return null;
+  const proposal = sourceInFrame === undefined
+    ? returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined).find(item => item.id === groupId)
+    : !slotShiftsDialogue(review, groupId, sourceInFrame) && returnSlotConform(slot, sourceInFrame);
   if (!proposal) return null;
-  const edits = returnPictureEdits(state.timeline, slots, proposal);
+  // A single-shot file has no segment. Only its measured video bounds apply.
+  const direct = slots.length === 1 && !slots[0]!.segmentId && review.info?.hasVideo;
+  const targets = direct ? [{ ...slots[0]!, segmentId: source.id,
+    filed: { inSec: 0, outSec: review.info!.durationSec, cut: null } }] : slots;
+  const edits = returnPictureEdits(state.timeline, targets, proposal);
   if (!edits) return null;
   const switches = [];
   const shots = production.scenes.flatMap(orderedShots);
   for (const { shotId, clipId } of proposal.slots) {
-    const slot = slots.find(item => item.clipId === clipId)!;
+    const slot = targets.find(item => item.clipId === clipId)!;
     const take = production.takes.find(item => item.id === slot.segmentId);
     const selected = production.selections[shotId];
+    const camera = review.decision.request.inputVideos?.[0]?.bindings[0];
+    const blockout = camera?.role === "camera" && camera.shotId === shotId && camera.path === slot.picture;
     if (shots.filter(shot => shot.id === shotId).length !== 1 || !slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
-      take.segment?.passTakeId !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
-      selected?.acceptedTakeId || selected?.trimInSec || !selected?.startFrameArtifactId) return null;
+      (!direct && take.segment?.passTakeId !== source.id) || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
+      selected?.acceptedTakeId || selected?.trimInSec || (!selected?.startFrameArtifactId && !blockout)) return null;
     switches.push({ kind: "switch-take" as const, shotId, takeId: take.id });
   }
   const commands = [...switches, ...edits];
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
     sourceId: source.id, sourceHash: source.mediaHash, approval: retake.record.digest, approvalId: retake.record.requestId,
-    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId]), proposal, commands,
+    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId] ?? null), proposal, commands,
   }));
   return { expectedDigest, sourceId: source.id, groupId, baseRevision: state.timeline.revision, timelineHash: state.hash,
     record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal };

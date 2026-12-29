@@ -1,5 +1,8 @@
-import { effectiveFraming, type Shot } from "./scene.js";
-import { orderedShots, type SceneRecord } from "./scene-flow.js";
+import { effectiveFraming, sortScenes, type Shot } from "./scene.js";
+import { linearizeSceneFlow, orderedShots, type SceneRecord } from "./scene-flow.js";
+import { sceneUnderLook } from "./production-look.js";
+import { productionShape } from "./production-shape.js";
+import { sceneScore, scoreCoverage, type SceneScore } from "./arke-score.js";
 import type { ProductionBundle } from "./client-state.js";
 
 /**
@@ -16,7 +19,7 @@ import type { ProductionBundle } from "./client-state.js";
  * scene cannot be generated. They are suggestions, and the strip that shows them says so.
  */
 
-export type SceneFindingKind = "empty-shot" | "stale-coverage" | "repeated-framing" | "no-shots";
+export type SceneFindingKind = "empty-shot" | "stale-coverage" | "repeated-framing" | "no-shots" | "establishing-view";
 
 export interface SceneFinding {
   kind: SceneFindingKind;
@@ -36,6 +39,126 @@ function isEmpty(shot: Shot): boolean {
 /** How a shot is named in a sentence: its number where it has one, its id otherwise. */
 function name(shot: Shot): string {
   return shot.number !== undefined ? `Shot ${shot.number}` : shot.id;
+}
+
+function linearVideo(production: Pick<ProductionBundle, "meta">): boolean {
+  const shape = productionShape(production.meta);
+  return shape.medium === "video" && shape.dispatchCapability === "video" && !shape.isBranching;
+}
+
+/** SPEC-069 R-64, SPEC-052 R-19–20. Only ask about a detail the author
+ * explicitly chose to show. A name in dialogue is a place to check what
+ * viewers already know, not proof that the line depends on that detail. */
+export function narrationFindings(
+  production: Pick<ProductionBundle, "meta" | "adaptation">,
+  scene: SceneRecord,
+  options: { coverage?: ReturnType<typeof scoreCoverage>; order?: readonly string[] } = {},
+): Array<{ blockId: string; text: string; message: string; shotId?: string }> {
+  const plan = production.adaptation?.plan;
+  const blocks = scene.script?.blocks;
+  if (!scene.source?.length || !blocks?.length || plan?.steps.verdicts !== "accepted" ||
+    !linearVideo(production) || linearizeSceneFlow(scene).kind === "invalid") return [];
+  const words = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const names = new Map<string, string>();
+  for (const row of plan.verdicts ?? []) {
+    if (row.kind !== "inner" || row.verdict !== "show" || !scene.source.some(ref =>
+      row.chapters.includes(ref.chapter) && (!row.units?.length || (ref.unit && row.units.includes(ref.unit))))) continue;
+    const name = words(row.name);
+    if (name) names.set(name, row.name);
+  }
+  if (!names.size || new Set(blocks.map(block => block.id)).size !== blocks.length) return [];
+  const coverage = options.coverage ?? scoreCoverage(scene);
+  const order = options.order ?? orderedShots(scene).map(shot => shot.id);
+  const lines = blocks.map(block => {
+    const shots = coverage.get(block.id)?.filter(link => link.status === "fresh");
+    const index = order.findIndex(id => shots?.some(link => link.shot.id === id));
+    return { block, text: ` ${words(block.text)} `, index };
+  });
+  // Read follows the script. In Animatic use the first visible shot for
+  // each block, preserving script order within a shot and unplaced lines last.
+  if (options.order) {
+    const position = (index: number) => index < 0 ? order.length : index;
+    lines.sort((a, b) => position(a.index) - position(b.index));
+  }
+  return [...names].flatMap(([name, label]) => {
+    const mentions = lines.filter(line => line.text.includes(` ${name} `));
+    const line = mentions.find(item => item.block.kind === "dialogue");
+    if (!line) return [];
+    for (const earlier of mentions) {
+      if (earlier === line) break;
+      if (earlier.index >= 0 && (line.index < 0 || earlier.index <= line.index)) return [];
+    }
+    return [{ blockId: line.block.id, text: line.block.text, shotId: order[line.index],
+      message: `Have viewers seen or heard about “${label}” yet? Try showing it in an earlier shot or mentioning it sooner.` }];
+  });
+}
+
+/** SPEC-069 R-64. Only the director names a turn. Coverage can show whether
+ * a shot belongs to it alone. How long to hold that shot is a creative call. */
+export function turnFindings(
+  production: Pick<ProductionBundle, "meta">,
+  scene: SceneRecord,
+  options: { score?: SceneScore; coverage?: ReturnType<typeof scoreCoverage>; shotIds?: ReadonlySet<string> } = {},
+): Array<{ beat: number; message: string; shotId?: string }> {
+  if (!scene.score?.beats?.some(beat => beat.turn?.trim()) || !linearVideo(production) || linearizeSceneFlow(scene).kind === "invalid") return [];
+  const score = options.score ?? sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
+  const coverage = options.coverage ?? scoreCoverage(scene);
+  return score.beats.flatMap(beat => {
+    const turn = beat.turn?.trim();
+    if (!turn) return [];
+    // Each fresh link counts once. A shot spanning another beat or carrying
+    // even one stale, missing or ambiguous citation falls short of its total.
+    const fresh = new Map<Shot, number>();
+    for (const line of beat.lines) {
+      if (!line.blockId) continue;
+      for (const { shot, status } of coverage.get(line.blockId) ?? []) {
+        if (status !== "fresh" || (options.shotIds && !options.shotIds.has(shot.id))) continue;
+        const count = (fresh.get(shot) ?? 0) + 1;
+        if (count === shot.covers?.length) return [];
+        fresh.set(shot, count);
+      }
+    }
+    const shared = fresh.keys().next().value;
+    return [{
+      beat: beat.number, ...(shared ? { shotId: shared.id } : {}),
+      message: `Beat ${beat.number} · “${turn}” has no confirmed shot of its own. Try holding on the reaction.`,
+    }];
+  });
+}
+
+/** SPEC-069 R-64. Compare the written headings in this episode. The Cut can open
+ * on a different shot. Only a known tight size warrants a suggestion here. */
+export function openingFinding(
+  production: Pick<ProductionBundle, "meta" | "episodes" | "scenes">,
+  scene: SceneRecord,
+  openingShotId?: string,
+): (SceneFinding & { about: string }) | null {
+  if (!linearVideo(production) || !scene.inherits) return null;
+  const owners = production.episodes.filter(episode => episode.scenes.includes(scene.id));
+  if (production.episodes.length && owners.length !== 1) return null;
+  const order = owners[0]?.scenes ?? sortScenes(production.scenes).map(item => item.id);
+  const index = order.indexOf(scene.id);
+  if (index < 0 || index !== order.lastIndexOf(scene.id)) return null;
+  const before = index > 0 ? production.scenes.find(item => item.id === order[index - 1])?.inherits : undefined;
+  const place = scene.inherits.location;
+  const time = scene.inherits.timeOfDay?.trim().toLowerCase();
+  const previousTime = before?.timeOfDay?.trim().toLowerCase();
+  const where = place && (index === 0 || (before?.location && before.location !== place));
+  const when = time && (index === 0 || (previousTime && previousTime !== time));
+  if (!where && !when) return null;
+
+  const flow = linearizeSceneFlow(scene);
+  if (flow.kind === "invalid") return null;
+  const shot = openingShotId === undefined ? flow.shots[0]?.shot : flow.shots.find(item => item.shot.id === openingShotId)?.shot;
+  if (!shot) return null;
+  const size = effectiveFraming(sceneUnderLook(scene, production.meta.look), shot).size?.trim().toLowerCase();
+  if (!size || !["medium", "medium close-up", "close-up", "extreme close-up", "over the shoulder"].includes(size)) return null;
+  const subject = where && when ? "place and time" : where ? "place" : "time of day";
+  return {
+    kind: "establishing-view", about: shot.id,
+    message: `${name(shot)} opens the scene (${size}). Try a wider view to establish the ${subject}.`,
+    evidence: [shot.id, size, ...(where && place ? [place] : []), ...(when && time ? [time] : [])],
+  };
 }
 
 export function sceneFindings(

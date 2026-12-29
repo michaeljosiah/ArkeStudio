@@ -1,22 +1,23 @@
 import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
-  retakeExclusions, topviewReturnReview, TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  HAPPY_WAN_CAMERA_BYTES, mainPhotoFor, retakeExclusions, takeMediaInputs, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import { sha256 } from "../world/text-files.js";
-import { hashContainedProductionMedia } from "../world/reference-files.js";
+import { hashContainedProductionMedia, kitFilePath, readContainedMediaBytes } from "../world/reference-files.js";
 
 type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
 
 /** Local inspection only. No adapter, uploader, wallet, queue or dispatch capability. */
-export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection) {
+export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera = false) {
   try {
     if (!store || store.worldId !== inspection.worldId) throw new Error("Open this scene’s world.");
     return await store.ownedRead(async () => {
       const world = store.getBundle();
-      const { productionId, sceneId, clipIds, resolution } = inspection;
+      const { productionId, sceneId, clipIds, resolution, cameraClipId } = inspection;
+      if (cameraClipId && !supportsCamera) throw new Error("This route cannot accept a camera clip. Approve a drawing or change route.");
       const production = world.productions.find(item => item.meta.id === productionId);
       const approved = production && latestAnimatic(production, sceneId);
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
@@ -31,7 +32,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
         if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
-      const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      const { bindings, durations, direction, dialogueOverlap, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
       // An earlier edit can move the whole scene. Seal its pieces on the
       // approved film clock while the player follows the live Cut slots.
       const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
@@ -43,29 +44,44 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
       for (const binding of bindings) {
-        const pinned = binding.role === "composition" || binding.role === "guide";
+        const pinned = binding.role === "composition" || binding.role === "guide" || binding.role === "camera";
         const path = pinned ? retainedMediaPath(approved, binding.path) : binding.path;
         if (!path || (!pinned && !/^references\/[a-z0-9_-]+\//i.test(path))) throw new Error("Repair the missing " + binding.role + " reference.");
+        if (binding.role === "camera") {
+          const original = approved.media.find(item => item.path === binding.path);
+          const verified = original && await hashContainedProductionMedia(store.dir, binding.path, original.hash, store.closingSignal).catch(() => null);
+          if (!verified) throw new Error("The camera clip changed. Restore the approved movie or review a new blockout.");
+          if (verified.byteLength > HAPPY_WAN_CAMERA_BYTES) throw new Error("Choose a camera clip no larger than 200 MiB.");
+          const copy = await hashContainedProductionMedia(store.dir, path, verified.sourceHash, store.closingSignal).catch(() => null);
+          if (!copy) throw new Error("Approved camera media changed on disk. Restore it before planning.");
+          hashes.set(path, copy.sourceHash);
+        }
         let digest = hashes.get(path);
         if (!digest) {
-          const bytes = await readFile(await containedWorldFilePath(store.dir, path));
-          if (!bytes.length) throw new Error("Replace the empty " + binding.role + " reference.");
+          const bytes = await containedWorldFilePath(store.dir, path).then(file => readFile(file)).catch(() => null);
+          if (!bytes?.length) {
+            if (pinned) throw new Error(`Restore the approved ${binding.role} for ${binding.subject} before planning.`);
+            const shot = range.slots.find(slot => slot.shotId === binding.shotId);
+            throw new Error(`${shot ? "Shot " + shot.number : "This take"} needs a readable ${binding.role} image for ${binding.subject}. Restore it or choose another image and rebuild the Take Score.`);
+          }
           digest = sha256(bytes);
           hashes.set(path, digest);
         }
         if (pinned && !approved.media.some(item => item.path === binding.path && item.hash === digest)) {
           throw new Error("Approved media changed on disk. Restore it before planning.");
         }
-        const durationSec = guides.get(binding.path);
+        const durationSec = durations.get(binding.path);
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
       }
       const manifest = takeInputs(entries);
+      const speakers = new Map<string, string>();
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
         if (!input || !read || input.digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
         }
+        speakers.set(read.target.speakerSheetId, cue.speaker);
         const { checks, measurements } = read.provenance.qualityReport;
         if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
           const { leadingSilenceSec, trailingSilenceSec } = measurements;
@@ -74,8 +90,33 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
           }
         }
       }
-      const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
-        `${happyWanReference(item)} ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
+      // A reaction can show the speaker's photo even when the speaker has
+      // no cast binding. Compare locally, without adding a reference or
+      // changing the prompt. Missing portraits leave the manual review.
+      for (const [sheetId, subject] of speakers) {
+        const kit = world.referenceKits.find(item => item.sheetId === sheetId);
+        const photo = kit && mainPhotoFor(kit);
+        const path = photo && kitFilePath(sheetId, photo.file);
+        if (!path || bindings.some(item => item.role === "face" && item.path === path)) continue;
+        const digest = hashes.get(path) ?? await readContainedMediaBytes(store.dir, path, store.closingSignal)
+          .then(sha256).catch(() => null);
+        store.closingSignal.throwIfAborted();
+        const match = manifest.inputImages.find(item => item.digest === digest && item.bindings.some(b => b.role === "composition"));
+        if (match) (match.guidePortraits ??= []).push({ sheetId, subject });
+      }
+      const numbers = new Map(range.slots.map(slot => [slot.clipId, slot.number]));
+      const seconds = (frame: number) => (frame / range.plan.frameRate).toFixed(3);
+      const reference = (binding: TakeBinding) => {
+        const pictures = takeReferencePieces(timing.pieces, binding);
+        if (!pictures.length) throw new Error("Check where this reference belongs in the take.");
+        const shots = pictures.map(piece => {
+          const interval = `[${seconds(piece.takeStart)}–${seconds(piece.takeEnd)}s]`;
+          return binding.role === "composition" || binding.role === "camera" ? interval : `shot ${numbers.get(piece.clipId)} ${interval}`;
+        });
+        return `${binding.role} for ${binding.subject} (${shots.join(", ")})`;
+      };
+      const references = takeMediaInputs(manifest).map(item =>
+        `${happyWanReference(item)} ${item.bindings.map(reference).join(", ")}`);
       // Rebuild the exclusions from this world's measured source on every
       // inspection, quote and dispatch. No client-authored prompt fragment.
       const { retakeFor } = inspection;
@@ -103,9 +144,9 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       const request = TakeRequestSchema.parse({ approvalId: approved.requestId, approvalDigest: approved.digest,
         productionId, sceneId, provider: "Topview", model: "HappyWan", endpoint: "/v1/common_task/omni_reference/task/submit",
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
-        resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt, sound: "mute-return-keep-master" });
+        resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt });
       checkHappyWanReferences(request);
-      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
+      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)), ...(dialogueOverlap ? { dialogueOverlap: true as const } : {}) };
     });
   } catch (error) {
     const reason = error instanceof Error && !("code" in error) && error.name === "Error"

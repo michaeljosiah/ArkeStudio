@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { localAiSetupReadiness, SetupComponentSchema, type SetupComponentState } from "../src/setup.js";
+import { localAiSetupReadiness, remainingDownloadMb, SetupComponentSchema, type SetupComponentState } from "../src/setup.js";
 
 const component = (id: string, state: SetupComponentState = "present") => SetupComponentSchema.parse({
   id, displayName: id, purpose: "Runtime", sizeMb: 1, installLocation: "/runtime", state,
 });
 const healthy = { state: "ready", source: "managed", detail: null };
 const components = [component("comfyui-runtime"), component("ollama-runtime")];
+
+it("counts missing bytes once for shared downloads and retains partial progress across selections (#3965)", () => {
+  const speech = { ...component("voice", "available"), files: [{ key: "shared", sizeMb: 10, bytesDone: 0 }] };
+  const other = { ...component("other", "paused"), files: [{ key: "shared", sizeMb: 10, bytesDone: 3 * 1048576 }] };
+  const writer = { ...component("writer", "paused"), bytesDone: 786432 };
+  assert.equal(remainingDownloadMb([speech], [speech, other]), 7);
+  assert.equal(remainingDownloadMb([speech, other, writer, ...components]), 7.25);
+  assert.equal(remainingDownloadMb([{ ...writer, bytesDone: 2097152 }]), 0);
+  assert.equal(remainingDownloadMb([], [speech, other]), 0);
+});
 
 it("requires installation and healthy selected services for both runtimes, independently of optional models", () => {
   assert.equal(localAiSetupReadiness(components, healthy, healthy).ready, true);

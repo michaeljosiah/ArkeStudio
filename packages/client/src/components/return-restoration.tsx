@@ -55,13 +55,14 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Restoring the previous picture…</p> : !selected ? null : isRemoteSession() ?
       <p>Open Studio on the host to restore the previous picture.</p> : !plan ?
-      <p>This selection has no isolated switch at the top of Cut history. Review the selection in the Cut.</p>
+      <p>Studio can’t restore this picture separately from other edits. Review the selection in the Cut.</p>
       : reviewing !== plan.timelineHash ?
         <Button size="sm" variant="outline" disabled={!connected} onClick={() => {
           setNotice("");
           review(plan.timelineHash);
         }}>Review restoration</Button> : <>
         <strong>Undo the latest return placement?</strong>
+        {plan.laterMixEdits > 0 && <p>Your later mix settings will stay in place.</p>}
         <ul>
           {plan.selections.map(({ shotId, previous, picture, continuity }) => <li key={shotId}>
             {shotId}{picture && <> · {previous?.acceptedTakeId ? "Previous take " + previous.acceptedTakeId : "Previous picture"}
@@ -70,7 +71,7 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
           </li>)}
           {plan.changes.map(({ shotId, from, to, restoreSound }) =>
             <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}
-              {restoreSound && " · Restore previous own sound setting"}</li>)}
+              {restoreSound && " · Restore the previous sound setting"}</li>)}
         </ul>
         <p>The take, review history and charge stay on file. You can redo this edit in the Cut.</p>
         <Button size="sm" variant="outline" onClick={() => review(null)}>Cancel</Button>{" "}

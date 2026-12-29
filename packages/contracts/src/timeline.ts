@@ -1,4 +1,5 @@
 import type { ArtifactSidecar } from "./artifact.js";
+import { sha256Hex } from "./sha256.js";
 import { EffectClipSchema, EFFECT_CLIP_LIMIT, type EffectClip } from "./editor-effects.js";
 import { effectTimelineCapabilityProblem } from "./editor-effect-catalogue.js";
 import { EffectCommandSchema, isEffectCommand, patchEffect, moveEffect, trimEffect, duplicateEffect, type EffectCommand } from "./editor-effect-commands.js";
@@ -84,6 +85,13 @@ export const MAX_TRACK_CLIPS = 4000;
 export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("performance"), performanceId: PerformanceIdSchema, shotId: ShotIdSchema,
     label: z.string().min(1), sourceHash: FullSha256Schema,
+    /** SPEC-069 R-34. A checked pass can supply the same line. Keep the master and its timing. */
+    takeSound: z.object({ takeId: TakeIdSchema, sourceHash: FullSha256Schema, offsetSec: z.number().finite().nonnegative(),
+      /** R-32. The exact word edges and neighbouring pauses confirmed by the director. */
+      pauseDigest: FullSha256Schema.optional(),
+      slip: z.object({ clipId: TimelineClipIdSchema, frames: WholeFrameSchema.positive(),
+        duration: WholeFrameSchema.positive() }).strict().optional(),
+    }).strict().optional(),
     leadInSec: z.number().finite().nonnegative(), timing: DialogueTimingIntentSchema }).strict(),
   z
     .object({
@@ -189,6 +197,8 @@ export const TimelineTrackSchema = z
     muted: z.boolean(),
     /** Audio tracks only (SPEC-038 R-6, R-13). Never written for Picture or Subtitle tracks. */
     solo: z.boolean().optional(),
+    /** SPEC-069 R-20, R-36. A delivery warning, independent of the mix. */
+    temporary: z.literal(true).optional(),
     defaultRole: AudioRoleSchema.optional(),
     /**
      * Audio tracks only (SPEC-038 R-52, R-53): what the track adds to each of its clips' gain, and
@@ -233,6 +243,7 @@ export const TimelineTrackPropsSchema = z
     order: WholeFrameSchema,
     muted: z.boolean(),
     solo: z.boolean().optional(),
+    temporary: z.literal(true).optional(),
     defaultRole: AudioRoleSchema.optional(),
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
@@ -251,6 +262,7 @@ export function trackProps(track: TimelineTrack): TimelineTrackProps {
     order: track.order,
     muted: track.muted,
     ...(track.solo !== undefined ? { solo: track.solo } : {}),
+    ...(track.temporary ? { temporary: true as const } : {}),
     ...(track.defaultRole !== undefined ? { defaultRole: track.defaultRole } : {}),
     ...(track.levelDb !== undefined ? { levelDb: track.levelDb } : {}),
     ...(track.ducks !== undefined ? { ducks: track.ducks } : {}),
@@ -509,6 +521,9 @@ export const ProductionTimelineSchema = z
       if (track.solo !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "solo"], message: "only audio tracks solo" });
       }
+      if (track.temporary && !AUDIO_TRACK_KINDS.has(track.kind)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "temporary"], message: "Only audio tracks can be temporary" });
+      }
       if (track.kind === "subtitle") {
         if (track.language === undefined) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "language"], message: "a Subtitle track names its language" });
@@ -661,6 +676,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
       defaultRole: AudioRoleSchema.optional(),
       muted: z.boolean().optional(),
       solo: z.boolean().optional(),
+      temporary: z.boolean().optional(),
       order: WholeFrameSchema.optional(),
       /** Audio tracks only (SPEC-038 R-52, R-53): the track's level, and whether speech lowers it. 0 dB and true are the track as it was made. */
       levelDb: z.number().min(-60).max(12).optional(),
@@ -1279,6 +1295,15 @@ function anythingFrom(timeline: Pick<ProductionTimeline, "tracks">, frame: numbe
     || (track.effects ?? []).some((effect) => effect.startFrame >= frame) || (track.rides ?? []).some((ride) => ride.startFrame >= frame));
 }
 
+/** Test the proposed intervals after making room for a scene. Existing
+ * clips, rides and track levels must not alter a new bed or reading. */
+export function freeSceneSoundTracks(timeline: ProductionTimeline, spans: readonly Pick<TimelineClip, "startFrame" | "durationFrames">[]) {
+  const overlaps = (item: { startFrame: number; durationFrames: number }) => spans.some(span =>
+    item.startFrame < span.startFrame + span.durationFrames && item.startFrame + item.durationFrames > span.startFrame);
+  return timeline.tracks.filter(track => AUDIO_TRACK_KINDS.has(track.kind) && !track.muted && !track.temporary &&
+    !track.levelDb && !track.rides?.some(overlaps) && !track.clips.some(overlaps)).sort((a, b) => a.order - b.order);
+}
+
 /** SPEC-020 R-13. Scene IDs can repeat across productions. The assembly read and edit must agree. */
 export function isSceneBed(artifact: { kind: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio?: boolean } },
   productionId: string, sceneId: string): boolean {
@@ -1311,6 +1336,8 @@ export function assembleSceneCommands(input: {
   artifacts: ReadonlyArray<{ id: string; kind: string; file: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio: boolean; durationSec?: number } }>;
   language?: string;
   again?: boolean;
+  /** SPEC-069 R-17. A proposed first layout can hold a picture for the whole selected read. */
+  minimumFrames?: ReadonlyMap<string, number>;
   place?: "between" | "end";
 }): SceneAssembly | { refused: string } {
   const { production, sceneId, artifacts } = input;
@@ -1354,7 +1381,9 @@ export function assembleSceneCommands(input: {
   const own = sceneStretches(production, timeline).get(sceneId);
   const at = input.place === "end" ? endOfBase(timeline) : againAt !== null ? { frame: againAt, ripple: true }
     : own !== undefined ? { frame: own.endFrame, ripple: true } : sceneInsertionFrame(production, timeline, sceneId);
-  const length = fresh.reduce((sum, shot) => sum + shotDurationFrames(shot.durationSec, frameRate), 0);
+  const durationOf = (shot: typeof fresh[number]) =>
+    Math.max(shotDurationFrames(shot.durationSec, frameRate), input.minimumFrames?.get(shot.id) ?? 0);
+  const length = fresh.reduce((sum, shot) => sum + durationOf(shot), 0);
   let moved = false;
   if (at.ripple && anythingFrom(timeline, at.frame)) {
     const refused = step({ kind: "ripple", atFrame: at.frame, deltaFrames: length });
@@ -1382,7 +1411,7 @@ export function assembleSceneCommands(input: {
       .map((entry) => shotKey(entry.shot.id, entry.sceneNumber, entry.shot.number)),
   );
   for (const shot of fresh) {
-    const durationFrames = shotDurationFrames(shot.durationSec, frameRate);
+    const durationFrames = durationOf(shot);
     let id: TimelineClipId = `cl_${shot.id.replace("_", "-")}`;
     for (let n = 2; existingIds.has(id); n += 1) id = `cl_${shot.id.replace("_", "-")}-${n}`;
     existingIds.add(id);
@@ -1448,11 +1477,11 @@ export function assembleSceneCommands(input: {
     notes.push(`Conformed ${cues.length} subtitle${cues.length === 1 ? "" : "s"} from the shot lines.`);
   }
   if (beds.length > 0 && cursor > startFrame) {
-    // The first generic or legacy Ambience lane with the span free; a new one when each holds
-    // something across it, rather than an overlap that refuses the whole assembly.
-    const spanFree = (track: TimelineTrack) => !track.clips.some((clip) => clip.startFrame < cursor && clip.startFrame + clip.durationFrames > startFrame);
-    const ambienceLanes = [...timeline.tracks].sort((a, b) => a.order - b.order).filter((track) => track.kind === "ambience" || track.kind === "audio");
-    const ambience = ambienceLanes.find(spanFree);
+    // Place the bed on Ambience first. An Audio track assigned to Dialogue
+    // can be needed for the selected readings in this same assembly.
+    const free = freeSceneSoundTracks(timeline, [{ startFrame, durationFrames: cursor - startFrame }]);
+    const ambience = free.find(track => (track.defaultRole ?? track.kind) === "ambience") ??
+      free.find(track => track.kind === "audio" && placementAudioRole(track) === "unspecified");
     let trackId: TimelineTrackId = ambience?.id ?? "tr_ambience";
     if (ambience === undefined) {
       const added = newAudioTrack(timeline);
@@ -1479,6 +1508,16 @@ export function assembleSceneCommands(input: {
   }
   notes.push(`Added ${library.length} item${library.length === 1 ? "" : "s"} to the Library.`);
   return { commands, notes, placed, gaps };
+}
+
+/** SPEC-069 R-17. Story order alone misses a new subtitle, bed or different
+ * shot selection. Bind what the director would lose as well as the new edit. */
+export function sceneAssemblyDigest(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, assembly: SceneAssembly) {
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const selections = scene && orderedShots(scene).map(shot => [shot.id, production.selections[shot.id] ?? null]);
+  return "sha256:" + sha256Hex(canonical({
+    productionId: production.meta.id, sceneId, selections, timeline: { ...timeline, history: undefined }, assembly,
+  }));
 }
 
 /** Materialize every story shot once. A shot without valid media remains the same timed clip and resolves as a gap. */
@@ -2496,6 +2535,7 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       const track = working.tracks.find((candidate) => candidate.id === command.trackId);
       if (track === undefined) throw new TimelineOperationRefused(`track ${command.trackId} is not on the timeline`);
       if (command.solo !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused(`${track.name} is not an audio track and cannot solo`);
+      if (command.temporary !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused("Only audio tracks can be temporary");
       if (command.defaultRole !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused("Only audio tracks have a default role");
       if ((command.levelDb !== undefined || command.ducks !== undefined) && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused(`${track.name} is not an audio track and has no level`);
       if (command.language !== undefined && track.kind !== "subtitle") throw new TimelineOperationRefused(`${track.name} is not a Subtitle track and has no language`);
@@ -2504,12 +2544,13 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       }
       touchTrack(working, track, trackProps(track));
       // 0 dB and "lowered under speech" are a track as it was made, so neither is written: a record holds only what differs (R-52, R-53).
-      const { levelDb: wasLevel, ducks: wasDucks, ...plain } = track;
+      const { levelDb: wasLevel, ducks: wasDucks, temporary, ...plain } = track;
       const levelDb = command.levelDb ?? wasLevel, ducks = command.ducks === undefined ? wasDucks : command.ducks ? undefined : false;
       const next: TimelineTrack = {
         ...plain,
         ...(levelDb !== undefined && levelDb !== 0 ? { levelDb } : {}),
         ...(ducks === false ? { ducks } : {}),
+        ...((command.temporary ?? temporary) ? { temporary: true as const } : {}),
         ...(command.name !== undefined ? { name: command.name } : {}),
         ...(command.defaultRole !== undefined ? { defaultRole: command.defaultRole } : {}),
         ...(command.muted !== undefined ? { muted: command.muted } : {}),

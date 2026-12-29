@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import {
   creditText, findingWindow, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
-  returnSyncIntervals, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
+  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
+import { pictureSeekSec } from "../lib/cut-playback.js";
+import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
 import { pauseComparison, ReturnConformPreview } from "./return-conform-preview.js";
-import { ReturnConformAction } from "./return-conform-action.js";
-import { approvedReturnSound, ReturnApprovedSound, type ApprovedSound } from "./return-approved-sound.js";
+import { ReturnConformAction, ReturnVoiceAction } from "./return-conform-action.js";
+import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
 import { MakeFinal, SentTakeScore } from "../screens/editor-take-request.js";
@@ -20,9 +23,12 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
-function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; frame: number; guideFrame: number; seek: (at: number) => void }) {
+function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
+  review: Review; frame: number; guideFrame: number; sourceIn: number; seek: (at: number) => void;
+}) {
   const { cues, heard, differences, unavailable } = review.dialogue;
   const gaps = useMemo(() => review.info?.hasAudio ? returnLineGaps(review.slots, review.dialogue) : [], [review]);
+  const pauses = useMemo(() => returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, sourceIn), [review, sourceIn]);
   const jump = (at: number, label: string) =>
     <Button size="sm" variant="outline" disabled={at >= (review.sourceFrames ?? 0)} onClick={() => seek(at)}>{label} · {at}</Button>;
   const active = heard.filter(word => frame >= word.frame && frame < word.endFrame);
@@ -51,6 +57,13 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
           : <> · {pauseComparison(masterFrames, wordFrames)}</>}
       </p>)}
     </>}
+    {!!pauses?.length && <>
+      <strong>Pauses in the approved scene</strong>
+      <p>Compare with the surrounding lines from source frame {sourceIn}. The Cut stays unchanged.</p>
+      {pauses.map(({ side, master, words }) => <p key={side}>
+        {side === "before" ? "Before this take" : "After this take"} · {pauseComparison(master, words)}
+      </p>)}
+    </>}
     {heard.length > 0 && <>
       <p>Heard here · {active.map(word => word.text).join(" ") || "—"}</p>
       <details><summary>Local transcript · jump to a word</summary>
@@ -64,22 +77,47 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
     </>}
     {differences.length > 0 && <ul>{differences.map(({ frame: at, text, kind }, i) =>
       <li key={i}>{jump(at, kind === "extra" ? "Extra word" : "Missing from cue")} <mark>{text}</mark></li>)}</ul>}
-    <p>Speaker identity is unverified. A cue can include leading silence. The approved master stays in the mix.</p>
+    <p>Speaker identity is unverified. A cue can include leading silence. Listening leaves the Cut unchanged.</p>
   </section>;
 }
 
-function ApprovedPicture({ src }: { src: string }) {
+function ApprovedPicture({ src, seconds, running }: { src: string; seconds: number | undefined; running: boolean }) {
   const [failed, setFailed] = useState(false);
+  const camera = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const player = camera.current;
+    return () => { player?.pause(); };
+  }, [failed]);
+  useEffect(() => {
+    const player = camera.current;
+    if (!player || seconds === undefined) return;
+    const sync = () => syncMediaElement(player, { src, targetSec: pictureSeekSec(seconds, Infinity), playing: running,
+      nowMs: performance.now(), discontinuity: running ? -1 : seconds });
+    onMediaReady(player, () => { if (camera.current === player) sync(); });
+    sync();
+  }, [src, seconds, running]);
   return failed ? <p>Approved picture unavailable.</p>
+    : seconds !== undefined ? <video ref={camera} muted playsInline aria-label="Approved Stage blockout"
+      style={{ width: "100%" }} onError={() => setFailed(true)} />
     : <img src={src} alt="Approved composition" style={{ width: "100%" }} onError={() => setFailed(true)} />;
 }
 
 type Playback = { onPlay?: ((video: HTMLVideoElement) => void) | undefined };
 
-export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | undefined; review: Review } & Playback) {
+type MonitorProps = { world: WorldBundle | null | undefined; review: Review } & Playback;
+
+// A transcript can arrive while the director is stepping through the shot.
+// Keep only the cursor. Remount playback so no watch counts against new evidence.
+export function ReturnMonitor({ evidenceKey, ...props }: MonitorProps & { evidenceKey?: string }) {
+  const [cursor, setCursor] = useState(props.review.piece.takeStart);
+  return <MonitorPlayback key={evidenceKey} {...props} cursor={cursor} setCursor={setCursor} />;
+}
+
+function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorProps & {
+  cursor: number; setCursor: (frame: number) => void;
+}) {
   const slug = world?.meta.slug;
   const video = useRef<HTMLVideoElement>(null);
-  const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [sound, setSound] = useState<ApprovedSound | null>(null);
@@ -124,7 +162,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   // Both sides must show the same scene time, even when a different
   // source in point was chosen to cover a neighbouring shot.
   const approvedFrame = group ? group.plannedIn + frame - group.sourceIn
-    : mapped ? mapped.plannedIn + frame - mapped.takeStart : frame;
+    : mapped ? mapped.plannedIn + frame - mapped.takeStart : sound?.returnPath ? frame - sound.sourceIn : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
   const proposed = group && topviewFrame(group.slots, frame);
   const slots = mapped ? [mapped] : group?.slots ?? review.slots;
@@ -133,8 +171,10 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   const approvedSound = useMemo(() => approvedReturnSound(review.approved, review.fps,
     sourceIn === undefined || sourceEnd === undefined || sceneStart === undefined ? null : { sourceIn, sourceEnd, sceneStart }),
   [review.approved, review.fps, sourceIn, sourceEnd, sceneStart]);
-  const position = useRef(frame / review.fps);
-  const seek = useCallback((at: number, seconds = at / review.fps) => {
+  const dialogueMix = useMemo(() => returnDialogueAudition(review), [review]);
+  // A frame seek samples inside its picture. Timed viewing intervals keep their own start.
+  const position = useRef(pictureSeekSec(frame / review.fps, Infinity));
+  const seek = useCallback((at: number, seconds = pictureSeekSec(at / review.fps, Infinity)) => {
     sync.current = null;
     setSyncKey(null);
     setSyncInterrupted(false);
@@ -151,7 +191,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       player.currentTime = seconds;
     }
     setCursor(at);
-  }, [review.fps]);
+  }, [review.fps, setCursor]);
   const compare = useCallback((value: SlotPreview | null, last = false) => {
     const slot = review.mapping?.windows.find(item => item.clipId === (value ?? preview)?.clipId);
     if (!slot) return;
@@ -208,7 +248,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     finishSync(player);
     previewEnd.current = null;
     player.pause();
-    player.currentTime = (end - 1) / review.fps;
+    player.currentTime = pictureSeekSec((end - 1) / review.fps, end / review.fps);
     setCursor(end - 1);
     return true;
   }, [review.fps, finishSync]);
@@ -227,12 +267,13 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     if (sync.current && video.current?.paused) play(true);
   }, [play]);
   const preparing = !!sound && !!sync.current && !playing;
-  const playApproved = () => {
+  const playMix = (mix: ApprovedSound | null) => {
     const player = video.current;
-    if (!approvedSound || !player?.paused || watching.current || previewEnd.current !== null) return;
-    player.currentTime = frame / review.fps;
-    previewEnd.current = approvedSound.sourceEnd;
-    setSound(approvedSound);
+    if (!mix || !player?.paused || watching.current || previewEnd.current !== null) return;
+    if (mix.returnPath) seek(mix.sourceIn);
+    else player.currentTime = pictureSeekSec(frame / review.fps, mix.sourceEnd / review.fps);
+    previewEnd.current = mix.sourceEnd;
+    setSound(mix);
     setRunning(false);
     play(true);
   };
@@ -255,7 +296,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     setIncomplete(false);
     play(true);
   }, [review.picture, review.fps, seek, play]);
-  const finishWatch = (player: HTMLVideoElement) => {
+  const finishWatch = useCallback((player: HTMLVideoElement) => {
     const interval = watching.current;
     if (!interval || (!player.ended && player.currentTime < interval.endSec)) return;
     watching.current = null;
@@ -268,7 +309,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       }
     }
     setIncomplete(true);
-  };
+  }, []);
   // The diagnostics sheet stays mounted when closed. Stop the source as
   // soon as its monitor is dismissed or another candidate is selected.
   useEffect(() => {
@@ -281,11 +322,13 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     const follow: VideoFrameRequestCallback = (_, { mediaTime }) => {
       if (player.paused || stopSlot(player, mediaTime)) return;
       setCursor(Math.floor(mediaTime * review.fps + 1e-6));
+      if (!player.seeking) finishWatch(player);
+      if (player.paused) return;
       id = player.requestVideoFrameCallback(follow);
     };
     let id = player.requestVideoFrameCallback(follow);
     return () => player.cancelVideoFrameCallback(id);
-  }, [playing, review.fps, failed, stopSlot]);
+  }, [playing, review.fps, failed, stopSlot, setCursor, finishWatch]);
   if (!world || !slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
     return review.findings.length ? <ul>{review.findings.map(({ frame, message }, i) =>
       <li key={i}>Frame {frame} · {message}</li>)}</ul> : null;
@@ -293,7 +336,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   return <section aria-label="Compare approved picture and return">
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
       <div>Approved picture
-        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} />
+        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} running={running}
+          seconds={planned.cameraFrame === undefined ? undefined : planned.cameraFrame / review.fps} />
           : <p>{planned ? "Approved picture unavailable." : "Outside the planned edit."}</p>}</div>
       <div>Returned picture
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}
@@ -354,9 +398,13 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       {!failed && !sound && (review.info.hasAudio || playing) && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
       {!failed && (sound || (approvedSound && !playing)) && <Button size="sm"
-        onClick={preparing ? () => seek(frame) : sound ? () => video.current?.pause() : playApproved}>
+        onClick={preparing ? () => seek(frame) : sound ? () => video.current?.pause() : () => playMix(approvedSound)}>
         {preparing ? "Cancel watch" : sound ? "Pause return" : "Play with approved sound"}
       </Button>}
+      {!failed && !playing && !sound && !mapped && !group && dialogueMix &&
+        <Button size="sm" variant="outline" onClick={() => playMix(dialogueMix)}>
+          Try return dialogue in mix{dialogueMix.sourceIn > 0 && " · Start at source frame " + dialogueMix.sourceIn}
+        </Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => step(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => step(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart >= length}
@@ -367,20 +415,24 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the return.</p>}
-    {mixFailed && <p role="status">Could not play the approved sound. Check the saved media and try again.</p>}
-    {sound && <p role="status">{preparing ? "Loading the approved voice…" : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
+    {mixFailed && <p role="status">Could not play this mix. Check the saved media and try again.</p>}
+    {sound && <p role="status">{preparing ? "Loading the approved voice…" : sound.returnPath
+      ? "Preview · Return audio during dialogue only · Master voices muted" +
+        (sound.sourceIn ? " · Picture and voice start at source frame " + sound.sourceIn : "")
+      : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
       worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing} />}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
-    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id} disabled={playing} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
+    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
+      sourceInFrame={mapped?.takeStart} disabled={playing || preparing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
-    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} seek={seek} />
+    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} sourceIn={dialogueMix?.sourceIn ?? 0} seek={seek} />
   </section>;
 }
 
@@ -388,12 +440,13 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
   const review = topviewReturnReview(production, take, shotId, world?.artifacts);
   if (!review) return <p>The original Topview request or shot mapping is unavailable.</p>;
   // Playback evidence expires when the measured source, approval or decisions change.
-  const monitorKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.picture?.sourceHash, review.picture?.durationSec,
+  const sourceKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.fps, review.sourcePath,
+    review.picture?.sourceHash, review.picture?.durationSec,
     review.approved?.digest, review.sourceHash, review.mapping, review.slots.map(slot => slot.segmentId),
-    review.info?.hasAudio, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
-    review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5),
-    review.retake?.record.requestId, review.retake?.record.digest,
+    review.info?.hasAudio, review.retake?.record.requestId, review.retake?.record.digest,
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
+  const monitorKey = JSON.stringify([sourceKey, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
+    review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5)]);
   return <section aria-label="Topview return">
     <strong>Topview return · {review.fps} fps Cut</strong>
     <SentTakeScore decision={review.decision} />
@@ -408,8 +461,15 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
       {review.budgetMicros !== undefined && <> · Budget {creditText(review.budgetMicros)} credits</>}
       {review.cost.actualMicroUsd === null ? " · Charge unconfirmed" : " · Recorded cost $" + (review.cost.actualMicroUsd / 1e6).toFixed(6)}</p>
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+    {world && review.changedScene && review.dialogue.cues.length > 0 && production.scenes.some(scene => scene.id === review.changedScene) &&
+      <p>Sync review needs the approved edit.{" "}
+        <Link to={`/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${encodeURIComponent(review.changedScene)}`}>Compare this scene in the Cut</Link>.
+        {" "}Open Animatic → Take Score timing. To review the original passage, restore the approved scene, including its timing and sound.
+      </p>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
-    <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
+    <ReturnMonitor key={sourceKey} evidenceKey={monitorKey} world={world} review={review} onPlay={onPlay} />
+    {world && review.decision.request.sound === "checked-return-or-master" &&
+      <ReturnVoiceAction key={take.id} world={world} production={production} sourceId={take.segment?.passTakeId ?? take.id} />}
     {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}
       urlFor={path => mediaUrl(world.meta.slug, path)} />}
     {world && <ReturnRestoration key={[world.meta.worldId, production.meta.id, take.id, shotId].join("/")}

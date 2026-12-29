@@ -11,7 +11,7 @@ import { decodePng } from "../../src/references/png.js";
 import { measureReturnPicture } from "../../src/takes/return-picture.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
-import { AnalyzeAudioArgsSchema } from "@arke-studio/contracts";
+import { AnalyzeAudioArgsSchema, buildFfmpegArgs } from "@arke-studio/contracts";
 import { compareMusicWindows } from "../../src/media/music-join.js";
 import { decodeWav } from "@arke-studio/voice";
 const signal = () => new AbortController().signal;
@@ -24,18 +24,61 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native return strip catches a figure fading in and out beside a closed door at 25 fps (#3827)", { skip: !available }, async () => {
+  const folder = await tempDir("arke-return-door-");
+  const raw = join(folder, "door.rgb"), path = join(folder, "door.mkv");
+  const rgb = Buffer.alloc(64 * 36 * 3 * 25, 40);
+  for (let i = 0; i < 25; i++) {
+    // A fixed door and handle. Each step of the fade changes the figure by only 32 levels.
+    const row = (y: number, x: number, width: number, value: number) => {
+      const offset = ((i * 36 + y) * 64 + x) * 3;
+      rgb.fill(value, offset, offset + width * 3);
+    };
+    for (let y = 12; y < 30; y++) row(y, 8, 24, 95);
+    row(17, 24, 5, 160);
+    // The same silhouette also intrudes for exactly one frame at each edge.
+    const level = i === 0 || i === 24 ? 136 : 40 + 32 * Math.max(0, Math.min(i - 4, 3, 19 - i));
+    for (let y = 6; y < 12; y++) row(y, 43, 6, level);
+    for (let y = 12; y < 31; y++) row(y, 41, 10, level);
+  }
+  await writeFile(raw, rgb);
+  await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
+  const scan = await measureReturnPicture(tools, path, "sha256:" + "a".repeat(64), signal());
+  assert.ok(scan);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [
+    { at: 0, endSec: .04, finding: "change" },
+    { at: .2, endSec: .32, finding: "change" }, { at: .68, endSec: .8, finding: "change" },
+    { at: .96, endSec: 1, finding: "change" },
+  ]);
+  assert.ok(scan.evidence.samples.some(item => item.at === .24), "keep the quarter-second sample during the fade");
+});
 test("native return strip locates a one-frame flash at 25 fps and keeps the last frame (#3827)", { skip: !available }, async () => {
   const folder = await tempDir("arke-return-strip-");
   const rgb = Buffer.alloc(64 * 36 * 3 * 50, 40);
   const frameBytes = 64 * 36 * 3;
   rgb.fill(255, 9 * frameBytes, 10 * frameBytes);
+  for (const i of [17, 18, 19]) rgb.fill(230, i * frameBytes, i * frameBytes + 64 * 3 * 5);
   const raw = join(folder, "flash.rgb"), path = join(folder, "flash.mkv");
   await writeFile(raw, rgb);
   await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
   const scan = await measureReturnPicture(tools, path, "sha256:" + "b".repeat(64), signal());
   assert.ok(scan);
-  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [{ at: .36, finding: "flash" }]);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [
+    { at: .36, endSec: .4, finding: "flash" }, { at: .68, endSec: .8, finding: "flare" },
+  ]);
   assert.equal(scan.evidence.samples.at(-1)!.at, 1.96);
+  // On a 24 fps Cut the first sample showing the flash is .375 s.
+  // Hold the segment's last frame, then exclude the flash at the out-point.
+  for (const outSec of [.4, .36]) {
+    const output = join(folder, "cut-" + outSec + ".mp4");
+    await generate(buildFfmpegArgs({ preset: "review-cut", frameRate: 24, totalSec: .5, audio: [], overlays: [],
+      items: [{ type: "clip", path: "flash.mkv", label: "Flash", durationSec: .5, outSec }] }, folder, output, "unused.ttf"));
+    const stream = (await tools.probe(output, signal())).streams[0]!;
+    const { frames } = await tools.grayFrames!(output, stream, 0, .5, { fps: null, edge: 64 }, signal());
+    assert.equal(frames.length, 12);
+    assert.deepEqual(frames.flatMap((frame, i) => frame[Math.floor(frame.length / 2)]! > 200 ? [i] : []),
+      outSec === .4 ? [9, 10, 11] : []);
+  }
 });
 
 test("native repeat review hashes the middle frame, tolerates a brighter composition and distinguishes a reversed gradient", { skip: !available }, async () => {

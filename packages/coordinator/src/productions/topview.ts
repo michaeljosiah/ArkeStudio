@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
-  type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
+  takeMediaInputs, type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
@@ -19,6 +19,7 @@ interface Host {
   store(): WorldStore | null | undefined;
   key(): Promise<string | null>;
   pricing(): TopviewPricing | undefined;
+  supportsCamera?(): boolean;
   enqueue(input: EnqueueInput): Promise<Job>;
 }
 interface Held {
@@ -38,7 +39,7 @@ export class TopviewTakes {
   private async current(check: Check) {
     const store = this.host.store();
     if (!store || store.worldId !== check.worldId) throw new Error("Reopen the approved world.");
-    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" });
+    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" }, this.host.supportsCamera?.());
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
     if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
@@ -133,6 +134,15 @@ export class TopviewTakes {
     const scene = production.scenes.find(item => item.id === request.sceneId)!;
     const shots = orderedShots(scene);
     const coversShots = request.pieces.map(piece => piece.shotId);
+    // Feedback cites the sheet version at dispatch. One image can be
+    // both a drawing and a cast reference, so inspect every binding.
+    const referenced = new Set<string>();
+    for (const image of request.inputImages) for (const { role, path } of image.bindings) {
+      if (role !== "room" && role !== "face" && role !== "body" && role !== "wardrobe") continue;
+      const sheetId = /^references\/([^/]+)\//.exec(path)?.[1];
+      if (sheetId) referenced.add(sheetId);
+    }
+    const sheets = Object.fromEntries(world.sheets.filter(sheet => referenced.has(sheet.id)).map(sheet => [sheet.id, sheet.version]));
     const input: EnqueueInput = {
       provider: "topview", capability: "video", model: "topview-happywan", worldId: check.worldId,
       productionId: check.productionId, idempotencyKey: quote.id,
@@ -142,7 +152,7 @@ export class TopviewTakes {
       estimatedMicroUsd: topviewLedgerCost(budget, approval.microUsdPerCredit),
       params: { topviewDecision: decision, prompt: request.prompt, durationSec: request.duration, resolution: request.resolution,
         generationQuoteProduction: true,
-        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets: {} },
+        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets },
         shotPlan: request.pieces.map(piece => ({ shotId: piece.shotId, number: shots.find(shot => shot.id === piece.shotId)!.number,
           startSec: piece.takeStart / request.frameRate, endSec: piece.takeEnd / request.frameRate })) },
     };
@@ -183,7 +193,7 @@ export class TopviewTakes {
     };
     const store = await validate(true);
     const bytes = new Map<string, Uint8Array>();
-    for (const input of [...decision.request.inputImages, ...decision.request.inputAudios]) {
+    for (const input of takeMediaInputs(decision.request)) {
       const path = await containedWorldFilePath(store.dir, input.bindings[0]!.path);
       const data = await readFile(path);
       if (sha256(data) !== input.digest) throw new Error("A reference changed before upload.");

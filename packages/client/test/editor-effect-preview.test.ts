@@ -90,8 +90,11 @@ describe("effect preview frame execution (SPEC-053 R-4, R-18–20)", () => {
     assert.equal(pool.capture(source, 4, 2, false, 0, 24), null);
     assert.ok(pool.capture(source, 4, 2, false, 0, 24));
     assert.equal(pool.capture({ ...source, sourceSec: 1 + 1 / 24 }, 4, 2, false, 0, 24), null);
-    assert.deepEqual(seeks, [1.0001, 1 + 1 / 24 + 0.0001]);
+    assert.deepEqual(seeks, [1.0001, 1.041767]);
     assert.deepEqual(events, ["source:anonymous:true"]);
+    video.duration = 120;
+    pool.capture({ ...source, sourceSec: 2605 / 24 }, 4, 2, false, 0, 24);
+    assert.equal(seeks.at(-1), 108.541767, "source frame 3253 at 30000/1001 starts exactly on the 0.1 ms boundary");
     pool.capture({ ...source, sourceSec: 4, sourceOutSec: 2 }, 4, 2, false, 0, 24);
     assert.equal(seeks.at(-1), 2 - 0.0001, "a segment holds its last permitted physical source frame");
     pool.destroy();

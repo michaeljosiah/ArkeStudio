@@ -1,5 +1,6 @@
 import { PHONE_QUERY, useCompact } from "../lib/media-query.js";
 import { CharacterHeader } from "./character-reference.js";
+import { FirstWorldActions } from "./first-world-actions.js";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import {
@@ -418,6 +419,8 @@ export function WorldOverviewScreen() {
           four controls over an image the hero does not even show, under the world's own title.
         */}
       </div>
+      {!runningBuild && <FirstWorldActions key={world.meta.worldId} worldId={world.meta.worldId}
+        folder={clientState?.app.onboarding?.workspace?.path} />}
       <div className="fy-worldcast__head">
         <span className="fy-hero__eyebrow">Cast · {cast.length}</span>
         <Link to={`/w/${worldId}/cast`}>All <ArrowRight size={14} /></Link>

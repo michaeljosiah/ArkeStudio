@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
   ClientStateSchema,
-  buildRenderPlan, filmDialogueRefusal, happyWanEstimate, TopviewDecisionSchema, ulid, type ReturnSyncReview,
+  buildRenderPlan, filmDeliveryRefusal, happyWanEstimate, TopviewDecisionSchema, ulid, type ReturnSyncReview,
   legacySceneView,
   orderedShots,
+  filmReturnSources,
   seedEmptyPictureTimeline,
   seedSpinePictureTimeline,
   seedStoryPictureTimeline,
@@ -347,18 +348,56 @@ describe("export audio status (#908)", () => {
       assert.ok(!mounted.sent.some(item => item.kind === "export-cut"));
     } finally { await unmount(mounted); }
     timeline.tracks[0]!.clips[0]!.audio = "mute";
+    const voice = timeline.tracks.find(track => track.id === "tr_read")!;
+    voice.temporary = true;
+    const rehearsal = await mountSheet(state);
+    try {
+      await chooseResolution(rehearsal, "review");
+      assert.match(warnings(rehearsal).join(" "), /Temporary track.*Dialogue.*Cut frame 12/);
+      assert.equal(primary(rehearsal).disabled, false);
+      await chooseResolution(rehearsal, "master");
+      assert.equal(primary(rehearsal).disabled, true);
+      assert.match(sheet(rehearsal).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.ok(!rehearsal.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(rehearsal); }
+    delete voice.temporary;
     const muted = await mountSheet(state);
     try {
       await chooseResolution(muted, "master");
       assert.equal(primary(muted).disabled, false);
       assert.doesNotMatch(sheet(muted).textContent!, /Mute the take/);
     } finally { await unmount(muted); }
+    const flagged = structuredClone(state);
+    const series = flagged.world!.productions[0]!;
+    const source = series.takes.find(item => item.id === CLIP)!;
+    source.mediaHash = HASH;
+    series.takeMediaInfo[CLIP]!.mediaInfo.hasVideo = true;
+    source.params.topviewPicture = { format: 1, sourceHash: HASH, durationSec: 4, width: 96, height: 54,
+      samples: [{ at: 0 }, { at: .25, finding: "flash" },
+        ...Array.from({ length: 14 }, (_, i) => ({ at: (i + 2) / 4 })), { at: 95 / 24 }] };
+    const picture = await mountSheet(flagged);
+    try {
+      await chooseResolution(picture, "review");
+      assert.match(warnings(picture).join(" "), /Cut frame 6.*Take diagnostics.*source frame 6/);
+      assert.equal(primary(picture).disabled, false);
+      await chooseResolution(picture, "master");
+      assert.equal(primary(picture).disabled, true);
+      const episodes = sheet(picture).querySelectorAll(".fy-exsheet__episode");
+      assert.match(episodes[0]!.textContent!, /Cut frame 6/);
+      assert.match(episodes[1]!.textContent!, /Export episode/);
+    } finally { await unmount(picture); }
     const rendered = buildRenderPlan({ production: p, artifacts: state.world!.artifacts, timeline: p.timeline,
       scope: { kind: "production" }, preset: "master" });
     assert.ok(rendered.ok);
     const { plan } = rendered;
     const read = plan.audio.find(item => item.clipId === "cl_read")!;
-    const check = (audio: typeof plan.audio) => filmDialogueRefusal(p, { ...plan, audio });
+    const savedScore = TopviewDecisionSchema.parse(take.params.topviewDecision);
+    take.params.topviewDecision = { ...savedScore, request: { ...savedScore.request, sound: "checked-return-or-master" } };
+    const raw = { ...read, path: `productions/${productionId}/takes/${take.id}/${take.media}` };
+    assert.match(filmDeliveryRefusal(p, { ...plan, audio: [raw] })!, /Restore Maren/);
+    assert.match(filmDeliveryRefusal(p, { ...plan, audio: [read, raw] })!, /recording overlap/);
+    take.params.topviewDecision = savedScore;
+    const check = (audio: typeof plan.audio) => filmDeliveryRefusal(p, { ...plan, audio });
     assert.equal(check([read]), null);
     const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,
       clipId: "one", performanceId, masterHash: HASH, sceneStart: 12, sourceIn: 12, sourceEnd: 60 };
@@ -391,7 +430,7 @@ describe("export audio status (#908)", () => {
       const result = buildRenderPlan({ production: slipped, artifacts: state.world!.artifacts, timeline: slipped.timeline,
         scope: { kind: "range", startFrame: 12, endFrame }, preset: "master" });
       assert.ok(result.ok);
-      return filmDialogueRefusal(slipped, result.plan);
+      return filmDeliveryRefusal(slipped, result.plan);
     };
     assert.equal(excerpt(13), null, "frame 84 is outside the unresolved passage");
     patch.sourceInFrames = 10;
@@ -434,7 +473,7 @@ describe("export audio status (#908)", () => {
           mediaInfo: { width: 1920, height: 1080, hasAudio: false } }] });
       assert.ok(result.ok);
       assert.ok(result.plan.overlays.some(item => item.still && item.startSec === 0 && item.endSec === 2));
-      return filmDialogueRefusal(production, result.plan);
+      return filmDeliveryRefusal(production, result.plan);
     };
     assert.equal(behindStill(false), null);
     assert.match(behindStill(true)!, /Restore Maren.*Cut frame 12/);
@@ -444,7 +483,7 @@ describe("export audio status (#908)", () => {
       { sceneStart: 13 }, { sourceIn: 13 }, { sourceEnd: 59 }]) {
       const copy = structuredClone(p);
       for (const row of copy.returnSyncReviews!) Object.assign(row.interval, change);
-      assert.match(filmDialogueRefusal(copy, plan)!, /needs review/, "another passage cannot decide this one");
+      assert.match(filmDeliveryRefusal(copy, plan)!, /needs review/, "another passage cannot decide this one");
     }
     delete p.returnSyncReviews;
     pin(.5); // Older snapshots without a retained master still get the mix check.
@@ -466,7 +505,7 @@ describe("export audio status (#908)", () => {
       scope: { kind: "production" }, preset: "master" });
     assert.ok(precise.ok);
     assert.equal(precise.plan.audio.find(item => item.clipId === "cl_read")!.startSec, .51);
-    assert.equal(filmDialogueRefusal(p, precise.plan), null, "do not quantize an approved .51-second lead to frame 12");
+    assert.equal(filmDeliveryRefusal(p, precise.plan), null, "do not quantize an approved .51-second lead to frame 12");
     assert.match(check([read])!, /Cut frame 12/, "the rounded lead would change the reading");
     line.leadInSec = .5;
     pin(.5);
@@ -481,18 +520,23 @@ describe("export audio status (#908)", () => {
     const upper = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
       scope: { kind: "production" }, preset: "master" });
     assert.ok(upper.ok);
+    const pass = { path: `productions/${productionId}/takes/${take.id}/${take.media}`, id: take.id, hash: HASH };
+    assert.deepEqual(filmReturnSources(insert, upper.plan), [pass], "an upper insert needs its original return");
+    assert.deepEqual(filmReturnSources(insert, { ...upper.plan, audio: [{ ...read, path: pass.path }] }), [pass],
+      "picture and detached audio refer to one file");
     assert.ok(upper.plan.overlays.some(item => item.path.includes(CLIP)));
     assert.ok(!upper.plan.items.some(item => item.type === "clip" && item.path.includes(CLIP)));
-    assert.match(filmDialogueRefusal(insert, upper.plan)!, /Cut frame 24/);
-    assert.equal(filmDialogueRefusal(insert, { ...upper.plan, audio: [read] }), null);
+    assert.match(filmDeliveryRefusal(insert, upper.plan)!, /Cut frame 24/);
+    assert.equal(filmDeliveryRefusal(insert, { ...upper.plan, audio: [read] }), null);
     const layer = insert.timeline.timeline.tracks.find(track => track.id === "tr_insert")!.clips[0]!;
     for (const opacity of [0, .5]) {
       layer.visual = { opacity };
       const window = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
         scope: { kind: "range", startFrame: 27, endFrame: 30 }, preset: "master" });
       assert.ok(window.ok && window.plan.effectRender);
-      if (opacity === 0) assert.equal(filmDialogueRefusal(insert, window.plan), null, "an invisible insert needs no voice");
-      else assert.match(filmDialogueRefusal(insert, window.plan)!, /Cut frame 27/);
+      assert.deepEqual(filmReturnSources(insert, window.plan), opacity === 0 ? [] : [pass]);
+      if (opacity === 0) assert.equal(filmDeliveryRefusal(insert, window.plan), null, "an invisible insert needs no voice");
+      else assert.match(filmDeliveryRefusal(insert, window.plan)!, /Cut frame 27/);
     }
     // Deleting the entire scene on the base track still leaves this visible insert.
     const base = insert.timeline.timeline.tracks[0]!;
@@ -500,8 +544,8 @@ describe("export audio status (#908)", () => {
     const withoutBase = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
       scope: { kind: "production" }, preset: "master" });
     assert.ok(withoutBase.ok);
-    assert.match(filmDialogueRefusal(insert, withoutBase.plan)!, /Cut frame 24/);
-    assert.equal(filmDialogueRefusal(insert, { ...withoutBase.plan, audio: [read] }), null);
+    assert.match(filmDeliveryRefusal(insert, withoutBase.plan)!, /Cut frame 24/);
+    assert.equal(filmDeliveryRefusal(insert, { ...withoutBase.plan, audio: [read] }), null);
     // Removing an opening shot without ripple leaves the next shot and its recording in place.
     const cut = structuredClone(p);
     if (cut.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
@@ -518,8 +562,8 @@ describe("export audio status (#908)", () => {
     const afterRemoval = buildRenderPlan({ production: cut, artifacts: state.world!.artifacts, timeline: cut.timeline,
       scope: { kind: "range", startFrame: 72, endFrame: 168 }, preset: "master" });
     assert.ok(afterRemoval.ok);
-    assert.equal(filmDialogueRefusal(cut, afterRemoval.plan), null);
-    assert.match(filmDialogueRefusal(cut, { ...afterRemoval.plan, audio: [] })!, /Cut frame 84/);
+    assert.equal(filmDeliveryRefusal(cut, afterRemoval.plan), null);
+    assert.match(filmDeliveryRefusal(cut, { ...afterRemoval.plan, audio: [] })!, /Cut frame 84/);
     const dialogue = timeline.tracks.find(track => track.id === "tr_read")!;
     dialogue.muted = true;
     const silent = await mountSheet(state);
@@ -585,6 +629,48 @@ describe("export audio status (#908)", () => {
 });
 
 describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
+  it("labels an episode with an unplaced scene as a draft and still offers its saved interval (#3834)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const p = state.world!.productions[0]!;
+    p.meta.kind = "series";
+    const scene = p.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.shots = [scene.shots[0]!];
+    p.episodes = [{ id: "ep_one", version: 1, order: 1, title: "One", scenes: [scene.id, "sc_waiting"] }];
+    const timeline = seedStoryPictureTimeline(p);
+    p.timeline = { status: "ready", timeline };
+    p.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: p.meta.id, sceneId: scene.id,
+      revision: timeline.revision, sceneVersion: 1, approvedAt: AT, digest: HASH, snapshot: "{}", media: [] }];
+    const mounted = await mountSheet(state);
+    try {
+      for (const label of ["master", "vertical master", "vertical", "review"]) {
+        await chooseResolution(mounted, label);
+        const offer = sheet(mounted).querySelector<HTMLButtonElement>(".fy-exsheet__episode button")!;
+        assert.equal(offer.textContent, "Export draft · scene 2 missing from Picture");
+        assert.equal(offer.disabled, false);
+      }
+      assert.deepEqual(exportsSent(mounted), []);
+    } finally { await unmount(mounted); }
+  });
+
+  it("offers a labelled draft at each resolution while an approved scene has a slate (#3828)", async () => {
+    const state = structuredClone(FIXTURE_STATE);
+    const p = state.world!.productions[0]!;
+    const timeline = seedStoryPictureTimeline(p);
+    p.timeline = { status: "ready", timeline };
+    p.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: p.meta.id, sceneId: p.scenes[0]!.id,
+      revision: timeline.revision, sceneVersion: 1, approvedAt: AT, digest: HASH, snapshot: "{}", media: [] }];
+    const mounted = await mountSheet(state);
+    try {
+      for (const label of ["master", "vertical master", "vertical", "review"]) {
+        await chooseResolution(mounted, label);
+        assert.match(warnings(mounted).join(" "), /Draft only.*slate.*Cut frame.*still on Picture/);
+        assert.deepEqual(action(mounted), { text: "Export draft", disabled: false });
+      }
+      assert.deepEqual(exportsSent(mounted), []);
+    } finally { await unmount(mounted); }
+  });
+
   it("refuses a story with nothing saved, then exports its timeline with the gap as a slate at every resolution", async () => {
     const empty = await mountSheet(structuredClone(FIXTURE_STATE) as ClientState);
     try {

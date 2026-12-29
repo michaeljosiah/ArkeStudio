@@ -68,6 +68,7 @@ export function CutInspector({
   artifacts,
   selection,
   selectedClip,
+  animaticAudio,
   animaticChoice,
   selectedRead,
   selectedTrack,
@@ -103,6 +104,7 @@ export function CutInspector({
   /** The selected clip on any timeline track, when the selection is one. */
   selectedClip: TimelineClip | null;
   animaticChoice?: AnimaticPictureChoice | undefined;
+  animaticAudio?: boolean;
   selectedRead?: string | null;
   selectedTrack: TimelineTrack | null;
   savedPictureOrder: boolean;
@@ -214,7 +216,8 @@ export function CutInspector({
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && <ClipAnchor clip={selectedClip} track={selectedTrack} timeline={timeline} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && (
-          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame} />
+          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame}
+            showTemporary={!!animaticAudio || !!selectedTrack.temporary} />
         )}
         <p className="fy-cutinspect__note">
           {selectedTrack.kind === "dialogue"
@@ -337,15 +340,18 @@ export function CutInspector({
         {selectedClip && clipShotId !== null && !compact && (
           <TakePicker
             production={production}
-            shotId={clipShotId}
+            artifacts={artifacts}
+            clip={selectedClip}
             disabled={commandsDisabled}
-            onSwitch={onCommands}
+            onCommands={onCommands}
           />
         )}
         {selectedClip && clipShotId && <>
           {compact && <button type="button" className="fy-cut-take-open" onClick={() => setTakesOpen(true)}><Film size={18} /><b>{takeIndex >= 0 ? `Take ${takeIndex + 1}` : "Choose take"}</b><span>{takeIndex >= 0 ? shotTakes[takeIndex]!.model : ""}</span><ChevronRight size={16} /></button>}
-          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet"><TakePicker production={production} shotId={clipShotId} disabled={commandsDisabled}
-            onSwitch={(commands, label) => { onCommands(commands, label); setTakesOpen(false); }} /></PageSheet>
+          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet">
+            <TakePicker production={production} artifacts={artifacts} clip={selectedClip} disabled={commandsDisabled}
+              onCommands={(commands, label) => { onCommands(commands, label); setTakesOpen(false); }} />
+          </PageSheet>
         </>}
         <p className="fy-cutinspect__note">
           {savedPictureOrder

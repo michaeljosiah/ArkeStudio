@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnWindows, topviewFrame,
+  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
@@ -254,4 +254,35 @@ it("keeps word gaps separate from guide margins and never measures across an omi
   assert.deepEqual(returnLineGaps([a, { ...b, sceneStart: 56 }], lines), []);
   lines.heard[0]!.probability = .3;
   assert.deepEqual(returnLineGaps([a, b], lines), []);
+});
+
+it("compares both pauses around a single shot, including an early reply without a handle (#3827)", () => {
+  const shots = [slot("4", 0, 72, 156)];
+  const scene = [
+    { performanceId: "next", start: 246, end: 271 },
+    { performanceId: "reading", start: 186, end: 192 },
+    { performanceId: "earlier", start: 26, end: 95 },
+  ];
+  const reply = (frame: number) => {
+    const dialogue = compareReturnWords([{ ...guide(6), endFrame: 60 }], [word(frame)]);
+    dialogue.cues[0]!.master = { firstWordFrame: 30, lastWordEnd: 36 };
+    return dialogue;
+  };
+  const early = reply(6);
+  const before = structuredClone({ scene, shots, early });
+  assert.deepEqual(returnScenePauses(scene, shots, early), [
+    { side: "before", master: 91, words: 67 },
+    { side: "after", master: 54, words: 78 },
+  ]);
+  assert.deepEqual(returnScenePauses(scene, shots, reply(54), 24), [
+    { side: "before", master: 91, words: 91 },
+    { side: "after", master: 54, words: 54 },
+  ]);
+  assert.deepEqual({ scene, shots, early }, before);
+  assert.equal(returnScenePauses(scene, shots, reply(0), 1), null, "do not cut off the onset");
+  assert.equal(returnScenePauses(scene, [slot("4", 0, 32, 156), slot("6", 32, 72, 204)], early), null);
+  assert.equal(returnScenePauses(scene, [slot("4", 0, 72, 157)], early), null, "different master timing");
+  assert.equal(returnScenePauses([...scene, { performanceId: "other", start: 180, end: 191 }], shots, early), null);
+  early.heard[0]!.probability = .3;
+  assert.equal(returnScenePauses(scene, shots, early), null);
 });

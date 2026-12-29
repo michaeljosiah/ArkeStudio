@@ -1,4 +1,4 @@
-import { performanceClipTiming, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
+import { performanceClipTiming, performanceSound, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import { activeShotFrame } from "./shot-frame.js";
@@ -51,7 +51,7 @@ import { projectEffectLayers, type EffectRenderProjection, type RenderPictureLay
 import { effectRenderCapabilityProblem } from "./editor-effect-catalogue.js";
 import { projectPictureTransitions } from "./editor-effect-render-plan.js";
 import { textPictureFrame, textPicturePath } from "./editor-text-pictures.js";
-import { clipRetimed, clipSourceInSec } from "./editor-clip-speed.js";
+import { clipRetimed, clipSourceInSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import type { TextFrame } from "./editor-text.js";
 import { soundFadeAt } from "./editor-sound-fade.js";
 import { loopSourceSec } from "./editor-clip-loop.js";
@@ -163,6 +163,7 @@ export type RenderPlanResult = { ok: true; plan: RenderPlan } | { ok: false; rea
 type AnimaticResult = RenderPlanResult & {
   basePictures?: readonly RenderPictureLayer[];
   choices?: ReadonlyMap<string, AnimaticPictureChoice>;
+  ambiguousShotIds?: ReadonlySet<string>;
 };
 
 /** What the plan needs to know about an artifact; the sidecar already holds it. */
@@ -537,9 +538,11 @@ function audioFromTimeline(
         if (!calculated.ok) return calculated;
         const { timing, performance } = calculated;
         // Frame windows draw the editor, but the immutable audio plays its exact physical range.
-        startSec=timing.speechStartSec; endSec=timing.speechEndSec; physicalInSec=timing.sourceInSec;
+        const voice = performanceSound(production, clip.source, performance);
+        if (!voice) return { ok: false, reason: "Restore the checked take or switch back to the master recording." };
+        startSec=timing.speechStartSec; endSec=timing.speechEndSec; physicalInSec=timing.sourceInSec + voice.offsetSec;
         timings.push(timing);
-        path = `productions/${production.meta.id}/performances/${performance.id}/${performance.file}`;
+        path = voice.path;
       } else if (clip.source.kind === "text") {
         // The record refuses this already (R-2); the backstop names it as text, not as a shot.
         return { ok: false, reason: `${clip.source.label} on ${track.name} is text; text lives on a Picture track` };
@@ -654,8 +657,8 @@ export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> &
 export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): AnimaticResult {
   const { production, artifacts } = input;
   if (production.spine || input.timeline?.status !== "ready") return buildRenderPlan(input);
-  const { frames, choices } = animaticPictures(production, artifacts, input.timeline.timeline);
-  return { ...planForCut(input, frames), choices };
+  const { frames, choices, ambiguousShotIds } = animaticPictures(production, artifacts, input.timeline.timeline);
+  return { ...planForCut(input, frames), choices, ambiguousShotIds };
 }
 
 /** Resolve on the same edit for playback, the inspector and the write gate.
@@ -663,12 +666,13 @@ export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts">
 export function animaticPictures(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], timeline: ProductionTimeline) {
   const frames = new Map<string, RehearsalPicture>();
   const choices = new Map<string, AnimaticPictureChoice>();
+  const ambiguousShotIds = new Set<string>();
   const base = basePictureTrack(timeline);
-  if (production.spine || !base || base.muted) return { frames, choices };
+  if (production.spine || !base || base.muted) return { frames, choices, ambiguousShotIds };
   const shots = new Map<string, { scene: SceneRecord; shot: Shot } | null>();
   for (const scene of production.scenes) {
     const sequence = linearizeSceneFlow(scene);
-    if (sequence.kind === "invalid") return { frames, choices };
+    if (sequence.kind === "invalid") return { frames, choices, ambiguousShotIds };
     for (const { shot } of sequence.shots) {
       // An ambiguous legacy ID cannot safely borrow a picture.
       shots.set(shot.id, shots.has(shot.id) ? null : { scene, shot });
@@ -682,6 +686,7 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
   for (const clip of base.clips) {
     if (clip.source.kind !== "shot") continue;
     const subject = shots.get(clip.source.shotId);
+    if (subject === null) ambiguousShotIds.add(clip.source.shotId);
     if (!subject) continue;
     const { shot, scene } = subject;
     const selection = production.selections[shot.id];
@@ -710,7 +715,7 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
       frames.set(clip.id, stage);
     }
   }
-  return { frames, choices };
+  return { frames, choices, ambiguousShotIds };
 }
 
 function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, RehearsalPicture>): AnimaticResult {
@@ -1173,6 +1178,8 @@ export interface VisiblePicture {
   still: boolean;
   /** Seconds into the source at this moment, for a clip; 0 otherwise. */
   sourceSec: number;
+  /** Exclusive end of this segment, even if its shot continues into a hold. */
+  sourceOutSec?: number;
   label: string;
   /** 0 is the base sequence; overlays count upward in composition order. */
   layer: number;
@@ -1185,9 +1192,14 @@ export interface VisiblePicture {
 }
 
 function itemPicture(item: ExportItem, offset: number): VisiblePicture {
-  return item.type === "clip"
-    ? { path: item.path, still: false, sourceSec: (item.inSec ?? 0) + offset, label: item.label, layer: 0 }
-    : { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
+  if (item.type !== "clip") return { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
+  const from = item.inSec ?? 0;
+  const picture: VisiblePicture = { path: item.path, still: false, sourceSec: from + offset, label: item.label, layer: 0 };
+  if (item.outSec !== undefined) {
+    picture.sourceOutSec = item.outSec;
+    picture.sourceSec = Math.max(from, Math.min(picture.sourceSec, item.outSec - PICTURE_SAMPLE_TOLERANCE_SEC));
+  }
+  return picture;
 }
 
 function overlayPicture(overlay: ExportOverlay, layer: number, sec: number): VisiblePicture {

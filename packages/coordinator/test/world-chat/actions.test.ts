@@ -13,6 +13,9 @@ import { prepareConversationTakeReview } from "../../src/application/conversatio
 import { applyTimelineCommand } from "../../src/productions/timeline.js";
 import { productionFrameRate, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { wav } from "../audio/helpers.js";
+import { testRecording } from "../audio/recording.js";
+import { currentPerformanceTarget, keepPerformanceRecording } from "../../src/audio/performances.js";
+import { reviewPerformance } from "../../src/audio/performance-review.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
@@ -40,6 +43,8 @@ import {
   WorldChatProductionSceneCommandActionSchema,
   isGraphScene,
   orderedShots,
+  scoreCoverage,
+  sceneSetUps,
   sceneCommandCandidate,
   orderedTrackClips,
   stageShot,
@@ -66,7 +71,7 @@ import { deity, mythology, river } from "../extensions/mythology.js";
 import { sheetLibrary } from "../../src/extensions/sheets.js";
 import { acceptDecided, ProposalManager } from "../../src/gate/proposals.js";
 import { readEditorRequest } from "../../src/productions/editor-requests.js";
-import { createChapter, createEpisode, createProduction, openChapter, reorderScenes, setProductionStyle, updateProductionMetadata } from "../../src/productions/ops.js";
+import { createChapter, createEpisode, createProduction, openChapter, reorderScenes, restoreScene, setProductionStyle, updateProductionMetadata } from "../../src/productions/ops.js";
 import { castLines, readVoices, setVoicePins } from "../../src/productions/voices.js";
 import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, readMusicRecord } from "../../src/productions/music.js";
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
@@ -4286,6 +4291,38 @@ describe("World Chat authority adapters", () => {
   const chapterCard = (reads: readonly WorldChatCheckReceipt[], scope: CutExportScope, extra: { fitsInMb?: number } = {}) =>
     ({ kind: "production-cut-export" as const, productionId: PRODUCTION, scope, preset: "master" as const, ...extra, checkReceiptIds: reads.map((read) => read.id) });
 
+  for (const changed of [false, true]) it(`identifies a draft before approving a local master with an animatic slate · changed ${changed} (#3828)`, async t => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    let starts = 0;
+    const w = await setup(context, { getExports: () => [], startProductionExport: async (_action, card) => {
+      starts++;
+      return { status: "completed", receipt: { kind: "production-export", id: card.authority.id, summary: "Local draft." } };
+    } });
+    const timeline = await assembleStory(w.store, PRODUCTION);
+    const read = w.store.getBundle.bind(w.store);
+    const p = read().productions.find(item => item.meta.id === PRODUCTION)!;
+    const approvals = p.scenes.map(page => ({ format: 1 as const, requestId: ulid(), productionId: p.meta.id,
+      sceneId: page.id, revision: timeline.revision, sceneVersion: page.version, approvedAt: AT,
+      digest: `sha256:${"a".repeat(64)}`, snapshot: "{}", media: [] }));
+    // The lifecycle refreshes the world between preview and approval.
+    const source = t.mock.method(w.store, "getBundle", () => {
+      const bundle = read();
+      return { ...bundle, productions: bundle.productions.map(item => item.meta.id === PRODUCTION ? { ...item, animaticApprovals: approvals } : item) };
+    });
+    const reads = [currentReceipt(w.store, "timeline", PRODUCTION), currentReceipt(w.store, "episodes", PRODUCTION), currentReceipt(w.store, "exports", PRODUCTION, [])];
+    const request = turn(w.conversationId, context, { receipts: reads, actions: [chapterCard(reads, { kind: "production" })] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, request, w.actionDeps);
+    await appendTurn(w.log, request, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.match(card.shown.title, /draft.*master/);
+    assert.match(card.shown.ripples.join(" "), /slate at Cut frame/);
+    assert.equal(starts, 0);
+    if (changed) source.mock.restore();
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, changed ? "stale" : "completed");
+    assert.equal(starts, changed ? 0 : 1);
+  });
+
   it("asks for one chapter on its card by its frames and length, sized from the chapter, and raises the world before holding it (issue 3427)", async () => {
     const context = { kind: "production" as const, productionId: PRODUCTION };
     const exportRecords: ArkeExportReadRecord[] = [];
@@ -5165,6 +5202,27 @@ it("shows every omitted viewpoint beyond the card title limit (#967)", async () 
 describe("turn-local scene action sequencing (#1417)", () => {
   const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
   const scene = (w: Awaited<ReturnType<typeof setup>>) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
+  it("keeps the animatic read separate from a scene command receipt (#3829)", async () => {
+    const w = await setup(context);
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    const args = { productionId: PRODUCTION, sceneId: context.sceneId };
+    const { result, receipt } = await retrieval.call(lease.token, "get_scene_animatic", args);
+    assert.equal(receipt.complete, true);
+    assert.equal(receipt.target?.id, "saltlight:sc_04:animatic");
+    assert.match(JSON.stringify((result as ArkeTargetReadPage).items), /"status":"unavailable"/);
+    await assert.rejects(retrieval.call(lease.token, "get_scene_animatic", { ...args, approve: true }));
+    const edit = (check: WorldChatCheckReceipt) => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, {
+      receipts: [check], actions: [{ kind: "production-scene-command", ...args,
+        command: { kind: "edit-scene", synopsis: "A changed scene." }, checkReceiptIds: [check.id] }],
+    }));
+    assert.throws(() => edit(receipt), /requires the complete current scenes read/);
+    assert.equal(edit((await retrieval.call(lease.token, "get_scene", args)).receipt).length, 1);
+    assert.equal((await loaded(w.log)).actions.length, 0);
+  });
+
   async function insertThenPrompt(bind = true) {
     const w = await setup(context), before = structuredClone(scene(w));
     const { id: _id, number: _number, visualFacts: _facts, ...shot } = orderedShots(before)[0]!;
@@ -5200,6 +5258,173 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.equal((await decide(w.lifecycle, w.log, cards[1]!)).status, "completed");
     assert.equal(orderedShots(scene(w)).find(shot => shot.id === newShot.id)!.promptOverride?.text, "Low angle, looking up at the bell.");
     assert.equal(scene(w).version, before.version + 2);
+  });
+  async function planExchange(plan: "letter" | "hold" = "letter") {
+    const w = await setup(context);
+    const production = w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+    const sceneFile = production.sceneFiles[context.sceneId]!;
+    const relative = `productions/${PRODUCTION}/scenes/${sceneFile}.json`;
+    const path = join(w.store.dir, relative);
+    const raw = await readFile(path, "utf8");
+    const record = JSON.parse(raw);
+    const opening = { kind: "dialogue", id: "blk_opening", speaker: "maren-kest", text: "Don't move." };
+    record.script = { blocks: [
+      opening,
+      { kind: "action", id: "blk_note", text: plan === "letter" ? "A sealed letter lies between them on the table." : "Neither of them moves." },
+      { kind: "dialogue", id: "blk_first", speaker: "maren-kest", text: "You knew." },
+      { kind: "dialogue", id: "blk_second", speaker: "tomas", text: "You knew." },
+    ] };
+    record.shots[0].covers = [{ blockId: opening.id, textDigest: "sha256:" + createHash("sha256").update(opening.text).digest("hex") }];
+    record.shots[0].audio = { kind: "vo", speaker: opening.speaker, line: opening.text };
+    record.shots[0].durationSec = 4;
+    record.score = { locks: [{ kind: "light", text: "Keep the harbour lamps lit." }],
+      lines: { blk_opening: { pauseSec: 2 }, blk_first: { playing: "Wait for him to turn." } } };
+    await w.store.commit({ kind: "dialogue-fixture", source: "test", files: [{ path: relative, action: "replace",
+      baseHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`, content: JSON.stringify(record) }] });
+    const before = structuredClone(scene(w));
+    // The exchange starts after an already voiced shot. Hold the reaction for two seconds after the line.
+    const { bytes, spool, tools } = await testRecording(join(w.store.dir, "opening.webm"), n => Math.round(Math.sin(n / 9) * 3000));
+    const base = { worldId: w.store.worldId, productionId: PRODUCTION };
+    const voice = await keepPerformanceRecording(w.store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId: before.id, shotId: record.shots[0].id, blockId: opening.id, expectedSceneVersion: before.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, async () => opening.text);
+    await reviewPerformance(w.store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
+      performanceId: voice.id, expectedSelectionHash: production.performanceReview.selectionHash, expectedReviewHash: production.performanceReview.reviewHash });
+    const film = (store: WorldStore) => store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+    const review = structuredClone(film(w.store).performanceReview);
+    assert.equal(Object.values(review.selections).find(entry => entry.target.blockId === opening.id)?.performanceId, voice.id);
+    const checkOpening = async (store: WorldStore) => {
+      const current = film(store);
+      const kept = current.scenes.find(item => item.id === before.id)!;
+      const first = orderedShots(kept)[0]!;
+      assert.equal(first.audio?.kind, "vo");
+      assert.equal(first.durationSec, 4);
+      assert.equal(kept.score?.lines?.[opening.id]?.pauseSec, 2);
+      assert.deepEqual(current.performanceReview, review);
+      assert.ok(currentPerformanceTarget(store, voice.target));
+      assert.deepEqual(current.performances.find(item => item.id === voice.id), voice);
+      assert.deepEqual(await readFile(join(store.dir, "productions", PRODUCTION, "performances", voice.id, voice.file)), bytes);
+      assert.deepEqual(current.takes, production.takes);
+    };
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    type Link = { blockId: string; textDigest: string };
+    const read = async () => {
+      const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+      const args = { productionId: PRODUCTION, sceneId: context.sceneId };
+      let page = await retrieval.call(lease.token, "get_scene", args);
+      const rows = [...(page.result as ArkeTargetReadPage).items];
+      while (page.receipt.nextCursor) {
+        page = await retrieval.call(lease.token, "get_scene", { ...args, cursor: page.receipt.nextCursor });
+        rows.push(...(page.result as ArkeTargetReadPage).items);
+      }
+      assert.equal(page.receipt.complete, true);
+      return { items: rows as Array<{ kind?: string; citation?: Link; shot?: unknown }>, receipt: page.receipt };
+    };
+    const { items, receipt } = await read();
+    const citations = new Map(items.flatMap(row =>
+      row.citation ? [[row.citation.blockId, row.citation] as const] : []));
+    const note = citations.get("blk_note")!, first = citations.get("blk_first")!, second = citations.get("blk_second")!;
+    assert.equal(citations.size, 4);
+    assert.equal(first.textDigest, second.textDigest);
+    assert.notEqual(first.textDigest, note.textDigest);
+    const last = orderedShots(before).at(-1)!.id;
+    const insert = (ref: string, after: string, camera: string, description: string, ...covers: Link[]) =>
+      ModelWorldChatActionSchema.parse({ kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId,
+        ref, command: { kind: "insert-shot", at: { after }, shot: { title: ref, description, camera, covers } }, checkReceiptIds: [receipt.id] });
+    const prepare = (...actions: ModelWorldChatAction[]) => {
+      const input = turn(w.conversationId, context, { receipts: [receipt], actions });
+      return { input, prepared: prepareWorldChatActions(w.store, w.lifecycle, input) };
+    };
+    for (const invalid of [[{ ...first, textDigest: note.textDigest }], [second, second], [{ ...first, blockId: "blk_absent" }]]) {
+      assert.throws(() => prepare(insert("wrong", last, "Wide", "The table", ...invalid)), /current citation/);
+    }
+    // A valid shorter stored digest still works, as it does in Read.
+    assert.equal(prepare(insert("held", last, "Wide", "Let the silence play", { ...first, textDigest: first.textDigest.slice(0, 20) })).prepared.length, 1);
+    const reverse = "B · over Maren, eye level";
+    const wide = "A · hold both at eye level";
+    const { input, prepared } = plan === "hold" ? prepare(
+      insert("hold", last, wide, "Maren waits for an answer", note, first),
+      insert("answer", "ref:hold", wide, "Tomas repeats her words quietly", second),
+    ) : prepare(
+      insert("table", last, "A · wide", "Hold both sides of the table", note),
+      insert("accusation", "ref:table", "C · over Tomas, eye level", "Maren leans in", first),
+      insert("reaction", "ref:accusation", reverse, "Tomas hears her last word", first),
+      insert("seal", "ref:reaction", "D · insert", "The seal is broken", note),
+      insert("reply", "ref:seal", reverse, "Tomas answers", second),
+    );
+    assert.equal(prepared.length, 1);
+    await appendTurn(w.log, input, prepared);
+    await bindAll(w.lifecycle, prepared);
+    assert.deepEqual(scene(w), before);
+    await checkOpening(w.store);
+    return { w, before, path, sceneFile, read, checkOpening, card: (await loaded(w.log)).actions[0]! };
+  }
+  it("keeps a held two-shot without adding an insert or a second card on review (#3851)", async () => {
+    const { w, before, card, read, checkOpening } = await planExchange("hold");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const saved = structuredClone(scene(w));
+    const added = orderedShots(saved).slice(orderedShots(before).length);
+    assert.deepEqual(added.map(shot => shot.title), ["hold", "answer"]);
+    assert.deepEqual(sceneSetUps(added, undefined).setUps.map(setUp => setUp.shotIds), [added.map(shot => shot.id)]);
+
+    // On the next request the scripted responder sees both links on the same camera.
+    const { items, receipt } = await read();
+    assert.deepEqual(items.filter(row => row.kind === "shot").slice(-2).map(row => row.shot), added);
+    assert.deepEqual(added.map(shot => shot.covers?.map(link => link.blockId)), [["blk_note", "blk_first"], ["blk_second"]]);
+    const enough = turn(w.conversationId, context, { receipts: [receipt], actions: [] });
+    assert.deepEqual(prepareWorldChatActions(w.store, w.lifecycle, enough), []);
+    assert.equal((await loaded(w.log)).actions.length, 1);
+    assert.deepEqual(scene(w), saved);
+    await checkOpening(w.store);
+  });
+
+  it("links each dialogue angle to its own occurrence and the reaction to the same reading on one card (#3851)", async () => {
+    const { w, before, sceneFile, card, checkOpening } = await planExchange();
+    const approve = { kind: "conversation-action-decide" as const, worldId: card.worldId, conversationId: card.conversationId,
+      actionId: card.actionId, requestId: ulid(), decision: "approve" as const,
+      expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending" as const };
+    assert.equal((await w.lifecycle.decide(approve)).status, "completed");
+    assert.equal((await w.lifecycle.decide(approve)).deduplicated, true);
+    await checkOpening(w.store);
+    const saved = scene(w);
+    assert.deepEqual(saved.script, before.script);
+    assert.deepEqual(saved.score, before.score);
+    assert.equal(scoreCoverage(saved).get("blk_opening")?.[0]?.status, "fresh");
+    // Structural edits number the scene from one. Preserve each shot ID and all authored fields.
+    assert.deepEqual(orderedShots(saved).slice(0, -5), orderedShots(before).map((shot, i) => ({ ...shot, number: i + 1 })));
+    const links = scoreCoverage(saved);
+    assert.deepEqual(links.get("blk_first")?.map(link => [link.shot.title, link.status]), [["accusation", "fresh"], ["reaction", "fresh"]]);
+    assert.deepEqual(links.get("blk_second")?.map(link => [link.shot.title, link.status]), [["reply", "fresh"]]);
+    assert.equal(links.get("blk_first")![1]!.shot.camera, links.get("blk_second")![0]!.shot.camera);
+    assert.equal(saved.version, before.version + 1);
+    await w.store.close();
+    const reopened = await WorldStore.open(w.store.dir, { clock: NOW });
+    closeOnCleanup(() => reopened.close());
+    const current = () => reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
+    assert.deepEqual(current(), saved);
+    await checkOpening(reopened);
+    await restoreScene(reopened, { productionId: PRODUCTION, sceneFile, version: before.version });
+    await checkOpening(reopened);
+    assert.deepEqual(current().script, before.script);
+    assert.deepEqual(current().score, before.score);
+    assert.equal(scoreCoverage(current()).get("blk_opening")?.[0]?.status, "fresh");
+    assert.deepEqual(orderedShots(current()), orderedShots(before));
+  });
+  it("leaves the exchange untouched when the director declines or the script changes before approval (#3851)", async () => {
+    const denied = await planExchange();
+    assert.equal((await decide(denied.w.lifecycle, denied.w.log, denied.card, "deny")).status, "denied");
+    assert.deepEqual(scene(denied.w), denied.before);
+    await denied.checkOpening(denied.w.store);
+    const { w, before, path, card, checkOpening } = await planExchange();
+    const blocks = before.script!.blocks.map(block => block.id === "blk_first" ? { ...block, text: "Did you know?" } : block);
+    // An external edit can change the words without advancing the version.
+    await w.store.ownedWrite(() => writeFile(path, JSON.stringify({ ...before, script: { blocks } })));
+    assert.equal((await decide(w.lifecycle, w.log, card)).reason, "stale");
+    assert.deepEqual(scene(w).script?.blocks, blocks);
+    await checkOpening(w.store);
+    assert.deepEqual(orderedShots(scene(w)), orderedShots(before));
   });
   it("adds several new shots in order on one card, each placed after the one before it (issue 3084)", async () => {
     const w = await setup(context), before = structuredClone(scene(w));

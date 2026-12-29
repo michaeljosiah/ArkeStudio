@@ -10,11 +10,11 @@ import {
   detachAudioCommands,
   type ArtifactSidecar,
   formatFrames,
-  mutedReturnSwitch,
   orderedShots,
   orderedTrackClips,
   returnPictureHold,
   rippledEdit,
+  topviewSentTake,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
@@ -796,15 +796,19 @@ function TimingRow({
 /** The immutable candidates for one shot, with their append-only review state (SPEC-039 R-22). */
 export function TakePicker({
   production,
-  shotId,
+  artifacts,
+  clip,
   disabled,
-  onSwitch,
+  onCommands,
 }: {
   production: ProductionBundle;
-  shotId: string;
+  artifacts: readonly ArtifactSidecar[];
+  clip: TimelineClip;
   disabled: boolean;
-  onSwitch: (commands: TimelineCommand[], label: string) => void;
+  onCommands: (commands: TimelineCommand[], label: string) => void;
 }) {
+  if (clip.source.kind !== "shot") return null;
+  const { shotId } = clip.source;
   const current = production.selections[shotId]?.acceptedTakeId ?? null;
   const reviewable = reviewableTakesForShot(production, shotId);
   const candidates = production.takes.filter(
@@ -824,12 +828,19 @@ export function TakePicker({
       {candidates.length === 0 && <p className="fy-cutinspect__note">No footage covers this shot yet.</p>}
       {candidates.map((take) => {
         const inUse = take.id === current;
-        const hold = returnPictureHold(production, take);
+        const hold = returnPictureHold(production, take, artifacts);
+        // A checked voice can replace its master later. Never introduce
+        // the whole soundtrack over the approved mix on this first switch.
+        const muted = topviewSentTake(production, take, shotId)?.piece.clipId === clip.id;
+        const select = () => {
+          const commands: TimelineCommand[] = [{ kind: "switch-take", shotId, takeId: take.id }];
+          if (muted && clip.audio !== "mute") commands.push({ kind: "set-clip-audio", clipId: clip.id, audio: "mute" });
+          onCommands(commands, muted ? "Use muted take" : "Switch take");
+        };
         const decision = decisionFor(take.id);
-        const muted = mutedReturnSwitch(production, take, shotId);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (
-          <div key={take.id} className={cx("fy-takepick__row", inUse && "fy-takepick__row--current")} style={muted ? { flexWrap: "wrap" } : undefined}>
+          <div key={take.id} className={cx("fy-takepick__row", inUse && "fy-takepick__row--current")}>
             <span className="fy-takepick__id" title={take.id}>{takeIndex >= 0 ? `Take ${takeIndex + 1}` : "Take unavailable"}</span>
             <span className="fy-mono">
               {take.model}
@@ -837,17 +848,14 @@ export function TakePicker({
               {inUse ? " · in the cut" : ""}
             </span>
             <span className="fy-h1row__push" />
-            {muted && <button type="button" className="fy-takepick__use" disabled={disabled || !!hold}
-              title="Mute this clip’s own sound and leave all sound tracks in place"
-              onClick={() => onSwitch(muted, "Use muted take")}>Use muted</button>}
             <button
               type="button"
               className="fy-takepick__use"
               disabled={disabled || inUse || !!hold}
               aria-pressed={inUse}
-              onClick={() => onSwitch([{ kind: "switch-take", shotId, takeId: take.id }], "Switch take")}
+              onClick={select}
             >
-              {inUse ? "In use" : "Use"}
+              {inUse ? "In use" : muted ? "Use muted" : "Use"}
             </button>
             {hold && <span className="fy-takepick__hold">{hold}</span>}
           </div>

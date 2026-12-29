@@ -1,6 +1,7 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
 import { RoughCutStart } from "./rough-cut-start.js";
+import { SceneLayoutReview } from "./editor-scene-layout.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -432,6 +433,7 @@ function CutEditorScreen() {
   /** Timeline zoom (R-19c): a view scale on the canvas, 1× to 4× in halves; never written. */
   const [zoom, setZoom] = useState(phone ? Math.max(1, 6 * 346 / Math.max(1, (typeof window === "undefined" ? 390 : window.innerWidth) - 44)) : compact ? 2.4 : 1);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [reviewLayout, setReviewLayout] = useState<{ sceneId: string; again: boolean } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
@@ -650,7 +652,7 @@ function CutEditorScreen() {
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
   /** Where play stops: a scene open in the Cut plays to its own last frame (design turn 293c). */
-  const sceneStop = useRef<number | null>(null);
+  const sceneStop = useRef<ReturnType<typeof useSceneRange>>(null);
   /** What the last rippled edit in a scene moved (293d): the scenes after it and by how much, said once it lands. */
   const [rippleNote, setRippleNote] = useState<{ revision: number | null; deltaFrames: number; scenes: number[] } | null>(null);
   const transport = useCutTransport(filmSec, sceneStop);
@@ -766,7 +768,7 @@ function CutEditorScreen() {
   /** The stretch of the film the Cut is open on: a scene's or an episode's; null for the whole film. */
   const openWindow = openScene !== null ? openStretch : openEpisode?.stretch ?? null;
   const sceneRange = useSceneRange(openScene ?? openEpisode, frameRate);
-  sceneStop.current = sceneRange?.endSec ?? null;
+  sceneStop.current = sceneRange;
   const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); params.delete("episode"); return params; });
   const openEpisodeById = (episodeId: string) => setSearchParams((params) => { params.set("episode", episodeId); params.delete("scene"); return params; });
   const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); params.delete("episode"); return params; });
@@ -1113,11 +1115,14 @@ function CutEditorScreen() {
    * Lay out a scene (design turn 293e): Arke's assembly, which puts it between the scenes around
    * it in story order. `again` lays a scene that is on the timeline out afresh in its place.
    */
-  const layOutScene = (sceneId: string, again = false) => {
+  const layOutScene = (sceneId: string, again = false, digest?: string) => {
     if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
+    if (animatic && again && !digest) { setReviewLayout({ sceneId, again }); return; }
+    setReviewLayout(null);
+    if (phone && digest) setRightOpen(false);
     setTimelineCommandError(null);
     setInFlight({ revision: timelineRevision, since: Date.now() });
-    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again);
+    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again, digest);
   };
   /** Materialise the song's anchors as the first assembly (SPEC-037 R-13): an empty batch, fenced by the spine. */
   const openOnTimeline = () => {
@@ -1524,6 +1529,16 @@ function CutEditorScreen() {
     if (!worldId || !prodId || sectionsOffer === null) return;
     sendSpineCommand(worldId, prodId, sectionsOffer.baseRevision, sectionsOffer.command);
   };
+  // Compact layouts hide the scene notice. A phone keeps the whole film
+  // open, so name the target explicitly without changing the trim scope.
+  const readLayouts = useMemo(() => {
+    if (!animatic || !production) return [];
+    const selected = new Set(Object.values(production.performanceReview.selections)
+      .filter(item => item.performanceId).map(item => item.target.sceneId));
+    const candidates = openScene ? [openScene] : compact ? openEpisode?.scenes ?? scenes : [];
+    return candidates.filter(scene => !scene.stretch && scene.shots && selected.has(scene.sceneId));
+  }, [animatic, production, openScene, compact, openEpisode, scenes]);
+  const showReadLayouts = compact && readLayouts.length > 0 && !selectedTimed && !selectedTransition;
   let notice: React.ReactNode = null;
   if (openScene !== null && openScene.stretch === null) {
     // The scene opened is set up but not on the timeline: its shots wait as ghosts below (293e).
@@ -1536,6 +1551,9 @@ function CutEditorScreen() {
           {shots} shot{shots === 1 ? "" : "s"}, {taken === shots ? (shots === 1 ? "its take accepted." : "a take accepted for each.") : `${taken} with a take.`}
         </span>
         <span className="fy-h1row__push" />
+        {!compact && readLayouts.length > 0 &&
+          <Button size="sm" className="fy-cutnotice__reads" variant="secondary" disabled={commandsDisabled || shots === 0}
+            onClick={() => setReviewLayout({ sceneId: openScene.sceneId, again: false })}>Review layout with reads</Button>}
         <Button size="sm" variant="primary" className="fy-cutnotice__act" disabled={commandsDisabled || shots === 0} onClick={() => layOutScene(openScene.sceneId)}>
           Lay out {shots} shot{shots === 1 ? "" : "s"}
         </Button>
@@ -1726,8 +1744,16 @@ function CutEditorScreen() {
   // under the playhead without changing the scope of trims or playback.
   const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
     stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
+  // Missing pictures can prevent an animatic capture. The Cut still
+  // knows the scene's current position, even after an earlier edit.
+  const stretch = timingScene?.stretch;
+  const sceneFrame = stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame
+    ? playheadFrame - stretch.startFrame : null;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
-    sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
+    slug={slug} pauseCut={() => transport.setPlaying(false)}
+    playing={transport.playing}
+    onCommands={sendCommands}
+    sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} sceneFrame={sceneFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
@@ -2300,7 +2326,7 @@ function CutEditorScreen() {
                 // A scene open counts its own shots, and its own gaps (293c, 293e).
                 ? `${openScene.placed} of ${openScene.shots} shots placed${openStretch === null ? "" : ` · ${sceneGaps} gap${sceneGaps === 1 ? "" : "s"}`}`
                 : openEpisode !== null
-                ? `${openEpisode.placed} of ${openEpisode.shots} shots placed · ${openEpisode.scenes.filter((scene) => scene.stretch !== null).length} of ${openEpisode.scenes.length} scenes`
+                ? `${openEpisode.placed} of ${openEpisode.shots} shots placed · ${openEpisode.scenes.filter((scene) => scene.stretch !== null).length} of ${openEpisode.sceneCount} scenes`
                 : spineCut
                 ? `${spineCut.segments.filter((seg) => seg.kind === "clip").length} of ${spineCut.segments.filter((seg) => seg.kind !== "black").length} anchors covered`
                 : mediaOnly
@@ -2354,6 +2380,7 @@ function CutEditorScreen() {
             siblings or the browser confines them to the timeline instead of the viewport. */}
         <ExportSheet
           open={exportOpen}
+          openScene={openScene}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}
           {...(edited.error || editableTimeline?.tracks.some(track => track.clips.length > 0) ? {} : {
@@ -2371,6 +2398,11 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
+          production={production} timeline={editableTimeline} sceneId={reviewLayout.sceneId} artifacts={worldArtifacts} again={reviewLayout.again}
+          disabled={commandsDisabled || !animatic || (reviewLayout.again ? openScene?.sceneId !== reviewLayout.sceneId
+            : !readLayouts.some(scene => scene.sceneId === reviewLayout.sceneId))}
+          onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout.sceneId, reviewLayout.again, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
           {assemblyScene ? <>
             <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>
@@ -2438,6 +2470,12 @@ function CutEditorScreen() {
           className={textSheet ? "fy-cut-trim-sheet fy-cut-trim-sheet--text" : "fy-cut-trim-sheet"} style={textSheet && sheetTop !== null ? { top: sheetTop } : undefined}
           footer={<><span>± one frame · {frameRate} fps</span><Button variant="primary" onClick={() => setRightOpen(false)}>Done</Button></>}>
         <div className="fy-cutside__panel fy-cutside__panel--inspect" id="cut-inspector-panel" role={compact ? undefined : "tabpanel"} aria-labelledby={compact ? undefined : "cut-inspector-tab"} hidden={!compact && detailTab !== "inspector"}>
+            {showReadLayouts && <div className="fy-layout-reads" role="group" aria-label="Scenes with selected readings">
+              {readLayouts.map(scene => <Button key={scene.sceneId} disabled={commandsDisabled} variant="secondary"
+                onClick={() => setReviewLayout({ sceneId: scene.sceneId, again: false })}>
+                Review layout with reads · {scene.number} · {scene.title}
+              </Button>)}
+            </div>}
             {effectReview.active && <button type="button" onClick={backToEffectProposal}>Back to proposal · Version {effectReview.active.version.number}</button>}
             {selectedTransition && shownTimeline ? <TransitionInspector /> : effectAuthoring && effectAnalysisContext ? <EffectPanel key={effectAuthoring.effect.id} {...effectAuthoring}
               plan={effectPreviewPlan} scopeLabel={effectReview.active?.comparison === "suggested" ? `Pending · Version ${effectReview.active.version.number}` : "Current"}
@@ -2450,6 +2488,7 @@ function CutEditorScreen() {
               artifacts={world?.artifacts ?? []}
               selection={activeSelection}
               selectedClip={shownSelected?.clip ?? null}
+              animaticAudio={animatic && !draft}
               animaticChoice={rehearsalPictures && previewResult?.ok && shownSelected && !draft
                 ? previewResult.choices?.get(shownSelected.clip.id) : undefined}
               selectedRead={selectedRead}
@@ -2486,7 +2525,8 @@ function CutEditorScreen() {
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
                 : phone && timingScene && timing ? { scene: <><strong>Scene {timingScene.number} · {timingScene.title}</strong>{timing}</> }
                 : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate}
-                  onSeek={animatic ? seconds => transport.seek(seconds) : undefined}
+                  animatic={animatic && production && worldArtifacts ? { production, artifacts: worldArtifacts,
+                    onScene: openSceneById, onSeek: seconds => transport.seek(seconds) } : undefined}
                   onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
             />}
             {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
@@ -2546,7 +2586,7 @@ function CutEditorScreen() {
           {(!phone || !selectedTimed) && <button type="button" disabled={commandsDisabled} onClick={addText}><TypeMark size={20} /><span>Text</span></button>}
           <button type="button" disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={20} /><span>Split</span></button>
           {phone && selectedTimed && <button type="button" onClick={() => setRightOpen(true)}><Columns size={20} /><span>{selectedEffect ? "Inspector" : textSelected ? "Edit" : "Trim"}</span></button>}
-          {phone && timing && !selectedTimed && !selectedTransition &&
+          {phone && (timing || showReadLayouts) && !selectedTimed && !selectedTransition &&
             <button type="button" onClick={() => { transport.setPlaying(false); setSelected(null); revealDetails(); setRightOpen(true); }}>
               <Columns size={20} /><span>Details</span>
             </button>}

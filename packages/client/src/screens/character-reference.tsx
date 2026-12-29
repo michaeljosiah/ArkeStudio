@@ -29,6 +29,7 @@ import { CharacterLookImport } from "../components/character-look-import.js";
 import { LookCompare } from "../components/look-compare.js";
 import { DropTarget, useFileDrop } from "../components/file-drop.js";
 import { StudioPictureSheet, StudioPicturePicker } from "../components/staged-reference-picker.js";
+import { lookTileLabel } from "../lib/look-tile-label.js";
 import { useOpenWorldGuard, useSheet } from "../lib/selectors.js";
 import { sceneCast } from "./scene-workspace/cast-picker.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -985,23 +986,6 @@ export type LookGalleryEntry = {
 
 /** How many tiles the gallery leads with; the rest stay one press away, never unreachable. */
 export const RECENT_LOOKS = 5;
-
-const LOOK_KIND_LABELS: Record<string, string> = {
-  costume: "Costume",
-  "pose-expression": "Pose / expression",
-  "condition-age": "Condition / age",
-};
-
-/**
- * The tile caption is the user's own words, not the composed dispatch prompt — the composed
- * one leads with the world style, so every caption would open identically. Kept short enough
- * for the pill; the full text stays available as the tile's title.
- */
-export function lookTileLabel(prompt: string | undefined, kind: string | undefined): string {
-  const text = prompt?.trim();
-  if (!text) return LOOK_KIND_LABELS[kind ?? ""] ?? "Exploration";
-  return text.length > 48 ? `${text.slice(0, 47).trimEnd()}…` : text;
-}
 
 /**
  * A look's name, set where the look is chosen (issue 3178). A look explored here had no name and
