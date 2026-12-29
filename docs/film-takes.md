@@ -806,9 +806,10 @@ switching off. Listen to the earlier approval and the current edit around
 the cut before approving the new version.
 
 If the animatic changed while a Topview take was running, check **Topview
-work for this scene** in **Take Score timing**. Each job lists its shots
-and where they are now on the Cut. The original order keeps the timing
-you approved. A shot removed from the edit may have no current range.
+work for this scene** in **Take Score timing**. Compare the frames you
+approved with the clip’s current position. If the same shot appears twice,
+the order follows the clip you chose. **Current range unavailable** means
+the clip is missing or an older order cannot identify which use you meant.
 
 **Approve animatic** never cancels an earlier order. If you see **Check
 outcome and charge**, open **Activity** and check the Topview account

@@ -170,7 +170,9 @@ Paths are relative to each package's `src/` unless stated otherwise.
 The Windows release publisher in `.github/workflows/release.yml` calls `scripts/release-qualification.mjs` to verify the tagged commit’s CI, Engine package and Effects receipts. Its offline tests are in `scripts/release-qualification.test.mjs`.
 
 - **contracts:** `frames.ts` (commands) and `events.ts` (events) define the wire; `job-summary.ts`
-  is the job shape the transport projects onto it. Each domain has its own schema module, such as
+  is the job shape the transport projects onto it. For pending Topview takes it gives
+  `editor-animatic-review.tsx` the ordered clip and shot IDs and approved frame ranges.
+  The sealed request stays in the journal. Each domain has its own schema module, such as
   `world-chat.ts`, `timeline.ts`, `audiobook.ts` and `story-publication.ts`.
 - **coordinator:** `coordinator.ts` is the Coordinator, including `stop()` and the command switch for
   domains not yet moved; `commands/router.ts` routes the moved ones to their modules under

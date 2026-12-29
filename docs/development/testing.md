@@ -236,7 +236,10 @@ leave the approval intact and send no command.
 Client `cut-scenes` changes an approved scene with a running job and an
 uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the
-warning. The contracts `job-summary` test covers omitted provider payloads.
+warning. Order only the second use of a shot and move the scene. Compare
+the original frames with that clip’s new range, then remove it. Neither
+the first use nor an ambiguous legacy order should supply a match.
+The contracts `job-summary` test covers omitted provider payloads.
 
 Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
 the current direction and remove the scene approval from the fixture.
