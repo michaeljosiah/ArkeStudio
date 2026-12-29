@@ -1632,6 +1632,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(before.totalSec, 5);
     assert.equal(audioAtSec(before, 2)[0]?.clipId, "cl_room");
     assert.deepEqual(preview().audio, before.audio);
+
+    // A legacy scene can reuse the ID even when its own shot isn't on the Cut (#718).
+    value.scenes.push(scene("sc_b", 2, [{ id: "sh_1" }]));
+    const shared = capture();
+    assert.ok(!shared.ok);
+    assert.deepEqual(shared.pictureGaps?.map(gap => gap.shotId), ["sh_1"]);
+    assert.match(shared.pictureGaps![0]!.repair, /share.*ID/i);
+    assert.deepEqual(preview().audio, before.audio);
   });
 
   it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {

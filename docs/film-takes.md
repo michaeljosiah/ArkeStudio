@@ -219,6 +219,16 @@ In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
 
+If a picture is missing in **Animatic**, open **Take Score timing**.
+Choose **Go to shot** to listen across the gap. The shot keeps its time
+and the readings keep playing. Choose **Open shot** to supply a drawing.
+Return to the scene, compare the change and approve the new picture
+before building another Take Score.
+
+If Studio says another shot shares this ID, choosing a drawing cannot
+tell the shots apart. Keep the current project and check a separate
+backup for a version where each shot has its own ID.
+
 To rehearse a camera move, open the shot in **Stage** and choose **Export
 playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
 its original length and speed. The blockout plays silently under the Cut’s

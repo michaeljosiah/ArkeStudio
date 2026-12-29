@@ -884,6 +884,9 @@ Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
+`animaticPictures` flags shared shot IDs while it resolves the drawing or
+blockout. In older films a clip can name its scene while the picture selection
+is still shared. Keep the gap and explain the conflict before another selection.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
 Its retained player uses the Cut’s existing pause control. Starting the
