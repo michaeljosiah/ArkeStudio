@@ -819,6 +819,9 @@ and the coordinator’s timeline write gate. The human editor command
 source or clears it for Drawing. A new movie needs a new choice.
 If the drawing was cleared, a null `drawingId` can only replace a previous
 explicit choice. A missing or stale movie still exposes the Stage link.
+`editor-animatic-review.tsx` matches the retained approval to the current
+Cut frame minus the scene start. `cut-scenes.test.tsx` checks both directions
+of a drawing and blockout swap in a later episode, including the movie offset.
 `editor-timeline.tsx`
 uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.

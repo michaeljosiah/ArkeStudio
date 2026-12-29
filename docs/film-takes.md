@@ -738,6 +738,9 @@ If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
 watch the retained version. **Play approval** pauses the working Cut.
 Playing the Cut pauses the approval, so you hear one mix at a time.
+
+If you switched between a drawing and a Stage blockout, compare the
+first pose in the shot, then check again partway through the camera move.
 Pause the Cut and choose **Match Cut frame** to compare the same moment
 in the scene. If today’s picture is missing, choose **Go to shot** in
 the missing pictures list, then **Match Cut frame**. The saved version
