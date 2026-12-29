@@ -990,6 +990,10 @@ pause, effects and music stay put. **Restore master and picture start**
 reverses that slip. If you trimmed the source again, Studio leaves your
 new in point alone and offers **Restore master dialogue**.
 
+If you chose a Stage blockout before placing the return, Studio keeps
+that choice on the shot. A slip changes where the footage starts.
+Restoring the master reverses that slip while the shot is unchanged.
+
 If a single line starts early and there is no earlier footage, choose
 **Review pause change**. Read how much shorter or longer each pause
 would be. Listen with **Try return dialogue in mix**. **Cancel** leaves
