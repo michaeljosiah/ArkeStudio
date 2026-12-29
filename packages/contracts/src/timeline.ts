@@ -190,6 +190,8 @@ export const TimelineTrackSchema = z
     muted: z.boolean(),
     /** Audio tracks only (SPEC-038 R-6, R-13). Never written for Picture or Subtitle tracks. */
     solo: z.boolean().optional(),
+    /** SPEC-069 R-20, R-36. A delivery warning, independent of the mix. */
+    temporary: z.literal(true).optional(),
     defaultRole: AudioRoleSchema.optional(),
     /**
      * Audio tracks only (SPEC-038 R-52, R-53): what the track adds to each of its clips' gain, and
@@ -234,6 +236,7 @@ export const TimelineTrackPropsSchema = z
     order: WholeFrameSchema,
     muted: z.boolean(),
     solo: z.boolean().optional(),
+    temporary: z.literal(true).optional(),
     defaultRole: AudioRoleSchema.optional(),
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
@@ -252,6 +255,7 @@ export function trackProps(track: TimelineTrack): TimelineTrackProps {
     order: track.order,
     muted: track.muted,
     ...(track.solo !== undefined ? { solo: track.solo } : {}),
+    ...(track.temporary ? { temporary: true as const } : {}),
     ...(track.defaultRole !== undefined ? { defaultRole: track.defaultRole } : {}),
     ...(track.levelDb !== undefined ? { levelDb: track.levelDb } : {}),
     ...(track.ducks !== undefined ? { ducks: track.ducks } : {}),
@@ -510,6 +514,9 @@ export const ProductionTimelineSchema = z
       if (track.solo !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "solo"], message: "only audio tracks solo" });
       }
+      if (track.temporary && !AUDIO_TRACK_KINDS.has(track.kind)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "temporary"], message: "Only audio tracks can be temporary" });
+      }
       if (track.kind === "subtitle") {
         if (track.language === undefined) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks", trackIndex, "language"], message: "a Subtitle track names its language" });
@@ -662,6 +669,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
       defaultRole: AudioRoleSchema.optional(),
       muted: z.boolean().optional(),
       solo: z.boolean().optional(),
+      temporary: z.boolean().optional(),
       order: WholeFrameSchema.optional(),
       /** Audio tracks only (SPEC-038 R-52, R-53): the track's level, and whether speech lowers it. 0 dB and true are the track as it was made. */
       levelDb: z.number().min(-60).max(12).optional(),
@@ -2507,6 +2515,7 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       const track = working.tracks.find((candidate) => candidate.id === command.trackId);
       if (track === undefined) throw new TimelineOperationRefused(`track ${command.trackId} is not on the timeline`);
       if (command.solo !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused(`${track.name} is not an audio track and cannot solo`);
+      if (command.temporary !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused("Only audio tracks can be temporary");
       if (command.defaultRole !== undefined && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused("Only audio tracks have a default role");
       if ((command.levelDb !== undefined || command.ducks !== undefined) && !AUDIO_TRACK_KINDS.has(track.kind)) throw new TimelineOperationRefused(`${track.name} is not an audio track and has no level`);
       if (command.language !== undefined && track.kind !== "subtitle") throw new TimelineOperationRefused(`${track.name} is not a Subtitle track and has no language`);
@@ -2515,12 +2524,13 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       }
       touchTrack(working, track, trackProps(track));
       // 0 dB and "lowered under speech" are a track as it was made, so neither is written: a record holds only what differs (R-52, R-53).
-      const { levelDb: wasLevel, ducks: wasDucks, ...plain } = track;
+      const { levelDb: wasLevel, ducks: wasDucks, temporary, ...plain } = track;
       const levelDb = command.levelDb ?? wasLevel, ducks = command.ducks === undefined ? wasDucks : command.ducks ? undefined : false;
       const next: TimelineTrack = {
         ...plain,
         ...(levelDb !== undefined && levelDb !== 0 ? { levelDb } : {}),
         ...(ducks === false ? { ducks } : {}),
+        ...((command.temporary ?? temporary) ? { temporary: true as const } : {}),
         ...(command.name !== undefined ? { name: command.name } : {}),
         ...(command.defaultRole !== undefined ? { defaultRole: command.defaultRole } : {}),
         ...(command.muted !== undefined ? { muted: command.muted } : {}),

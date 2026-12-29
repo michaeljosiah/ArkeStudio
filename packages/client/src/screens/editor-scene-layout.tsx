@@ -16,7 +16,8 @@ function preview(production: ProductionBundle, timeline: ProductionTimeline, sce
     const entry = next.history.undo.at(-1);
     if (entry?.kind !== "change") return { refused: "There are no layout changes to review." };
     return { entry, digest: sceneAssemblyDigest(production, timeline, sceneId, assembly),
-      tracks: new Map([...timeline.tracks, ...next.tracks].map(track => [track.id, track.name])) };
+      tracks: new Map([...timeline.tracks, ...next.tracks].map(track =>
+        [track.id, track.temporary ? `${track.name} · temporary` : track.name])) };
   } catch (error) {
     return { refused: error instanceof Error ? error.message : "Check this scene on the Cut." };
   }

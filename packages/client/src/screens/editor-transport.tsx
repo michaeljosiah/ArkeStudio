@@ -5,7 +5,7 @@ import {
 import { cx } from "../components/ui.js";
 import { clock } from "../components/player.js";
 import { formatTimecode } from "../lib/timeline-drag.js";
-import { useTransport } from "../lib/playback-engine.js";
+import { useTransport, type PlaybackStop } from "../lib/playback-engine.js";
 import {
   useMeasuredWidth,
   type EditorTool,
@@ -309,7 +309,7 @@ export interface CutTransport extends Transport {
  * One clock for the screen (24a): the preview shows it and the timeline draws it, so it cannot
  * live inside either. `timeRef` is the hot value the frame loops read; `time` is what renders.
  */
-export function useCutTransport(totalSec: number, stopAtRef?: React.MutableRefObject<number | null>): CutTransport {
+export function useCutTransport(totalSec: number, stopAtRef?: React.MutableRefObject<PlaybackStop | null>): CutTransport {
   const durationSec = Number.isFinite(totalSec) ? Math.max(0, totalSec) : 0;
   const timeRef = useRef(0);
   const discontinuityRef = useRef(0);
