@@ -165,6 +165,10 @@ manual prompt for the reaction. Only the automatic shot should keep
 the line’s acting notes. Run `topview-return.test.tsx` for both the
 current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
 check that the Episode 2 request omits the overridden direction.
+In the client test, share a recording between two reads and change one
+line. **Go to cue** must seek the reaction. Only the still-matching read
+links back to its source shot’s Direction view. Neither action should
+ask for a price. Check the shot route in `shot-direction.test.tsx`.
 
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test

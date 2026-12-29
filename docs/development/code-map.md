@@ -1027,6 +1027,11 @@ For each cue, `directTake` uses the same Playing, Body, Eyes and Listener
 notes for the prompt and `TakeDialogueCue.direction`. The listed shots
 exclude video overrides. `ScoreTiming` renders these notes from the request
 in both the current and Sent Take Score. Older orders omit the field.
+In the working Score, **Go to cue** uses the current picture slot.
+**Edit direction in shot** follows the cue’s performance ID and checks
+the scene, speaker and authored words with `resolvePerformanceLine`
+before linking to the source shot’s existing Direction view. A shared
+guide file cannot select a different line. Sent remains read-only.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
 set get their `@sheet-id` on picture bindings, camera direction, dialogue

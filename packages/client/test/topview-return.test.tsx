@@ -1591,6 +1591,16 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   const { world, production, decision } = returnedPass();
   const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
   if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  // The reaction plays a line from shot 12. Two readings share a file.
+  const text = "Has it arrived?", authoredTextHash = "sha256:" + sha256Hex(text);
+  const target = { productionId: production.meta.id, sceneId: scene.id, shotId: "sh_12", blockId: "blk_ask",
+    sceneVersion: scene.version, speakerSheetId: "mira", authoredTextHash };
+  scene.script = { blocks: [{ id: "blk_ask", kind: "dialogue", text, speaker: "mira" }] };
+  scene.shots.find(item => item.id === "sh_12")!.covers = [{ blockId: "blk_ask", textDigest: authoredTextHash }];
+  production.performances = [
+    { id: "answer", target: { ...target, authoredTextHash: "sha256:" + sha256Hex("Old words") }, file: "shared.wav" },
+    { id: "read", target, file: "shared.wav" },
+  ] as typeof production.performances;
   scene.shots.find(item => item.id === "sh_12")!.whereabouts = { ends: "@key on the hook" };
   scene.shots.find(item => item.id === "sh_13")!.whereabouts = {
     jump: true, opens: "@key in the lock\n@mira at the door", ends: "@key in the pocket",
@@ -1644,6 +1654,10 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);
     assert.ok(Array.from(container.querySelectorAll("p")).some(p => p.textContent === "Audio2 · 0.000000–0.000021 s · Sample 0"));
     assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);
+    const sources = container.querySelectorAll('a[href$="?view=direction"]');
+    assert.equal(sources.length, 1, "never point an earlier wording at today's line");
+    assert.equal(sources[0]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12?view=direction`);
+    assert.equal(sources[0]?.textContent, "Edit direction in shot 12");
     await click("Go to shot 13");
     await click("Go to cue");
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
