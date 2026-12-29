@@ -61,7 +61,9 @@ On desktop, open the Cut title, choose the episode and turn on **Animatic**.
 With no clip selected, open **Find a scene in this episode** in the episode
 inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
-beginning.
+beginning. When a scene or episode finishes, the viewer holds its last
+picture. Press **Play** to watch again, or seek to a frame to start there.
+**Loop whole video** repeats the full Cut, including the other episodes.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
