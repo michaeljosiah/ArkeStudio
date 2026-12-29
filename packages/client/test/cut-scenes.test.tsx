@@ -635,6 +635,13 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
   assert.match(find(".fy-taketiming").textContent!, /432–479.*Check words locally/);
+  const unplaced = structuredClone(mounted!);
+  const timeline = unplaced.world!.productions[0]!.timeline;
+  assert.ok(timeline?.status === "ready");
+  timeline.timeline.tracks.find(track => track.id === "tr_dialogue")!.clips = [];
+  timeline.timeline.revision++;
+  await act(async () => __setStateForTest(unplaced));
+  assert.match(find(".fy-taketiming").textContent!, /before placement.*Check words locally/);
   await click(button("Check words locally"));
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && !check.exception && check.performanceId === id);
@@ -644,6 +651,10 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
     transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
     differences: [], boundaryAlignment: "unavailable" as const } };
   next.world!.productions[0]!.performanceWordChecks = [saved];
+  unplaced.world!.productions[0]!.performanceWordChecks = [saved];
+  await act(async () => __setStateForTest(structuredClone(unplaced)));
+  assert.match(find(".fy-taketiming").textContent!, /Choose another reading/);
+  assert.equal(button("Keep with exception"), undefined);
   await act(async () => { __setStateForTest(next); });
   assert.match(find(".fy-taketiming").textContent!, /Missing “bray”. Extra “ray”/);
   assert.equal(button("Approve animatic"), undefined);
