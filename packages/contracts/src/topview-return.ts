@@ -6,7 +6,7 @@ import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison } from "./return-voices.js";
-import { returnWindows, type ReturnSlot } from "./return-mapping.js";
+import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
@@ -45,7 +45,13 @@ function matchesTiming(range: AnimaticRange, request: TakeRequest) {
 
 function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest, approved: AnimaticApproval) {
   const capture = captureAnimaticRange(production, artifacts, request.sceneId);
-  return capture.ok && matchesTiming(capture.range, request) && !!approvedTakeRange(production, artifacts, capture.range, approved);
+  return capture.ok && matchesTiming(capture.range, request) && approvedTakeRange(production, artifacts, capture.range, approved);
+}
+
+function sceneSpeech(range: AnimaticRange, decision: Extract<ReturnType<typeof animaticDecision>, { ok: true }>) {
+  const lines = decision.readings.flatMap(({ performanceId, measured }) => measured && !measured.clipped
+    ? [{ performanceId, start: measured.startFrame - range.startFrame, end: measured.endFrame - range.startFrame }] : []);
+  return lines.length === decision.reads.length ? lines : null;
 }
 
 function composition(request: TakeRequest, approved: AnimaticApproval | undefined, shotId: string) {
@@ -119,7 +125,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
   approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)):
-  { range: AnimaticRange; replacements: Map<string, string> } | null {
+  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null } | null {
   if (!decision.ok) {
     const original = masterComparison(production, artifacts, range);
     if (!original) return null;
@@ -131,7 +137,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (!decision.ok) return null;
   }
   const replacements = new Map<string, string>();
-  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements };
+  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision) };
   // Only a drawing or a Stage movie can supply a reference. Leave footage
   // already approved in the rebuilt scene for the full snapshot check below.
   let references: Map<string, AnimaticRange["slots"][number]>;
@@ -178,7 +184,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
   const capture = captureAnimaticRange({ ...production, selections }, artifacts, range.sceneId);
   if (!capture.ok || canonicalJson(capture.range.plan.audio) !== canonicalJson(range.plan.audio)) return null;
   const original = animaticDecision(production, capture.range);
-  return original.ok && matchesAnimatic(approved, original.snapshot) ? { range: capture.range, replacements } : null;
+  return original.ok && matchesAnimatic(approved, original.snapshot)
+    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original) } : null;
 }
 
 /** Source time stays continuous across a jump to a non-adjacent scene slot.
@@ -306,6 +313,8 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
     dialogue: returnDialogue(production, source, request, comparison.slots),
+    sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames
+      ? matches.speech : null,
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
     // Placement can make the Cut differ from the approved drawing. Withdrawing
     // an exception must remain possible without approving that changed edit.

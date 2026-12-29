@@ -44,11 +44,21 @@ type Cut = {
 /** The sealed request can outlive a change to an earlier scene. Use the
  * current slot for navigation and the request for every displayed cue. */
 function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldId: string; cut?: Cut; sent?: boolean }) {
+  // Whereabouts are a local check against the current shot. They never
+  // belong to a provider request or to the record of an earlier order.
+  const shots = useStoreSelector(store => {
+    const world = store.state?.world;
+    if (sent || world?.meta.worldId !== worldId) return;
+    const scene = world.productions.find(item => item.meta.id === score.productionId)?.scenes.find(item => item.id === score.sceneId);
+    return scene && "shots" in scene ? scene.shots : undefined;
+  });
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
     {score.pieces.map((piece, index) => {
       const slot = slotFor(piece);
+      const notes = shots?.find(shot => shot.id === piece.shotId)?.whereabouts;
+      const opens = notes?.opens?.trim(), ends = notes?.ends?.trim();
       const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
       const previous = score.pieces[index - 1];
       const gapStart = previous && previous.sceneStart + previous.takeEnd - previous.takeStart;
@@ -62,6 +72,12 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         </div> : <strong>{piece.shotId}</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+        {(opens || ends || notes?.jump) && <div className="fy-taketiming__positions">
+          <strong>Continuity · Local only</strong>
+          {notes?.jump && <p>Intentional jump in time or place</p>}
+          {opens && <p>Opens · {opens}</p>}
+          {ends && <p>Ends · {ends}</p>}
+        </div>}
         {override && <p><strong>Manual video prompt</strong>
           {override.staleSheets.map(sheet => <span key={sheet.sheetId}> · {sheet.sheetId} changed from v{sheet.from} to v{sheet.to}</span>)}
           {!sent && override.staleSheets.length > 0 && " · Check the prompt against the newer sheets before pricing."}
@@ -73,7 +89,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       // A saved order may predate the fix for a cue rounded to the end of a take.
       const first = Math.min(cue.startFrame, score.durationFrames - 1);
       const last = Math.max(first, cue.endFrame - 1);
-      const { guide } = cue;
+      const { guide, direction } = cue;
       const short = guide && (guide.sourceOutSec - guide.sourceInSec) * score.frameRate < 1 - 1e-9;
       // Non-neighbouring shots can be consecutive on the take clock.
       const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
@@ -82,6 +98,13 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · {short && "Less than one frame · "}
           {first === last ? `Take frame ${first}` : `Take frames ${first}–${last}`}</p>
         <p>“{cue.text}”</p>
+        {direction && <div className="fy-taketiming__acting">
+          <strong>Direction for {direction.shots.length === 1 ? "shot" : "shots"} {direction.shots.join(", ")}</strong>
+          {direction.playing && <p>Playing · {direction.playing}</p>}
+          {direction.body && <p>Body · {direction.body}</p>}
+          {direction.eyes && <p>Eyes · {direction.eyes}</p>}
+          {direction.listener && <p>Listener · {direction.listener}</p>}
+        </div>}
         {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
           {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
             (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
@@ -253,8 +276,10 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
       <ScorePlan score={score} />
-      {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
-        <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
+      {!remake && score.sound === "mute-return-keep-master" && (result?.ok && result.dialogueOverlap
+        ? <p>The voices overlap. Keep the master sound or choose a take with separate lines.</p>
+        : canRequestDialogue(score) && <Button size="sm" variant="outline" disabled={inspectionBlocked}
+            onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>)}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>

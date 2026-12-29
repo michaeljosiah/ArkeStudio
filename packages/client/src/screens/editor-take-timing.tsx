@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  isStagePicture,
+  isStagePicture, takeCueTimes,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
@@ -184,7 +184,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
         {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
-          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, split a long shot or change route.</p>}
+          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
         {guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
@@ -194,12 +194,14 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
         ))}
         <p className="fy-cutinspect__eyebrow">SOUND IN THIS TAKE</p>
         {timing.audio.length === 0 && <p>No audio in the preview.</p>}
-        {timing.audio.map((cue, index) => (
-          <p key={index}>{cue.role} · {cue.startSec.toFixed(3)}–{cue.endSec.toFixed(3)} s<br />
-            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
+        {timing.audio.map((cue, index) => {
+          const [start, end] = takeCueTimes(cue.startSec, cue.endSec);
+          const [source] = takeCueTimes(cue.sourceInSec, cue.sourceInSec + (cue.endSec - cue.startSec));
+          return <p key={index}>{cue.role} · {start}–{end} s<br />
+            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {source} s
             {cue.sourceSample !== null && <> · sample {cue.sourceSample}</>}
-          </p>
-        ))}
+          </p>;
+        })}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
         {request(timing.pieces.map(piece => piece.clipId))}
       </>}

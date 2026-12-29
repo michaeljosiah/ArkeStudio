@@ -4,7 +4,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import type { ClientMessage, ClientState, SceneRecord } from "@arke-studio/contracts";
+import {
+  performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
+  type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
+} from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
@@ -100,6 +103,201 @@ const SCORE: SceneRecord["score"] = {
 };
 
 describe("the Score's Direct view", () => {
+  it("prints each change of intent once, including beats inside one shot and without a shot (#3833)", async () => {
+    const state = scored({ ...SCORE, beats: [
+      ...SCORE!.beats!,
+      { id: "bt_verse", from: "blk_verse", intent: "Let him hear.", sound: "One breath." },
+      { id: "bt_lamps", from: "blk_lamps", intent: "No reply." },
+    ] });
+    const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in scene)) throw new Error("Expected the linear scene");
+    scene.shots = [scene.shots[0]!];
+    const m = await mount(state);
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report, /grips the rail.*Let him hear\..*One breath\..*The verse, under the water/s);
+    assert.match(report, /Without a shot.*No reply\..*The lamps flare/s);
+    assert.equal(report.split("She hears it and will not say so.").length, 2);
+    assert.equal(report.split("Let him hear.").length, 2);
+  });
+
+  it("updates the printed duration with the chosen read and flags a rewrite until undo (#3833)", async () => {
+    const state = scored(SCORE);
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    const target = { productionId: production.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
+      blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex("The verse, under the water.") };
+    const selectedAt = "2026-08-01T14:01:12Z";
+    const key = performanceLineKey(target);
+    const select = (performanceId: string, durationSec: number) => {
+      production.performances.push({ id: performanceId, target, provenance: { outputTechnical: { durationSec } } } as PerformanceRecord);
+      production.performanceReview.reviews.push({ target, performanceId, decision: "accept", by: "user",
+        requestId: performanceId.slice(3), ts: selectedAt });
+      production.performanceReview.selections[key] = { target, performanceId, selectedAt, selectedBy: "user" };
+    };
+    select("pf_01J8G0000000000000000000P1", 1.25);
+    const m = await mount(structuredClone(state));
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = () => q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report(), /Recording · 1\.25 s/);
+    select("pf_01J8G0000000000000000000P2", 1.5);
+    await act(async () => __setStateForTest(structuredClone(state)));
+    assert.match(report(), /Recording · 1\.5 s/);
+    const rewrite = structuredClone(state);
+    rewrite.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!.script!.blocks[1]!.text = "Listen.";
+    await act(async () => __setStateForTest(rewrite));
+    assert.match(report(), /Listen\..*Reading needs review/s);
+    assert.doesNotMatch(report(), /Recording ·/);
+    await act(async () => __setStateForTest(state));
+    assert.match(report(), /Recording · 1\.5 s/);
+  });
+
+  it("prints both uses of a shot on the Cut clock with their own takes and no provider details (#3833)", async () => {
+    const state = scored(SCORE);
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    const [first] = production.takes;
+    const other = { ...first!, id: "tk_01J8F0000000000000000000B4", params: { internal: "Private field" },
+      prompt: "Private prompt", dispatchedAt: "2026-08-01T14:01:12Z", completedAt: "2026-08-01T14:02:04Z" };
+    production.takes.push(other);
+    production.scenes[0]!.score = { ...SCORE, spots: [
+      { id: "sp_room", lane: "room", by: "person", takeId: other.id, atSec: 0, what: "Wind in the rigging" },
+      { id: "sp_dip", lane: "room", by: "person", takeId: other.id, atSec: 0.5, endSec: 1.5, dip: true },
+    ] };
+    const timeline = seedStoryPictureTimeline(production);
+    const [clip, next] = timeline.tracks[0]!.clips;
+    assert.ok(clip && next);
+    const fps = timeline.frameRate;
+    clip.startFrame = 5 * fps;
+    clip.durationFrames = fps;
+    next.startFrame = 8 * fps;
+    next.durationFrames = fps;
+    timeline.tracks[0]!.clips.splice(1, 0, { ...clip, id: "cl_repeat", startFrame: 6 * fps, durationFrames: 2 * fps,
+      source: { kind: "take", takeId: other.id, label: "Private file name" } });
+    production.timeline = { status: "ready", timeline };
+    const m = await mount(state);
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = q(m, 'article[aria-label="Direction sheet"]')!;
+    assert.match(report.textContent!, /Cut · 4 s/);
+    // The storyboard frame is take 2 in the Library.
+    assert.match(report.textContent!, /Take 1 · 0 s–1 s.*Take 3 · 1 s–3 s/s);
+    assert.match(report.textContent!, /Shot 13.*3 s–4 s/s);
+    assert.match(report.textContent!, /Wind in the rigging.*1.5 s–2.5 s · Falls away/s);
+    assert.doesNotMatch(report.textContent!, /Private|seedance|clip\.mp4|references\//);
+  });
+
+  it("checks the Stage camera separately from the prompt lens, even at the same version (#3833)", async () => {
+    const state = scored();
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    production.meta.look = { lens: { length: "long" } };
+    production.meta.aspect = "16:9";
+    const scene = production.scenes[0]!;
+    if (!("shots" in scene)) throw new Error("Expected the linear scene");
+    const shot = scene.shots[0]!;
+    delete shot.framing;
+    delete scene.defaults;
+    shot.durationSec = 4;
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    const movie = "ar_01J8G0000000000000000000B9", opening = "ar_01J8G0000000000000000000C1";
+    shot.staging.playblast = { artifactId: movie, openingFrameArtifactId: opening, version: 1, durationSec: 4, aspect: "16:9",
+      lens: "", evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+    const base = { ...state.world!.artifacts[0]!, production: production.meta.id,
+      origin: { by: "system" as const, producedBy: "stage:" + shot.id } };
+    const drawing = "ar_01J8G0000000000000000000C2";
+    state.world!.artifacts.push(
+      { ...base, id: movie, file: "blockout.mp4", kind: "video", mediaInfo: { durationSec: 4, hasAudio: false, frameRate: 30, width: 1280, height: 720 } },
+      { ...base, id: opening, file: "opening.png", kind: "image" },
+      { ...base, id: drawing, file: "drawing.png", kind: "image" },
+    );
+    production.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: drawing };
+    const timeline = seedStoryPictureTimeline(production);
+    const clip = timeline.tracks[0]!.clips[0]!;
+    assert.ok(clip.source.kind === "shot" && clip.source.shotId === shot.id);
+    clip.source.animaticBlockoutId = movie;
+    production.timeline = { status: "ready", timeline };
+    const m = await mount(structuredClone(state));
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = () => q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report(), /long lens/);
+    assert.doesNotMatch(report(), /Blockout needs review/);
+    const picture = () => q(m, '[aria-label="Direction sheet"] [aria-label="Shot 12"] img')?.getAttribute("src");
+    assert.match(picture()!, /opening\.png/);
+    assert.match(report(), /Stage blockout/);
+    shot.staging.keys[0]!.p[0]++;
+    await act(async () => __setStateForTest(state));
+    assert.match(report(), /Blockout needs review/);
+    assert.match(picture()!, /drawing\.png/);
+  });
+
+  it("follows changed direction and flags a changed blockout in a silent scene (#3833)", async () => {
+    const state = scored();
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    if (!("shots" in scene)) throw new Error("Expected the linear scene");
+    scene.script = { blocks: [scene.script!.blocks[0]!] };
+    scene.shots = [scene.shots[0]!];
+    const shot = scene.shots[0]!;
+    shot.audio = { kind: "silence" };
+    shot.staging = { version: 2, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }],
+      playblast: { artifactId: "ar_01J8G0000000000000000000B9", version: 1, durationSec: 4, aspect: "16:9" } };
+    shot.performance = "Wait at the rail.";
+    const m = await mount(state);
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = () => q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report(), /Blockout needs review.*Silent beat.*Wait at the rail\./s);
+    assert.doesNotMatch(report(), /No selected reading/);
+    const changed = structuredClone(state);
+    const revision = changed.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in revision)) throw new Error("Expected the linear scene");
+    revision.version++;
+    revision.shots[0]!.performance = "Step back.";
+    await act(async () => __setStateForTest(changed));
+    assert.match(report(), /Scene 4 · v3.*Step back\./s);
+    assert.doesNotMatch(report(), /Wait at the rail/);
+    await act(async () => __setStateForTest(state));
+    assert.match(report(), /Scene 4 · v2.*Wait at the rail\./s);
+  });
+
+  it("opens a printable Direction sheet without writing or discarding the playing draft (#3833)", async () => {
+    const state = scored(SCORE);
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!;
+    scene.script!.blocks[1]!.text = "Wait <script>quietly</script> & listen.";
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const m = await mount(state);
+    const choose = (label: string) => click(byText(m, '[aria-label="Score view"] button', label));
+    await choose("Direct");
+    await click(all(m, ".fy-score__stavetext")[0]!);
+    const editor = q(m, ".fy-score__staveedit") as HTMLTextAreaElement;
+    editor.value = "Keep this draft.";
+    const before = sent.length;
+    // Linkedom does not track the textarea's autofocus.
+    Object.defineProperty(document, "activeElement", { value: editor, configurable: true });
+    try { await choose("Sheet"); }
+    finally { Reflect.deleteProperty(document, "activeElement"); }
+    const sheet = q(m, 'article[aria-label="Direction sheet"]')!;
+    assert.match(sheet.textContent!, /She hears it and will not say so\./);
+    assert.match(sheet.textContent!, /Wait <script>quietly<\/script> & listen\./);
+    assert.equal(sheet.querySelector("script, input, textarea, [contenteditable]"), null);
+    assert.match(sheet.textContent!, /to deny it.*the grip tightens.*on the water.*the lamps answer/s);
+    assert.match(sheet.textContent!, /water against the hull/);
+    assert.match(sheet.textContent!, /bells/);
+    assert.match(sheet.textContent!, /Check coverage/);
+    assert.doesNotMatch(sheet.textContent!, /Keep this draft/);
+    assert.ok(byText(m, "article button", "Print report"));
+    const otherViews = all(m, '[aria-label="View"] [role="radio"][aria-checked="false"]') as HTMLButtonElement[];
+    assert.ok(otherViews.some(tab => tab.textContent === "Storyboard"));
+    assert.ok(otherViews.some(tab => tab.textContent === "Preview"));
+    for (const tab of otherViews) {
+      assert.ok(tab.disabled, tab.textContent!);
+      await click(tab);
+    }
+    await choose("Direct");
+    assert.ok(otherViews.every(tab => !tab.disabled));
+    assert.equal(q(m, ".fy-score__staveedit"), editor);
+    assert.equal(editor.value, "Keep this draft.");
+    assert.deepEqual(sent.slice(before), []);
+  });
+
   it("opens from Read · Direct, and draws one beat: its head, its people, its intent and every lane on one ruler", async () => {
     const m = await mount(scored(SCORE));
     await click(byText(m, '[aria-label="Score view"] button', "Direct"));

@@ -138,6 +138,38 @@ export function returnTiming(dialogue: ReturnDialogue | undefined, from: number,
   return { lines, measured, shift: lines.every(line => line.offset === shift) ? shift : undefined };
 }
 
+export type ReturnSceneLine = { performanceId: string; start: number; end: number };
+
+/** R-32. Measure up to the neighbouring words on the approved scene
+ * clock, even if only the reply was ordered. A gap inside the order is
+ * handled by returnLineGaps. Never infer silence from a guide margin. */
+export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slots: readonly ReturnSlot[],
+  dialogue: ReturnDialogue, sourceIn = 0) {
+  const end = slots.at(-1)?.takeEnd;
+  if (!scene?.length || !end || !Number.isSafeInteger(sourceIn) || sourceIn < 0) return null;
+  const range = returnSoundRange(slots, 0, end);
+  const timing = returnTiming(dialogue, 0, end);
+  if (range?.sourceEnd !== end || !timing?.measured || timing.lines.length !== dialogue.cues.length) return null;
+  const lines = [...scene].sort((a, b) => a.start - b.start);
+  const first = lines.findIndex(line => line.performanceId === dialogue.cues[0]!.performanceId);
+  const after = first + timing.lines.length;
+  if (first < 0 || lines.some((line, i) => i > 0 && lines[i - 1]!.end > line.start)) return null;
+  for (const [i, line] of timing.lines.entries()) {
+    const saved = lines[first + i];
+    if (!line.master || saved?.performanceId !== dialogue.cues[i]!.performanceId ||
+      saved.start !== range.sceneStart + line.master.firstWordFrame || saved.end !== range.sceneStart + line.master.lastWordEnd ||
+      line.firstWordFrame < sourceIn || line.lastWordEnd > sourceIn + end) return null;
+  }
+  const pauses = [];
+  const left = lines[first - 1], right = lines[after];
+  const at = range.sceneStart - sourceIn;
+  if (left) pauses.push({ side: "before" as const, master: lines[first]!.start - left.end,
+    words: at + timing.lines[0]!.firstWordFrame - left.end });
+  if (right) pauses.push({ side: "after" as const, master: right.start - lines[after - 1]!.end,
+    words: right.start - (at + timing.lines.at(-1)!.lastWordEnd) });
+  return pauses;
+}
+
 export function returnCueSlip(window: ReturnWindow, dialogue: ReturnDialogue) {
   const { plannedIn, duration, sourceIn, sourceEnd } = window;
   const end = plannedIn + duration;

@@ -160,6 +160,12 @@ Diagnostics link, then distinguish a submission advisory from a finished
 result waiting to save. A different job’s hold must stay off the score.
 Clear the hold and verify the same job ID and one approval.
 
+In `delivery-scopes.test.ts`, carry a line across a cut and write a
+manual prompt for the reaction. Only the automatic shot should keep
+the line’s acting notes. Run `topview-return.test.tsx` for both the
+current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
+check that the Episode 2 request omits the overridden direction.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
@@ -175,6 +181,13 @@ to check that the last permission check still prevents submission.
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+For #3826, run coordinator `arke-actions/human-decision-parity.test.ts`
+and `productions/animatic-approval.test.ts`. Check that Production Chat
+cannot request a live price or submit an approval. Refresh a quote from
+a second screen, retry the earlier quote, double-click the current approval
+and replay it with another request ID. Expect one job and one ledger row.
+After settlement, a replay must make no new pricing call.
 
 `animatic-approval.test.ts` also reopens copies of the Take Score journal
 immediately before and after the remote task ID is recorded. Without the ID,
@@ -236,7 +249,10 @@ leave the approval intact and send no command.
 Client `cut-scenes` changes an approved scene with a running job and an
 uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the
-warning. The contracts `job-summary` test covers omitted provider payloads.
+warning. Order only the second use of a shot and move the scene. Compare
+the original frames with that clip’s new range, then remove it. Neither
+the first use nor an ambiguous legacy order should supply a match.
+The contracts `job-summary` test covers omitted provider payloads.
 
 Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
 the current direction and remove the scene approval from the fixture.
@@ -254,6 +270,11 @@ For temporary sound run contracts `timeline-audio.test.ts`, client
 `cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
 `topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
 and a range touching either edge. The animatic must play the same mix.
+Check both appearances of the latch in the Cut. Add the scene start to
+scene frames 66–77 and 90–101 to get the inclusive Cut ranges shown
+in the inspector. In `animatic-approval.test.ts`,
+check the one-frame room cue in `get_scene_animatic`. Its exclusive end
+is one frame after its start. Muted and earlier cues leave the read unchanged.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
@@ -303,7 +324,11 @@ In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
 the reopened scene with and without an explicit camera choice. Disable the
 route before pricing, replace the original with same-size bytes between
 quote and approval, then change the retained copy before upload. Each
-change must stop the next step. The fake queue admits one current decision.
+change must stop the next step. Approve twice and check the real queue
+with an offline provider. Expect one job, the reviewed request with one
+camera clip and no duplicate drawing, and one ledger entry. Quote three
+credits and settle at 2.4. The take must keep the settled cost after
+reopening the Cut and restoring the Stage picture.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
@@ -355,10 +380,13 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
-In the door fixture a figure fades in over frames 5–7 and out over
-frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+The same source has a flare from 0.68 up to 0.80 seconds. Expect one
+finding covering all three bright frames. In the door fixture, check the
+isolated first and last frames as well as the fade in over frames 5–7
+and out over frames 17–19 at 25 fps. Expect four findings. Keep the sample
 at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
-0.28 seconds still needs review and one at 0.32 seconds is clear.
+0.28 seconds still needs review and one at 0.32 seconds is clear for
+a fade, flash or flare across the same interval.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
@@ -380,6 +408,11 @@ shots and redoing their placement. Restore and reload between attempts.
 Each refusal must preserve the reviews, selections and Cut history.
 After restoring the movie, Redo must still place both shots.
 
+In `topview-return`, choose **Use muted** on the clip in the Take Score.
+Verify one command batch for the picture switch and mute. Repeat on a
+muted clip and expect only the switch. Another clip keeps its own sound
+setting. Run `timeline-editing` for the ordinary **Use** action.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
@@ -388,6 +421,12 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+The two-shot `topview-dialogue` test also shares one image between a
+drawing and a face. Check the version of the pictured character on the
+job, pass and both segments after reopening. The other speaker has no
+picture reference. Cited feedback should leave every take and selection
+unchanged.
 
 Step one frame into the second segment before its words arrive. The old
 player must stop. Check the new player shows source frame 51 and seeks to
@@ -409,8 +448,11 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
-In the eight-episode case, place scenes out of order with drawings missing
-elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+In the eight-episode case, place scenes out of order. Leave the last shot
+before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
+scene 4 and reopen. Only scene 5 should have an approval. Try using it
+for scene 4 and for a group spanning both scenes. Neither attempt should
+reach pricing or queue a job. Quote scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
@@ -465,6 +507,26 @@ one second late. The preview and Cut should start at source frame 24.
 Check the voice and picture together, one Undo and restoration. A cut
 in the spare tail or a different final word offset must stop the move.
 Trim the picture manually and verify restoration leaves the trim alone.
+
+In `return-mapping.test.ts`, a reply comes 24 frames early with no head
+handle. The opening pause drops from 91 to 67 frames and the next pause
+grows from 54 to 78. Check the labels in `topview-return.test.tsx` and
+verify that trying the mix changes no selection. In `topview-dialogue`,
+order just the first shot. Starting at frame zero would cut off the last
+six frames of speech. Starting at frame 12 leaves a 24-frame pause before
+the unrequested reply. Starting at frame 24 restores all 36 frames.
+
+Repeat the late and early cases in `topview-dialogue` with a saved Stage
+choice on the picture clip. Verify the same choice through the slip,
+Undo and master restoration. No command may place a new pinned shot.
+
+Then try a single early line with no earlier footage. In
+`topview-return.test.tsx`, cancel, review a different measurement and
+confirm only the displayed change. In `topview-dialogue`, the line comes
+six frames early. The following pause grows from 36 to 42. A normal
+voice switch or stale confirmation must fail. Check the exact subtitle
+boundary, a clipped word, Undo, altered timing at delivery and restoring
+the master after a new measurement.
 
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
@@ -569,7 +631,11 @@ For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
-picture for a video request.
+picture for a video request. In `topview-dialogue.test.ts`, remove the
+face image after inspection. Pricing must stop and identify the shot,
+role and person without exposing a local path. Restoring the same bytes
+must recover the same request. In `animatic-approval.test.ts`, check that
+losing the retained drawing still blocks planning with the original on disk.
 
 For continuity at a picture cut, run contracts `delivery-scopes` and
 `before-shot` and client `cut-scenes`. Reverse two shots and compare the
@@ -641,7 +707,9 @@ approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
 Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
 the gap. Check **Use new blockout**, then undo back to the gap after reopening.
-A blockout cannot supply the composition image in the current Take Score.
+A blockout can replace its shot’s composition image only as an explicitly
+selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
+separately.
 
 #### Reject speech in a separated effect
 
@@ -793,6 +861,13 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="three-second picture repair|reports every missing scene" test/productions/topview-dialogue.test.ts ../contracts/test/delivery-scopes.test.ts`.
+In Episode 2, scene 5, check both readings during the gap. Replacing the
+drawing changes one picture and requires a new approval. Reopen and check
+the retained drawing and both guides. The legacy case shares a shot ID
+with a scene outside the Cut. Only that shot should report a conflict.
+
 #### Move the picture cut under a line
 
 Open **Animatic → Take Score timing → Move a picture cut** in the practice
@@ -941,6 +1016,18 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Printing scene direction
+
+From `packages/client`, run
+`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+In a film scene, start a note under **Score → Direct**. With the cursor still in
+the field, click **Sheet**. Check the saved note, scene version, selected
+shot and silence. Open **Print report** at desktop and phone widths.
+Preview the pages without the app controls, chat, provider fields or
+unfinished note. Return to Direct and check the draft and selection.
+Finish the edit and confirm the new wording appears on Sheet. Undo and
+check both views. Change the chosen recording and check its length.
+
 ### Dialogue across a picture cut
 
 For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
@@ -957,7 +1044,7 @@ the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
 
-To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+To check a mixed delivery (SPEC-069 R-34–R-36), set `ARKE_TEST_FFMPEG` to
 an FFmpeg executable with H.264 and AAC support. From the root run
 `node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
 Without the variable only the plan checks run.
@@ -965,10 +1052,32 @@ Without the variable only the plan checks run.
 The four-second fixture uses grey cards with white trim handles. Frame 72
 is a single-frame insert with an effect. Different tones mark the two voices
 on the Dialogue tracks and on the takes. They overlap on frames 48–59.
-Both valid exports must retain room tone and the music track through frame
-95. A third export deliberately plays both sets of voices and must fail at
-frame 12. The test decodes both channels. It checks the mix after a sound
-choice, independent of speech recognition and provider sync.
+Removing the effect blocks both mixes. Restore it and check both channels
+of all 96 frames. Both valid exports must retain room tone and music to
+the end. Two deliberately bad mixes must fail at specific frames. The
+first voice leaks into the effect at frame 72. Playing both sets of voices
+together fails at frame 12. These tones test routing and timing.
+
+Check the listening and review decisions with the following offline cases.
+Put FFmpeg and FFprobe on PATH, or set `ARKE_FFMPEG` and `ARKE_FFPROBE`.
+From `packages/client`, run
+
+```sh
+node --import tsx --test --test-name-pattern="checks one separated recording|compares one line over a shot change" test/cut-scenes.test.tsx test/topview-return.test.tsx
+```
+
+From `packages/coordinator`, run
+
+```sh
+node --import tsx --test --test-concurrency=1 --test-name-pattern="checks both voice guides|requires the exact separated effects" test/productions/animatic-approval.test.ts test/productions/topview-dialogue.test.ts
+```
+
+Confirm that the native subtest ran. Rejecting speech in a separated
+effect blocks approval. The two-shot return uses a transcript double.
+A repeated line rules out the returned voice. With the master active,
+a timed exception with a reason clears its interval. Reopening it must
+hold that interval again before encoding. This checks local review and
+delivery decisions. Live provider sync still needs separate evidence.
 
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
