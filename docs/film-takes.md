@@ -410,6 +410,22 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+### If a take is waiting for storage
+
+**Queued once** means Studio recorded your approval. Keep the Take Score
+open or find that job in **Activity**. Choose **Open Diagnostics** on a
+storage notice to see which drive needs attention.
+
+- **Not submitted** means Studio hasn’t sent this job to Topview yet.
+  Studio rechecks the destination. Leave the existing job in the queue.
+- **Result awaiting saving** means generation finished. Follow the
+  storage instructions for that result. Ordering a new take could
+  charge you again.
+- **Submitted without a storage check** means Studio could not verify
+  free space and the job went ahead. Check the destination in Diagnostics.
+
+If you disconnect, reconnect before acting on the last reported hold.
+
 ## Check what you sent
 
 On a returned Topview take, open **Sent Take Score** in **Take

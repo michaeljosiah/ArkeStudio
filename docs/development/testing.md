@@ -154,6 +154,12 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
 
+In `cut-scenes.test.tsx`, reconnect after sending a Take Score approval.
+Give the queued job a simulated storage hold. Check the deficit and
+Diagnostics link, then distinguish a submission advisory from a finished
+result waiting to save. A different job’s hold must stay off the score.
+Clear the hold and verify the same job ID and one approval.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
