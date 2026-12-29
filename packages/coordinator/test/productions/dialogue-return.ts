@@ -5,7 +5,8 @@ import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
-  storyTimelineFingerprint, TimelineClipIdSchema, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
+  applyTimelineCommands, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
+  type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
@@ -171,6 +172,68 @@ export function deliveryProbe(store: WorldStore, encode = false) {
   return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
 }
 
+/** Simulate a longer single-shot return on a copy. The filmmaker can
+ * spend the spare second at the head without moving either reading. */
+async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
+  const { productions, artifacts } = store.getBundle();
+  const productionId = "saltlight";
+  const production = structuredClone(productions.find(p => p.meta.id === productionId)!);
+  const source = production.takes.find(item => item.id === pass.id)!;
+  const state = production.timeline;
+  assert.ok(state?.status === "ready");
+  const decision = topviewReturnReview(production, source, "sh_12", artifacts)!.decision;
+  const { sceneId, approvalId, resolution, sound, pieces } = decision.request;
+  const piece = pieces[0]!;
+  const order = await inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+    productionId, sceneId, approvalId, resolution, sound, clipIds: [piece.clipId] });
+  if (!order.ok) throw new Error(order.reason);
+  decision.request = order.request;
+  decision.quote.digest = decision.approval.digest = order.digest;
+  source.coversShots = [piece.shotId];
+  source.params.topviewDecision = decision;
+  const scan = source.params.topviewCuts as { cuts: number[] };
+  scan.cuts = [];
+  const checks = production.takeChecks!;
+  const check = checks[source.id] = { ...checks[first.id]!, takeId: source.id };
+  const speech = check.returnSpeech!;
+  speech.endSec = 6;
+  for (const word of speech.words) { word.startSec += 1; word.endSec += 1; }
+  production.selections[piece.shotId]!.acceptedTakeId = source.id;
+  const picture = () => state.timeline.tracks.flatMap(track => track.clips).find(item => item.id === piece.clipId)!;
+  picture().audio = "mute";
+  const choice = () => returnVoiceChange(production, artifacts, source.id);
+  const before = structuredClone(state.timeline.tracks);
+  const change = choice();
+  assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
+  assert.equal(change.shift, 24);
+  scan.cuts = [3];
+  assert.equal(choice(), null, "a further cut removes the handle");
+  scan.cuts = [];
+  speech.words.at(-1)!.endSec += 1 / 24;
+  assert.equal(choice(), null, "a longer line changes the pause");
+  speech.words.at(-1)!.endSec -= 1 / 24;
+  assert.deepEqual(state.timeline.tracks, before);
+  state.timeline = applyTimelineCommands(state.timeline, change.commands);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
+  assert.equal(picture().sourceInFrames, 24);
+  const cut = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(cut.ok);
+  assert.deepEqual(cut.range.plan.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 1.5], [3.5, 0]]);
+  const delivery = { ...cut.range.plan, preset: "master" as const };
+  assert.equal(filmDeliveryRefusal(production, delivery, artifacts), null);
+  picture().sourceInFrames--;
+  assert.match(filmDeliveryRefusal(production, delivery, artifacts) ?? "", /restore the master/);
+  assert.equal(choice()?.restorePicture, false, "preserve a later manual trim");
+  picture().sourceInFrames++;
+  picture().durationFrames--;
+  assert.equal(choice()?.restorePicture, false, "preserve a trim at the far end too");
+  picture().durationFrames++;
+  const restore = choice();
+  assert.ok(restore?.restorePicture);
+  state.timeline = applyTimelineCommands(state.timeline, restore.commands);
+  assert.deepEqual(state.timeline.tracks, before);
+}
+
 async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
   const { timeline, production, productionId, coordinator, deliver, calls } = deliveryProbe(store, true);
   const choice = () => returnVoiceChange(production(), store.getBundle().artifacts, pass.id);
@@ -185,6 +248,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const before = structuredClone(timeline().tracks);
   assert.equal(choice(), null, "the right words six frames early still need a conform");
   await matchWords();
+  await history("undo");
+  await checkTailSlip(store, pass, segments[0]!);
+  await history("redo");
   const change = choice();
   assert.ok(change?.checked, "both timed lines match the masters");
   const message = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id, groupId: "dialogue",

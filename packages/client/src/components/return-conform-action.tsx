@@ -46,11 +46,16 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Updating the Cut…</p> : !change ?
       <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p> : <>
-      <p>{change.sound === "take"
+      <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
+        Start picture and voice together there. Both cuts and the approved pauses stay in place.</>
+        : change.restorePicture ? "Restore the recordings and the original picture start together."
+        : change.sound === "take"
         ? "The words and measured line edges match. Listen for the right speakers and any stray sound. Replace only those voices on the Cut. Keep the recordings on file."
         : "The Cut plays the take during dialogue. Restore the original recordings without changing the picture."}</p>
       <Button size="sm" disabled={!connected} onClick={() => apply(sourceId, change.expectedDigest, "dialogue", change.sound)}>
-        {change.sound === "take" ? "Use checked take dialogue" : "Restore master dialogue"}
+        {change.shift ? "Use picture and dialogue from frame " + change.shift
+          : change.restorePicture ? "Restore master and picture start"
+          : change.sound === "take" ? "Use checked take dialogue" : "Restore master dialogue"}
       </Button>
     </>}
   </section>;

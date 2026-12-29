@@ -910,10 +910,18 @@ finished scene with its chosen sound before making a final export.
 
 The switch needs complete, separate recordings on frame boundaries, a
 current approval and matching first and last spoken frames for every line.
-It stays unavailable for a slip, a changed pause, incomplete checks, or
+It stays unavailable for a changed pause, incomplete checks, or
 an unresolved picture finding. A gate or loudness correction measured on
 the original recording also needs attention. Keep the master in these
 cases and review sync below.
+
+For one shot that speaks late, choose **Try return dialogue in mix**.
+If every line is late by the same number of frames and there is enough
+footage at the end, choose **Use picture and dialogue from frame…**.
+Studio skips those opening frames in both picture and sound. The cuts,
+pause, effects and music stay put. **Restore master and picture start**
+reverses that slip. If you trimmed the source again, Studio leaves your
+new in point alone and offers **Restore master dialogue**.
 
 **Undo** reverses the switch for the whole take. To keep later edits,
 choose **Restore master dialogue** in Take diagnostics. Restore the master

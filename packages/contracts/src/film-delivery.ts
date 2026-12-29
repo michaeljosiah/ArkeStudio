@@ -238,9 +238,11 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         const from = Math.max(picture.startSec, start, origin + line.startSec);
         const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
-        if (checked.get(line.clipId) === pass.id) {
+        const voice = checked.get(line.clipId);
+        if (voice?.takeId === pass.id) {
           const supplied = plan.audio.filter(item => item.clipId === line.clipId);
-          if (firstMissing(supplied, picture.path, piece.takeStart / request.frameRate - start, from, end) === null) continue;
+          const at = (piece.takeStart + (voice.slip?.frames ?? 0)) / request.frameRate - start;
+          if (firstMissing(supplied, picture.path, at, from, end) === null) continue;
         }
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {

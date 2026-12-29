@@ -9,6 +9,21 @@ import type { topviewReturnReview } from "./topview-return.js";
 import type { ReturnSlot } from "./return-mapping.js";
 import { basePictureTrack, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
 
+/** A slip needs one unchanged shot, with no linked or overlapping edit. */
+export function returnSlotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
+  const picture = basePictureTrack(timeline);
+  if (!picture || picture.muted) return null;
+  const matches = picture.clips.filter(item => item.source.kind === "shot" && item.source.shotId === shotId);
+  const clip = matches[0];
+  if (!clip || matches.length !== 1 || clip.id !== clipId || clip.durationFrames !== duration ||
+    clip.sourceInFrames !== sourceIn || clip.speed || clip.reverse || clip.loop || clip.linkedClipId || clip.performanceSourceClipId ||
+    clip.motion || clip.fade || clip.soundFade || clip.soundGate || clip.soundTame ||
+    timeline.transitions?.some(edge => edge.leftClipId === clip.id || edge.rightClipId === clip.id) ||
+    timeline.tracks.some(track => track.clips.some(item => item.anchor?.clipId === clip.id ||
+      item.linkedClipId === clip.id || item.performanceSourceClipId === clip.id))) return null;
+  return clip;
+}
+
 /** R-32–R-33. Translate a freshly measured preview into ordinary Cut edits.
  * The caller switches the corresponding filed segments in the same batch.
  * Keep the original clip IDs and every other track. No ripple or speed edits.
@@ -26,14 +41,8 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     if (!slot?.segmentId || !slot.filed || slot.shotId !== part.shotId || seen.has(slot.shotId) ||
       slot.sceneStart !== before || part.approvedStart !== before || part.sceneStart !== after) return null;
     seen.add(slot.shotId);
-    const matches = picture.clips.filter(item => item.source.kind === "shot" && item.source.shotId === slot.shotId);
-    const clip = matches[0];
-    if (!clip || matches.length !== 1 || clip.id !== part.clipId || clip.durationFrames !== slot.takeEnd - slot.takeStart ||
-      clip.sourceInFrames || clip.speed || clip.reverse || clip.loop || clip.linkedClipId || clip.performanceSourceClipId ||
-      clip.motion || clip.fade || clip.soundFade || clip.soundGate || clip.soundTame ||
-      timeline.transitions?.some(edge => edge.leftClipId === clip.id || edge.rightClipId === clip.id) ||
-      timeline.tracks.some(track => track.clips.some(item => item.anchor?.clipId === clip.id ||
-        item.linkedClipId === clip.id || item.performanceSourceClipId === clip.id))) return null;
+    const clip = returnSlotClip(timeline, slot.shotId, part.clipId, slot.takeEnd - slot.takeStart);
+    if (!clip) return null;
     origin ??= clip.startFrame - before;
     if (origin < 0 || clip.startFrame !== origin + before) return null;
 
