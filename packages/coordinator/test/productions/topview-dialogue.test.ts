@@ -16,6 +16,7 @@ import { acceptStill, recordUploadedShotFrameTake } from "../../src/takes/drawn-
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
+import { rejectTake } from "../../src/takes/review.js";
 import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
 import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
@@ -864,6 +865,9 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await until(() => terminals.length > 0, "dialogue take", 60000);
   if (filingError) throw filingError;
   assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Expected a filed dialogue take");
+  const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version };
+  assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).sheets, cited,
+    "the shared image still carries the face reference, but the off-screen voice is not an appearance reference");
   assert.equal(submissions, 1);
   const grants = (await readAudioRights(store)).slice(before.length);
   assert.deepEqual(grants.map(row => row.audioHash), request.inputAudios.map(input => input.digest));
@@ -893,6 +897,14 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.equal(returnLineGaps(actual.slots, different)[0]?.masterFrames, undefined);
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      const saved = current.takes.filter(item => filed.some(take => take.id === item.id));
+      assert.deepEqual(saved.map(item => item.provenance.sheets), [cited, cited, cited]);
+      const citation = { sheet: "maren-kest", field: "appearance", note: "Coat changed at the window" };
+      await rejectTake(reopened, current, { takeId: filed[1]!.id, shotId: "sh_12", by: "user", citation });
+      const reviewed = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
+      assert.deepEqual(reviewed.reviews.at(-1)?.citation, citation);
+      assert.deepEqual(reviewed.selections, previous.selections);
+      assert.deepEqual(reviewed.takes, current.takes);
       await useVoices();
       await checkDeliverySound(reopened, actual);
       await checkSyncReviews(reopened, actual);

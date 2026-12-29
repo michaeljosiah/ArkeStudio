@@ -1151,6 +1151,11 @@ For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
 and approval. Generate and Take diagnostics share `SentTakeScore` in
 `editor-take-request.tsx`. It reads only the saved decision, with no current
 media lookup or quote. The existing Score view still serves other providers.
+At enqueue, `productions/topview.ts` records the versions of the character
+and location sheets behind the requested images. It checks every binding
+on a shared image. The pass and its segments keep the same dispatch record
+for cited feedback (SPEC-013 R-10). A voice guide alone supplies no
+appearance reference.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
