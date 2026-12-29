@@ -70,7 +70,8 @@ async function truePeakDbtp(path: string): Promise<number> {
  * decibel between samples. A quiet bed with loud knocks is raised a long way, so every knock meets
  * the limiter, and the copy's true peak must still keep clear of full scale.
  */
-test("a raised copy's peaks meet a lower ceiling, so the delivered copy keeps clear of full scale", { skip: !available }, async () => {
+// The same knock can overshoot differently a quarter of an AAC frame later (#3828).
+for (const offset of [0, 256]) test(`a raised copy's peaks keep clear of full scale at sample ${offset}`, { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-copy-peak-"));
   try {
     await mkdir(join(dir, "artifacts"), { recursive: true });
@@ -78,7 +79,7 @@ test("a raised copy's peaks meet a lower ceiling, so the delivered copy keeps cl
     // A low hum, and a short knock near full scale every two seconds: quiet as a whole, with peaks to hold.
     await ffmpegRun(["-y", "-f", "lavfi", "-i", "aevalsrc=0.01*sin(2*PI*180*t)+0.95*sin(2*PI*900*t)*exp(-200*mod(t\\,2))|0.01*sin(2*PI*240*t)+0.95*sin(2*PI*900*t)*exp(-200*mod(t\\,2)):s=48000:d=6", "-c:a", "pcm_s16le", source]);
     const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: 6, items: [{ type: "black", durationSec: 6 }], overlays: [],
-      audio: [{ path: "artifacts/sound.wav", startSec: 0, endSec: 6, gainDb: 0 }], mix: { ...DEFAULT_MIX, speechFirst: false }, speech: [] };
+      audio: [{ path: "artifacts/sound.wav", startSec: offset / 48_000, endSec: 6, gainDb: 0 }], mix: { ...DEFAULT_MIX, speechFirst: false }, speech: [] };
     const made = await copyOf(dir, plan);
     assert.ok(made.result.loudness !== undefined && made.result.loudness.gainDb > 0, `raised: ${JSON.stringify(made.result.loudness)}`);
     const peak = await truePeakDbtp(join(dir, made.result.output));

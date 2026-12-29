@@ -3,7 +3,7 @@ import { canonicalJson } from "./canonical-json.js";
 import { filmDialogueOverlaps } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
-import { performanceWords } from "./performance-words.js";
+import { performanceWords, wordDifferences } from "./performance-words.js";
 import { ScriptBlockSchema, type ScriptBlock } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
@@ -147,9 +147,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     } else if (words.status === "unavailable") {
       soundIssue(cue, `No usable word comparison for “${label}”. Check the line and choose another reading.`);
     } else if (words.status === "mismatch") {
-      const differences = [words.missing.length && `Missing “${words.missing.join(" ")}”.`,
-        words.extra.length && `Extra “${words.extra.join(" ")}”.`].filter(Boolean).join(" ");
-      soundIssue(cue, `Script “${line.text}”. ${differences}`, { ...target, transcript: words.comparison.observedText });
+      soundIssue(cue, `Script “${line.text}”. ${wordDifferences(words)}`, { ...target, transcript: words.comparison.observedText });
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
     } else if (read.file.endsWith(".wav")) {
@@ -198,7 +196,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
 
 // Keep the signed snapshot and its original place in the film intact. Only the
 // comparison runs on scene time, including for approvals made before this change.
-function sceneMaterial(snapshot: string) {
+export function sceneMaterial(snapshot: string) {
   const value = JSON.parse(snapshot) as AnimaticRange;
   const origin = value.startFrame;
   const { plan } = value;

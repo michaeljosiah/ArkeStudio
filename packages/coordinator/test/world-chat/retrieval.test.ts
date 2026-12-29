@@ -925,6 +925,19 @@ describe("leased retrieval", () => {
     h.index?.close();
   });
 
+  it("withholds a shot citation for both occurrences of an ambiguous script ID (#3851)", async () => {
+    const h = await harness();
+    const scene = h.bundle.productions.find(p => p.meta.id === "saltlight")!.scenes.find(s => s.id === "sc_04")!;
+    scene.script = { blocks: [
+      { kind: "dialogue", id: "blk_same", speaker: "maren-kest", text: "Wait." },
+      { kind: "dialogue", id: "blk_same", speaker: "tomas", text: "Wait." },
+    ] };
+    const { result } = await h.retrieval.call(h.mint().token, "get_scene", { productionId: "saltlight", sceneId: scene.id });
+    const page = result as { items: Array<{ kind?: string; citation?: unknown }> };
+    assert.deepEqual(page.items.filter(item => item.kind === "script-block").map(item => item.citation), [null, null]);
+    h.index?.close();
+  });
+
   it("includes graph flow authority in a complete scene read", async () => {
     const h = await harness();
     const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
@@ -1358,7 +1371,9 @@ describe("the served surface", () => {
     const token = h.mint().token;
 
     const leased = await rpc(server.leasedUrl(token)!, "tools/list");
-    const names = (leased.body as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
+    const { tools } = (leased.body as { result: { tools: Array<{ name: string; description: string }> } }).result;
+    const names = tools.map(t => t.name);
+    assert.match(tools.find(t => t.name === "get_scene")!.description, /Check all pages.*existing coverage.*citation.*shot\.covers/);
     assert.deepEqual(listed, [names], "diagnostics report the catalogue actually served even if their sink throws");
     assert.ok(names.includes("search_sheets"));
     assert.ok(names.includes("get_attachment_text"));

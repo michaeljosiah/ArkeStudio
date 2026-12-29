@@ -31,6 +31,29 @@ it("first-run model check requires a response, refuses cloud-backed models and r
   } finally { await service.dispose(); }
 });
 
+it("does not send a probe to a replacement service after inspecting the old model (#3966)", async () => {
+  let inspected!: () => void, respond!: (response: Response) => void;
+  const inspecting = new Promise<void>(resolve => { inspected = resolve; });
+  const metadata = new Promise<Response>(resolve => { respond = resolve; });
+  let generations = 0;
+  const service = new OllamaEngineService({ appRoot: await tempDir("ollama-changing-service-"), port: 24119,
+    fetch: async url => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/show") { inspected(); return metadata; }
+      if (path === "/api/generate") generations++;
+      return Response.json({ version: "test" });
+    } });
+  try {
+    await service.applySettings({ ...managed, engineUrl: "http://127.0.0.1:11434" });
+    const checking = service.checkLocalModel("writer:small", signal());
+    await inspecting;
+    await service.applySettings({ ...managed, engineUrl: "http://127.0.0.1:11435" });
+    respond(Response.json({}));
+    await assert.rejects(checking, /service changed/);
+    assert.equal(generations, 0);
+  } finally { respond(Response.json({})); await service.dispose(); }
+});
+
 it("holds activation throughout managed-file installation, then allows verified publication to start it", async () => {
   const workers: Worker[] = [];
   const service = new OllamaEngineService({ appRoot: await tempDir("ollama-file-fence-"), port: 24113, exists: () => true, registerBackstop: () => () => {},

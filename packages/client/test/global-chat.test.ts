@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chatKey, chatSurfaceForPage, createdSetupCarriesOn, GlobalChatController, type ChatSurface } from "../src/lib/global-chat.js";
+import { chatKey, chatSurfaceForPage, conversationProps, createdSetupCarriesOn, GlobalChatController, type ChatSurface } from "../src/lib/global-chat.js";
 import { developLayoutFixture, CHAT_ID } from "./develop-layout-fixture.js";
 import { parseHTML } from "linkedom";
 
@@ -10,6 +10,34 @@ const cut = chatSurfaceForPage(state, `${root}/p/saltlight/cut`)!;
 const worldChat = chatSurfaceForPage(state, root)!;
 
 describe("Studio stages a request without sending or replacing an unreviewed contextual draft", () => {
+  it("reuses an earlier scene thread and protects its draft even when last opened from history (#3851)", () => {
+    const entry = { kind: "scene" as const, productionId: "saltlight", sceneId: "sc_04" };
+    const page = { ...production, entry, key: chatKey(production.worldId, entry), conversationId: CHAT_ID,
+      props: { ...conversationProps(production.worldId, entry), subject: { kind: "scene" as const, sceneId: entry.sceneId } } };
+    const history = { ...page, key: chatKey(production.worldId, entry, CHAT_ID) };
+    const memory = new Map<string, string>();
+    const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); } };
+    const earlier = new GlobalChatController(storage);
+    earlier.open(history);
+    earlier.setValue(history.key, "draft", "Keep the silence.");
+    earlier.close();
+    const owner = new GlobalChatController(storage);
+    assert.equal(owner.stageSceneDraft(page, "Plan this exchange.", CHAT_ID), "replace-required");
+    assert.equal(owner.value(history.key, "draft", ""), "Keep the silence.");
+    assert.equal(owner.stageDraft(page, "Plan this exchange.", "Keep the silence."), "busy");
+    owner.setValue(history.key, "draft", "");
+    assert.equal(owner.stageSceneDraft(page, "Plan this exchange.", CHAT_ID), "ready");
+    assert.equal(owner.getSnapshot().selected?.conversationId, CHAT_ID);
+    assert.equal(owner.value(page.key, "draft", ""), "Plan this exchange.");
+    assert.equal(owner.stageSceneDraft({ ...page, props: conversationProps(page.worldId, entry) }, "Wrong subject"), "busy");
+    owner.startNew(page);
+    owner.setValue(page.key, "languageModel", "chosen");
+    assert.equal(owner.stageSceneDraft(page, "Keep this new conversation.", CHAT_ID), "ready");
+    assert.equal(owner.getSnapshot().selected?.newThread, true);
+    assert.equal(owner.value(page.key, "languageModel", ""), "chosen");
+    assert.equal(owner.value(history.key, "draft", ""), "Plan this exchange.");
+  });
+
   it("opens a new destination composer with only the editable request", () => {
     const owner = new GlobalChatController();
     assert.equal(owner.stageDraft(worldChat, "Reviewed request"), "ready");

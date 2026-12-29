@@ -3,7 +3,7 @@ import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js"
 import { orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
 import { basePictureTrack, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
-import type { FrameRate } from "./world.js";
+import { FrameRateSchema, type FrameRate } from "./world.js";
 import type { PerformanceRecord } from "./performance.js";
 
 // Adding measured seconds and a frame offset can straddle the same edge by a fraction of a nanosecond.
@@ -57,7 +57,9 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
 }
 /** Include the last audible sample in both the placement preview and the saved clip. */
 export function performanceClipFrames(spokenSec: number, rate: FrameRate): number {
-  return Math.max(1, Math.ceil(spokenSec / framesToSeconds(1, rate)));
+  // Ignore floating-point noise at an exact boundary. A billionth of a
+  // frame is far below a single sample, even at the highest audio rate.
+  return Math.max(1, Math.ceil(spokenSec * FrameRateSchema.parse(rate) - 1e-9));
 }
 
 /** Export and readiness must agree when picture or dialogue edits invalidate a placement. */

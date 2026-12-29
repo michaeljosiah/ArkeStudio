@@ -171,16 +171,21 @@ function duplicateShotIds(shots: readonly Shot[]) {
   return duplicates;
 }
 
-/** SPEC-023 R-13. Check individual citations against the original words, before replacing mentions. */
-export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink[]> {
+/** SPEC-023 R-13. Read and cite the original words, before replacing mentions. */
+export function scriptCoverageDigests(scene: SceneRecord) {
   const digests = new Map<string, string>();
   const ambiguous = new Set<string>();
-  const links = new Map<string, ScoreCoverageLink[]>();
   for (const block of scene.script?.blocks ?? []) {
     if (digests.has(block.id)) ambiguous.add(block.id);
     digests.set(block.id, `sha256:${sha256Hex(block.text)}`);
-    links.set(block.id, []);
   }
+  return { digests, ambiguous };
+}
+
+export function scoreCoverage(scene: SceneRecord): Map<string, ScoreCoverageLink[]> {
+  const { digests, ambiguous } = scriptCoverageDigests(scene);
+  const links = new Map<string, ScoreCoverageLink[]>();
+  for (const id of digests.keys()) links.set(id, []);
   const shots = orderedShots(scene);
   const duplicateIds = duplicateShotIds(shots);
   for (const shot of shots) {

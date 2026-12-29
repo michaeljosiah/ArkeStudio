@@ -1,5 +1,5 @@
 import { DialogueTimingIntentSchema } from "./cut.js";
-import { dialogueSlots } from "./dialogue-timing.js";
+import { dialogueSlots, performanceClipFrames } from "./dialogue-timing.js";
 import { performanceLineKey, resolvePerformanceLine, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
 import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, framesToSeconds, newAudioTrack, sceneStretches,
@@ -35,7 +35,7 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
     if (!duration || !Number.isFinite(duration) || duration <= 0) return { refused: "Measure each selected recording first." };
     if (blockId) blocks.add(blockId);
     // The next reading starts on the first frame after this recording's last sample.
-    const frames = Math.ceil(duration * timeline.frameRate - 1e-9);
+    const frames = performanceClipFrames(duration, timeline.frameRate);
     const lines = reads.get(shotId) ?? [];
     lines.push({ read, label: `${speakerSheetId} · ${line.text}`, frames, order: blockId ? order.get(blockId)! : 0 });
     reads.set(shotId, lines);

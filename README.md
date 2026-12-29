@@ -727,23 +727,38 @@ own, and a production its own again, each inheriting whatever it leaves unset.
 
 ## Get it
 
-[Download Arke Studio v0.5.185 for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Setup-0.5.185-x64.exe).
-The installer is free and unsigned. Back up your worlds before upgrading. For newer versions, choose
-`ArkeStudio-Setup-<version>-x64.exe` under **Assets** on the
-[latest release](https://github.com/michaeljosiah/ArkeStudio/releases/latest).
+[Get the latest Arke Studio for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/latest).
+Under **Assets**, choose **`ArkeStudio-Setup-<version>-x64.exe`** matching the release version.
+GitHub lists the download size beside the file. For scale, the
+[v0.5.188 installer](https://github.com/michaeljosiah/ArkeStudio/releases/tag/v0.5.188) is about 524 MB.
+The installer is free and unsigned. Check the release source before running it.
+If you’re upgrading, back up your worlds first.
+
+The installer asks where to put the **app**. Your **Arke folder** holds your work.
+It defaults to `%USERPROFILE%\ArkeStudio`, with each world in its own folder under `worlds`.
+Local AI models are optional downloads and can need additional space.
 
 ### Create your first world
 
-1. Open Studio and choose **Continue Locally**. At **Make Arke yours**, choose **Start lightweight** to
-   write and use your own media with no account or extra AI downloads. Choose **Start using Arke**.
-2. On the worlds screen, choose **Create a world**. Studio saves your world in a local folder.
-   You can close Studio and open the saved world from the same screen.
-3. To back up the world, open **Settings → About → Your data → Open folder**, quit Studio and
-   copy the whole world folder from `worlds`, including its hidden files.
+You can save a world and start writing offline without an account or AI setup.
 
-For AI help during first run, choose **Set it up for me** to review the options for your computer
-and any downloads. You can **Skip downloads** when offered and manage tools in **Settings → AI models**
-afterward. An online writing account uses that provider's allowance.
+- If you see **Start creating**, choose it. Enter a name under **Name your world** and
+  choose **Create** or press Enter. Choose **Add story details** for the full creator.
+- If your version shows **Continue Locally**, choose it, then **Start lightweight** and
+  **Start using Arke**. On Worlds, choose **Create a world**, enter a name in the form and
+  choose **Begin in this world**. You can choose **Decide later** for the look.
+
+Open **Bible** in your world and write a first sentence. Wait for it to save. You can
+close Studio and reopen the world from **Worlds**.
+
+If Arke cannot save, check the folder shown on screen. Choosing another Arke folder
+leaves existing worlds and account connections in their original folder.
+To back up a world, open **Settings → About → Your data → Open folder**, quit Studio
+and copy the entire world folder from `worlds`, including hidden files.
+
+For optional writing, voice or media tools, review the downloads in setup or open
+**Settings → AI models** later. You can **Skip downloads** when offered.
+An online writing account uses that provider’s allowance.
 
 ### Report a problem
 
