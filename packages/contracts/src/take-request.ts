@@ -4,11 +4,13 @@ import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const resolution = z.union([z.literal(480), z.literal(720), z.literal(1080)]);
+const sound = z.enum(["mute-return-keep-master", "checked-return-or-master"]);
 export const InspectTakeSchema = z.object({
   kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
   productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
   clipIds: z.array(z.string().min(1).max(200)).min(1).max(512), resolution,
   retakeFor: TakeIdSchema.optional(),
+  sound: sound.optional(),
 }).strict();
 
 const binding = z.object({
@@ -53,7 +55,7 @@ export const TakeRequestSchema = z.object({
   headFrames: z.literal(0), tailFrames: z.number().int().nonnegative(),
   pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
-  sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  sound, prompt: z.string().min(1).max(20000),
   /** The authored words are in prompt. Keep the review details local. */
   promptOverrides: z.array(z.object({
     clipId: z.string(),
@@ -72,6 +74,13 @@ export type TakeRequest = z.infer<typeof TakeRequestSchema>;
 export function takeReferencePieces(pieces: TakeRequest["pieces"], binding: TakeBinding) {
   const shots = new Set(binding.playsIn ?? [binding.shotId]);
   return pieces.filter(piece => shots.has(piece.shotId));
+}
+
+/** Only ask for speech we can check as a whole, in one continuous pass. */
+export function canRequestDialogue({ pieces, dialogueCues }: Pick<TakeRequest, "pieces" | "dialogueCues">) {
+  return !!dialogueCues?.length && dialogueCues.every((cue, i) =>
+    cue.guide && cue.wholeReading && cue.startFrame >= (dialogueCues[i - 1]?.endFrame ?? 0)) &&
+    pieces.every((piece, i) => !i || piece.startFrame === pieces[i - 1]!.endFrame);
 }
 
 // Topview Omni Reference, HappyWan without input video. Integer hundredths of
@@ -130,14 +139,21 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
   return { inputImages, inputAudios };
 }
 
+export function happyWanGuideIssue(durations: readonly number[]) {
+  if (durations.some(seconds => !seconds || seconds < 2 || seconds > 45)) {
+    return "Each guide must be 2–45 seconds. Review a different recording or route.";
+  }
+  if (durations.length > 10 || durations.reduce((sum, seconds) => sum + seconds, 0) > 45) {
+    return "Split this group. HappyWan allows 10 guides totalling at most 45 seconds.";
+  }
+  return null;
+}
+
 // Recheck a saved manifest without rebuilding, renaming or reordering its inputs.
 function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[]) {
-  if (inputAudios.some(item => !item.durationSec || item.durationSec < 2 || item.durationSec > 45)) {
-    throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
-  }
-  if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
-    throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
-  }
+  const issue = happyWanGuideIssue(inputAudios.map(item => item.durationSec ?? 0));
+  if (issue) throw new Error(issue);
+  if (inputImages.length > 50) throw new Error("Split this group. HappyWan allows 50 pictures.");
   if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
     item.bindings.some(binding => binding.role === "guide" || binding.playsIn || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
     throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");
@@ -212,6 +228,8 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
   if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
   if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
   if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (before.sound !== after.sound) changes.push(after.sound === "checked-return-or-master"
+    ? "Request spoken dialogue for review" : "Mute the return and keep the master");
   if (canonicalJson(before.promptOverrides ?? []) !== canonicalJson(after.promptOverrides ?? [])) {
     changes.push("Manual prompts or their cited sheets changed");
   }

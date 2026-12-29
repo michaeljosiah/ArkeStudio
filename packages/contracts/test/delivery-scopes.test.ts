@@ -12,6 +12,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  planPictureCut,
   sceneFootageIssue,
   animaticContinuity,
   animaticDecision,
@@ -562,6 +563,18 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const other = cut === 72 ? 66 : 72;
+    const change = ok(planPictureCut(value, input.artifacts, pinned, ids[1]!, other));
+    const changed = applyTimelineCommands(timeline, change.commands);
+    const result = ok(captureAnimaticRange({ ...value, timeline: { status: "ready", timeline: changed } }, input.artifacts, "sc_a")).range;
+    assert.deepEqual(result.slots.map(slot => slot.startFrame), [0, other, 120, 156]);
+    assert.equal(result.endFrame, 228);
+    assert.deepEqual(result.plan.audio, pinned.plan.audio);
+    const excerpt = ok(takeTiming(result, ids.slice(1, 2))).audio[0]!;
+    assert.equal(excerpt.sourceSample, other === 66 ? 108000 : 120000);
+    assert.equal(other + Math.round(excerpt.endSec * 24), 108);
+    assert.deepEqual(undoTimelineHistory(changed).tracks, timeline.tracks);
+    for (const frame of [0, cut, 120, 65.5]) assert.equal(planPictureCut(value, input.artifacts, pinned, ids[1]!, frame).ok, false);
     const suggestions = suggestTakeGroups(pinned);
     assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
     assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
@@ -585,6 +598,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
     assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
+    value.takeMediaInfo[TAKE_A]!.mediaInfo.durationSec = 4;
+    const audible = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
+    const blocked = planPictureCut(value, input.artifacts, audible, ids[1]!, other);
+    assert.ok(!blocked.ok && /change sound/.test(blocked.reason));
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
     // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
@@ -711,6 +728,44 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const groups = suggestTakeGroups({ ...range, slots, endFrame: frame });
     assert.deepEqual(groups.map(group => group.seconds), [45, null, 43, 3]);
     assert.deepEqual(groups.flatMap(group => group.slots), slots);
+  });
+
+  it("counts whole distinct guides when suggesting neighbours, even for brief excerpts (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
+    const value = production({ scenes: [page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const saved = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const cues: Record<string, { label: string; sourceId: string }> = {};
+    const range = { ...saved, cues };
+    const add = (startSec: number, durationSec: number) => {
+      const id = "pf_" + value.performances.length, clipId = `cl_${id}` as const;
+      cues[clipId] = { label: "Line", sourceId: id };
+      range.plan.audio.push({ clipId, path: id + ".wav", startSec, endSec: startSec + .2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
+      const read = { id, provenance: { outputHash: "sha256:" + sha256Hex(id), outputTechnical: { durationSec } } } as ProductionBundle["performances"][number];
+      value.performances.push(read);
+      return read.provenance;
+    };
+    const groups = () => suggestTakeGroups(range, value.performances).map(group => group.slots.map(slot => slot.number));
+    const a = add(0, 24);
+    const b = add(2, 21);
+    assert.deepEqual(groups(), [[1, 2, 3]], "45 seconds in two full guides fits");
+    b.outputTechnical.durationSec = 22;
+    assert.equal(groups().length, 2, "a three-second picture can exceed the guide limit");
+    const first = range.plan.audio.find(cue => cue.startSec === 0 && cue.role === "dialogue")!;
+    first.endSec = 1;
+    assert.deepEqual(groups(), [[1], [2, 3]], "a guide ending exactly at a cut stays on the left");
+    first.endSec += 1 / 48000;
+    assert.deepEqual(groups(), [[1, 2], [3]], "one sample crossing the cut also counts on the right");
+    b.outputHash = a.outputHash;
+    assert.equal(groups().length, 2, "conflicting measurements cannot share an upload");
+    b.outputTechnical.durationSec = 24;
+    assert.deepEqual(groups(), [[1, 2, 3]], "identical bytes count once");
+    for (let i = 0; i < 9; i++) add(i * .25, 2);
+    assert.equal(groups().length, 1, "ten guides fit");
+    add(2.5, 2);
+    assert.equal(groups().length, 2, "eleven guides require a split");
+    assert.deepEqual(groups().flat(), [1, 2, 3], "no shot is dropped");
   });
 
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
@@ -1172,6 +1227,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.throws(() => directTake(world, value, range, [range.slots[1]!.clipId], 720, "checked-return-or-master"),
+      /complete, separate readings/);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
       startFrame: 0, endFrame: 36, wholeReading: false,
       guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);
