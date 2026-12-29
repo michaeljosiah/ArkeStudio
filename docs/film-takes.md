@@ -670,6 +670,12 @@ speaker’s main photo, body reference and wardrobe for the shot where the
 line starts. **Speaker’s wardrobe** means the composition already contains
 an exact copy of that costume picture. Studio compares available files
 locally. It adds no cast picture to the request.
+
+**Character reference** means the selected picture was made for a
+character. A look, character sheet or main photo candidate can carry
+that warning even after you choose another image for the character.
+Check the shot before keeping an older look as a composition frame.
+
 Check each image yourself, even when there is no warning. A missing photo,
 a crop or a different image of the same person can escape this check.
 
