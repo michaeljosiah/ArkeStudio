@@ -3,8 +3,9 @@ import { describe, it, beforeEach } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { audioLevelAt, DEFAULT_MIX, returnSoundRange, ulid, type AnimaticApproval, type RenderPlan } from "@arke-studio/contracts";
-import { approvedReturnSound, ReturnApprovedSound } from "../src/components/return-approved-sound.js";
+import { approvedReturnSound, audioLevelAt, DEFAULT_MIX, returnSoundRange, ulid, type AnimaticApproval, type RenderPlan } from "@arke-studio/contracts";
+import { ReturnApprovedSound } from "../src/components/return-approved-sound.js";
+import { watchSync, type Passage } from "../src/components/return-sync-review.js";
 
 /**
  * The monitor mix plays the plan without restarting it.
@@ -37,7 +38,7 @@ interface FakeAudio {
 }
 const made: FakeAudio[] = [];
 
-class FakeAudioElement implements FakeAudio {
+class FakeAudioElement extends EventTarget implements FakeAudio {
   src: string;
   preload = "";
   crossOrigin: string | null = null;
@@ -47,6 +48,7 @@ class FakeAudioElement implements FakeAudio {
   plays = 0;
   pauses = 0;
   constructor(url: string) {
+    super();
     this.src = url;
     made.push(this);
   }
@@ -188,6 +190,71 @@ describe("the monitor mix survives a re-render", () => {
     contexts.length = 0;
   });
 
+  it("stops the saved scene and its other voice when one file fails (#3822)", async () => {
+    const { SavedScenePlayer } = await import("../src/screens/scene-workspace/saved-scene-preview.js");
+    const { FIXTURE_STATE } = await import("./fixture-state.js");
+    const { seedStoryPictureTimeline } = await import("@arke-studio/contracts");
+    const production = FIXTURE_STATE.world!.productions[0]!;
+    const plan = bedPlan();
+    plan.audio.push({ ...plan.audio[0]!, clipId: "cl_voice", path: "artifacts/line.wav", role: "dialogue" });
+    const host = dom.document.createElement("div") as unknown as HTMLElement;
+    const root = createRoot(host);
+    const play = () => host.querySelector<HTMLButtonElement>(".fy-saved-scene button")!;
+    try {
+      await act(async () => root.render(<SavedScenePlayer production={production} timeline={seedStoryPictureTimeline(production)}
+        artifacts={[]} range={{ sceneId: production.scenes[0]!.id, clipIds: [], startFrame: 0, endFrame: 288 }}
+        worldId={FIXTURE_STATE.world!.meta.worldId} slug="test" close={() => {}} plan={plan} />));
+      await act(async () => play().click());
+      await act(async () => runFrame(10));
+      assert.equal(made.length, 2);
+      assert.ok(made.every(item => !item.paused));
+      made[0]!.error = { code: 4 };
+      await act(async () => runFrame(20));
+      assert.match(host.textContent!, /Sound unavailable/);
+      assert.equal(play().textContent, "Play");
+      assert.ok(play().disabled);
+      assert.ok(made.every(item => item.paused));
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it("observes a one-frame cue between display updates only when playback actually starts (#3828)", async () => {
+    const plan = bedPlan();
+    const cue = plan.audio[0]!;
+    cue.startSec = .25;
+    cue.endSec = .25 + 1 / 24;
+    const samples: number[] = [];
+    const discontinuityRef = { current: 0 };
+    function Monitor() {
+      usePlanAudio({ plan, playing: true, timeRef, discontinuityRef, urlFor,
+        onVoicePlaying: (item, at) => { assert.equal(item, cue); samples.push(at); } });
+      return null;
+    }
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    try {
+      await act(async () => root.render(<Monitor />));
+      const audio = made[0]!;
+      const tick = (frame: number) => { timeRef.current = frame / 30; runFrame(frame * 1000 / 30); };
+      Object.assign(audio, { readyState: 4, seeking: false, muted: false });
+      tick(7);
+      await act(async () => tick(8));
+      tick(9);
+      assert.deepEqual(samples, [8 / 30], "next tick is beyond the end of the cue");
+      for (const reason of ["refused", "late", "seek", "muted", "buffering", "drift", "paused"]) {
+        discontinuityRef.current++;
+        tick(7);
+        Object.assign(audio, { refuse: reason === "refused", muted: reason === "muted", readyState: reason === "buffering" ? 1 : 4 });
+        await act(async () => {
+          tick(8);
+          if (reason === "seek") discontinuityRef.current++;
+          if (reason === "late") timeRef.current = cue.endSec;
+          if (reason === "drift") audio.currentTime = 1;
+          if (reason === "paused") audio.pause();
+        });
+        assert.deepEqual(samples, [8 / 30], reason);
+      }
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it("plays only the retained mix on the muted return clock and resumes a trimmed line after buffering (#3828)", async () => {
     const plan = bedPlan();
     plan.audio[0]!.role = "dialogue";
@@ -230,6 +297,115 @@ describe("the monitor mix survives a re-render", () => {
       assert.equal(errors, 1);
     } finally { await act(async () => root.unmount()); }
     assert.ok(made[0]!.paused);
+  });
+
+  it("plays the retained bed with one movie voice and stops it at the dialogue out-point (#3828)", async () => {
+    const mix = bedPlan(), path = "productions/film/takes/tk_one/return.mp4";
+    const file = "a".repeat(64) + ".wav", hash = "sha256:" + "a".repeat(64);
+    const record: AnimaticApproval = { requestId: ulid(), productionId: "film", sceneId: "sc_one", sceneVersion: 1,
+      revision: 1, format: 1, approvedAt: new Date().toISOString(), digest: hash, snapshot: JSON.stringify({ plan: mix }),
+      media: [{ file, hash, path: mix.audio[0]!.path }] };
+    mix.audio.push({ ...mix.audio[0]!, clipId: "cl_voice", role: "dialogue", path, sourceInSec: .5, startSec: .5, endSec: 2 });
+    const sound = { record, mix, sourceIn: 0, sourceEnd: 288, returnPath: path };
+    const video = { current: { currentTime: .75 } as HTMLVideoElement };
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    try {
+      await act(async () => root.render(<ReturnApprovedSound sound={sound} video={video} slug="test" running
+        onMediaError={() => assert.fail("missing media")} />));
+      await act(async () => runFrame(0));
+      assert.equal(made.length, 2);
+      const bed = made.find(a => a.src.includes("/productions/film/animatics/" + file))!;
+      const voice = made.find(a => a.src.includes(path))!;
+      assert.ok(!bed.paused && !voice.paused);
+      assert.equal(voice.currentTime, .75);
+      video.current.currentTime = 2;
+      await act(async () => runFrame(1250));
+      assert.equal(gains[made.indexOf(voice)]!.value, 0);
+      context().currentTime += .1; // Let the existing click-free release finish.
+      video.current.currentTime = 2.1;
+      await act(async () => runFrame(1350));
+      assert.ok(!bed.paused && voice.paused);
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it("holds the picture until the retained master can play at the exact in-point (#3828)", async () => {
+    const plan = bedPlan(), master = plan.audio[0]!;
+    master.role = "dialogue";
+    master.sourceInSec = 3;
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    let starts = 0, errors = 0;
+    function Watch() {
+      usePlanAudio({ plan, timeRef, urlFor, playing: false, prepareVoice: master,
+        onPrepared: () => starts++, onMediaError: () => errors++ });
+      return null;
+    }
+    try {
+      await act(async () => root.render(<Watch />));
+      const track = Object.assign(made[0]! as FakeAudioElement, { readyState: 1, seeking: false });
+      track.dispatchEvent(new Event("loadedmetadata"));
+      assert.equal(track.currentTime, 3);
+      assert.equal(starts, 0);
+      track.readyState = 4;
+      track.seeking = true;
+      track.dispatchEvent(new Event("canplay"));
+      assert.equal(starts, 0);
+      track.seeking = false;
+      track.dispatchEvent(new Event("seeked"));
+      track.dispatchEvent(new Event("canplay"));
+      assert.equal(starts, 1);
+      assert.equal(track.plays, 0, "the picture still owns the playback clock");
+      await act(async () => root.render(null));
+      await act(async () => root.render(<Watch />));
+      const missing = made.at(-1)! as FakeAudioElement;
+      missing.dispatchEvent(new Event("error"));
+      assert.equal(errors, 1);
+      assert.equal(starts, 1);
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it("requires the selected master to play throughout the muted video interval (#3828)", async () => {
+    const plan = bedPlan();
+    const voice = { ...plan.audio[0]!, role: "dialogue" as const, clipId: "cl_voice", path: "line.wav" };
+    plan.audio.push(voice);
+    const hash = "sha256:" + "a".repeat(64), master = "a".repeat(64) + ".wav";
+    const record: AnimaticApproval = { requestId: ulid(), productionId: "film", sceneId: "sc_one", sceneVersion: 1,
+      revision: 1, format: 1, approvedAt: new Date().toISOString(), digest: hash,
+      snapshot: JSON.stringify({ plan, cues: { cl_voice: { sourceId: "reading" } } }),
+      media: plan.audio.map(item => ({ file: master, hash, path: item.path })) };
+    const passage: Passage = { interval: { approvalId: record.requestId, approvalDigest: hash, sourceId: "tk_" + ulid(),
+      takeId: "tk_" + ulid(), clipId: "cl_slot", sourceHash: hash, masterHash: hash, performanceId: "reading",
+      sourceIn: 12, sourceEnd: 36, sceneStart: 72 }, masterPath: master, label: "Reading", shotId: "sh_one", latest: undefined };
+    const sound = approvedReturnSound(record, 24, passage.interval)!;
+    assert.equal(watchSync(passage, { ...sound, returnPath: "return.mp4" }), null,
+      "an audition cannot count as watching the return against the master");
+    const video = { current: Object.assign(dom.document.createElement("video"), {
+      muted: true, currentTime: .5, played: { length: 1, start: () => .5, end: () => 1.5 },
+    }) as unknown as HTMLVideoElement };
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    let watch = watchSync(passage, sound)!;
+    try {
+      await act(async () => root.render(<ReturnApprovedSound sound={sound} video={video} slug="test" running
+        onMediaError={() => assert.fail()} onVoicePlaying={(...args) => watch.sample(...args)} />));
+      await act(async () => runFrame(0));
+      const tick = (i: number, drift = 0) => {
+        video.current.currentTime = .5 + i / 24;
+        made[0]!.currentTime = 3 + i / 24;
+        made[1]!.currentTime = 3 + i / 24 + drift;
+        runFrame(1000 * i / 24);
+      };
+      let start = 3;
+      for (const audio of made) Object.assign(audio, { readyState: 4, played: { length: 1, start: () => start, end: () => 4 } });
+      for (let i = 1; i < 24; i++) tick(i, i > 6 && i < 15 ? .25 : 0);
+      assert.equal(watch.complete(video.current), null, "only the music stayed in step");
+      watch = watchSync(passage, sound)!;
+      for (let i = 1; i < 24; i++) tick(i);
+      assert.ok(watch.complete(video.current));
+      video.current.muted = false;
+      assert.equal(watch.complete(video.current), null);
+      video.current.muted = true;
+      start = 3.25;
+      assert.equal(watch.complete(video.current), null, "the beginning was skipped");
+    } finally { await act(async () => root.unmount()); }
   });
 
   it("warms approaching voices on the frame clock and seeks straight to a faded dialogue/ducked ambience overlap", async () => {

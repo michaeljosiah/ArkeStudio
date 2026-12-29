@@ -5,6 +5,8 @@ import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { resolvePerformanceLine, performanceLineKey } from "./performance.js";
 import type { Sheet } from "./world.js";
 import { sceneBeats } from "./beats.js";
+import { productionShape } from "./production-shape.js";
+import type { ProductionBundle } from "./client-state.js";
 
 export const RehearsalIdSchema = prefixedIdSchema("rh");
 export const RehearsalSessionSchema = z.object({ id: RehearsalIdSchema, sceneId: SceneIdSchema,
@@ -15,6 +17,21 @@ export type RehearsalSession = z.infer<typeof RehearsalSessionSchema>;
 export interface RehearsalLine { id: string; shotId: string; blockId?: string; speakerSheetId?: string; text: string; reason?: string;
   /** Read by the narrator rather than a character (turn 174); only when asked for with `narration`. */
   narration?: true }
+
+/** SPEC-069 R-9. A pending, older or unselected reading deserves inspection before another is ordered. */
+export function unrecordedFilmLines(production: ProductionBundle, sceneId: string, lines: readonly RehearsalLine[]) {
+  const shape = productionShape(production.meta);
+  if (production.spine || (shape.kind !== "film" && !shape.isEpisodic)) return [];
+  const recorded = new Set<string>();
+  for (const { target } of production.performances) {
+    if (target.sceneId === sceneId) recorded.add(target.blockId ?? target.shotId);
+  }
+  for (const { target, performanceId } of Object.values(production.performanceReview.selections)) {
+    if (performanceId && target.sceneId === sceneId) recorded.add(target.blockId ?? target.shotId);
+  }
+  return lines.filter(line => !line.reason && line.text.trim() && !recorded.has(line.blockId ?? line.shotId));
+}
+
 /**
  * Authored shot order, then covered script order. A block covered by multiple shots is read once.
  *

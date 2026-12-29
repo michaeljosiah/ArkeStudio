@@ -3,8 +3,9 @@ import { planCharacterAudio, characterAudioInstructions } from "@arke-studio/con
 import { FalClient } from "../../../providers/src/clients/fal.js";
 import { ProposalManager } from "../../src/gate/proposals.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "../../src/audio/performance-placement.js";
-import { applyTimelineCommand } from "../../src/productions/timeline.js";
-import { storyTimelineFingerprint, buildRenderPlan } from "@arke-studio/contracts";
+import { applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
+import { readWorldMeta } from "../../src/world/scan.js";
+import { storyTimelineFingerprint, buildRenderPlan, assembleSceneWithReads, sceneAssemblyDigest } from "@arke-studio/contracts";
 import { writePerformanceBible } from "../../src/audio/performance-bible.js";
 import { saveRehearsalNote } from "../../src/audio/rehearsal-notes.js";
 import { planTableRead } from "../../src/audio/table-read.js";
@@ -238,7 +239,10 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
     expectedTimelineHash: beforeCrossing.timeline.hash!, expectedSelectionHash: beforeCrossing.performanceReview.selectionHash,
     leadInSec: 0.25, timing: { postHandle: { kind: "tail" as const, durationSec: 0 }, overflow: { mode: "across-cuts" as const } } };
   await assert.rejects(placeSelectedPerformance(store, { ...crossing, timing: { ...crossing.timing, overflow: { mode: "forbid" } } }), /exceeds its slot/);
+  assert.ok((await readWorldMeta(dir)).schemaVersion < 203);
   await placeSelectedPerformance(store, crossing);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 203);
+  await assert.rejects(readWorldMeta(dir, { supports: 202 }), /newer Arke Studio/);
   await store.close(); store = await WorldStore.open(dir);
   const reopened = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
   if (reopened.timeline?.status !== "ready") throw new Error("timeline missing");
@@ -250,6 +254,7 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
   const beforePair = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
   if (beforePair.timeline?.status !== "ready") throw new Error("timeline missing");
   assert.deepEqual(beforePair.timeline.timeline.tracks, beforeCrossing.timeline.timeline.tracks);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 203);
   const paired = { ...placement, requestId: ulid(), expectedTimelineRevision: beforePair.timeline.timeline.revision,
     expectedTimelineHash: beforePair.timeline.hash!, expectedSelectionHash: beforePair.performanceReview.selectionHash, leadInSec: 0.25,
     timing: { sourceRange: { inSec: 0, outSec: 1 }, postHandle: { kind: "tail" as const, durationSec: 0 }, overflow: { mode: "overlap" as const, withShotId: partnerShot.id } },
@@ -342,6 +347,52 @@ it("keep selects: accepts, selects the line and makes the read the character's v
   assert.deepEqual(held.performanceReview.reviews.filter(r => r.performanceId === stale.id), [], "a refused choice leaves the read kept but unaccepted (T-6)");
   assert.equal(held.performanceReview.selections[performanceLineKey(record.target)]?.performanceId, record.id, "and the line still names the chosen read");
   assert.deepEqual(held.scenes.find(s => s.id === scene.id)!.cast?.[record.target.speakerSheetId]?.voice, { kind: "performance", performanceId: record.id, hash: record.provenance.outputHash });
+  await t.test("places the measured selection with Picture in one reviewed revision and one Undo (#3822)", async () => {
+    const id = production.meta.id;
+    await applyTimelineCommand(store, id, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(held),
+      commands: [{ kind: "add-track", trackId: "tr_speech", trackKind: "dialogue", name: "Dialogue" }] });
+    const current = () => store.getBundle().productions.find(item => item.meta.id === id)!;
+    const saved = () => {
+      const state = current().timeline;
+      if (state?.status !== "ready") assert.fail("Expected a saved Cut.");
+      return state.timeline;
+    };
+    const before = structuredClone(saved());
+    const plan = assembleSceneWithReads({ production: current(), timeline: before, sceneId: scene.id, artifacts: store.getBundle().artifacts });
+    if ("refused" in plan) assert.fail(plan.refused);
+    const digest = sceneAssemblyDigest(current(), before, scene.id, plan);
+    const apply = () => assembleTimelineScene(store, id, scene.id,
+      { baseRevision: before.revision, sourceFingerprint: storyTimelineFingerprint(current()) }, false, digest);
+    const path = join(dir, `productions/${id}/performances/${record.id}/${record.file}`);
+    const original = await readFile(path);
+    await writeFile(path, Buffer.concat([original, Buffer.from([1])]));
+    await assert.rejects(apply(), /bytes changed/);
+    assert.deepEqual(saved(), before);
+    await writeFile(path, original);
+    await apply();
+    await store.close();
+    store = await WorldStore.open(dir);
+    assert.equal(saved().revision, before.revision + 1);
+    const voices = saved().tracks.flatMap(track => track.clips).filter(clip => clip.source.kind === "performance");
+    assert.equal(voices.length, 1);
+    assert.equal(saved().tracks.find(track => track.id === "tr_speech")!.clips[0]!.id, voices[0]!.id);
+    const picture = saved().tracks.flatMap(track => track.clips).find(clip => clip.source.kind === "shot" && clip.source.shotId === shot.id)!;
+    assert.equal(voices[0]!.startFrame, picture.startFrame);
+    assert.equal(picture.audio, "mute", "the selected recording never doubles the accepted take");
+    assert.deepEqual(current().selections, held.selections);
+    await validatePlacedPerformanceBytes(store, current());
+    const rendered = buildRenderPlan({ production: current(), timeline: current().timeline,
+      artifacts: store.getBundle().artifacts, scope: { kind: "production" }, preset: "review-cut" });
+    if (!rendered.ok) assert.fail(rendered.reason);
+    const at = picture.startFrame / saved().frameRate;
+    const heard = rendered.plan.audio.filter(sound => sound.startSec < at + 1 && sound.endSec > at);
+    assert.equal(heard.filter(item => item.path.includes(record.id)).length, 1);
+    assert.ok(heard.every(item => !item.path.includes("/takes/")), "no embedded voice doubles the master");
+    await assert.rejects(apply(), /not laid out|changed/);
+    await applyTimelineCommand(store, id, { kind: "undo", baseRevision: saved().revision });
+    assert.deepEqual(saved().tracks, before.tracks);
+    assert.equal(current().performanceReview.selections[performanceLineKey(record.target)]!.performanceId, record.id);
+  });
 });
 
 it("an accept that asks to choose makes the read the character's voice, once, however often it is delivered (SPEC-044 R-15)", async t => {

@@ -13,7 +13,8 @@ export function previewProductionFrame(projection: Pick<EffectRenderProjection, 
 
 const EMPTY_REACTIONS: PreviewReactionSources = { manifestsByKey: {}, manifestKeyByEffectId: {} };
 
-export function EditorPicturePreview({ projection, transport, urlFor, resolution = 1, reactions = EMPTY_REACTIONS, look, letterbox, children }: {
+export function EditorPicturePreview({ projection, transport, urlFor, resolution = 1, reactions = EMPTY_REACTIONS, look, letterbox, children, onPicture }: {
+  onPicture?: ((seconds: number) => void) | undefined;
   projection: EffectRenderProjection;
   transport: Transport;
   urlFor: (path: string) => string | null;
@@ -33,6 +34,8 @@ export function EditorPicturePreview({ projection, transport, urlFor, resolution
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(transport);
+  const presented = useRef(onPicture);
+  presented.current = onPicture;
   live.current = transport;
   const refresh = useRef<(() => void) | null>(null);
   const install = useRef<(() => void) | null>(null);
@@ -89,6 +92,7 @@ export function EditorPicturePreview({ projection, transport, urlFor, resolution
       const image = context.createImageData(result.width, result.height);
       image.data.set(result.pixels);
       context.putImageData(image, 0, 0);
+      if (live.current.playing) presented.current?.((result.absoluteFrame - projection.startFrame) / projection.frameRate);
       output.dataset.frame = String(result.absoluteFrame);
       output.dataset.generation = String(result.generation);
       output.dataset.renderer = currentProjection.current.rendererVersion;

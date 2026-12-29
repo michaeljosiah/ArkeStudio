@@ -1812,6 +1812,21 @@ button.fy-pill { background: none; }
   animation: fy-fade-up 0.7s var(--ease-out) 0.1s both;
 }
 .fy-cutviewer__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
+.fy-cutviewer__missing {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 90%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--neutral-950);
+  color: var(--neutral-50);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 .fy-effectpreview { position: absolute; inset: 0; overflow: hidden; }
 .fy-effectpreview__stage { position: absolute; container-type: size; overflow: hidden; }
 .fy-effectpreview__picture { display: block; width: 100%; height: 100%; }
@@ -2594,6 +2609,25 @@ button.fy-emptycard:hover { background: var(--accent); border-color: var(--neutr
  * difference matters at this size: cards turn eight providers into a scroll, rows fit them.
  */
 .fy-set { display: grid; gap: 0; align-content: start; }
+.fy-tool-progress {
+  min-width: 0;
+  padding: 0 14px;
+  margin: 8px 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: var(--type-label);
+  overflow-wrap: anywhere;
+}
+.fy-tool-progress summary { cursor: pointer; padding-block: 13px; min-height: 44px; }
+[data-screen="bible"] > .fy-tool-progress {
+  width: min(calc(100% - 40px), calc(var(--width-text) + 292px));
+  margin: 8px auto 0;
+}
+.fy-tool-progress .fy-set { grid-template-columns: minmax(0, 1fr); padding-bottom: 12px; gap: 8px; }
+.fy-tool-progress p { margin: 0; font: var(--type-meta); color: var(--muted-foreground); line-height: 1.5; }
+.fy-tool-progress .fy-set__row--stack > div:first-child { flex-wrap: wrap; }
+.fy-tool-progress .fy-set__name--wide { flex-basis: 130px; }
+.fy-tool-progress .fy-set__link { min-height: 40px; justify-self: start; }
 .fy-set__eyebrow {
   font: 500 10.5px var(--font-sans);
   letter-spacing: 0.14em;
@@ -5930,6 +5964,8 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-pictclip:active { cursor: grabbing; }
 .fy-pictclip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; z-index: 3; }
 .fy-pictclip.fy-cutseg--gap { display: flex; align-items: center; justify-content: center; }
+.fy-pictclip:is([data-source="drawing"], [data-source="blockout"]) .fy-cutseg__tag { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; }
+.fy-animatic-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fy-pictclip__gap { font: 400 9px var(--font-mono); padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-pictclip__grip { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; touch-action: none; z-index: 2; }
 .fy-pictclip__grip--start { left: 0; }
@@ -5946,6 +5982,8 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-takepick { margin-top: 14px; }
 .fy-takepick__row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: 10.5px; }
 .fy-takepick__row--current { color: var(--foreground); }
+.fy-takepick__row:has(.fy-takepick__hold) { flex-wrap: wrap; }
+.fy-takepick__hold { flex: 1 0 100%; font-size: var(--text-xs); line-height: 1.4; }
 .fy-takepick__id { font: 500 9.5px var(--font-mono); letter-spacing: .04em; }
 .fy-takepick__use { border: 1px solid var(--border); background: transparent; color: var(--foreground); border-radius: 5px; padding: 3px 8px; font: 500 10px var(--font-sans); cursor: pointer; transition: var(--transition-control); }
 .fy-takepick__use:hover:not(:disabled) { background: var(--accent); }
@@ -6912,6 +6950,29 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-linedoor__note { margin: 0; font: 400 10px var(--font-mono); color: var(--neutral-400); }
 .fy-linedoor__keep { display: flex; flex-direction: column; gap: 8px; font: 400 11.5px var(--font-sans); }
 .fy-linedoor__keep > label { display: flex; align-items: center; gap: 8px; }
+
+.fy-chardialog__panel { overflow-wrap: anywhere; }
+/* 299q. Keep the portrait visible while the selected line scrolls below it. */
+@media (max-width: 760px) {
+  .fy-chardialog__panel {
+    --portrait-height: clamp(74px, 20dvh, 160px);
+    flex-direction: column;
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .fy-chardialog__picture { width: 100%; min-height: 0; height: var(--portrait-height); }
+  .fy-chardialog__picture > img { object-position: 50% 30%; }
+  .fy-chardialog__body, .fy-linedoor { padding: 16px; gap: 12px; }
+  .fy-chardialog__body { flex: 1 1 auto; }
+  .fy-chardialog__cards { gap: 6px; }
+  .fy-chardialog__card { flex-basis: 125px; }
+  .fy-chardialog__line { display: grid; grid-template-columns: 1fr auto auto; }
+  .fy-chardialog__linetext { grid-area: 2 / 1 / auto / -1; }
+  .fy-chardialog__foot { flex-wrap: wrap; }
+  .fy-linedoor { top: var(--portrait-height); left: 0; }
+  .fy-chardialog__close, .fy-linedoor__close, .fy-chardialog__play { width: 36px; height: 36px; }
+  .fy-linedoor__line > select { min-height: 36px; }
+}
 /* The view tabs are one segmented control on a recessed pill, the way the prototype draws them:
    the chosen mode lifts out on the page colour with a hairline shadow, the rest sit in the well. */
 .fy-sw__metrics { padding: 3px 4px; color: var(--neutral-400); font: 400 10px var(--font-mono); }

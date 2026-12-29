@@ -1,4 +1,5 @@
 import type { ProductionBundle } from "./client-state.js";
+import { performanceWords } from "./performance-words.js";
 import { matchedHeard, spokenWords } from "./spoken-words.js";
 import { currentTakeChecks } from "./take-checks.js";
 import type { TakeDialogueCue, TakeRequest } from "./take-request.js";
@@ -12,7 +13,7 @@ export interface ReturnWord {
 }
 
 export interface ReturnDialogue {
-  cues: Array<TakeDialogueCue & { firstWordFrame?: number; lastWordEnd?: number }>;
+  cues: Array<TakeDialogueCue & { firstWordFrame?: number; lastWordEnd?: number; master?: { firstWordFrame: number; lastWordEnd: number } }>;
   heard: ReturnWord[];
   differences: Array<{ frame: number; text: string; kind: "missing" | "extra" }>;
   unavailable?: string;
@@ -89,5 +90,21 @@ export function returnDialogue(production: ProductionBundle, source: Take, reque
     cursor = endSec;
   }
   if (cursor + .025 < request.durationFrames / fps) return unknown("Sound checks stop before the end of the planned edit.");
-  return compareReturnWords(cues, heard);
+  const result = compareReturnWords(cues, heard);
+  if (result.unavailable || result.differences.length || !production.performanceWordChecks?.length) return result;
+  // The exact guide in this sealed Score may no longer be the current selection.
+  // Never borrow timings from a replacement reading or a similar line.
+  for (const cue of result.cues) {
+    if (!cue.guide || cue.guide.sourceInSec !== 0) continue;
+    const input = request.inputAudios.find(item => item.name === cue.guide!.name);
+    const read = production.performances.find(item => item.id === cue.performanceId);
+    if (!read || !input?.durationSec || input.digest !== read.provenance.outputHash ||
+      Math.abs(input.durationSec - cue.guide.sourceOutSec) > 1e-6) continue;
+    const words = performanceWords(read, cue.text, production.performanceWordChecks);
+    if (words.status !== "match" || !words.speech || words.speech.endSec > input.durationSec) continue;
+    const firstWordFrame = cue.startFrame + Math.floor(words.speech.startSec * fps + 1e-6);
+    const lastWordEnd = cue.startFrame + Math.ceil(words.speech.endSec * fps - 1e-6);
+    if (firstWordFrame < lastWordEnd && lastWordEnd <= cue.endFrame) cue.master = { firstWordFrame, lastWordEnd };
+  }
+  return result;
 }

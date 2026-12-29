@@ -75,6 +75,7 @@ import { preloadable } from "../../lib/preloadable.js";
 // The Sound view loads on demand (issue 2797): only a scene on the cut offers it, and the start-up
 // script sits at its budget. It is fetched after start-up, so it is here before it is opened.
 const SceneScoreSound = preloadable(() => import("./score-sound.js").then((m) => m.SceneScoreSound));
+const DirectionSheet = preloadable(() => import("./score-sheet.js").then((m) => m.DirectionSheet));
 
 
 /**
@@ -302,7 +303,16 @@ export function SceneWorkspace({
   // counts as having one. The plan is asked only here, where there are lines to plan.
   // Lines nothing can voice still ask it: the plan's reasons are how Voice lines says what to
   // repair, even when no line in the scene can be voiced yet (codex round 5).
-  const playsAsBeats = productionShape(production.meta).playsAsBeats;
+  const { playsAsBeats, kind, isEpisodic } = productionShape(production.meta);
+  const canPrint = !production.spine && (kind === "film" || isEpisodic);
+  const [sheetOpen, setSheetOpen] = useState<false | "open" | "editing">(false);
+  const heldEditor = useRef<HTMLElement | null>(null);
+  const showingSheet = canPrint && sheetOpen && view === "score" && score.beats.length > 0;
+  const holdingEdit = showingSheet && sheetOpen === "editing";
+  useEffect(() => {
+    setSheetOpen(false);
+    heldEditor.current = null;
+  }, [view, scene.id, production.meta.id, world.meta.worldId]);
   // A production that becomes a visual novel while Flow is open has no Flow to show: the page
   // moves to its beats rather than staying on a view with no tab (codex round 14).
   useEffect(() => {
@@ -539,10 +549,40 @@ export function SceneWorkspace({
     frameRunCommand({ kind: "frame-run-list", worldId: world.meta.worldId, productionId: production.meta.id });
   }, [world.meta.worldId, production.meta.id]);
 
+  const scoreSwitch = view === "score" && score.beats.length > 0 && (
+    <div className="fy-sw__layouts" role="group" aria-label="Score view">
+      {(cutTimeline !== null && sceneOnCut ? ["read", "direct", "sound"] as const : ["read", "direct"] as const).map(candidate => (
+        <button key={candidate} type="button" aria-pressed={!showingSheet && scoreView === candidate}
+          disabled={holdingEdit && candidate !== scoreView}
+          onClick={() => {
+            const editor = heldEditor.current;
+            heldEditor.current = null;
+            setSheetOpen(false);
+            setScoreView(candidate);
+            if (editor) requestAnimationFrame(() => editor.focus());
+          }}>
+          {candidate === "read" ? "Read" : candidate === "direct" ? "Direct" : "Sound"}
+        </button>
+      ))}
+      {canPrint && <button type="button" aria-pressed={showingSheet}
+        onMouseDown={event => event.preventDefault()}
+        onClick={event => {
+          if (showingSheet) return;
+          // Move focus before hiding the editor. A visit to Sheet must not
+          // trigger Direct's save on blur or Sound's save on unmount.
+          const active = document.activeElement;
+          heldEditor.current = active instanceof HTMLElement && active.closest(".fy-score") &&
+            active.matches("input,textarea,[contenteditable=true]") ? active : null;
+          event.currentTarget.focus();
+          setSheetOpen(heldEditor.current ? "editing" : "open");
+        }}>Sheet</button>}
+    </div>
+  );
   return (
     <SelectionProvider value={selection}>
       <div className="fy-sw" data-screen="scene-detail" data-testid="scene-workspace" data-dock={dock ? "true" : "false"} data-full={fullscreen ? "true" : undefined}>
-        <main className="fy-sw__centre">
+        <main className="fy-sw__centre" data-sheet={showingSheet || undefined}
+          onBlurCapture={event => { if (heldEditor.current === event.target) event.stopPropagation(); }}>
           {phone && <SceneBackRow context={`${production.meta.title} · Scenes`} title={`Scene ${scene.number} · ${scene.title}`} onBack={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/scenes`)}>
             <button type="button" onClick={() => setSynopsisOpen(true)}>Scene details</button>
             <button type="button" onClick={() => setShowBoards(!showBoards)}>{showBoards ? "Hide boards" : "Show boards"}</button>
@@ -682,6 +722,7 @@ export function SceneWorkspace({
                   type="button"
                   role="radio"
                   aria-checked={view === candidate}
+                  disabled={holdingEdit && candidate !== view}
                   tabIndex={view === candidate ? 0 : -1}
                   className="fy-sw__tab"
                   data-on={view === candidate ? "true" : undefined}
@@ -744,18 +785,7 @@ export function SceneWorkspace({
                     {showBoards ? "Boards on" : "Show boards"}
                   </button>
                 ) : null}
-                {view === "score" && score.beats.length > 0 ? (
-                  <div className="fy-sw__layouts" role="group" aria-label="Score view">
-                    {/* Sound is offered once the scene has a stretch of the cut to spot it on (design turn 294). */}
-                    {(cutTimeline !== null && sceneOnCut ? ["read", "direct", "sound"] as const : ["read", "direct"] as const).map((candidate) => (
-                      // Unlike Grid and List, these take focus: leaving Direct unmounts its editors, so an
-                      // intent or stave being written is saved on the blur first (codex on PR 3518).
-                      <button key={candidate} type="button" aria-pressed={scoreView === candidate} onClick={() => setScoreView(candidate)}>
-                        {candidate === "read" ? "Read" : candidate === "direct" ? "Direct" : "Sound"}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+                {!canPrint && scoreSwitch}
                 {view === "storyboard" ? (
                   <div className="fy-sw__layouts" role="group" aria-label="Storyboard layout">
                     {(["grid", "list"] as const).map((layout) => (
@@ -781,6 +811,14 @@ export function SceneWorkspace({
               </div>
             </details>
           </div>
+          {canPrint && scoreSwitch}
+          {holdingEdit && <p role="status">
+            Sheet shows saved wording. Return to {scoreView === "direct" ? "Direct" : scoreView === "sound" ? "Sound" : "Read"} to finish your edit.
+          </p>}
+          {showingSheet && <Suspense fallback={<p>Preparing the direction sheet…</p>}>
+            <DirectionSheet world={world} production={production} scene={scoreScene} score={score}
+              proposed={scoreProposed} selected={focused?.id} />
+          </Suspense>}
           {frameRun === null ? null : (
             <FrameRunBoardFailures
               run={frameRun}
@@ -792,7 +830,7 @@ export function SceneWorkspace({
 
           {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
             <Suspense fallback={null}>
-              <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline}
+              <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline} suspended={showingSheet}
                 locked={scoreProposed || sceneFile === undefined || commandPending} proposed={proposedSpots} refusalVersion={refusalVersion}
                 onScore={(patch) => write({ kind: "set-score", score: patch })}
                 onAskArke={askArke} />
@@ -824,6 +862,8 @@ export function SceneWorkspace({
             <SceneScoreRead
               world={world}
               production={production}
+              write={locked || scoreProposed ? undefined : write}
+              refusalVersion={refusalVersion}
               proposed={scoreProposed}
               scene={scoreScene}
               score={score}

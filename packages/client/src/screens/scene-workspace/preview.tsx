@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SHOT_SEC,
   deriveCut,
@@ -11,7 +11,9 @@ import {
   stageSourceFingerprintInput,
   hasOwnFrame,
   orderedShots,
+  playbackWindow,
   productionShape,
+  sceneStretches,
   type ArtifactSidecar,
   type PackedBoard,
   type ProductionBundle,
@@ -23,6 +25,7 @@ import {
 import { ImageMark, PauseSolid, PlaySolid, RotateCcw } from "../../components/icons.js";
 import { artifactsForProduction } from "../../lib/artifact-view.js";
 import { loadPlaylist, playPlaylistLine, setPlaylistRate, setPlaylistSolo, type PlaylistState } from "../../lib/audio.js";
+import { picturePlayback } from "../../lib/cut-playback.js";
 import { mediaUrl } from "../../lib/media.js";
 import { posterize } from "../../lib/poster.js";
 import { onMediaReady, syncMediaElement, useTransport } from "../../lib/playback-engine.js";
@@ -31,12 +34,15 @@ import { useWorkspaceSelection } from "./selection.js";
 import { useTableReadPlan } from "./table-read.js";
 import { useStore } from "../../lib/store.js";
 
+const SavedScenePreview = lazy(() => import("./saved-scene-preview.js"));
+
 interface PreviewSpan {
   shot: Shot;
   startSec: number;
   endSec: number;
   clipPath: string | null;
   clipInSec: number;
+  clipOutSec: number;
   framePath: string | null;
   framed: boolean;
   blockout: boolean;
@@ -77,6 +83,7 @@ export function scenePreviewSpans(
     const playblast = fresh ? shelf.find(artifact => artifact.id === pin.artifactId && artifact.kind === "video") : undefined;
     const opening = playblast ? shelf.find(artifact => artifact.id === pin!.openingFrameArtifactId && artifact.kind === "image") : undefined;
     const clipPath = entry?.take?.kind === "clip" ? (entry.media?.path ?? null) : playblast ? `artifacts/${playblast.file}` : null;
+    const clipWindow = entry && !playblast ? playbackWindow(entry) : null;
     const frame = opening ? `artifacts/${opening.file}`
       : shotFramePath(production, artifacts, shot.id) ?? (playblast || clipPath === null ? null : posterize(clipPath));
     const span: PreviewSpan = {
@@ -84,7 +91,8 @@ export function scenePreviewSpans(
       startSec: at,
       endSec: at + durationSec,
       clipPath,
-      clipInSec: playblast ? 0 : entry?.media?.inSec ?? 0,
+      clipInSec: clipWindow?.from ?? 0,
+      clipOutSec: clipWindow?.to ?? durationSec,
       blockout: playblast !== undefined,
       framePath: frame,
       framed: opening !== undefined || hasOwnFrame(production.selections[shot.id], artifacts) ||
@@ -151,6 +159,13 @@ export function ScenePreview({
     [production, scene, artifacts, boards, fingerprints],
   );
   const totalSec = spans.at(-1)?.endSec ?? 0;
+  const [watchCut, setWatchCut] = useState(false);
+  const saved = useMemo(() => {
+    const shape = productionShape(production.meta);
+    return (shape.kind === "film" || shape.isEpisodic) && !production.spine && production.timeline?.status === "ready"
+      ? sceneStretches(production, production.timeline.timeline).get(scene.id) : undefined;
+  }, [production, scene.id]);
+  useEffect(() => { if (!saved || !worldSlug) setWatchCut(false); }, [saved, worldSlug]);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
 
@@ -192,6 +207,7 @@ export function ScenePreview({
   const [failedClips, setFailedClips] = useState<ReadonlySet<string>>(() => new Set());
   const [failedFrames, setFailedFrames] = useState<ReadonlySet<string>>(() => new Set());
   const timeRef = useRef(0);
+  const discontinuity = useRef(0);
   const viewport = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const still = useRef<HTMLImageElement>(null);
@@ -200,6 +216,7 @@ export function ScenePreview({
     playing,
     durationSec: totalSec,
     timeRef,
+    discontinuityRef: discontinuity,
     onTime: setTime,
     onEnded: () => setPlaying(false),
   });
@@ -264,12 +281,9 @@ export function ScenePreview({
     const media = video.current;
     const image = still.current;
     if (media !== null) {
-      syncMediaElement(media, {
-        src: clipSrc,
-        targetSec: span === null ? 0 : span.clipInSec + Math.max(0, timeRef.current - span.startSec),
-        playing,
-        nowMs,
-      });
+      const playback = span === null ? { targetSec: 0, playing: false }
+        : picturePlayback(span, timeRef.current, playing, span.clipInSec, span.clipOutSec);
+      syncMediaElement(media, { src: clipSrc, ...playback, discontinuity: discontinuity.current, nowMs });
       media.style.opacity = clipSrc === null || clipFailed ? "0" : "1";
     }
     if (image !== null) {
@@ -461,7 +475,17 @@ export function ScenePreview({
           </div>
         )}
       </div>
-      <p className="fy-swpreview__script">{current?.shot.description ?? ""}</p>
+      <div className="fy-swpreview__notes">
+        <p className="fy-swpreview__script">{current?.shot.description ?? ""}</p>
+        {saved && worldSlug && <button type="button" className="fy-swpreview__lines-play"
+          onClick={() => { setPlaying(false); setWatchCut(true); }}>Watch saved Cut</button>}
+      </div>
+      {watchCut && saved && worldSlug && production.timeline?.status === "ready" &&
+        <Suspense fallback={<span role="status">Opening saved Cut…</span>}>
+          <SavedScenePreview key={production.timeline.timeline.revision} production={production}
+            timeline={production.timeline.timeline} artifacts={artifacts} range={saved}
+            slug={worldSlug} worldId={worldId} close={() => setWatchCut(false)} />
+        </Suspense>}
       <ShotLightbox
         worldId={worldId}
         scene={scene}

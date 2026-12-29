@@ -19,7 +19,7 @@ const request = TakeRequestSchema.parse({
   ...takeInputs([{ binding: { ...binding, role: "composition", path: "local/frame.png" }, digest: sha("frame") },
     { binding: { ...binding, role: "guide", path: "local/read.wav" }, digest: sha("read"), durationSec: 4 }]),
 });
-function setup() {
+function setup(onRequest?: (path: string) => void, score = request) {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
     billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
@@ -33,6 +33,7 @@ function setup() {
     fetch: async (url, init) => {
       const parsed = new URL(url), path = parsed.pathname;
       calls.push(path);
+      onRequest?.(path);
       const reply = (result: unknown) => Response.json({ code: "200", result });
       if (parsed.host !== "api.topview.ai") {
         assert.equal(init?.headers, undefined);
@@ -49,7 +50,7 @@ function setup() {
       assert.equal(headers.get("Topview-Uid"), "account");
       if (path.endsWith("/estimate")) {
         assert.deepEqual(JSON.parse(String(init?.body)), { model: "HappyWan", taskType: "omni_reference", resolution: 720,
-          duration: 4, aspectRatio: "16:9", count: 1, hasReferenceVideo: false });
+          duration: 4, aspectRatio: "16:9", count: 1, hasReferenceVideo: !!score.inputVideos?.length });
         return reply({ estimatedCredits: mock.price, estimatedPayableCredits: mock.benefit ? 0 : mock.price, billingMode: mock.billingMode });
       }
       if (path === "/user/credit/detail") return reply({ uid: "account", remainCredit: mock.balance, apiKeyMap: { secret: "other-token" } });
@@ -71,15 +72,15 @@ function setup() {
       throw new Error("Unexpected request");
     },
   }).topview!;
-  const digest = sha(takeRequestMaterial(request)), id = ulid(), payableMicros = 2000000;
+  const digest = sha(takeRequestMaterial(score)), id = ulid(), payableMicros = 2000000;
   const topview: TopviewSubmission = {
-    decision: TopviewDecisionSchema.parse({ request,
+    decision: TopviewDecisionSchema.parse({ request: score,
       quote: { id, digest, payableMicros, account: sha("account"), listMicros: payableMicros, balanceMicros: 10120000,
         expiresAt: new Date(Date.now() + 120000).toISOString() },
       approval: { kind: "approve-topview-take", requestId: ulid(), worldId: ulid(), productionId: "saltlight", quoteId: id, digest,
-        payableMicros, budgetMicros: payableMicros, microUsdPerCredit: 50000, guideBasis: "authorized", allowUploadAndSpend: true,
+        payableMicros, budgetMicros: topviewBudget(score, { payableMicros }), microUsdPerCredit: 50000, guideBasis: "authorized", allowUploadAndSpend: true,
         reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true }, approvedAt: new Date().toISOString() }),
-    bytes: new Map(["frame", "read"].map(item => [sha(item), Buffer.from(item)])), revalidate: async () => {},
+    bytes: new Map(["frame", "read", "stage"].map(item => [sha(item), Buffer.from(item)])), revalidate: async () => {},
   };
   const input: SubmitRequest = { model: "topview-happywan", capability: "video", params: {}, topview };
   return { mock, captured, calls, uploads, bodies, client, input, topview, submit: () => client.submit(key, input) };
@@ -106,6 +107,80 @@ it("checks live terms without media, then uploads in order and submits only file
   assert.doesNotMatch(JSON.stringify(captured), /signature|token|secret|Private direction|fileId|apiKeyMap/);
 });
 
+function cameraScore() {
+  return TakeRequestSchema.parse({ ...request, ...happyWanEstimate(96, 24, 720, true),
+    prompt: "<<<Video1>>> for framing only. The blocks stay out of the film. <<<Image1>>> is the room. <<<Audio1>>> is the line.",
+    ...takeInputs([
+      { binding: { ...binding, role: "camera", path: "local/stage.mp4" }, digest: sha("stage"), durationSec: 4 },
+      { binding: { ...binding, role: "room", path: "local/frame.png" }, digest: sha("frame") },
+      { binding: { ...binding, role: "guide", path: "local/read.wav" }, digest: sha("read"), durationSec: 4 },
+    ]),
+  });
+}
+
+it("prices one camera reference before upload and submits it in auto mode with the same reviewed roles (#3825)", async () => {
+  const score = cameraScore();
+  const { client, topview, submit, uploads, bodies, mock, calls } = setup(undefined, score);
+  assert.equal(score.estimate.totalHundredths, 400);
+  assert.equal(happyWanEstimate(96, 24, 480, true).estimate.totalHundredths, 240);
+  assert.equal(happyWanEstimate(96, 24, 1080, true).estimate.totalHundredths, 800);
+  assert.ok(!Object.hasOwn(request, "inputVideos"));
+  const terms = await client.topviewPricing!(key, score);
+  assert.equal(terms.payableMicros, 2_000_000);
+  assert.equal(topviewBudget(score, terms), 4_000_000);
+  assert.equal(topviewBudget(score, { payableMicros: 5_000_000 }), 5_000_000);
+  assert.deepEqual(uploads, []);
+  mock.balance = "4";
+  await assert.rejects(submit(), /whole balance|balance/i);
+  assert.deepEqual(uploads, []);
+  mock.balance = "10.12";
+  assert.equal((await submit()).remoteId, "task");
+  assert.deepEqual(uploads, ["frame", "stage", "read"]);
+  assert.equal(calls.filter(path => path.endsWith("/estimate")).length, 4);
+  assert.deepEqual(bodies, [{ model: "HappyWan", prompt: topview.decision.request.prompt, omniReferenceTaskType: "auto",
+    generatingCount: 1, duration: 4, resolution: 720, aspectRatio: "16:9", inputImages: [{ name: "Image1", fileId: "file0" }],
+    inputVideos: [{ name: "Video1", fileId: "file1" }], inputAudios: [{ name: "Audio1", fileId: "file2" }] }]);
+});
+
+it("refuses a camera clip used twice, out of scope, unsupported or changed after review (#3825)", async () => {
+  const original = cameraScore();
+  for (const edit of ["also drawing", "not ordered", "same bytes", "too short", "too long", "wrong format", "missing marker", "second clip", "edit"]) {
+    const score = structuredClone(original);
+    const camera = score.inputVideos![0]!;
+    const shot = camera.bindings[0]!;
+    if (edit === "also drawing") score.inputImages[0]!.bindings[0]!.role = "composition";
+    if (edit === "not ordered") shot.shotId = "sh_8";
+    if (edit === "same bytes") camera.digest = score.inputImages[0]!.digest;
+    if (edit === "too short") camera.durationSec = 1.99;
+    if (edit === "too long") camera.durationSec = 45.01;
+    if (edit === "wrong format") shot.path = "frame.jpg";
+    if (edit === "missing marker") score.prompt = "<<<Image1>>>";
+    if (edit === "second clip") score.inputVideos!.push(camera);
+    if (edit === "edit") Object.assign(score, { omniReferenceTaskType: "edit" });
+    const { client, calls } = setup();
+    await assert.rejects(client.topviewPricing!(key, score), /camera|reference|upload/i, edit);
+    assert.deepEqual(calls, []);
+  }
+  const { topview, submit, calls } = setup(undefined, original);
+  topview.decision.request.inputVideos![0]!.durationSec = 3;
+  await assert.rejects(submit(), /review/i);
+  assert.deepEqual(calls, []);
+});
+
+it("checks the camera bytes and media grant again before transferring the clip (#3826)", async () => {
+  for (const fault of ["changed", "revoked"]) {
+    const { topview, submit, uploads, bodies } = setup(undefined, cameraScore());
+    topview.revalidate = async () => {
+      if (uploads.length !== 1) return;
+      if (fault === "revoked") throw new Error("No permission");
+      topview.bytes.get(sha("stage"))![0] = 0;
+    };
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => !!error.submissionRejected);
+    assert.deepEqual(uploads, ["frame"]);
+    assert.deepEqual(bodies, []);
+  }
+});
+
 it("refuses expired approvals, full, short or unavailable funds, altered inputs and post-upload price changes", async () => {
   for (const balance of ["2", "1.99", null]) {
     const { mock, submit, uploads } = setup();
@@ -125,13 +200,69 @@ it("refuses expired approvals, full, short or unavailable funds, altered inputs 
     await assert.rejects(submit());
     assert.ok(!calls.some(path => path.endsWith("/credential") || path.endsWith("/submit")));
   }
-  const { mock, topview, submit, bodies } = setup();
+  const { mock, topview, submit, uploads, bodies } = setup();
   mock.storage = "bucket.s3.amazonaws.com.invalid";
   await assert.rejects(submit(), /preflight/);
   mock.storage = "bucket.s3.amazonaws.com";
-  topview.revalidate = async () => { mock.price = "3"; };
+  topview.revalidate = async () => { if (uploads.length === 2) mock.price = "3"; };
   await assert.rejects(submit(), /price changed/);
+  assert.deepEqual(uploads, ["frame", "read"]);
   assert.equal(bodies.length, 0);
+});
+
+for (const transferred of [0, 2]) {
+  it(`checks permission before refreshing the price after ${transferred} uploads (#3826)`, async () => {
+    const { topview, submit, calls, uploads, bodies } = setup();
+    topview.revalidate = async () => {
+      if (uploads.length === transferred) throw new Error("Permission withdrawn");
+    };
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => error.submissionRejected === true);
+    assert.deepEqual(uploads, ["frame", "read"].slice(0, transferred));
+    assert.equal(calls.filter(path => path.endsWith("/detail")).length, transferred ? 1 : 0);
+    assert.equal(calls.filter(path => path.endsWith("/estimate")).length, transferred ? 1 : 0);
+    assert.deepEqual(bodies, []);
+  });
+}
+
+it("stops at the next transfer when permission changes during a credential or final price check (#3826)", async () => {
+  for (const after of [0, 1, 2]) {
+    let withdrawn = false;
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (uploads.length === after && path.endsWith(after === 2 ? "/estimate" : "/credential")) withdrawn = true;
+    });
+    topview.revalidate = async () => {
+      if (withdrawn) throw new Error("Permission withdrawn");
+    };
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => error.submissionRejected === true);
+    assert.deepEqual(uploads, ["frame", "read"].slice(0, after));
+    assert.deepEqual(bodies, []);
+  }
+});
+
+it("refuses expiry or a changed reference while waiting for an upload URL (#3826)", async () => {
+  for (const change of ["expiry", "bytes"]) {
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (!path.endsWith("/credential")) return;
+      if (change === "expiry") topview.decision.quote.expiresAt = new Date(0).toISOString();
+      else topview.bytes.get(sha("frame"))!.fill(0);
+    });
+    await assert.rejects(submit(), /expired|reference changed/i);
+    assert.deepEqual(uploads, []);
+    assert.deepEqual(bodies, []);
+  }
+});
+
+it("keeps a late edit or expiry out of the task POST after the files have left (#3826)", async () => {
+  for (const change of ["expiry", "prompt"]) {
+    const { topview, submit, uploads, bodies } = setup(path => {
+      if (uploads.length !== 2 || !path.endsWith("/estimate")) return;
+      if (change === "expiry") topview.decision.quote.expiresAt = new Date(0).toISOString();
+      else topview.decision.request.prompt += " new direction";
+    });
+    await assert.rejects(submit(), /expired|request changed/);
+    assert.deepEqual(uploads, ["frame", "read"]);
+    assert.deepEqual(bodies, []);
+  }
 });
 
 it("distinguishes a witnessed refusal from a lost response after submission without retry", async () => {
@@ -163,6 +294,28 @@ it("stops stale markers before any upload even if the old approval digest matche
   quote.digest = approval.digest = sha(takeRequestMaterial(request));
   await assert.rejects(submit());
   assert.deepEqual(calls, []);
+});
+
+it("refuses unsupported saved inputs before balance, pricing or the first upload (#3825)", async () => {
+  for (const change of [
+    (score: typeof request) => { score.aspectRatio = "5:4"; },
+    (score: typeof request) => { score.pieces.push({ ...score.pieces[0]!, clipId: "second" }); },
+    (score: typeof request) => { score.inputAudios[0]!.durationSec = 1.99; },
+    (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.path = "local/blockout.mp4"; },
+    (score: typeof request) => { score.inputImages[0]!.bindings[0]!.role = "guide"; },
+    (score: typeof request) => { score.inputImages[0]!.bindings[0]!.playsIn = ["sh_12"]; },
+    (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.playsIn = ["sh_13"]; },
+    (score: typeof request) => { score.inputAudios[0]!.name = "Video1"; },
+    (score: typeof request) => { score.inputAudios[0]!.digest = score.inputImages[0]!.digest; },
+  ]) {
+    const { client, submit, topview, calls } = setup();
+    const { request: score, quote, approval } = topview.decision;
+    change(score);
+    quote.digest = approval.digest = sha(takeRequestMaterial(score));
+    await assert.rejects(client.topviewPricing!(key, score));
+    await assert.rejects(submit(), (error: { submissionRejected?: boolean }) => !!error.submissionRejected);
+    assert.deepEqual(calls, []);
+  }
 });
 
 it("allows the signed Topview R2 bucket alone and sends no API headers to storage", async () => {
@@ -206,6 +359,7 @@ it("requires the reviewed budget and rechecks both raw price and funds after upl
     if (scenario === "low approval") approval.budgetMicros = 1600000;
     if (scenario === "low wallet") mock.balance = "1.90";
     topview.revalidate = async () => {
+      if (uploads.length !== 2) return;
       if (scenario === "price changed") mock.price = "1.70";
       if (scenario === "wallet changed") mock.balance = "2.00";
     };

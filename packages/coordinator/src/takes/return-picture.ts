@@ -9,13 +9,28 @@ export type PictureTools = Pick<AgentMediaTools, "probe" | "grayFrames">;
 export type PictureScan = { evidence: ReturnPicture; png: Uint8Array };
 
 function difference(a: Uint8Array, b: Uint8Array) {
-  let changed = 0, lifted = 0;
+  let moving = 0, changed = 0, lifted = 0;
   for (let i = 0; i < a.length; i++) {
     const delta = b[i]! - a[i]!;
+    if (Math.abs(delta) >= 16) moving++;
     if (Math.abs(delta) >= 48) changed++;
     if (delta >= 72 && b[i]! >= 210) lifted++;
   }
-  return { changed: changed / a.length, lifted: lifted / a.length };
+  return { moving: moving / a.length, changed: changed / a.length, lifted: lifted / a.length };
+}
+
+// A figure can fade in over several frames without a single large jump.
+// Require the same pixels to pass through an intermediate shade. An edge
+// crossing the frame changes different pixels at each step.
+function localFade(before: Uint8Array, middle: Uint8Array, after: Uint8Array) {
+  let changed = 0, fading = 0;
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i]!, b = middle[i]!, c = after[i]!;
+    if (Math.abs(c - a) < 48) continue;
+    changed++;
+    if (b >= Math.min(a, c) + 16 && b <= Math.max(a, c) - 16) fading++;
+  }
+  return changed < before.length * .45 && fading >= before.length * .035;
 }
 
 // Look for light that rises and falls on the same pixels within 200 ms.
@@ -45,32 +60,65 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
     while (i + 1 < times.length && times[i + 1]! <= tick) i++;
     selected.add(i);
   }
-  const findings = new Map<number, ReturnPictureFinding>();
+  const findings = new Map<number, { finding: ReturnPictureFinding; endSec: number }>();
   const steps = frames.slice(1).map((frame, i) => difference(frames[i]!, frame));
+  const lightReturns = new Set<number>();
   for (let i = 1; i < frames.length; i++) {
     const step = steps[i - 1]!;
     let finding: ReturnPictureFinding | undefined;
+    let start = i, end = i + 1;
     if (step.lifted >= .04) {
       for (let j = i + 1; j < times.length && j <= i + 48 && times[j]! - times[i]! <= .200001; j++) {
         finding = lightPulse(frames[i - 1]!, frames[i]!, frames[j]!);
-        if (finding) break;
+        if (!finding) continue;
+        end = j;
+        // The light falling is part of this pulse. A different picture
+        // revealed by the fall still needs its own check.
+        if (difference(frames[i - 1]!, frames[j]!).moving < .01) lightReturns.add(j);
+        break;
       }
     }
-    // Sudden local appearance or disappearance, settled on both sides.
-    // Requiring quiet neighbours rejects sustained camera movement and the
-    // trailing edge of a one-frame pulse. Broad edits belong to cut review.
-    if (!finding && step.changed >= .035 && step.changed < .45 &&
-      (steps[i - 2]?.changed ?? 1) < .01 && (steps[i]?.changed ?? 1) < .01) finding = "change";
+    // At either edge only one side can be checked. Require two quiet
+    // steps there and hold only the isolated first or last native frame.
+    if (!finding && !lightReturns.has(i) && step.changed >= .035 && step.changed < .45) {
+      if (i === 1) {
+        if (steps.length >= 3 && steps[1]!.moving < .01 && steps[2]!.moving < .01) {
+          finding = "change";
+          start = 0;
+          end = 1;
+        }
+      } else if (i === steps.length) {
+        if (steps.length >= 3 && steps[i - 2]!.moving < .01 && steps[i - 3]!.moving < .01) finding = "change";
+      } else if (steps[i - 2]!.changed < .01 && steps[i]!.changed < .01) finding = "change";
+    }
     if (finding) {
-      selected.add(i);
-      findings.set(i, finding);
+      selected.add(start);
+      findings.set(start, { finding, endSec: times[end] ?? durationSec });
       if (selected.size > 512) return null;
     }
+  }
+  // A short run between two quiet frames. Keep a single finding from
+  // the first visible change through the frame that reaches the new level.
+  for (let first = 2; first < steps.length; first++) {
+    if (steps[first - 2]!.moving >= .01 || steps[first - 1]!.moving < .01) continue;
+    let last = first;
+    while (last < steps.length && steps[last]!.moving >= .01) last++;
+    if (last === first || last === steps.length || times[last + 1]! - times[first]! > .200001) continue;
+    const middle = Math.floor((first + last) / 2);
+    if (!localFade(frames[first - 1]!, frames[middle]!, frames[last]!)) continue;
+    // Keep the more specific flash or flare if it starts on this frame.
+    if (findings.has(first) && findings.get(first)!.finding !== "change") continue;
+    for (let i = first + 1; i <= last; i++) {
+      if (findings.get(i)?.finding === "change") findings.delete(i);
+    }
+    selected.add(first);
+    findings.set(first, { finding: "change", endSec: times[last + 1]! });
+    if (selected.size > 512) return null;
   }
   const indices = [...selected].sort((a, b) => a - b);
   const parsed = ReturnPictureSchema.safeParse({
     format: 1, sourceHash, durationSec, width, height,
-    samples: indices.map(i => ({ at: times[i], finding: findings.get(i) })),
+    samples: indices.map(i => ({ at: times[i], ...findings.get(i) })),
   });
   if (!parsed.success) return null;
   const sheet = solidImage(RETURN_STRIP_COLUMNS * width, Math.ceil(indices.length / RETURN_STRIP_COLUMNS) * height, [0, 0, 0, 255]);

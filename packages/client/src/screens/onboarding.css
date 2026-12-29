@@ -28,3 +28,8 @@
 .ij-choice:disabled{opacity:.48;cursor:default}.ij-choice:disabled:hover{background:var(--launch-panel-bg);border-color:var(--launch-panel-line)}.ij-code-placeholder{font:var(--type-label);color:var(--launch-ink-dim);padding:18px 14px;margin:16px 0;border:1px dashed var(--launch-panel-line);border-radius:7px;text-align:center}.fy-onboarding [hidden]{display:none!important}.ij-scenario-note{font:var(--type-meta);color:var(--muted-foreground)}
 
 .fy-onboarding{height:100dvh;width:100%;container-type:inline-size}.fy-onboarding .fy-launch{height:100%;min-height:0}.fy-onboarding .ij-location span{overflow-wrap:anywhere}.fy-onboarding .ij-row p{overflow-wrap:anywhere}.fy-onboarding .ij-button:disabled{cursor:default}
+.ij-options .ij-tool>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.ij-options .ij-tool>svg,.ij-options .ij-tool input{flex:none}
+.ij-options .ij-tool>svg{margin-top:2px;color:var(--launch-ink-dim)}
+.ij-options .ij-tool .ij-state{max-width:30%}
+@container (max-width:440px){.ij-options .ij-tool>svg{display:none}}

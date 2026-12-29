@@ -19,6 +19,7 @@ import {
   type FrameRate,
   type MixSettings,
   type ProductionTimeline,
+  type Sheet,
   type SourceLengthFrames,
   type TimelineClip,
   type TimelineClipCommand,
@@ -114,8 +115,26 @@ export interface TrackDrop {
   frame: number;
 }
 
-function clipLabel(clip: TimelineClip): string {
-  return clip.source.label;
+/** Name the recording on the Cut, even if a writer has since changed the line.
+ * Leave custom clip names and the labels in the saved plan alone. */
+export function dialogueLabels(timeline: ProductionTimeline | null, production: ProductionBundle | null | undefined,
+  sheets: readonly Sheet[] = []) {
+  const labels = new Map<string, string>();
+  if (!timeline || !production?.performances.length) return labels;
+  const reads = new Map(production.performances.map(read => [read.id, read]));
+  const names = new Map(sheets.map(sheet => [sheet.id, sheet.name]));
+  for (const track of timeline.tracks) for (const { id, source } of track.clips) {
+    if (source.kind !== "performance" || source.label !== "Performance " + source.performanceId) continue;
+    const read = reads.get(source.performanceId);
+    if (!read || read.provenance.outputHash !== source.sourceHash || read.target.shotId !== source.shotId ||
+      read.target.productionId !== production.meta.id) continue;
+    const speaker = names.get(read.target.speakerSheetId) ?? read.target.speakerSheetId;
+    const words = read.kind === "generated-tts" ? read.authoredText
+      : read.transcript?.status === "compared" && read.transcript.audioHash === source.sourceHash ? read.transcript.observedText : "";
+    const line = words.trim().replace(/\s+/g, " ");
+    labels.set(id, speaker + (source.takeSound ? " · Take dialogue · " : " · ") + (line.length > 90 ? line.slice(0, 89) + "…" : line || "Recording"));
+  }
+  return labels;
 }
 
 /** Track rows in the target's lane order: overlay picture, then audio in saved order. */
@@ -128,6 +147,7 @@ export function typedTracksOf(timeline: ProductionTimeline): TimelineTrack[] {
 
 export function TypedTrackRows({
   production,
+  readLabels,
   artifacts,
   slug,
   timeline,
@@ -153,6 +173,7 @@ export function TypedTrackRows({
   reviewMarks,
 }: {
   production?: ProductionBundle;
+  readLabels?: ReadonlyMap<string, string>;
   artifacts?: readonly ArtifactSidecar[];
   slug?: string;
   timeline: ProductionTimeline;
@@ -210,6 +231,7 @@ export function TypedTrackRows({
   const percent = (frames: number): string => `${(frames / span) * 100}%`;
   const artifactOf = (clip: TimelineClip): ArtifactSidecar | null =>
     clip.source.kind === "artifact" ? (artifacts?.find((candidate) => clip.source.kind === "artifact" && candidate.id === clip.source.artifactId) ?? null) : null;
+  const clipLabel = (clip: TimelineClip) => readLabels?.get(clip.id) ?? clip.source.label;
   const shownName = (clip: TimelineClip): string => {
     const artifact = artifactOf(clip);
     return artifact !== null && nameOf !== undefined ? nameOf(artifact) : clipLabel(clip);
@@ -571,7 +593,8 @@ export function TypedTrackRows({
 }
 
 /** A role describes the clip, without changing its identity, track or source references. */
-export function AudioClipSettings({ clip, track, disabled, onCommands, timeline, frameRate, playheadFrame = 0 }: {
+export function AudioClipSettings({ clip, track, disabled, onCommands, timeline, frameRate, playheadFrame = 0, showTemporary }: {
+  showTemporary?: boolean;
   clip: TimelineClip; track: TimelineTrack; disabled: boolean;
   onCommands: (commands: TimelineClipCommand[], label?: string) => void;
   /** For the track's rides and its loudness: the frame clock, where a new ride goes, and what the last press left. */
@@ -589,6 +612,15 @@ export function AudioClipSettings({ clip, track, disabled, onCommands, timeline,
       <input key={track.id + track.name} aria-label="Track name" defaultValue={track.name} disabled={disabled}
         onBlur={event => { const name = event.target.value.trim(); if (name && name !== track.name) onCommands([{ kind: "set-track", trackId: track.id, name }], "Rename audio track"); }} />
     </label>
+    {showTemporary && <>
+      <label className="fy-cutinspect__row">Temporary track
+        <input type="checkbox" aria-label="Temporary track" checked={!!track.temporary} disabled={disabled} onChange={event => {
+          const temporary = event.target.checked;
+          onCommands([{ kind: "set-track", trackId: track.id, temporary }], temporary ? "Mark temporary track" : "Clear temporary track");
+        }} />
+      </label>
+      <p className="fy-cutinspect__note">All clips on a temporary track play in rehearsal and review copies. Resolve the track before delivery.</p>
+    </>}
     <label className="fy-cutinspect__row">Default for new clips
       <select aria-label="Default role for new clips" value={placementAudioRole(track)} disabled={disabled}
         onChange={event => onCommands([{ kind: "set-track", trackId: track.id, defaultRole: event.target.value as AudioRole }], "Change track default role")}>

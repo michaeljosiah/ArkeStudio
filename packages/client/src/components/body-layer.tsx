@@ -1,10 +1,13 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const subscribe = () => () => {};
 
+/** A native modal makes the rest of the document inert, including portals on the body. */
+export const NativeDialogHost = createContext<HTMLDialogElement | null>(null);
+
 /**
- * A full-window layer drawn on the document's body, wherever in the tree it is opened from.
+ * A full-window layer on the active native dialog or the document body.
  *
  * `position: fixed` is fixed to the window only while no ancestor has a transform, and every
  * page head and column here enters with `fy-fade-up`, whose transform animation Chrome keeps as
@@ -17,5 +20,6 @@ const subscribe = () => () => {};
  */
 export function BodyLayer({ children }: { children: ReactNode }) {
   const client = useSyncExternalStore(subscribe, () => true, () => false);
-  return client ? createPortal(children, document.body) : <>{children}</>;
+  const dialog = useContext(NativeDialogHost);
+  return client ? createPortal(children, dialog ?? document.body) : <>{children}</>;
 }

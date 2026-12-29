@@ -2,6 +2,8 @@ import { JobSchema, type Job } from "./job.js";
 import { z } from "zod";
 import { IsoDateTimeSchema } from "./ids.js";
 import { StorageRootRoleSchema } from "./storage-health.js";
+import { TakeRequestSchema } from "./take-request.js";
+import { matchesSentTake, TopviewDecisionSchema } from "./topview.js";
 
 /** Current queue observation, never persisted as dispatch/retry authority. */
 export const JobStorageWaitSchema = z.object({
@@ -28,6 +30,10 @@ export type JobStorageWait = z.infer<typeof JobStorageWaitSchema>;
 /** Wire-only projection. The queue journal retains the complete dispatch parameters. */
 export const JobSummarySchema = JobSchema.extend({
   omittedParams: z.array(z.string()).optional(),
+  /** Approved Cut destinations only. The sealed request stays in the journal. */
+  topviewRanges: z.array(TakeRequestSchema.shape.pieces.element.pick({
+    clipId: true, shotId: true, startFrame: true, endFrame: true,
+  })).optional(),
   storageWait: JobStorageWaitSchema.optional(),
   /**
    * How long the engine itself says the run took (issue 2401), on the one update that reports its
@@ -36,6 +42,11 @@ export const JobSummarySchema = JobSchema.extend({
   engineSec: z.number().positive().optional(),
 });
 export type JobSummary = z.infer<typeof JobSummarySchema>;
+
+export function pendingTopviewTake(job: Job) {
+  return job.provider === "topview" && job.model === "topview-happywan" && (job.cancellationUncertain ||
+    ["queued", "submitting", "running", "needs-reconciliation"].includes(job.status) || job.finalization?.status === "pending");
+}
 
 // Screens use routing, recovery, reference and cost metadata, not these provider payloads.
 // Keep voice-design text: its candidate chooser displays that audition transcript.
@@ -46,5 +57,16 @@ export function jobSummary(job: Job): JobSummary {
     if (key === "text" && job.target.kind === "voice-design") continue;
     if (Object.hasOwn(params, key)) { delete params[key]; omittedParams.push(key); }
   }
-  return omittedParams.length ? { ...job, params, omittedParams } : job;
+  if (!omittedParams.length) return job;
+  const summary: JobSummary = { ...job, params, omittedParams };
+  if (pendingTopviewTake(job)) {
+    const saved = TopviewDecisionSchema.safeParse(job.params.topviewDecision).data;
+    const source = job.params.provenance as { sceneId?: unknown } | undefined;
+    if (saved && saved.approval.worldId === job.worldId && saved.request.productionId === job.productionId &&
+        saved.request.sceneId === source?.sceneId && matchesSentTake(saved)) {
+      summary.topviewRanges = saved.request.pieces.map(({ clipId, shotId, startFrame, endFrame }) =>
+        ({ clipId, shotId, startFrame, endFrame }));
+    }
+  }
+  return summary;
 }

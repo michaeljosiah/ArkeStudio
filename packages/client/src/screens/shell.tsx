@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { remoteStudio } from "./launch.js";
 import { Button, Callout, cx } from "../components/ui.js";
 import { EnvironmentWarnings } from "../components/environment-warnings.js";
+import { useFirstWorld } from "./first-world.js";
 import { BodyLayer } from "../components/body-layer.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { Archive, Book, More, Plus, Sparkle, Upload, ArrowRight } from "../components/icons.js";
@@ -71,8 +72,11 @@ export function WaitingForCoordinator() {
 export function WorldPickerScreen() {
   const { state } = useStore();
   const navigate = useNavigate();
-  const worlds = state?.worlds ?? [];
   const [importing, setImporting] = useState(false);
+  // The world list may update before the form's confirmation. Keep the request owner mounted.
+  const first = useFirstWorld(importing);
+  const worlds = first.pending ? [] : state?.worlds ?? [];
+  const inline = !isRemoteSession() && worlds.length === 0;
   const [importNote, setImportNote] = useState<string | null>(null);
   const importRequest = useRef<string | null>(null);
   useEffect(() => subscribeWorldImport(result => {
@@ -99,7 +103,7 @@ export function WorldPickerScreen() {
   // A count, and nothing else (turn 137).
   const lede =
     worlds.length === 0
-      ? "Nothing here yet."
+      ? "A world keeps your characters, stories and productions together."
       : worlds.length === 1
         ? "One world."
         : `${["", "", "Two", "Three", "Four", "Five"][worlds.length] ?? worlds.length} worlds.`;
@@ -130,12 +134,13 @@ export function WorldPickerScreen() {
               {lede}
             </p>
           </div>
+          {inline && <><EnvironmentWarnings /><WelcomeWorldCards form={first.form} busy={first.pending} /></>}
           <div className="fy-home-import">
             <Button variant="ghost" className="fy-home-pub fy-home-action" onClick={() => navigate("/publications")}>
               <Book size={18} />
               Open publication
             </Button>
-            {!isRemoteSession() && <Button variant="ghost" className="fy-home-action" disabled={importing} onClick={() => {
+            {!isRemoteSession() && <Button variant="ghost" className="fy-home-action" disabled={importing || first.pending} onClick={() => {
               setImportNote(null); importRequest.current = importWorld(); setImporting(importRequest.current !== null);
             }}><Upload size={18} />{importing ? "Importing world…" : "Import a world"}</Button>}
           </div>
@@ -150,15 +155,8 @@ export function WorldPickerScreen() {
         {featured && (
           <div className="fy-home-feature">
             <div className="fy-home-label">Last opened</div>
-            <div
-              className="fy-homefeature"
-              role="button"
-              tabIndex={0}
-              onClick={() => navigate(`/w/${featured.worldId}`)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") navigate(`/w/${featured.worldId}`);
-              }}
-            >
+            <div className="fy-homefeature">
+              <OpenWorld world={featured} />
               <div className="fy-homefeature__art">
                 {featured.keyArt ? <Portrait worldSlug={featured.slug} path={featured.keyArt} label={featured.name} radius={0} /> :
                   <img className="fy-portrait fy-portrait--plate" src="./worlds/new-world.webp" alt="" />}
@@ -167,11 +165,7 @@ export function WorldPickerScreen() {
                   type="button"
                   className="fy-worldcard__archive"
                   aria-label={`Archive ${featured.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirming(featured.worldId);
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
+                  onClick={() => setConfirming(featured.worldId)}
                 >
                   <span className="fy-worldcard__glyph fy-worldcard__glyph--hover"><Archive size={13} /></span>
                   <span className="fy-worldcard__glyph fy-worldcard__glyph--touch"><More size={16} /></span>
@@ -186,7 +180,7 @@ export function WorldPickerScreen() {
             <div className="fy-home-label">All worlds</div>
           </div>
         )}
-        {worlds.length === 0 ? <><EnvironmentWarnings /><WelcomeWorldCards /></> : <div className="fy-home-cards">
+        {worlds.length === 0 ? !inline && <><EnvironmentWarnings /><WelcomeWorldCards /></> : <div className="fy-home-cards">
           <button type="button" className="fy-worldcard fy-newworldcard" onClick={() => navigate("/worlds/new")}>
             <span className="fy-worldcard__frame fy-worldcard__empty fy-worldcard__empty--art" aria-hidden="true"><img src="./worlds/new-world.webp" alt="" /><Plus size={28} /></span>
             <span className="fy-worldcard__name">Create a world</span>
@@ -202,8 +196,8 @@ export function WorldPickerScreen() {
                   // The lean is a variable rather than a transform, so a phone can stand the card
                   // up straight and a touch can leave it where it is (design turn 159).
                   style={{ "--lean": `${ROT[i % ROT.length]}deg` } as React.CSSProperties}
-                  onClick={() => navigate(`/w/${w.worldId}`)}
                 >
+                  {(confirming !== w.worldId || phone) && <OpenWorld world={w} />}
                   <div className="fy-worldcard__frame">
                     {w.keyArt ? <Portrait worldSlug={w.slug} path={w.keyArt} label={w.name} radius={10} /> :
                       <img className="fy-portrait fy-portrait--plate" src="./worlds/new-world.webp" alt="" style={{ borderRadius: 10 }} />}
@@ -211,7 +205,7 @@ export function WorldPickerScreen() {
                   {/* Archiving is two clicks and no dialog: the second click is the consent,
                       and the words say what actually happens to the folder. */}
                   {confirming === w.worldId && !phone ? (
-                    <div className="fy-worldcard__confirm" onClick={(e) => e.stopPropagation()}>
+                    <div className="fy-worldcard__confirm">
                       <span>Move {w.name} to the archive folder? Nothing is deleted.</span>
                       <span className="fy-worldcard__confirmacts">
                         <button
@@ -235,10 +229,7 @@ export function WorldPickerScreen() {
                       className="fy-worldcard__archive"
                       aria-label={`Archive ${w.name}`}
                       title="Archive — moves the folder, deletes nothing"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirming(w.worldId);
-                      }}
+                      onClick={() => setConfirming(w.worldId)}
                     >
                       {/* Without hover there is nothing to reveal it, so it shows as ⋯ (design turn 159). */}
                       <span className="fy-worldcard__glyph fy-worldcard__glyph--hover"><Archive size={13} /></span>
@@ -271,26 +262,35 @@ export function WorldPickerScreen() {
   );
 }
 
-function WelcomeWorldCards() {
+function WelcomeWorldCards({ form, busy = false }: { form?: React.ReactNode; busy?: boolean }) {
   const navigate = useNavigate();
   const sample = useSampleWorld();
-  return <div className="fy-home-empty fy-firstrun"><div className="fy-firstrun__doors">
-    <div className="fy-fan__drift"><div className="fy-createcard">
+  return <div className={cx("fy-home-empty fy-firstrun", !!form && "fy-first-world")}><div className="fy-firstrun__doors">
+    {form ?? <div className="fy-fan__drift"><div className="fy-createcard">
       <div className="fy-createcard__ring"><Plus size={22} /></div>
       <div className="fy-createcard__title">Your first world</div>
       <div style={{ marginTop: 4 }}><Button variant="primary" onClick={() => navigate("/worlds/new")}>Create a world</Button></div>
-    </div></div>
+    </div></div>}
     {sample?.available && <div className="fy-fan__drift" style={{ animationDelay: "0.6s" }}><div className="fy-createcard fy-createcard--filled">
       <div className="fy-createcard__ring"><Sparkle size={22} /></div>
-      <div className="fy-createcard__title">Or start from ours</div>
-      <div className="fy-createcard__sub">{sample.download ? "The Undersong: an illustrated novel and editable world. Audiobook and video unfinished. Download separately." : "The Undersong: a cast, its canon, and a production part-way through. Yours to take apart."}</div>
-      <div style={{ marginTop: 4 }}><Button disabled={sample.installing} onClick={() => sample.download ? navigate("/settings/sample-world") : installSampleWorld()}>{sample.installing ? "Installing…" : "Explore sample world"}</Button></div>
+      <div className="fy-createcard__title">{form ? "The Undersong" : "Or start from ours"}</div>
+      <div className="fy-createcard__sub">{!form && "The Undersong. "}{sample.download
+        ? "Download an illustrated novel and editable world. The audiobook and video are unfinished."
+        : "Explore a sample world with a cast, a history and a story in progress. You can edit your copy."}</div>
+      <div style={{ marginTop: 4 }}><Button disabled={busy || sample.installing} onClick={() => sample.download ? navigate("/settings/sample-world") : installSampleWorld()}>{sample.installing ? "Installing…" : "Explore sample world"}</Button></div>
       {sample.note?.refused && <div className="fy-createcard__sub" role="alert">{sample.note.text}</div>}
     </div></div>}
   </div></div>;
 }
 
 type WorldCardSummary = NonNullable<ReturnType<typeof useStore>["state"]>["worlds"][number];
+
+/** One target across the card, below its separate Archive control. */
+function OpenWorld({ world }: { world: WorldCardSummary }) {
+  const navigate = useNavigate();
+  return <button className="fy-worldcard__open" type="button" aria-label={`Open ${world.name}`}
+    title={shortDateTime(world.updated)} onClick={() => navigate(`/w/${world.worldId}`)} />;
+}
 
 /** The card's last band: the attention dot, the counts, and an age. */
 function WorldMeta({ world: w }: { world: WorldCardSummary }) {

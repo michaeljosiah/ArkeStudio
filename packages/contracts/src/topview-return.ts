@@ -2,13 +2,15 @@ import { z } from "zod";
 import { animaticDecision, latestAnimatic, matchesAnimatic, retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
+import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
-import { returnWindows, type ReturnSlot } from "./return-mapping.js";
-import { returnPicture } from "./return-picture.js";
+import { masterComparison } from "./return-voices.js";
+import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
+import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
-import { captureAnimaticRange, takeTiming } from "./take-timing.js";
+import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 function frames(count: number) {
@@ -31,13 +33,9 @@ export function topviewCutScan(source: Take) {
   return { durationSec, cuts };
 }
 
-function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest, approved: AnimaticApproval) {
-  const capture = captureAnimaticRange(production, artifacts, request.sceneId);
-  if (!capture.ok) return false;
-  const decision = animaticDecision(production, capture.range);
-  if (!decision.ok || !matchesAnimatic(approved, decision.snapshot)) return false;
-  const timing = takeTiming(capture.range, request.pieces.map(piece => piece.clipId));
-  return timing.ok && capture.range.plan.frameRate === request.frameRate && timing.durationFrames === request.durationFrames &&
+function matchesTiming(range: AnimaticRange, request: TakeRequest) {
+  const timing = takeTiming(range, request.pieces.map(piece => piece.clipId));
+  return timing.ok && range.plan.frameRate === request.frameRate && timing.durationFrames === request.durationFrames &&
     timing.pieces.every((slot, i) => {
       const piece = request.pieces[i]!;
       return slot.shotId === piece.shotId && slot.sceneStart === piece.sceneStart &&
@@ -45,10 +43,23 @@ function currentScene(production: ProductionBundle, artifacts: readonly Artifact
     });
 }
 
+function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest, approved: AnimaticApproval) {
+  const capture = captureAnimaticRange(production, artifacts, request.sceneId);
+  return capture.ok && matchesTiming(capture.range, request) && approvedTakeRange(production, artifacts, capture.range, approved);
+}
+
+function sceneSpeech(range: AnimaticRange, decision: Extract<ReturnType<typeof animaticDecision>, { ok: true }>) {
+  const lines = decision.readings.flatMap(({ performanceId, measured }) => measured && !measured.clipped
+    ? [{ performanceId, start: measured.startFrame - range.startFrame, end: measured.endFrame - range.startFrame }] : []);
+  return lines.length === decision.reads.length ? lines : null;
+}
+
 function composition(request: TakeRequest, approved: AnimaticApproval | undefined, shotId: string) {
   if (!approved) return null;
-  for (const input of request.inputImages) {
-    const binding = input.bindings.find(item => item.role === "composition" && item.shotId === shotId);
+  const camera = request.inputVideos?.[0];
+  for (const input of camera ? [camera, ...request.inputImages] : request.inputImages) {
+    const role = input === camera ? "camera" : "composition";
+    const binding = input.bindings.find(item => item.role === role && item.shotId === shotId);
     if (!binding) continue;
     const pinned = approved.media.find(item => item.hash === input.digest && retainedMediaPath(approved, item.path) === binding.path);
     if (pinned) return binding.path;
@@ -56,9 +67,15 @@ function composition(request: TakeRequest, approved: AnimaticApproval | undefine
   return null;
 }
 
+// A partial final frame cannot cover a whole frame of the approved edit.
+function coverageFrames(segment: Take["segment"], fps: number, durationSec: number) {
+  const end = Math.min(segment?.outSec ?? durationSec, durationSec);
+  return Math.max(0, Math.floor((end - (segment?.inSec ?? 0)) * fps + 1e-6));
+}
+
 // R-31–33. Match within this pass, never against another attempt at the same
 // set-up. The original scan stays distinct from later segment corrections.
-function comparePass(production: ProductionBundle, source: Take, request: TakeRequest, approved: AnimaticApproval | undefined, sourceFrames: number | null) {
+function comparePass(production: ProductionBundle, source: Take, request: TakeRequest, approved: AnimaticApproval | undefined, durationSec: number | null) {
   const { pieces, frameRate: fps } = request;
   const current = currentPassSegments(production.takes, source.id);
   const scan = topviewCutScan(source);
@@ -72,10 +89,9 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
     const filed = segment?.segment;
     if (pieces.length > 1 && !filed) findings.push({ frame: takeStart,
       message: candidates.length ? "Conflicting segments for " + shotId : "Missing segment for " + shotId });
-    if (sourceFrames !== null && pieces.length > 1 && filed) {
+    if (durationSec !== null && pieces.length > 1 && filed) {
       const start = Math.round(filed.inSec * fps);
-      const end = Math.min(Math.round(filed.outSec * fps), sourceFrames);
-      const missing = piece.takeEnd - piece.takeStart - Math.max(0, end - start);
+      const missing = piece.takeEnd - piece.takeStart - coverageFrames(filed, fps, durationSec);
       if (missing > 0) findings.push({ frame: start, message: shotId + " is short by " + frames(missing) });
     }
     if (i && filed) {
@@ -104,24 +120,153 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
 }
 
+/** SPEC-069 R-21. Play the actual Cut, but plan from its approved pictures.
+ * Rebuild only the picture selections of exact, measured returns. A changed
+ * drawing, performance, mix, effect or edit must still pass the full comparison. */
+export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
+  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)):
+  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null } | null {
+  if (!decision.ok) {
+    const original = masterComparison(production, artifacts, range);
+    if (!original) return null;
+    const captured = captureAnimaticRange(original, artifacts, range.sceneId);
+    if (!captured.ok) return null;
+    production = original;
+    range = captured.range;
+    decision = animaticDecision(original, range);
+    if (!decision.ok) return null;
+  }
+  const replacements = new Map<string, string>();
+  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision) };
+  // Only a drawing or a Stage movie can supply a reference. Leave footage
+  // already approved in the rebuilt scene for the full snapshot check below.
+  let references: Map<string, AnimaticRange["slots"][number]>;
+  try {
+    const { slots } = JSON.parse(approved.snapshot) as AnimaticRange;
+    references = new Map(slots.filter(slot => slot.still || slot.path.startsWith("artifacts/")).map(slot => [slot.clipId, slot]));
+  } catch { return null; }
+  const selections = { ...production.selections };
+  for (const slot of range.slots) {
+    const original = references.get(slot.clipId);
+    if (slot.still || !original || original.path === slot.path) continue;
+    const selection = selections[slot.shotId];
+    const take = production.takes.find(item => item.id === selection?.acceptedTakeId);
+    if (!selection || selection.trimInSec || !take || take.kind !== "clip" ||
+      take.provider !== "topview" || take.coversShots.length !== 1 || take.coversShots[0] !== slot.shotId) return null;
+    const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+    if (!source?.mediaHash || source.segment || source.id !== slot.sourceId || source.jobId !== take.jobId ||
+      source.provider !== "topview" || slot.path !== `productions/${range.productionId}/takes/${source.id}/${source.media}`) return null;
+    const parsed = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
+    const measured = production.takeMediaInfo[source.id];
+    if (!parsed.success || measured?.sourceHash !== source.mediaHash || !measured.mediaInfo.hasVideo ||
+      source.qc?.status === "degraded") return null;
+    const { request } = parsed.data;
+    if (request.approvalId !== approved.requestId || request.approvalDigest !== approved.digest ||
+      request.productionId !== range.productionId || request.sceneId !== range.sceneId || !matchesTiming(range, request)) return null;
+    const { durationSec } = measured.mediaInfo;
+    const frames = Math.floor(durationSec * request.frameRate + 1e-6);
+    const pass = comparePass(production, source, request, approved, durationSec);
+    const piece = pass.slots.find(item => item.clipId === slot.clipId);
+    if (!piece?.picture || piece.picture !== retainedMediaPath(approved, original.path)) return null;
+    if (original.still ? selection.startFrameArtifactId !== original.sourceId :
+      !request.inputVideos?.[0]?.bindings.some(item => item.role === "camera" && item.shotId === slot.shotId && item.path === piece.picture)) return null;
+    if (frames < request.durationFrames || !pass.scan || pass.findings.length || Math.abs(pass.scan.durationSec - durationSec) > .025 ||
+      Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6) return null;
+    if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
+      Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1) return null;
+    const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
+    if (!strip || openPictureFinding(strip, take)) return null;
+    replacements.set(slot.path, source.mediaHash);
+    const { acceptedTakeId: _take, ...previous } = selection;
+    selections[slot.shotId] = previous;
+  }
+  if (!replacements.size) return null;
+  const capture = captureAnimaticRange({ ...production, selections }, artifacts, range.sceneId);
+  if (!capture.ok || canonicalJson(capture.range.plan.audio) !== canonicalJson(range.plan.audio)) return null;
+  const original = animaticDecision(production, capture.range);
+  return original.ok && matchesAnimatic(approved, original.snapshot)
+    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original) } : null;
+}
+
 /** Source time stays continuous across a jump to a non-adjacent scene slot.
- * Never loop or extend the approved drawing into the tail. */
+ * A Stage blockout covers exactly its slot, starting at movie time zero.
+ * Never loop or extend the approved picture into the tail. */
 export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "takeEnd" | "sceneStart" | "shotId" | "picture">[], frame: number) {
   const slot = slots.find(item => frame >= item.takeStart && frame < item.takeEnd);
-  return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
+  if (!slot) return null;
+  const local = frame - slot.takeStart;
+  return { shotId: slot.shotId, sceneFrame: slot.sceneStart + local, picture: slot.picture,
+    ...(slot.picture?.endsWith(".mp4") ? { cameraFrame: local } : {}) };
+}
+
+// Reconstruct an earlier choice with the same interval used to select it.
+function openPictureFinding(picture: NonNullable<ReturnType<typeof returnPicture>>, take: Take) {
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  return picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
+}
+
+/** SPEC-069 R-33, R-68. Check the original strip even when selecting a
+ * manually cut segment. For a new choice, pass artifacts to check the current
+ * edit. Redo replays an earlier choice and can retain later mix changes. */
+export function returnPictureHold(production: ProductionBundle, take: Take, artifacts?: readonly ArtifactSidecar[],
+  reviewedConform = false): string | null {
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
+  if (source?.provider !== "topview") return null;
+  if (source.params.topviewDecision === undefined && source.params.topviewPicture === undefined) return null;
+  const request = TopviewDecisionSchema.safeParse(source.params.topviewDecision).data?.request;
+  if (!request || request.productionId !== production.meta.id) return "Check the original Take Score before using this footage.";
+  // A late result remains available to compare. It cannot take over a
+  // newer scene approval or restore a segment the director recut.
+  const current = latestAnimatic(production, request.sceneId);
+  if (!current || current.requestId !== request.approvalId || current.digest !== request.approvalDigest) {
+    return "This take needs its original scene approval. Compare it with the latest animatic.";
+  }
+  if (take.segment) {
+    const segments = currentPassSegments(production.takes, source.id).get(take.coversShots[0]!);
+    if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
+  }
+  if (source.params.topviewPicture === undefined) return null;
+  const picture = measuredReturnPicture(production, source, request);
+  if (!picture) return "The original take or its picture check changed. Review the source file.";
+  const open = openPictureFinding(picture, take);
+  if (open) return `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.`;
+  // A checked conform validates its proposed slot lengths under the write
+  // gate. Ordinary choices must cover the original slot at normal speed.
+  if (artifacts && !reviewedConform) {
+    const piece = request.pieces.find(item => item.shotId === take.coversShots[0]);
+    if (!piece) return "Check the shot in the original Take Score.";
+    const missing = piece.takeEnd - piece.takeStart - coverageFrames(take.segment, request.frameRate, picture.durationSec);
+    if (missing > 0) return `Short by ${frames(missing)}. Review the cuts in Take diagnostics or choose another take.`;
+  }
+  // A job can arrive between changing the scene and approving the revision.
+  if (artifacts && !currentScene(production, artifacts, request, current)) {
+    return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
+  }
+  return null;
+}
+
+/** SPEC-069 R-29. The filed pass owns the original decision for all its
+ * segments. Do not rebuild a historical request from the current Score. */
+export function topviewSentTake(production: ProductionBundle, take: Take, shotId: string) {
+  if (take.provider !== "topview") return null;
+  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
+  const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
+  if (!source || !decision.success || source.provider !== "topview") return null;
+  const { request } = decision.data;
+  const pieces = request.pieces.filter(piece => piece.shotId === shotId);
+  if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
+  return { source, decision: decision.data, piece: pieces[0]! };
 }
 
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
 export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
-  if (take.provider !== "topview") return null;
-  const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
-  const decision = TopviewDecisionSchema.safeParse(source?.params.topviewDecision);
-  if (!source || !decision.success || source.provider !== "topview") return null;
-  const { request, approval, quote } = decision.data;
-  const pieces = request.pieces.filter(piece => piece.shotId === shotId);
-  if (request.productionId !== production.meta.id || !take.coversShots.includes(shotId) || pieces.length !== 1) return null;
-  const piece = pieces[0]!;
+  const sent = topviewSentTake(production, take, shotId);
+  if (!sent) return null;
+  const { source, decision, piece } = sent;
+  const { request, approval, quote } = decision;
   const fps = request.frameRate;
   const latest = latestAnimatic(production, request.sceneId);
   const approved = production.animaticApprovals?.find(record => record.sceneId === request.sceneId &&
@@ -129,14 +274,15 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const measurement = production.takeMediaInfo[source.id];
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
-  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
+  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest);
+  const changedScene = current && artifacts && !matches ? request.sceneId : null;
   if (!latest) issues.push("The scene approval is unavailable.");
   else if (request.approvalId !== latest.requestId || request.approvalDigest !== latest.digest) {
     issues.push("This take belongs to an earlier approval.");
-  } else if (artifacts && !matches) {
+  } else if (changedScene) {
     issues.push("The current scene no longer matches the approved Take Score.");
   }
   const superseded = take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id;
@@ -158,19 +304,26 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   if (!unresolved && end !== null) {
     if (start !== piece.takeStart) issues.push(`Start moved ${frames(start - piece.takeStart)} ${start < piece.takeStart ? "earlier" : "later"}.`);
     if (take.segment && end !== piece.takeEnd) issues.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
-    if (sourceFrames !== null && info?.hasVideo === true) {
-      const available = Math.max(0, Math.min(end, sourceFrames) - start);
+    if (info?.hasVideo) {
+      const available = coverageFrames(take.segment, fps, info.durationSec);
       if (available < wanted) issues.push(`Short by ${frames(wanted - available)} at the planned speed.`);
     }
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved,
+  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
     dialogue: returnDialogue(production, source, request, comparison.slots),
+    sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames
+      ? matches.speech : null,
     picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
+    // Placement can make the Cut differ from the approved drawing. Withdrawing
+    // an exception must remain possible without approving that changed edit.
+    reopenFinding: current ? { record: latest, sourceId: source.id } : null,
     remake: matches && !superseded ? { record: latest, request } : null,
-    retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution } : null,
-    ...comparison, sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
+    retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution,
+      ...(request.sound === "checked-return-or-master" ? { sound: request.sound } : {}) } : null,
+    ...comparison, sourceHash: info ? source.mediaHash : null,
+    sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,
     estimateMicros: quote.payableMicros, cost: source.cost };
 }

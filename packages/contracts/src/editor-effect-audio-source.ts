@@ -1,6 +1,6 @@
 import { resolveProductionArtifact } from "./artifact-access.js";
 import type { ProductionBundle } from "./client-state.js";
-import { dialogueSlots, performanceClipTiming } from "./dialogue-timing.js";
+import { dialogueSlots, performanceClipTiming, performanceSound } from "./dialogue-timing.js";
 import type { EffectAudioWindow } from "./editor-effect-analysis.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { EffectAudioInput } from "./editor-effects.js";
@@ -58,9 +58,11 @@ export function resolveEffectAudioSource({ timeline, production, artifacts, plan
       if (video) return `${source.label} is not video sound`;
       const timing = performanceClipTiming(clip, production.performances, dialogueSlots(production), fps);
       if (!timing.ok) return timing.reason;
-      path = `productions/${production.meta.id}/performances/${timing.performance.id}/${timing.performance.file}`;
-      start = timing.timing.speechStartSec; end = timing.timing.speechEndSec; sourceIn = timing.timing.sourceInSec;
-      identity = timing.performance.provenance.outputHash;
+      const voice = performanceSound(production, source, timing.performance);
+      if (!voice) return "Restore the checked take or switch back to the master recording.";
+      path = voice.path;
+      start = timing.timing.speechStartSec; end = timing.timing.speechEndSec; sourceIn = timing.timing.sourceInSec + voice.offsetSec;
+      identity = voice.hash;
     } else if (source.kind === "text") {
       // Words are picture only (SPEC-065 R-2), and named here so the take lookup below never reads them.
       return `${source.label} has no sound`;

@@ -1,19 +1,25 @@
 import { it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
-  TopviewCheckSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
+  animaticPictureChanges, audioAtSec, buildAnimaticPreview, retainedMediaPath,
+  animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
+  TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
-import { createAudioMediaTools } from "../../src/audio/media-tools.js";
+import { Coordinator } from "../../src/coordinator.js";
+import { applySceneCommand } from "../../src/productions/scene-commands.js";
+import { clearShotFrame } from "../../src/takes/boundary.js";
+import { acceptStill, recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
+import { rejectTake } from "../../src/takes/review.js";
 import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
-import { assembleTimelineScene } from "../../src/productions/timeline.js";
+import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -21,12 +27,34 @@ import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
-import { wav } from "../audio/helpers.js";
+import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { checkDialogue, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDeliverySound, checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
-async function dialogue(t: TestContext, { unchecked = false, sameShot = false } = {}) {
+async function unfinishedSeries(root: string, sceneId: string) {
+  const meta = join(root, "production.json");
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, "utf8")), kind: "series", frameRate: 24 }));
+  await mkdir(join(root, "episodes"));
+  for (let number = 20; number <= 28; number++) {
+    const slug = "waiting-" + number;
+    await writeFile(join(root, "scenes", number + "-" + slug + ".json"), JSON.stringify({
+      id: "sc_" + number, number, slug, title: "Waiting", status: "accepted", version: 1,
+      shots: [{ id: "sh_" + (number + 20), number: number + 20, title: "Empty room", description: "A room.", durationSec: 1 }],
+    }));
+  }
+  const episodes = [["sc_02"], ["sc_20", "sc_21", "sc_22", "sc_23", sceneId], ["sc_06"],
+    ["sc_24"], ["sc_25"], ["sc_26"], ["sc_27"], ["sc_28"]];
+  for (const [i, scenes] of episodes.entries()) {
+    const order = i + 1;
+    await writeFile(join(root, "episodes", "episode-" + order + ".json"), JSON.stringify({
+      id: "ep_" + order, version: 1, order, title: "Episode " + order, scenes,
+    }));
+  }
+}
+
+async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -43,6 +71,24 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
     description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: 3,
     ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
+  if (reverse) scene.shots[1].covers.push(scene.shots[0].covers[0]);
+  if (sharedAction) {
+    const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
+    scene.script = { blocks: [action, ...blocks] };
+    for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
+  }
+  if (series) {
+    scene.score = { lines: {
+      blk_ask: { playing: "Let the doubt show.", listener: "Turn to the window." },
+      blk_reply: { body: "Superseded direction." },
+    } };
+    scene.shots[0].visualFacts = { composition: "single", confirmedAt: "2026-08-01T00:00:00Z", onScreenCharacters: [
+      { characterId: "maren-kest", presentation: "face-profile", depth: "foreground" },
+    ] };
+    scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
+    scene.shots[1].continuity = { keepOut: "No fishing boats" };
+    scene.shots[1].whereabouts = { opens: "Private opening", ends: "Private ending" };
+  }
   if (sameShot) {
     scene.shots[0].durationSec = 6;
     scene.shots[0].covers.push(...scene.shots[1].covers);
@@ -66,29 +112,30 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
   await writeFile(join(kit, "coat.png"), encodePng(solidImage(64, 36, [42, 50, 80, 255])));
   await writeFile(join(kit, "kit.json"), JSON.stringify({ sheetId: "maren-kest", tiles: [], anchor: "face.png",
     bodyReference: "coat", looks: [{ id: "coat", kind: "costume", file: "coat.png", prompt: "A coat", acceptedAt: "2026-08-01T00:00:00Z" }] }));
+  if (series) await unfinishedSeries(root, sceneId);
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
   const base = { worldId: store.worldId, productionId };
-  await assembleTimelineScene(store, productionId, sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()) });
+  for (const id of series ? production().scenes.map(scene => scene.id) : [sceneId]) {
+    const saved = production().timeline;
+    await assembleTimelineScene(store, productionId, id, { baseRevision: saved?.status === "ready" ? saved.timeline.revision : null,
+      sourceFingerprint: storyTimelineFingerprint(production()) });
+  }
   const recordings: { path: string; bytes: Uint8Array; id: string }[] = [];
   for (const [i, block] of blocks.entries()) {
     // Tones and a transcriber double exercise timing and identity, never voice quality.
-    const bytes = wav(Array.from({ length: 96000 }, (_, n) => Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000)));
     const absolutePath = join(dir, block.id + ".webm");
-    await writeFile(absolutePath, bytes);
-    const spool = { async claim() { return { absolutePath, contentType: "audio/webm", sizeBytes: bytes.length }; }, async discard() {} };
-    const tools = createAudioMediaTools({ async run(tool, args) {
-      let stdout = "";
-      if (tool === "ffprobe") stdout = JSON.stringify({ format: { duration: "2", format_name: "wav" }, streams: [{
-        codec_type: "audio", codec_name: "pcm_s16le", sample_fmt: "s16", sample_rate: "48000", channels: 1, bits_per_sample: 16 }] });
-      else if (args[0] === "-version") stdout = "ffmpeg version test\n";
-      else await writeFile(args.at(-1)!, bytes);
-      return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
-    } });
-    const read = await keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
-      requestId: ulid(), sceneId, shotId: scene.shots[sameShot ? 0 : i].id, blockId: block.id, expectedSceneVersion: scene.version,
-      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, unchecked && !i ? undefined : async () => block.text);
+    const { bytes, spool, tools } = await testRecording(absolutePath, n =>
+      pause && i === 1 && n >= 36000 ? 0 : Math.round(Math.sin(n / (sameShot ? 9 : 9 + i)) * 3000));
+    const record = (check: boolean, shotId = scene.shots[sameShot ? 0 : i].id) => keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId, shotId, blockId: block.id, expectedSceneVersion: scene.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, check ? async () => block.text : undefined);
+    const read = await record(!unchecked || i !== 0);
+    if ((alternate || reverse) && i === 0) {
+      await writeFile(absolutePath, bytes);
+      await record(reverse, reverse ? scene.shots[1].id : undefined);
+    }
     recordings.push({ path: join(root, "performances", read.id, read.file), bytes, id: read.id });
     const before = production().performanceReview;
     await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
@@ -97,7 +144,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
     if (current.timeline?.status !== "ready") throw new Error("No saved Cut");
     await placeSelectedPerformance(store, { ...base, kind: "place-selected-performance", requestId: ulid(), performanceId: read.id,
       expectedTimelineRevision: current.timeline.timeline.revision, expectedTimelineHash: current.timeline.hash!,
-      expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: sameShot ? .5 + 3 * i : .5,
+      expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: leadIn + (sameShot ? 3 * i : 0),
       timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
   }
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
@@ -105,6 +152,320 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false } 
   return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
     async reopen() { await store.close(); store = await WorldStore.open(dir); } };
 }
+
+it("keeps the readings through a three-second picture repair in Episode 2 scene 5 (#3823)", async t => {
+  const fixture = await dialogue(t, { series: true, pause: true });
+  const { base, productionId, sceneId, production, cut, dir } = fixture;
+  const { startFrame, endFrame, slots } = cut.range;
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  const approve = { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) } satisfies ClientMessage;
+  await approveAnimatic(fixture.store, approve);
+  const first = latestAnimatic(production(), sceneId)!;
+  const inspect = (id: string) => inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score",
+    sceneId, approvalId: id, resolution: 720, clipIds: slots.map(slot => slot.clipId), requestId: ulid() });
+  const original = await inspect(approvalId);
+  if (!original.ok) throw new Error(original.reason);
+  const capture = () => captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  const retained = join(dir, retainedMediaPath(first, slots[0]!.path)!);
+  const bytes = await readFile(retained);
+  await clearShotFrame(fixture.store, productionId, "sh_12");
+  await fixture.reopen();
+  const missing = capture();
+  assert.ok(!missing.ok);
+  assert.deepEqual(missing.pictureGaps?.map(gap => [gap.shotId, gap.startFrame, gap.endFrame]),
+    [["sh_12", startFrame, startFrame + 72]]);
+  const preview = buildAnimaticPreview({ production: production(), timeline: production().timeline!,
+    artifacts: fixture.store.getBundle().artifacts, scope: { kind: "range", startFrame, endFrame }, preset: "review-cut" });
+  if (!preview.ok) throw new Error(preview.reason);
+  assert.deepEqual(preview.plan.audio, cut.range.plan.audio);
+  assert.equal(audioAtSec(preview.plan, 1).length, 1);
+  assert.equal(audioAtSec(preview.plan, 4).length, 1);
+  await assert.rejects(approveAnimatic(fixture.store, { ...approve, previousId: approvalId, requestId: ulid() }), /Shot 12 needs a picture/);
+  assert.equal((await inspect(approvalId)).ok, false);
+  assert.deepEqual(latestAnimatic(production(), sceneId), first);
+
+  const frame = await recordUploadedShotFrameTake(fixture.store, productionId, "sh_12", "new.png",
+    encodePng(solidImage(64, 36, [10, 30, 60, 255])));
+  await acceptStill(fixture.store, production(), { takeId: frame.id, shotId: "sh_12", by: "test" });
+  const repaired = capture();
+  if (!repaired.ok) throw new Error(repaired.reason);
+  assert.deepEqual(repaired.range.plan.audio, cut.range.plan.audio);
+  assert.deepEqual(animaticPictureChanges(first, repaired.range)?.map(change => [change.after?.number, change.reasons]), [[12, ["Picture"]]]);
+  assert.equal((await inspect(approvalId)).ok, false);
+  const revision = animaticDecision(production(), repaired.range);
+  if (!revision.ok) throw new Error(revision.reason);
+  const requestId = ulid();
+  await approveAnimatic(fixture.store, { ...approve, requestId, previousId: approvalId, expectedDigest: sha256(revision.snapshot) });
+  await fixture.reopen();
+  assert.deepEqual(production().animaticApprovals?.[0], first);
+  assert.deepEqual(await readFile(retained), bytes);
+  assert.equal((await inspect(approvalId)).ok, false);
+  const refreshed = await inspect(requestId);
+  if (!refreshed.ok) throw new Error(refreshed.reason);
+  assert.notEqual(refreshed.digest, original.digest);
+  assert.deepEqual(refreshed.request.inputAudios, original.request.inputAudios);
+});
+
+it("validates the recordings used by the exported frames across eight episodes (#3828, #3834)", async t => {
+  const { store, production, base, cut, dir, recordings } = await dialogue(t, { series: true, leadIn: .5 - 1 / 48000 });
+  const saved = production().timeline;
+  assert.ok(saved?.status === "ready");
+  const events: Extract<DomainEvent, { type: "export.progress" }>[] = [];
+  const renders: string[][] = [];
+  const coordinator = new Coordinator({
+    provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store },
+    adapter: null, appVersion: "test", changeLogPath: join(dir, ".cache/test-events.jsonl"),
+    observeEvent(event) { if (event.type === "export.progress") events.push(event); },
+    ffmpeg: { slateFont: "/fonts/Geist-Regular.ttf", async run(args) {
+      renders.push(args);
+      await writeFile(args.at(-1)!, Buffer.alloc(2048));
+    } },
+  });
+  const deliver = async (target: { episodeId?: string; range?: { startFrame: number; endFrame: number } }) => {
+    events.length = 0;
+    await coordinator.dispatch({ ...base, kind: "export-cut", preset: "review-cut", timelineRevision: saved.timeline.revision, ...target });
+    await Promise.all(coordinator["backgroundWork"]);
+    return events.at(-1)!;
+  };
+  const { startFrame, endFrame } = cut.range;
+  const reply = recordings[1]!;
+  // The clip is drawn at [84,132), but the reply starts one sample before
+  // frame 84. Replace the bytes without changing the path or Cut revision.
+  await writeFile(reply.path, recordings[0]!.bytes);
+  try {
+    for (const target of [{ episodeId: "ep_4" }, { range: { startFrame, endFrame: startFrame + 83 } },
+      { range: { startFrame: startFrame + 132, endFrame } }]) {
+      const result = await deliver(target);
+      assert.equal(result.status, "done", result.error ?? JSON.stringify(target));
+    }
+    assert.equal(renders.length, 3);
+    assert.ok(renders[1]!.some(arg => arg.includes(recordings[0]!.id)));
+    assert.ok(renders.every(args => !args.some(arg => arg.includes(reply.id))));
+    for (const target of [{ range: { startFrame, endFrame: startFrame + 84 } },
+      { range: { startFrame: startFrame + 131, endFrame } }, { episodeId: "ep_2" }, {}]) {
+      await assert.rejects(deliver(target), /immutable performance media changed/);
+    }
+    assert.equal(renders.length, 3, "no changed recording reached the encoder");
+    await writeFile(reply.path, reply.bytes);
+    assert.equal((await deliver({ range: { startFrame, endFrame } })).status, "done");
+  } finally {
+    await coordinator["changeLog"].drain();
+  }
+});
+
+it("keeps Episode 2 scene 5 independent across eight episodes when the earlier edit moves (#3823, #3830)", async t => {
+  const fixture = await dialogue(t, { series: true, pause: true });
+  const { base, sceneId, cut, production, recordings } = fixture;
+  const saved = production().timeline;
+  assert.ok(saved?.status === "ready");
+  assert.equal(production().episodes.length, 8);
+  const episode = episodeTimelineRange(production(), saved.timeline, "ep_2");
+  if (!episode.ok) throw new Error(episode.reason);
+  assert.equal(cut.range.startFrame, episode.startFrame + 4 * 24);
+  assert.equal(cut.range.endFrame, episode.endFrame);
+  const neighbour = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, "sc_23");
+  assert.ok(!neighbour.ok && neighbour.pictureGaps?.length === 1);
+  const gap = neighbour.pictureGaps[0]!;
+  assert.equal(gap.endFrame, cut.range.startFrame);
+  const previous = saved.timeline.tracks.flatMap(track => track.clips)
+    .find(clip => clip.source.kind === "shot" && clip.source.shotId === gap.shotId)!;
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await assert.rejects(approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: ulid(),
+    sceneId: "sc_23", previousId: null, expectedDigest: sha256(decision.snapshot) }), /needs a picture/);
+  await fixture.reopen();
+  assert.deepEqual(production().animaticApprovals?.map(item => item.sceneId), [sceneId]);
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const defaultScore = await inspectTakeScore(fixture.store, inspection);
+  if (!defaultScore.ok) throw new Error(defaultScore.reason);
+  assert.equal(defaultScore.request.sound, "mute-return-keep-master");
+  assert.match(defaultScore.request.prompt, /Keep voices as guides only/);
+  const spoken = { ...inspection, sound: "checked-return-or-master" as const };
+  const plan = await inspectTakeScore(fixture.store, spoken);
+  if (!plan.ok) throw new Error(plan.reason);
+  assert.notEqual(plan.digest, defaultScore.digest);
+  assert.equal(plan.request.sound, spoken.sound);
+  assert.match(plan.request.prompt, /Speak each timed line exactly once/);
+  assert.doesNotMatch(plan.request.prompt, /guides only/);
+  assert.deepEqual(plan.request.inputAudios, defaultScore.request.inputAudios);
+  assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
+  assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
+  assert.deepEqual(plan.request.dialogueCues?.map(cue => cue.direction), [
+    { shots: [12], playing: "Let the doubt show.", listener: "Turn to the window." }, undefined,
+  ]);
+  assert.match(plan.request.prompt, /Let the doubt show\.\s+Turn to the window\./);
+  assert.doesNotMatch(JSON.stringify(plan.request), /Superseded direction/);
+  // One upload has two roles on opposite sides of the cut. Both refer to
+  // the same picture intervals as the automatic and handwritten directions.
+  assert.match(plan.request.prompt, /<<<Image2>>> composition for shot 13 \(\[3\.000–6\.000s\]\), face for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /wardrobe for .* \(shot 12 \[0\.000–3\.000s\]\)/);
+  assert.match(plan.request.prompt, /<<<Audio2>>> guide for .* \(shot 13 \[3\.000–6\.000s\]\)/);
+  assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13/);
+  assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
+  assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
+  const jobs: EnqueueInput[] = [];
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 5000000 };
+    }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
+  const check = { ...spoken, kind: "quote-topview", digest: plan.digest, reviewedRightsAndLikenesses: true,
+    guideBasis: "authorized", allowCastAsComposition: true, acceptsGuideSilence: true } satisfies ClientMessage;
+  assert.deepEqual(plan.request.inputAudios.map(item => item.boundarySilence?.trailingSec), [undefined, 1.25]);
+  const before = await readAudioRights(fixture.store);
+  const other = await service.run({ ...check, requestId: ulid(), sceneId: "sc_23", clipIds: [previous.id] });
+  assert.ok(other.kind === "refused" && /scene approval/.test(other.reason));
+  const crossing = await service.run({ ...check, requestId: ulid(), clipIds: [previous.id, ...check.clipIds] });
+  assert.ok(crossing.kind === "refused" && /clips from this scene/.test(crossing.reason));
+  assert.equal(prices, 0);
+  assert.equal(jobs.length, 0);
+  assert.equal((await service.run({ ...check, digest: defaultScore.digest })).kind, "refused");
+  assert.equal((await service.run({ ...check, sound: undefined })).kind, "refused");
+  const missing = await service.run({ ...check, acceptsGuideSilence: undefined });
+  assert.ok(missing.kind === "refused" && /silence/.test(missing.reason), JSON.stringify(missing));
+  assert.equal(prices, 0);
+  const result = await service.run(check);
+  if (result.kind !== "quote") throw new Error(JSON.stringify(result));
+  assert.deepEqual(await readAudioRights(fixture.store), before);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "commands", baseRevision: saved.timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "ripple", atFrame: episode.startFrame, deltaFrames: 7 }] });
+  await fixture.reopen();
+  const moved = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!moved.ok) throw new Error(moved.reason);
+  assert.equal(moved.range.startFrame, cut.range.startFrame + 7);
+  assert.deepEqual(await inspectTakeScore(fixture.store, spoken), plan);
+  assert.equal(jobs.length, 0);
+  const approve = { ...base, kind: "approve-topview-take", requestId: ulid(), digest: plan.digest, quoteId: result.quote.id,
+    guideBasis: check.guideBasis, budgetMicros: topviewBudget(plan.request, result.quote), payableMicros: result.quote.payableMicros,
+    microUsdPerCredit: 50000, reviewedRightsAndLikenesses: true, allowCastAsComposition: true, acceptsGuideSilence: true,
+    allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+  assert.equal((await service.run(approve)).kind, "queued");
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request, plan.request);
+  const permit = await service.prepare({ ...jobs[0]!, id: ulid() } as Job);
+  await permit.revalidate();
+  assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
+  const body = happyWanBody(plan.request, () => "handle");
+  assert.equal(body.prompt, plan.request.prompt);
+  assert.match(body.prompt, /Hold the reflection\.\nLet the light fade\.\nNo fishing boats\./);
+  assert.doesNotMatch(JSON.stringify(body), /Private opening|Private ending/);
+  assert.ok(!("sound" in body));
+  assert.match(body.prompt, /Shot 12[\s\S]*in the foreground, face in profile\.[\s\S]*Shot 13/);
+  assert.equal(body.prompt.match(/face in profile/g)?.length, 1);
+  assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets/);
+  assert.equal(prices, 2, "approval rechecks the price");
+  await writeFile(recordings[0]!.path, recordings[1]!.bytes);
+  assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
+  await writeFile(recordings[0]!.path, recordings[0]!.bytes);
+  await permit.revalidate();
+  const opening = { ...inspection, requestId: ulid(), clipIds: inspection.clipIds.slice(0, 1) };
+  const untouched = await inspectTakeScore(fixture.store, opening);
+  if (!untouched.ok) throw new Error(untouched.reason);
+  const page = production().scenes.find(item => item.id === sceneId)!;
+  await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
+    baseVersion: page.version, command: { kind: "edit-shot", shotId: "sh_13", change: { continuity: { keepOut: "No rowboats" } } } });
+  await assert.rejects(permit.revalidate(), /request or references changed/);
+  const changed = await inspectTakeScore(fixture.store, spoken);
+  if (!changed.ok) throw new Error(changed.reason);
+  assert.notEqual(changed.digest, plan.digest);
+  assert.match(changed.request.prompt, /Let the light fade\.\nNo rowboats\./);
+  assert.doesNotMatch(changed.request.prompt, /fishing boats/);
+  await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
+    baseVersion: production().scenes.find(item => item.id === sceneId)!.version,
+    command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
+  await assert.rejects(permit.revalidate(), /request or references changed/);
+  await fixture.reopen();
+  assert.deepEqual(await inspectTakeScore(fixture.store, opening), untouched, "the other shot keeps its exact request");
+  const revised = await inspectTakeScore(fixture.store, spoken);
+  if (!revised.ok) throw new Error(revised.reason);
+  assert.equal(revised.request.approvalId, approvalId);
+  assert.notEqual(revised.digest, plan.digest);
+  assert.match(revised.request.prompt, /Pan left\./);
+  assert.doesNotMatch(revised.request.prompt, /Hold the reflection/);
+  assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
+  assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
+  assert.equal(prices, 2);
+  assert.equal(jobs.length, 1);
+});
+
+async function placePair(fixture: Awaited<ReturnType<typeof dialogue>>, replyLead: number) {
+  const { base, sceneId, production, recordings } = fixture;
+  const saved = production().timeline;
+  if (saved?.status !== "ready") throw new Error("No saved Cut");
+  const overlap = (withShotId: string) => ({ postHandle: { kind: "tail" as const, durationSec: 0 },
+    overflow: { mode: "overlap" as const, withShotId } });
+  await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance", requestId: ulid(),
+    expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+    performanceId: recordings[0]!.id, leadInSec: 1.5, timing: overlap("sh_13"),
+    partner: { performanceId: recordings[1]!.id, leadInSec: replyLead, timing: overlap("sh_12") } });
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  return cut;
+}
+
+it("names the reaction in the prompt and checks guide permission on the original line (#3824, #3826)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, production } = fixture;
+  const cut = await placePair(fixture, .25);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: [cut.range.slots[1]!.clipId] } satisfies ClientMessage;
+  const plan = await inspectTakeScore(fixture.store, inspection);
+  if (!plan.ok) throw new Error(plan.reason);
+  const { request, digest } = plan;
+  const binding = request.inputAudios[0]!.bindings[0]!;
+  assert.equal(binding.shotId, "sh_12");
+  assert.deepEqual(binding.playsIn, ["sh_13"]);
+  assert.match(request.prompt, /<<<Audio1>>> guide for .* \(shot 13 \[0\.000–3\.000s\]\)/);
+  assert.doesNotMatch(request.prompt, /sh_12|sh_13|shot 12/i);
+  assert.match(request.prompt, /<<<Audio1>>> from 1\.500s to 2\.000s \(start sample 72000\)/);
+  assert.match(request.prompt, /In shot 13, .*speaks off screen/);
+  assert.equal(request.inputImages.some(item => item.bindings.some(b => b.role === "face")), false);
+  const speaker = request.dialogueCues![0]!.speaker;
+  assert.deepEqual(request.inputImages[0]?.guidePortraits, [{ sheetId: "maren-kest", subject: speaker }]);
+  assert.deepEqual(castCompositionMatches(request)[0]?.cast, [{ subject: speaker, role: "speaker’s main photo" }]);
+  const body = happyWanBody(request, () => "handle");
+  assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "handle" }]);
+  assert.doesNotMatch(JSON.stringify(body), /guidePortraits|face\.png|main photo|face for /);
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 1500000, listMicros: 1500000, balanceMicros: 5000000 };
+    }, enqueue: async () => { throw new Error("No order expected"); } });
+  const check = { ...inspection, kind: "quote-topview", digest, reviewedRightsAndLikenesses: true,
+    guideBasis: "authorized" } satisfies ClientMessage;
+  const missing = await service.run(check);
+  assert.equal(missing.kind, "refused", "the reaction drawing is an exact copy of the off-screen speaker’s main photo");
+  assert.match(missing.reason, /composition/);
+  assert.equal(prices, 0);
+  const outcome = await service.run({ ...check, allowCastAsComposition: true });
+  assert.equal(outcome.kind, "quote", JSON.stringify(outcome));
+  assert.equal(prices, 1);
+  await writeFile(join(fixture.dir, "references", "maren-kest", "face.png"),
+    encodePng(solidImage(64, 36, [45, 15, 30, 255])));
+  const updated = await inspectTakeScore(fixture.store, inspection);
+  if (!updated.ok) throw new Error(updated.reason);
+  assert.deepEqual(castCompositionMatches(updated.request), []);
+  assert.deepEqual(happyWanBody(updated.request, () => "handle"), body, "local comparison must not change the provider body");
+  assert.notEqual(updated.digest, digest);
+  assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");
+  assert.equal(prices, 1);
+});
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {
   const { store, production, recordings, base } = await dialogue(t, { sameShot: true });
@@ -128,6 +489,68 @@ it("moves just one line on a shared shot and refuses an unapproved collision wit
   assert.deepEqual(clip(1), second);
 });
 
+it("checks spoken dialogue before rounding a one-sample overlap to picture frames (#3826)", async t => {
+  const fixture = await dialogue(t);
+  const { store, base, sceneId, production } = fixture;
+  const cut = await placePair(fixture, .5 - 1 / 48000);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const muted = await inspectTakeScore(store, inspection);
+  if (!muted.ok) throw new Error(muted.reason);
+  assert.deepEqual(muted.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[36, 84], [84, 132]]);
+  assert.equal(muted.dialogueOverlap, true);
+  assert.equal("dialogueOverlap" in muted.request, false, "this local check stays outside the sealed request");
+  const spoken = await inspectTakeScore(store, { ...inspection, sound: "checked-return-or-master" });
+  if (spoken.ok) assert.fail("The return checker cannot separate overlapping speakers");
+  assert.match(spoken.reason, /overlap/i);
+
+  const touching = structuredClone(cut.range);
+  const [line, reply] = touching.plan.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
+  assert.equal(Math.round((line!.endSec - reply!.startSec) * 48000), 1);
+  reply!.startSec = line!.endSec;
+  reply!.endSec = line!.endSec + 2;
+  const exact = directTake(store.getBundle(), production(), touching, inspection.clipIds, 720, "checked-return-or-master");
+  assert.deepEqual(exact.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[36, 84], [84, 132]]);
+});
+
+it("carries two selected lines on one shot from a reviewed layout through reopen to the Take Score (#3822)", async t => {
+  const fixture = await dialogue(t, { sameShot: true });
+  const { production, productionId, sceneId, base, recordings } = fixture;
+  const timeline = () => {
+    const state = production().timeline;
+    assert.ok(state?.status === "ready");
+    return state.timeline;
+  };
+  // Undo the fixture's two manual placements and its picture layout. Both reads stay selected.
+  for (let i = 0; i < 3; i++) await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  const before = timeline();
+  const plan = assembleSceneWithReads({ production: production(), timeline: before, sceneId, artifacts: fixture.store.getBundle().artifacts });
+  if ("refused" in plan) assert.fail(plan.refused);
+  await assembleTimelineScene(fixture.store, productionId, sceneId, { baseRevision: before.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()) }, false, sceneAssemblyDigest(production(), before, sceneId, plan));
+  await fixture.reopen();
+  assert.equal(timeline().revision, before.revision + 1);
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) assert.fail(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  assert.ok(decision.ok, JSON.stringify(decision.ok ? [] : decision.issues));
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspected = await inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score", requestId: ulid(),
+    sceneId, approvalId, resolution: 720, clipIds: [cut.range.slots[0]!.clipId] });
+  if (!inspected.ok) assert.fail(inspected.reason);
+  const { request } = inspected;
+  assert.deepEqual(request.dialogueCues?.map(cue => [cue.performanceId, cue.startFrame, cue.endFrame]),
+    recordings.map(({ id }, i) => [id, 2 * i * request.frameRate, 2 * (i + 1) * request.frameRate]));
+  assert.equal(request.inputAudios.length, 1, "identical bytes still have two distinct cues");
+});
+
 it("keeps two spoken blocks on one shot and checks both files even when one guide is sent (#3820, #3824)", async t => {
   const fixture = await dialogue(t, { sameShot: true });
   const { base, sceneId, cut, production, recordings } = fixture;
@@ -146,6 +569,9 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
     recordings.map(({ id }, i) => [id, (.5 + 3 * i) * request.frameRate, (2.5 + 3 * i) * request.frameRate]));
   assert.equal(request.inputAudios.length, 1);
   assert.equal(request.inputAudios[0]!.bindings.length, 2);
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio1"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio1>>>/);
   assert.equal(happyWanBody(request, () => "handle").inputAudios?.length, 1);
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
@@ -164,6 +590,101 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
   }
   assert.equal(prices, 1);
   assert.deepEqual(await readAudioRights(fixture.store), []);
+});
+
+it("checks an alternate without changing the selection, Cut or approval on reopen (#3819)", async t => {
+  const fixture = await dialogue(t, { alternate: true });
+  const { store, base, production, blocks, recordings, cut } = fixture;
+  const selected = recordings[0]!.id;
+  const other = production().performances.find(item => item.target.blockId === blocks[0]!.id && item.id !== selected)!;
+  const request = { ...base, kind: "check-performance-words", requestId: ulid(), performanceId: other.id,
+    expectedHash: other.provenance.outputHash, expectedTextHash: other.target.authoredTextHash } satisfies ClientMessage;
+  const before = structuredClone(production());
+  const observed = "Whisper. " + blocks[0]!.text + " " + blocks[0]!.text;
+  const local = { id: "test", version: "1", async transcribe() { return observed; } };
+  await assert.rejects(checkPerformanceWords(store, request, local), /changed/);
+  await assert.rejects(checkPerformanceWords(store, { ...request, alternateFor: null }, local), /changed/);
+  const check = { ...request, alternateFor: selected };
+  await checkPerformanceWords(store, check, local);
+  const choice = { ...base, kind: "review-performance", requestId: ulid(), decision: "accept", performanceId: other.id,
+    checkedReading: { hash: request.expectedHash, textHash: request.expectedTextHash },
+    expectedReviewHash: before.performanceReview.reviewHash, expectedSelectionHash: before.performanceReview.selectionHash } satisfies ClientMessage;
+  await assert.rejects(reviewPerformance(store, choice), /current words/);
+  await assert.rejects(checkPerformanceWords(store, { ...check, requestId: ulid(),
+    exception: { reason: "Name", expectedTranscriptHash: sha256(observed) } }), /Only check/);
+  await fixture.reopen();
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(animaticDecision(production(), cut.range), animaticDecision(before, cut.range));
+  assert.equal(production().performanceWordChecks?.[0]?.comparison.observedText, observed);
+});
+
+it("keeps one selected reading across two angles of the same spoken block (#3819)", async t => {
+  const { store, base, production, blocks } = await dialogue(t, { reverse: true });
+  const before = structuredClone(production().performanceReview);
+  const reverse = production().performances.find(item => item.target.shotId === "sh_13" && item.target.blockId === blocks[0]!.id)!;
+  await assert.rejects(reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(),
+    performanceId: reverse.id, decision: "accept", expectedReviewHash: before.reviewHash,
+    expectedSelectionHash: before.selectionHash,
+    checkedReading: { hash: reverse.provenance.outputHash, textHash: reverse.target.authoredTextHash },
+  }), /Shot 12 already has a reading/);
+  assert.deepEqual(production().performanceReview, before);
+});
+
+it("chooses a checked alternate and restores the first reading without recutting or recasting (#3819)", async t => {
+  const fixture = await dialogue(t, { alternate: true });
+  const { store, base, production, blocks, recordings, cut, sceneId, dir } = fixture;
+  const first = recordings[0]!, textHash = sha256(blocks[0]!.text);
+  const other = production().performances.find(item => item.target.blockId === blocks[0]!.id && item.id !== first.id)!;
+  const check = { ...base, kind: "check-performance-words", performanceId: other.id, requestId: ulid(),
+    alternateFor: first.id, expectedHash: other.provenance.outputHash, expectedTextHash: textHash } satisfies ClientMessage;
+  const choose = (performanceId: string) => ({ ...base, kind: "review-performance", requestId: ulid(), performanceId,
+    decision: "accept", expectedReviewHash: production().performanceReview.reviewHash,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+    checkedReading: { hash: sha256(first.bytes), textHash } } satisfies ClientMessage);
+  const approved = animaticDecision(production(), cut.range);
+  assert.ok(approved.ok);
+  await approveAnimatic(store, { ...base, sceneId, requestId: ulid(), kind: "approve-animatic",
+    previousId: null, expectedDigest: sha256(approved.snapshot) });
+  const before = structuredClone(production());
+  const choice = choose(other.id);
+  await assert.rejects(reviewPerformance(store, choice), /current words/);
+  await checkPerformanceWords(store, check, { id: "test", version: "1", async transcribe() { return blocks[0]!.text; } });
+  await assert.rejects(reviewPerformance(store, { ...choice, select: true }), /line only/);
+  await assert.rejects(reviewPerformance(store, { ...choice, checkedReading: { hash: sha256("other"), textHash } }), /current words/);
+  const path = join(dir, "productions", base.productionId, "performances", other.id, other.file);
+  await writeFile(path, recordings[1]!.bytes);
+  await assert.rejects(reviewPerformance(store, choice), /audio changed/);
+  await writeFile(path, first.bytes);
+  await reviewPerformance(store, choice);
+  await reviewPerformance(store, choice);
+  await fixture.reopen();
+  assert.equal(production().performanceReview.reviews.at(-1)?.performanceId, other.id);
+  assert.equal(animaticDecision(production(), cut.range).ok, false);
+  await assert.rejects(reviewPerformance(fixture.store, { ...choice, requestId: ulid() }), /review changed/);
+  await reviewPerformance(fixture.store, choose(first.id));
+  await fixture.reopen();
+  assert.deepEqual(animaticDecision(production(), cut.range), approved);
+  for (const key of ["scenes", "timeline", "performances", "selections", "animaticApprovals"] as const) {
+    assert.deepEqual(production()[key], before[key]);
+  }
+  assert.deepEqual(await readFile(recordings[1]!.path), Buffer.from(recordings[1]!.bytes));
+});
+
+it("drops an alternate transcript when the director switches readings during recognition (#3819)", async t => {
+  const { store, base, production, blocks, recordings } = await dialogue(t, { alternate: true });
+  const selected = recordings[0]!.id;
+  const other = production().performances.find(item => item.target.blockId === blocks[0]!.id && item.id !== selected)!;
+  await assert.rejects(checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(),
+    performanceId: other.id, alternateFor: selected, expectedHash: other.provenance.outputHash,
+    expectedTextHash: other.target.authoredTextHash }, { id: "test", version: "1", async transcribe() {
+      const review = production().performanceReview;
+      await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept",
+        performanceId: other.id, expectedSelectionHash: review.selectionHash, expectedReviewHash: review.reviewHash });
+      return blocks[0]!.text;
+    } }), /changed/);
+  assert.equal(production().performanceWordChecks, undefined);
+  assert.equal(production().performanceReview.reviews.at(-1)?.performanceId, other.id);
 });
 
 it("checks a missing transcript locally and keeps a misheard name only by reviewed exception after reopen (#3819)", async t => {
@@ -220,10 +741,18 @@ it("checks a missing transcript locally and keeps a misheard name only by review
   assert.ok(plan.ok);
   assert.equal(plan.request.dialogueCues?.[0]?.text, blocks[0]!.text);
   assert.doesNotMatch(JSON.stringify(plan.request), /I hear Bray|Ray, can you/);
+  const checkedReading = { hash: request.expectedHash, textHash: request.expectedTextHash };
+  const choose = { ...base, kind: "review-performance", requestId: ulid(), performanceId: request.performanceId,
+    decision: "accept", expectedReviewHash: production().performanceReview.reviewHash,
+    expectedSelectionHash: production().performanceReview.selectionHash, checkedReading } satisfies ClientMessage;
+  await assert.rejects(reviewPerformance(fixture.store, choose), /current words/);
+  await assert.rejects(reviewPerformance(fixture.store, { ...choose, checkedReading: { ...checkedReading, exceptionId: ulid() } }), /current words/);
+  await reviewPerformance(fixture.store, { ...choose, checkedReading: { ...checkedReading, exceptionId: review.requestId } });
+  assert.deepEqual(production().timeline, before.timeline);
 });
 
 it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
-  const fixture = await dialogue(t);
+  const fixture = await dialogue(t, { sharedAction: true });
   const { production, base, sceneId, cut, dir, recordings, blocks } = fixture;
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
@@ -232,16 +761,59 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await fixture.reopen();
   const { store } = fixture;
   const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
-    approvalId: latestAnimatic(production(), sceneId)!.requestId, clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+    sound: "checked-return-or-master", approvalId: latestAnimatic(production(), sceneId)!.requestId,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
   const plan = await inspectTakeScore(store, inspection);
   if (!plan.ok) throw new Error(plan.reason);
   const { request, digest } = plan;
+  assert.match(request.prompt, /Shot 12[\s\S]*Action 1\. A flare descends\.[\s\S]*Shot 13[\s\S]*Continue action 1 from shot 12/);
   assert.deepEqual(request.dialogueCues?.map(cue => [cue.text, cue.performanceId, cue.startFrame, cue.endFrame, cue.wholeReading]),
     blocks.map((block, i) => [block.text, recordings[i]!.id, (i * 3 + .5) * request.frameRate, (i * 3 + 2.5) * request.frameRate, true]));
   assert.deepEqual(request.inputAudios.map(item => item.digest), recordings.map(item => sha256(item.bytes)));
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.guide?.name), ["Audio1", "Audio2"]);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*<<<Audio1>>>/);
+  assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio2>>>/);
   assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
     [["composition", "sh_13"], ["face", "sh_12"]]);
   assert.match(request.prompt, /speaks off screen/);
+
+  await t.test("measures only the matching masters without changing the approved Score (#3827)", async () => {
+    for (const [i, recording] of recordings.entries()) {
+      const text = blocks[i]!.text;
+      const measure = { ...base, kind: "check-performance-words", requestId: ulid(), measureTiming: true,
+        performanceId: recording.id, expectedHash: sha256(recording.bytes), expectedTextHash: sha256(text) } satisfies ClientMessage;
+      let calls = 0;
+      const local = { id: "test", version: "1", async transcribe() { throw new Error("No new transcript"); },
+        async transcribeWords(bytes: Uint8Array) {
+          assert.equal(sha256(bytes), measure.expectedHash);
+          calls++;
+          return { text, seconds: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "test" },
+            words: text.split(" ").map((token, n) => ({ text: token, startSec: .25 + n * .25,
+              endSec: .5 + n * .25, probability: calls === 1 ? .3 : .95 })) };
+        } };
+      await assert.rejects(checkPerformanceWords(store, measure, local), /confidently/);
+      assert.equal(production().performanceWordChecks?.length ?? 0, i);
+      await checkPerformanceWords(store, measure, local);
+      await checkPerformanceWords(store, measure, local);
+      assert.equal(calls, 2);
+      await assert.rejects(checkPerformanceWords(store, { ...measure, requestId: ulid() }, local), /unmeasured/);
+    }
+    const measured = animaticDecision(production(), cut.range);
+    assert.ok(measured.ok && measured.readings.length === 2 && measured.readings.every(item => item.measured));
+    const [ask, reply] = measured.readings.map(item => item.measured);
+    const fps = request.frameRate, start = cut.range.startFrame;
+    assert.equal(ask?.startFrame, start + Math.floor(.75 * fps));
+    assert.equal(ask?.endFrame, start + Math.ceil(2.25 * fps));
+    assert.equal(reply?.pauseFrames, Math.floor(3.75 * fps) - Math.ceil(2.25 * fps));
+    const earlier = { ...cut.range, plan: { ...cut.range.plan,
+      audio: cut.range.plan.audio.map(cue => cue.startSec === 3.5 ? { ...cue, startSec: 1, endSec: 3 } : cue) } };
+    const overlap = animaticDecision(production(), earlier);
+    assert.ok(overlap.ok);
+    assert.equal(overlap.readings[1]?.measured?.pauseFrames, undefined, "overlapping voices have no pause");
+    assert.equal(overlap.readings[1]?.measured?.startFrame, start + Math.floor(1.25 * fps));
+    assert.equal(measured.snapshot, decision.snapshot);
+    assert.deepEqual(await inspectTakeScore(store, inspection), plan);
+  });
 
   let prices = 0, submissions = 0;
   let withdraw = false;
@@ -300,7 +872,17 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   const check = { ...inspection, kind: "quote-topview", digest,
     reviewedRightsAndLikenesses: true, guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
   const before = await readAudioRights(store);
+  const face = join(dir, "references", "maren-kest", "face.png");
+  await rename(face, face + ".away");
+  const lost = await service.run({ ...check, requestId: ulid() });
+  assert.ok(lost.kind === "refused");
+  assert.match(lost.reason, /Shot 12.*face.*Maren.*Restore/i);
+  assert.doesNotMatch(lost.reason, /face\.png|references[/\\]|ENOENT|path-invalid/i);
+  assert.equal(prices, 0);
+  await rename(face + ".away", face);
+  assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   const missing = await service.run({ ...check, allowCastAsComposition: undefined });
+  assert.equal((await service.run({ ...check, acceptsGuideSilence: true })).kind, "refused");
   assert.ok(missing.kind === "refused" && /composition/.test(missing.reason));
   assert.equal(prices, 0);
   assert.equal(TopviewCheckSchema.safeParse({ ...check, reviewedRightsAndLikenesses: false }).success, false);
@@ -318,6 +900,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   };
   assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
+  assert.equal((await service.run({ ...await approve(), acceptsGuideSilence: true })).kind, "refused");
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
   assert.equal(submissions, 0);
@@ -326,6 +909,9 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await until(() => terminals.length > 0, "dialogue take", 60000);
   if (filingError) throw filingError;
   assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Expected a filed dialogue take");
+  const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version };
+  assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).sheets, cited,
+    "the shared image still carries the face reference, but the off-screen voice is not an appearance reference");
   assert.equal(submissions, 1);
   const grants = (await readAudioRights(store)).slice(before.length);
   assert.deepEqual(grants.map(row => row.audioHash), request.inputAudios.map(input => input.digest));
@@ -335,17 +921,37 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal(terminals[1]!.status, "failed");
   assert.match(terminals[1]!.error!, /audio-rights-required|withdrawn/);
   assert.equal(submissions, 1, "withdrawal of the second guide before the task POST stops the whole job");
-  await t.test("native: reopen the two-shot pass and check the actual sound on both sides of the cut (#3827)", { skip: !hasMediaTools }, async () => {
+  await t.test("native: reopen a two-shot pass, check sound and review sync on each side (#3827, #3828)", { skip: !hasMediaTools }, async () => {
     assert.deepEqual(ledger.filter(row => row.outcome === "succeeded").map(row => row.actualMicroUsd), [150000]);
     await store.close();
     const reopened = await WorldStore.open(dir);
     try {
-      const actual = await checkDialogue(reopened, filed, blocks.map(block => block.text));
+      const { useVoices, ...actual } = await checkDialogue(reopened, filed, blocks.map(block => block.text));
       assert.deepEqual(actual.remake?.request, request);
       assert.equal(actual.cost.actualMicroUsd, 150000);
       const current = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
+      assert.deepEqual(returnLineGaps(actual.slots, actual.dialogue), [
+        { cue: 1, guideFrames: actual.fps, wordFrames: actual.fps * 1.5, masterFrames: actual.fps * 1.5 },
+      ]);
+      const changed = structuredClone(request);
+      changed.inputAudios[0]!.digest = changed.inputAudios[1]!.digest;
+      const different = returnDialogue(current, filed[0]!, changed, actual.slots);
+      assert.equal(different.cues[0]?.master, undefined);
+      assert.ok(different.cues[1]?.master);
+      assert.equal(returnLineGaps(actual.slots, different)[0]?.masterFrames, undefined);
       assert.deepEqual(current.timeline, previous.timeline);
       assert.deepEqual(current.selections, previous.selections);
+      const saved = current.takes.filter(item => filed.some(take => take.id === item.id));
+      assert.deepEqual(saved.map(item => item.provenance.sheets), [cited, cited, cited]);
+      const citation = { sheet: "maren-kest", field: "appearance", note: "Coat changed at the window" };
+      await rejectTake(reopened, current, { takeId: filed[1]!.id, shotId: "sh_12", by: "user", citation });
+      const reviewed = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
+      assert.deepEqual(reviewed.reviews.at(-1)?.citation, citation);
+      assert.deepEqual(reviewed.selections, previous.selections);
+      assert.deepEqual(reviewed.takes, current.takes);
+      await useVoices();
+      await checkDeliverySound(reopened, actual);
+      await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }
   });
 });

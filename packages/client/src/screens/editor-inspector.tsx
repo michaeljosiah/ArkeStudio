@@ -6,6 +6,8 @@ import {
   clipRetimed, resolvedAuthoredDuration, transitionStill,
 } from "@arke-studio/contracts";
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { Button } from "../components/ui.js";
 import { useCutLayout } from "./editor-responsive.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { ChevronRight, Film } from "../components/icons.js";
@@ -14,6 +16,7 @@ import {
   deriveSpineCut,
   trimCeilingSec,
   type FrameRate,
+  type AnimaticPictureChoice,
   type ProductionBundle,
   type ProductionTimeline,
   type ResolvedPictureCut,
@@ -65,6 +68,9 @@ export function CutInspector({
   artifacts,
   selection,
   selectedClip,
+  animaticAudio,
+  animaticChoice,
+  selectedRead,
   selectedTrack,
   savedPictureOrder,
   frameRate,
@@ -97,6 +103,9 @@ export function CutInspector({
   selection: CutSelection | null;
   /** The selected clip on any timeline track, when the selection is one. */
   selectedClip: TimelineClip | null;
+  animaticChoice?: AnimaticPictureChoice | undefined;
+  animaticAudio?: boolean;
+  selectedRead?: string | null;
   selectedTrack: TimelineTrack | null;
   savedPictureOrder: boolean;
   frameRate: FrameRate;
@@ -190,7 +199,7 @@ export function CutInspector({
     return (
       <div className={`fy-cutinspect${compact && selectedClip ? " fy-cutinspect--compact" : ""}`}>
         <div className="fy-cutinspect__eyebrow">{selectedTrack.kind.toUpperCase()} CLIP</div>
-        <h2>{artifact ? nameOf(artifact) : label}</h2>
+        <h2>{artifact ? nameOf(artifact) : selectedRead ?? label}</h2>
         <div className="fy-cutinspect__rows">
           <InspectorRow label="Track">{selectedTrack.name}</InspectorRow>
           <InspectorRow label="Source">{artifact?.file ?? (selectedClip.source.kind === "take" ? selectedClip.source.takeId : label)}</InspectorRow>
@@ -207,7 +216,8 @@ export function CutInspector({
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && <ClipAnchor clip={selectedClip} track={selectedTrack} timeline={timeline} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && (
-          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame} />
+          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame}
+            showTemporary={!!animaticAudio || !!selectedTrack.temporary} />
         )}
         <p className="fy-cutinspect__note">
           {selectedTrack.kind === "dialogue"
@@ -257,6 +267,14 @@ export function CutInspector({
 
   if ((selectedShotId || selectedClip) && production && worldId && prodId) {
     const sceneNumber = selectedSpine?.sceneNumber ?? selectedStory?.sceneNumber ?? (selectedClip?.source.kind === "shot" ? selectedClip.source.sceneNumber : 0);
+    const chosen = selectedClip?.source.kind === "shot" ? selectedClip.source.animaticBlockoutId : undefined;
+    const blockoutId = animaticChoice?.blockoutId;
+    const blockout = chosen !== undefined && chosen === blockoutId;
+    const choosePicture = (picture: "drawing" | "blockout") => {
+      if (selectedClip && animaticChoice && blockoutId) onCommands([{
+        kind: "choose-animatic-picture", clipId: selectedClip.id, picture, drawingId: animaticChoice.drawingId, blockoutId,
+      }]);
+    };
     const title = selectedSpine?.label ?? selectedStory?.shot.title ?? selectedClip?.source.label ?? "Picture clip";
     const duration = selectedSpine
       ? selectedSpine.endSec - selectedSpine.startSec
@@ -267,6 +285,25 @@ export function CutInspector({
       <div className={`fy-cutinspect${compact && selectedClip ? " fy-cutinspect--compact" : ""}`}>
         <div className="fy-cutinspect__eyebrow">PICTURE CLIP</div>
         <h2>{compact && selectedClip?.source.kind === "shot" ? `Shot ${selectedClip.source.shotNumber} · ` : ""}{title}</h2>
+        {animaticChoice && selectedClip && clipShotId && <div className="fy-taketiming" role="group" aria-label="Animatic picture">
+          <strong>Animatic picture</strong>
+          {!blockoutId && <p>Check the shot length and speed or export a new blockout in Stage.
+            {animaticChoice.drawingId && " The drawing plays for now."}</p>}
+          {blockoutId && !animaticChoice.drawingId &&
+            <p>{chosen && !blockout ? "Stage has a new blockout. The previous choice is unavailable." : "Playing the Stage blockout."}</p>}
+          <div className="fy-animatic-choice">
+            {blockoutId && animaticChoice.drawingId && (["drawing", "blockout"] as const).map(picture => {
+              const active = picture === "blockout" ? blockout : !blockout;
+              return <Button key={picture} size="sm" variant={active ? "primary" : "secondary"}
+                aria-pressed={active} disabled={commandsDisabled || active} onClick={() => choosePicture(picture)}>
+                {picture === "blockout" ? "Blockout" : "Drawing"}</Button>;
+            })}
+            {blockoutId && !animaticChoice.drawingId && chosen && !blockout &&
+              <Button size="sm" disabled={commandsDisabled} onClick={() => choosePicture("blockout")}>Use new blockout</Button>}
+            <Link to={`/w/${worldId}/p/${prodId}/scenes/${animaticChoice.sceneId}/shots/${clipShotId}?view=stage`}>Edit Stage</Link>
+          </div>
+          <p>Rehearsal only. Review the scene again after changing its picture.</p>
+        </div>}
         <div className="fy-cutinspect__rows">
           {sceneNumber > 0 && <InspectorRow label="Scene">SC {sceneNumber}</InspectorRow>}
           {selectedShotId && <InspectorRow label="Shot">{shotLabel(production, selectedShotId)}</InspectorRow>}
@@ -303,15 +340,18 @@ export function CutInspector({
         {selectedClip && clipShotId !== null && !compact && (
           <TakePicker
             production={production}
-            shotId={clipShotId}
+            artifacts={artifacts}
+            clip={selectedClip}
             disabled={commandsDisabled}
-            onSwitch={(takeId) => onCommands([{ kind: "switch-take", shotId: clipShotId, takeId }], "Switch take")}
+            onCommands={onCommands}
           />
         )}
         {selectedClip && clipShotId && <>
           {compact && <button type="button" className="fy-cut-take-open" onClick={() => setTakesOpen(true)}><Film size={18} /><b>{takeIndex >= 0 ? `Take ${takeIndex + 1}` : "Choose take"}</b><span>{takeIndex >= 0 ? shotTakes[takeIndex]!.model : ""}</span><ChevronRight size={16} /></button>}
-          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet"><TakePicker production={production} shotId={clipShotId} disabled={commandsDisabled}
-            onSwitch={takeId => { onCommands([{ kind: "switch-take", shotId: clipShotId, takeId }], "Switch take"); setTakesOpen(false); }} /></PageSheet>
+          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet">
+            <TakePicker production={production} artifacts={artifacts} clip={selectedClip} disabled={commandsDisabled}
+              onCommands={(commands, label) => { onCommands(commands, label); setTakesOpen(false); }} />
+          </PageSheet>
         </>}
         <p className="fy-cutinspect__note">
           {savedPictureOrder

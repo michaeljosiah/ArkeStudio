@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { findingWindow, pictureExclusions, RETURN_STRIP_COLUMNS, ulid, type topviewReturnReview, type ReturnPictureFinding } from "@arke-studio/contracts";
+import { findingWindow, retakeExclusions, RETURN_STRIP_COLUMNS, topviewFrame, ulid, type topviewReturnReview,
+  type ReturnPictureFinding, type ReturnSyncReview } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
@@ -15,11 +16,27 @@ type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
 type Sample = NonNullable<Review["picture"]>["samples"][number];
 
-export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt }: {
+// The sent plan supplies comparison labels only. A voice guide can belong to
+// someone off screen, and a handle outside the edit has no planned cast.
+function plannedCast(review: Review, frame: number) {
+  const planned = topviewFrame(review.slots, frame);
+  if (!planned) return "Outside the planned shots";
+  const names = new Set<string>();
+  for (const input of review.decision.request.inputImages) {
+    for (const { role, shotId, subject } of input.bindings) {
+      if (shotId === planned.shotId && (role === "face" || role === "body" || role === "wardrobe")) names.add(subject);
+    }
+  }
+  return `Planned scene frame ${planned.sceneFrame} · ` + (names.size ? "Cast references · " + [...names].join(", ") : "No cast references");
+}
+
+export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt, syncReviews }: {
   review: Review; slug: string; worldId: string; seek: (frame: number, seconds: number) => void;
   watch?: ((at: number) => void) | undefined; watchedAt?: number | null;
+  syncReviews?: readonly ReturnSyncReview[] | undefined;
 }) {
   const [failed, setFailed] = useState(false);
+  const [selectedAt, select] = useState<number | null>(null);
   const [preparing, prepare] = useState(false);
   const connected = useConnection() === "open";
   const { picture, retake } = review;
@@ -43,15 +60,16 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   }, [connected]);
   if (!picture) return <p>Continuity strip unavailable. People and light changes are unchecked.</p>;
   const decide = (item: Sample) => {
-    if (!retake || !connected || pending.current || isRemoteSession() || !item.finding) return;
+    const target = item.excepted ? review.reopenFinding : retake;
+    if (!target || !connected || pending.current || isRemoteSession() || !item.finding) return;
     if (!item.excepted && (watchedAt !== item.at || !reason.trim())) return;
     const requestId = ulid();
     pending.current = requestId;
     setSaving(true);
     setNotice("");
-    if (send({ kind: "review-return-finding", worldId, requestId, productionId: retake.record.productionId,
-      sourceId: retake.sourceId, sourceHash: picture.sourceHash, approvalId: retake.record.requestId,
-      approvalDigest: retake.record.digest, previousId: item.records.at(-1)?.requestId ?? null,
+    if (send({ kind: "review-return-finding", worldId, requestId, productionId: target.record.productionId,
+      sourceId: target.sourceId, sourceHash: picture.sourceHash, approvalId: target.record.requestId,
+      approvalDigest: target.record.digest, previousId: item.records.at(-1)?.requestId ?? null,
       at: item.at, finding: item.finding, decision: item.excepted ? { kind: "reopen" } :
         { kind: "allow", reason: reason.trim(), ...findingWindow(item.at, picture.durationSec) } })) return;
     pending.current = null;
@@ -59,15 +77,16 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     setNotice("Reconnect to Studio to save the decision.");
   };
   const { samples, width, height } = picture;
+  const selected = samples.find(item => item.at === selectedAt);
   const findings = samples.filter(sample => sample.finding);
-  const exclusions = pictureExclusions(samples);
+  const exclusions = retakeExclusions(review, syncReviews);
   const url = mediaUrl(slug, picture.path);
   const tile = (item: typeof samples[number], title: string) => {
     const { index, frame, at, finding } = item;
     return <button key={index} type="button" aria-label={title + " · frame " + frame}
       style={{ flex: "0 0 auto", padding: 4, borderRadius: 6, cursor: "pointer", color: "inherit",
         background: "var(--card)", border: finding ? "2px solid var(--primary)" : "1px solid var(--border)" }}
-      onClick={() => seek(frame, at)}>
+      onClick={() => { select(at); seek(frame, at); }}>
       {!failed && <span style={{ position: "relative", display: "block", overflow: "hidden", width: 96, aspectRatio: width + "/" + height }}>
         <img alt="" src={url} onError={() => setFailed(true)} style={{ position: "absolute", maxWidth: "none",
           width: RETURN_STRIP_COLUMNS * 100 + "%", height: "auto",
@@ -80,19 +99,27 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     <strong>Picture continuity</strong>
     <p>Compare who is present at each end. Check entrances and exits on the strip. People are not identified automatically.</p>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {tile(samples[0]!, "First")}{tile(samples.at(-1)!, "Last")}
+      {[samples[0]!, samples.at(-1)!].map((item, i) => <div key={item.index} style={{ flex: "1 1 112px", minWidth: 0 }}>
+        {tile(item, i ? "Last" : "First")}
+        <div style={{ overflowWrap: "anywhere" }}>{plannedCast(review, item.frame)}</div>
+      </div>)}
     </div>
     {failed && <p role="status">Thumbnails unavailable. Select a frame to see the original footage.</p>}
     <p>Every quarter second · source frames</p>
     <div style={{ display: "flex", gap: 4, overflowX: "auto", paddingBlock: 4 }}>
       {samples.map(sample => tile(sample, sample.finding ? label[sample.finding] : "Frame"))}
     </div>
+    {selected && <div style={{ overflowWrap: "anywhere" }}>
+      <p role="status">Selected source frame {selected.frame} · {plannedCast(review, selected.frame)}</p>
+      {!selected.finding && <Button size="sm" variant="ghost" disabled={!watch || saving}
+        onClick={() => watch?.(selected.at)}>Watch around frame {selected.frame}</Button>}
+    </div>}
     {findings.length > 0 ? <>
       <p>Watch each change with up to a second on either side. After playback, you can explain why a change is acceptable.</p>
       {findings.map(item => {
         const latest = item.records.at(-1)?.decision;
         return <div key={item.index} role="group" aria-label={label[item.finding!] + " at frame " + item.frame} style={{ marginBlock: 8 }}>
-          <Button size="sm" variant="outline" onClick={() => seek(item.frame, item.at)}>
+          <Button size="sm" variant="outline" onClick={() => { select(item.at); seek(item.frame, item.at); }}>
             {label[item.finding!]} · frame {item.frame}
           </Button>{" "}
           <Button size="sm" variant="ghost" disabled={!watch || saving} onClick={() => watch?.(item.at)}>Watch change</Button>
@@ -101,9 +128,9 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
             {item.records.map(row => <p key={row.requestId}>{row.ts} · {row.decision.kind === "allow"
               ? "Allowed · " + row.decision.reason : "Reopened"}</p>)}
           </details>}
-          {!isRemoteSession() && retake && (item.excepted ?
-            <Button size="sm" disabled={!connected || saving} onClick={() => decide(item)}>Reopen finding</Button>
-            : watchedAt === item.at && <div>
+          {!isRemoteSession() && (item.excepted ?
+            review.reopenFinding && <Button size="sm" disabled={!connected || saving} onClick={() => decide(item)}>Reopen finding</Button>
+            : retake && watchedAt === item.at && <div>
               <label>Why is this change acceptable?
                 <textarea maxLength={500} value={reason} disabled={saving} onInput={event => setReason(event.currentTarget.value)} />
               </label>
@@ -112,8 +139,12 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
         </div>;
       })}
       {notice && <p role="status">{notice}</p>}
+      {findings.every(item => item.excepted) && <p>All flagged picture changes have recorded exceptions.</p>}
+    </> : <p>No sudden light or picture changes flagged.</p>}
+    {(findings.length > 0 || exclusions.length > 0) && <div>
       {isRemoteSession() ? <p>Open Studio on the host to record a decision or prepare a retake.</p> : !retake ?
-        <p>Review the current scene approval before recording a decision or preparing a retake.</p> : exclusions.length ? <>
+        <p>Check the approved edit before allowing an exception or preparing a retake.</p> : exclusions.length > 0 && <>
+        {findings.every(item => item.excepted) && <p>Review the dialogue before requesting another performance.</p>}
         <Button size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
           {preparing ? "Close retake" : "Prepare retake"}
         </Button>
@@ -121,10 +152,10 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
           <p>Retake exclusions</p>
           <ul>{exclusions.map(text => <li key={text}>{text}</li>)}</ul>
           <p>Build a new Take Score for the same shots. Generation requires a fresh price and approval.</p>
-          <TakeRequestPanel key={retake.sourceId + JSON.stringify(exclusions)} retake={retake} record={retake.record} worldId={worldId}
+          <TakeRequestPanel key={retake.sourceId + JSON.stringify(exclusions)} retake={{ ...retake, sent: review.decision }} record={retake.record} worldId={worldId}
             clipIds={review.slots.map(slot => slot.clipId)} urlFor={path => mediaUrl(slug, path)} disabled={!connected} />
         </div>}
-      </> : <p>All flagged picture changes have recorded exceptions.</p>}
-    </> : <p>No sudden light or picture changes flagged.</p>}
+      </>}
+    </div>}
   </section>;
 });

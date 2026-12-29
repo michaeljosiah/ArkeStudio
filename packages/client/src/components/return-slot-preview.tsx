@@ -8,8 +8,7 @@ function frames(n: number) {
   return n + (n === 1 ? " frame" : " frames");
 }
 
-/** Only preview intervals. Existing selection, trim and segment editing
- * remain with the Takes and Cut tools. */
+/** Only preview intervals. The separate apply action owns the edit. */
 export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, preview, compare, play, playing }: {
   review: Review; preview: SlotPreview | null; compare: (value: SlotPreview | null, last?: boolean) => void;
   play: () => void; playing: boolean;
@@ -49,8 +48,10 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
         </>}
       </>}
       {cue?.kind === "fits" && cue.shift !== 0 && <p>
-        <Button size="sm" variant="outline" onClick={() => compare({ clipId, start: cue.start, origin: "First word" })}>Compare first word at cue</Button>
-        {" "}Try source frame {cue.start}. The guide can include leading silence.
+        <Button size="sm" variant="outline" onClick={() => compare({ clipId, start: cue.start, origin: "First word" })}>
+          {cue.measured ? "Compare first word with master" : "Compare first word at cue"}
+        </Button>
+        {" "}Try source frame {cue.start}.{!cue.measured && " The guide can include leading silence."}
       </p>}
       {cue?.kind === "short" && <p>Aligning the first word would need
         {cue.before > 0 && " " + frames(cue.before) + " more before"}
@@ -62,7 +63,7 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
   };
   return <section aria-label="Slot preview">
     <strong>Slot preview</strong>
-    <p>Compare one shot at normal speed. The Cut, its pauses and the approved mix stay unchanged.</p>
+    <p>Compare one shot at normal speed. Preview leaves the Cut unchanged.</p>
     {mapping.windows.map(render)}
   </section>;
 });

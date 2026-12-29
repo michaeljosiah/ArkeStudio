@@ -90,10 +90,17 @@ export function usePlanAudio(opts: {
   discontinuityRef?: MutableRefObject<number>;
   urlFor: (path: string) => string | null;
   onMediaError?: () => void;
+  /** Hold the picture until this exact voice can play at its in-point. */
+  prepareVoice?: RenderAudioItem | undefined;
+  onPrepared?: (() => void) | undefined;
+  /** A reviewer can check the actual voice against the picture clock. */
+  onVoicePlaying?: ((item: RenderAudioItem, at: number, element: HTMLAudioElement) => void) | undefined;
 }): void {
   const { plan, playing, timeRef, urlFor, discontinuityRef } = opts;
   const mediaError = useRef(opts.onMediaError);
   mediaError.current = opts.onMediaError;
+  const voicePlaying = useRef(opts.onVoicePlaying);
+  voicePlaying.current = opts.onVoicePlaying;
   const context = useRef<AudioContext | null>(null);
   const limiter = useRef<DynamicsCompressorNode | null>(null);
   const voices = useRef<Map<string, Voice>>(new Map());
@@ -200,6 +207,45 @@ export function usePlanAudio(opts: {
     return () => { reconcileRef.current = null; };
   }, [plan, urlFor, timeRef]);
 
+  const { prepareVoice, onPrepared } = opts;
+  useEffect(() => {
+    if (!prepareVoice || !onPrepared) return;
+    const voice = [...voices.current.values()].find(entry => entry.item === prepareVoice);
+    if (!voice) { mediaError.current?.(); return; }
+    const { element } = voice;
+    let done = false;
+    const fail = () => {
+      if (done) return;
+      done = true;
+      mediaError.current?.();
+    };
+    const check = () => {
+      if (done || element.seeking || !element.readyState) return;
+      if (Math.abs(element.currentTime - prepareVoice.sourceInSec) > .001) {
+        element.currentTime = prepareVoice.sourceInSec;
+        return;
+      }
+      if (element.readyState < 3) return;
+      done = true;
+      onPrepared();
+    };
+    const timer = setTimeout(fail, 15000);
+    element.addEventListener("error", fail);
+    element.addEventListener("loadedmetadata", check);
+    element.addEventListener("canplay", check);
+    element.addEventListener("seeked", check);
+    if (element.error) fail();
+    else check();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      element.removeEventListener("error", fail);
+      element.removeEventListener("loadedmetadata", check);
+      element.removeEventListener("canplay", check);
+      element.removeEventListener("seeked", check);
+    };
+  }, [prepareVoice, onPrepared]);
+
   // A scrub while paused warms the destination before Play; the cached range makes ordinary renders cheap.
   useEffect(() => { reconcileRef.current?.(timeRef.current); });
 
@@ -236,6 +282,28 @@ export function usePlanAudio(opts: {
     let frame = 0;
     let resumedAt = 0;
     let observedDiscontinuity: number | undefined;
+    let live = true;
+    const sample = (voice: Voice, at: number, fps: number, drift: number) => {
+      const { element, item } = voice;
+      // Allow one picture frame and a display tick between the two clocks.
+      if (voicePlaying.current && ctx.state === "running" && !element.paused && !element.muted &&
+        !element.error && !element.seeking && element.readyState >= 2 && drift <= 1 / fps + 1 / 60 && voice.gainAt > 0) {
+        voicePlaying.current(item, at, element);
+      }
+    };
+    const start = (voice: Voice, nowMs: number) => {
+      const { item, element } = voice;
+      const epoch = discontinuityRef?.current;
+      voice.playedAt = nowMs;
+      // A one-frame cue can end before the next display tick. The promise
+      // resolves when playback starts. Never credit an old seek or attempt.
+      void element.play().then(() => {
+        const plan = planRef.current, at = timeRef.current;
+        if (!live || !plan || !voicePlaying.current || !voice.started || voice.item !== item ||
+          voice.playedAt !== nowMs || discontinuityRef?.current !== epoch || at < item.startSec || at >= item.endSec) return;
+        sample(voice, at, plan.frameRate, itemSourceDistance(item, element.currentTime, itemSourceSec(item, at)));
+      }, () => {});
+    };
     const tick = (nowMs: number) => {
       const plan = planRef.current;
       const at = timeRef.current;
@@ -285,11 +353,12 @@ export function usePlanAudio(opts: {
         if (!voice.started) {
           if (forceSeek || itemSourceDistance(item, element.currentTime, target) > ACTIVATION_TOLERANCE_SEC) element.currentTime = target;
           voice.started = true;
-          voice.playedAt = nowMs;
-          void element.play().catch(() => {});
+          start(voice, nowMs);
           continue;
         }
-        if (forceSeek || itemSourceDistance(item, element.currentTime, target) > DRIFT_SEC) element.currentTime = target;
+        const drift = itemSourceDistance(item, element.currentTime, target);
+        if (forceSeek || drift > DRIFT_SEC) element.currentTime = target;
+        else sample(voice, at, plan.frameRate, drift);
         /*
          * A rejected `play()` is asked again.
          *
@@ -300,14 +369,14 @@ export function usePlanAudio(opts: {
          * the session. The video path has always retried on an interval, and this is that.
          */
         if (element.paused && (forceSeek || nowMs - voice.playedAt > PLAY_RETRY_MS)) {
-          voice.playedAt = nowMs;
-          void element.play().catch(() => {});
+          start(voice, nowMs);
         }
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => {
+      live = false;
       cancelAnimationFrame(frame);
       const now = context.current?.currentTime ?? 0;
       for (const voice of graph.values()) {
