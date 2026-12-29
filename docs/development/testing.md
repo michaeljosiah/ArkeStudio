@@ -511,6 +511,13 @@ playing take must leave one return player at that position. Check that
 the approved voice advances with the picture and pausing stops both.
 The `topview-return` regression repeats the parent render on Play.
 
+For **Try return dialogue in mix**, check `topview-return` and `plan-audio`.
+A crossing line plays once and room tone keeps its offset. A skipped shot,
+incomplete or repeated words, an uncertain transcript, a duplicate guide
+on another track or a changed guide must withhold the comparison. In the
+native `topview-dialogue` fixture, decode both dialogue windows with FFmpeg
+and check the two distinct tones and the quiet interval between them.
+
 #### Apply a proposed picture cut
 
 With FFmpeg and FFprobe available, run

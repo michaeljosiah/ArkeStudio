@@ -1,0 +1,62 @@
+import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
+import { windowPlan, type RenderPlan } from "./render-plan.js";
+import { returnSoundRange, returnTiming } from "./return-mapping.js";
+import type { AnimaticRange } from "./take-timing.js";
+import type { topviewReturnReview } from "./topview-return.js";
+
+export interface ApprovedSound {
+  record: AnimaticApproval;
+  mix: RenderPlan;
+  sourceIn: number;
+  sourceEnd: number;
+  /** Only for an audition. Never evidence for watching with the master. */
+  returnPath?: string;
+}
+
+export function approvedReturnSound(record: AnimaticApproval | undefined, fps: number,
+  range: ReturnType<typeof returnSoundRange>): ApprovedSound | null {
+  if (!record || !range) return null;
+  try {
+    const { plan } = JSON.parse(record.snapshot) as AnimaticRange;
+    const { sourceIn, sourceEnd, sceneStart } = range;
+    const sceneEnd = sceneStart + sourceEnd - sourceIn;
+    if (plan.frameRate !== fps || sceneEnd > Math.round(plan.totalSec * fps)) return null;
+    const mix = windowPlan(plan, sceneStart / fps, sceneEnd / fps, { kind: "range", startFrame: sceneStart, endFrame: sceneEnd });
+    if (!mix.audio.length || mix.audio.some(item => !retainedMediaPath(record, item.path))) return null;
+    return { record, mix, sourceIn, sourceEnd };
+  } catch { return null; }
+}
+
+/** SPEC-069 R-32, R-34–35, R-65. Compare a continuous pass in the scene
+ * mix. Play the movie's sound just inside complete dialogue windows. Do
+ * not retime a line, join across an omitted shot or change the saved Cut. */
+export function returnDialogueAudition(review: NonNullable<ReturnType<typeof topviewReturnReview>>): ApprovedSound | null {
+  const { remake, sourceFrames, sourcePath, info, fps, slots, dialogue } = review;
+  if (!remake || !sourceFrames || !sourcePath || !info?.hasAudio || !dialogue.heard.length) return null;
+  const { record, request } = remake;
+  const range = returnSoundRange(slots, 0, sourceFrames);
+  if (!range || range.sourceIn !== 0 || range.sourceEnd !== request.durationFrames) return null;
+  const timing = returnTiming(dialogue, 0, range.sourceEnd);
+  if (!timing?.lines.length || timing.lines.length !== dialogue.cues.length) return null;
+  const sound = approvedReturnSound(record, fps, range);
+  if (!sound) return null;
+  const { cues } = JSON.parse(record.snapshot) as AnimaticRange;
+  const guides = new Set(request.inputAudios.map(item => item.digest));
+  if (sound.mix.audio.some(item => item.role !== "dialogue" &&
+    record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
+  const voices = sound.mix.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
+  if (voices.length !== dialogue.cues.length) return null;
+  for (const [i, voice] of voices.entries()) {
+    const cue = dialogue.cues[i]!, line = timing.lines[i]!;
+    const input = request.inputAudios.find(item => item.name === cue.guide?.name);
+    if (!voice.clipId || cues?.[voice.clipId]?.sourceId !== cue.performanceId || !input ||
+      !input.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
+      !record.media.some(item => item.path === voice.path && item.hash === input.digest) ||
+      voice.loopSec || voice.sourceInSec || voice.startSec < (voices[i - 1]?.endSec ?? 0) ||
+      Math.round(voice.startSec * fps) !== cue.startFrame || Math.round(voice.endSec * fps) !== cue.endFrame ||
+      line.firstWordFrame < voice.startSec * fps - 1e-6 || line.lastWordEnd > voice.endSec * fps + 1e-6) return null;
+  }
+  const audio = sound.mix.audio.map(item => item.role === "dialogue"
+    ? { ...item, path: sourcePath, sourceInSec: item.startSec } : item);
+  return { ...sound, returnPath: sourcePath, mix: { ...sound.mix, audio } };
+}
