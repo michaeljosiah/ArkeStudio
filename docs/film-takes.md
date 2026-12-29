@@ -447,9 +447,19 @@ spoken cue and the samples to play from the recording can be shorter.
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
 9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
 WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
-Watching a Stage blockout grants no permission to send the movie. Check
-the ordered references before approving a price. A camera reference can
-change the cost even when the length of the take stays the same.
+
+If you approved a Stage blockout, select **Use the Stage camera clip** for
+that shot before building the Take Score. The choice starts off, including
+for a retake or **Make final**. For two moves, split the take or choose a
+drawing for one shot and approve the scene again.
+
+Play **Video1** in the ordered references. Check its length, framing and
+placement. It replaces that shot’s composition image. The people’s own
+references and the prompt guide the acting. A camera clip has a higher
+published rate. Review the price and balance before approving generation.
+Watching the movie or building the Take Score leaves it on this computer.
+Camera following and voice matching remain unverified with the live service.
+
 Keep the original Stage export and the approved copy available. If either
 changes, restore it or watch and approve a fresh blockout. Muting a movie
 on the Cut still leaves its audio in the file. Only a silent Stage export
