@@ -46,7 +46,7 @@ export function checkFilmMix(ffmpeg: string, masters: RenderPlan, returned: Rend
       run(["-f", "rawvideo", "-pix_fmt", "gray", "-s", "64x36", "-framerate", "24", "-i", "pipe:0", "-i", file,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", item.path], picture);
     }
-    const verify = (name: "master" | "return" | "both", plan: RenderPlan) => {
+    const verify = (name: "master" | "return" | "both" | "leak", plan: RenderPlan) => {
       const file = join(world, name + ".mp4");
       run(buildFfmpegArgs(plan, world, file, "", []));
       const frames = run(["-i", file, "-vf", "crop=16:16,scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"]);
@@ -75,6 +75,12 @@ export function checkFilmMix(ffmpeg: string, masters: RenderPlan, returned: Rend
         }
       }
     };
+    // The first voice has stopped. An effect carrying its tone would
+    // repeat it over the insert, even with the movie correctly muted.
+    wav("artifacts/leak.wav", 1, (_, n) => tone(1440, n) + tone(480, n));
+    const leak = { ...masters, audio: masters.audio.map(item => item.path === "artifacts/hit.wav"
+      ? { ...item, path: "artifacts/leak.wav" } : item) };
+    assert.throws(() => verify("leak", leak), /leak frame 72 channel 0 480 Hz .*expected silent/);
     verify("master", masters);
     verify("return", returned);
     // A bad mix passes the master through alongside the take's dialogue.

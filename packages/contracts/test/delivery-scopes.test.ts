@@ -559,6 +559,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(b.audio.some(item => item.role === "dialogue"), false);
     assert.equal(render(master, sources.slice(1)).ok, false);
     assert.equal(render(takeSound, sources.slice(1)).ok, true, "the unused master stays muted");
+    const missingEffect = sources.filter(source => source.file !== "hit.wav");
+    for (const [timeline, expected] of [[master, a], [takeSound, b]] as const) {
+      assert.equal(render(timeline, missingEffect).ok, false, "both mixes need the insert effect");
+      assert.deepEqual(ok(render(timeline)).plan.audio, expected.audio, "restoring the source keeps its placement");
+    }
     assert.deepEqual(ok(render(applyTimelineCommands(takeSound, sound(false)))).plan.audio, a.audio);
     if (process.env.ARKE_TEST_FFMPEG) checkFilmMix(process.env.ARKE_TEST_FFMPEG, a, b);
   });

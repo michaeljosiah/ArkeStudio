@@ -950,7 +950,7 @@ the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
 
-To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+To check a mixed delivery (SPEC-069 R-34–R-36), set `ARKE_TEST_FFMPEG` to
 an FFmpeg executable with H.264 and AAC support. From the root run
 `node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
 Without the variable only the plan checks run.
@@ -958,10 +958,32 @@ Without the variable only the plan checks run.
 The four-second fixture uses grey cards with white trim handles. Frame 72
 is a single-frame insert with an effect. Different tones mark the two voices
 on the Dialogue tracks and on the takes. They overlap on frames 48–59.
-Both valid exports must retain room tone and the music track through frame
-95. A third export deliberately plays both sets of voices and must fail at
-frame 12. The test decodes both channels. It checks the mix after a sound
-choice, independent of speech recognition and provider sync.
+Removing the effect blocks both mixes. Restore it and check both channels
+of all 96 frames. Both valid exports must retain room tone and music to
+the end. Two deliberately bad mixes must fail at specific frames. The
+first voice leaks into the effect at frame 72. Playing both sets of voices
+together fails at frame 12. These tones test routing and timing.
+
+Check the listening and review decisions with the following offline cases.
+Put FFmpeg and FFprobe on PATH, or set `ARKE_FFMPEG` and `ARKE_FFPROBE`.
+From `packages/client`, run
+
+```sh
+node --import tsx --test --test-name-pattern="checks one separated recording|compares one line over a shot change" test/cut-scenes.test.tsx test/topview-return.test.tsx
+```
+
+From `packages/coordinator`, run
+
+```sh
+node --import tsx --test --test-concurrency=1 --test-name-pattern="checks both voice guides|requires the exact separated effects" test/productions/animatic-approval.test.ts test/productions/topview-dialogue.test.ts
+```
+
+Confirm that the native subtest ran. Rejecting speech in a separated
+effect blocks approval. The two-shot return uses a transcript double.
+A repeated line rules out the returned voice. With the master active,
+a timed exception with a reason clears its interval. Reopening it must
+hold that interval again before encoding. This checks local review and
+delivery decisions. Live provider sync still needs separate evidence.
 
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use

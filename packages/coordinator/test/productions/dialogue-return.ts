@@ -550,10 +550,16 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     await reviewReturnSync(saved, again);
     assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
     assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
-    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: again.requestId, decision: { kind: "matched" } });
+    const exception = { ...request, requestId: ulid(), previousId: again.requestId };
+    await reviewReturnSync(saved, exception);
+    assert.equal((await deliver(13, 14))?.status, "done", "a timed exception with a reason clears this passage");
+    const recheck = { ...reopen, requestId: ulid(), previousId: exception.requestId };
+    await reviewReturnSync(saved, recheck);
+    assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
+    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: recheck.requestId, decision: { kind: "matched" } });
     assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
     assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
-    assert.equal(calls(), 3);
+    assert.equal(calls(), 4);
     await coordinator["changeLog"].drain();
     await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
   } finally { await saved.close(); }
