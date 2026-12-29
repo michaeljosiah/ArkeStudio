@@ -17,6 +17,7 @@ import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.
 import { rippleLine } from "../src/screens/cut.js";
 import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { showPassage } from "./scene-adaptation-fixture.js";
 import { previewLoaded } from "./take-preview-fixture.js";
 
 /*
@@ -832,6 +833,28 @@ async function mountApprovedScene() {
     digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
   return { next, capture, production };
 }
+
+it("locates an adaptation suggestion on the linked shot without adding an approval issue (#3818)", async () => {
+  const { next, production } = await mountApprovedScene();
+  const page = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a saved scene.");
+  const text = "What about the invitation?";
+  page.source = [{ chapter: "ebb", hash: await animaticDigest("Ebb") }];
+  page.script = { blocks: [{ id: "blk_ask", kind: "dialogue", speaker: "maren", text }] };
+  page.shots[1]!.covers = [{ blockId: "blk_ask", textDigest: await animaticDigest(text) }];
+  production.adaptation = showPassage("The invitation");
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = all(".fy-taketiming__review p").find(p => p.textContent?.includes("earlier shot"))!;
+  assert.match(note.textContent!, /The invitation.*What about the invitation/);
+  assert.doesNotMatch(find('[aria-label="Animatic checks"]').textContent!, /earlier shot/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /scenes\/sc_04\?view=score/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.deepEqual(sent, []);
+});
 
 it("compares a saved action with the new line even before the new speaker has a reading (#3818, #3823)", async () => {
   const { next, capture, production } = await mountApprovedScene();
