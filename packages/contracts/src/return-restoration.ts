@@ -49,7 +49,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   if (flow.kind === "invalid") return null;
   const shots = flow.shots.map(item => item.shot);
   const switched = new Set<string>();
-  const drawings = new Set<string>();
+  const references = new Set<string>();
+  const camera = request.inputVideos?.[0]?.bindings[0];
+  const stageShot = camera?.role === "camera" ? camera.shotId : undefined;
   const continuity = new Set<string>();
   const seen = new Set<string>();
   for (const change of entry.selections) {
@@ -70,7 +72,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
       (take.segment?.passTakeId ?? take.id) !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== id ||
       !shots.some(shot => shot.id === id) || !request.pieces.some(piece => piece.shotId === id)) return null;
     switched.add(id);
-    if (before?.startFrameArtifactId && !before.acceptedTakeId && !before.trimInSec) drawings.add(id);
+    if ((before?.startFrameArtifactId || stageShot === id) && !before?.acceptedTakeId && !before?.trimInSec) references.add(id);
   }
   if (!switched.has(shotId)) return null;
   for (const id of continuity) {
@@ -82,9 +84,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   for (const { before, after, trackId } of entry.clips) {
     if (trackId !== base.id || !before || !after || before.source.kind !== "shot") return null;
     const id = before.source.shotId;
-    // Muting the incoming picture is part of placing it over a drawing.
+    // A silent Stage reference may have no drawing selection at all.
     // Never include a change to the sound of a previous take in this shortcut.
-    const muted = drawings.has(id) && after.audio === "mute" && !before.source.animaticBlockoutId;
+    const muted = references.has(id) && after.audio === "mute" && (!before.source.animaticBlockoutId || stageShot === id);
     if (!switched.has(id) || !same({ ...before, ...timing(after), ...(muted ? { audio: "mute" } : {}) }, after)) return null;
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);
     if (!piece || before.durationFrames !== piece.takeEnd - piece.takeStart ||

@@ -551,6 +551,12 @@ earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A slip across even one frame of dialogue stays in preview.
 
+In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
+and file a measured return. Change the blockout bytes before applying.
+Expect no switch. Restore the file, place the return muted, reopen and
+restore the previous picture. Verify the exact clip, cleared drawing,
+original approval, recorded cost and single queued job.
+
 #### Optional Topview check outside CI
 
 1. In Settings → Providers → Topview, enter the account owner's UID and API key

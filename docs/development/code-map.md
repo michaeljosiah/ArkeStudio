@@ -936,7 +936,7 @@ scene edges fixed. It can also compare a shared first-word offset when a
 single-shot slip cannot fit. Client `components/return-conform-preview.tsx`
 shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
-approved drawing at the same scene frame. This comparison cannot apply
+approved picture at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
 Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
@@ -957,7 +957,7 @@ For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links, muting a return over a drawing
-and any internal picture cuts
+or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.

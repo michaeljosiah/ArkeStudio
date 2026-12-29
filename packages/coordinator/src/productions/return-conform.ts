@@ -33,7 +33,7 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
     const expected = { ...production.selections };
     for (const { shotId, takeId } of switches) {
-      expected[shotId] = { ...expected[shotId]!, acceptedTakeId: takeId };
+      expected[shotId] = { trimInSec: 0, ...expected[shotId], acceptedTakeId: takeId };
     }
     if (canonicalJson(expected) !== canonicalJson(selections)) {
       throw new Error("This would change another selection. Keep the current edit.");

@@ -485,8 +485,8 @@ on the reaction, then **Use earlier frame** to try a different start.
 Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
-Choose it to replace just that drawing. Both cuts stay put and the mix
-plays once. **Undo** restores the drawing and its timing together. You
+Choose it to replace just that drawing or Stage blockout. Both cuts stay
+put and the mix plays once. **Undo** restores the picture and timing. You
 can also choose **Review restoration** on the take while this is the
 latest edit.
 
@@ -494,16 +494,16 @@ A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
 Extra frames outside a filed segment are also for comparison only.
 
-### Move a cut between two drawings
+### Move a cut between two shots
 
 If the first shot ends early, compare **Approved cut** and **Proposed cut**
 in Take diagnostics. For example, a turn that happens six frames early can
 give those six frames to the reaction. **Play proposed cuts** to see both
 shots together. Pause and check the change against the approved sound.
 
-Choose **Use proposed cuts muted** to replace the indicated drawings with
+Choose **Use proposed cuts muted** to replace the indicated pictures with
 the filed footage. The scene starts and ends on the same frames. The
-original mix plays once. In the Cut, **Undo** restores the drawings and
+original mix plays once. In the Cut, **Undo** restores the pictures and
 timing together, even after you reopen the world.
 
 If you see **Preview only**, check the findings and missing frames first.
@@ -515,7 +515,8 @@ speech before delivery.
 
 Open **Animatic → Take Score timing** again. When a measured Topview
 return fits the approved shot exactly, the Cut plays the footage and
-**Build Take Score** still uses the approved drawing. Keep the return
+**Build Take Score** can still use the approved reference. Choose the
+camera clip again if you used a Stage blockout. Keep the return
 silent or muted so the approved mix plays once. Check the composition
 image before requesting a new price.
 
