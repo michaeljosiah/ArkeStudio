@@ -642,6 +642,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
+  z.object({ kind: z.literal("keep-dialogue-start"), clipId: TimelineClipIdSchema }).strict(),
   z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout"]),
     drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
@@ -830,6 +831,8 @@ export function describeTimelineCommand(command: TimelineCommand): string {
       return `Place ${placedLabel(command.clip.source)} on ${command.trackId}`;
     case "set-performance-source":
       return `Change performance playback for ${command.clipId}`;
+    case "keep-dialogue-start":
+      return `Keep the recording at its original start for ${command.clipId}`;
     case "choose-animatic-picture":
       return `Rehearse ${command.clipId} with the ${command.picture}`;
     case "set-clip-gain":
@@ -1282,7 +1285,7 @@ function endOfBase(timeline: Pick<ProductionTimeline, "tracks">): { frame: numbe
 export interface SceneAssembly {
   // An assembly places shots and beds; it never changes words, so a request can carry what it makes (SPEC-065 R-25 is a person's command in slice 2).
   // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50), or anchor a sound (SPEC-043 R-23).
-  commands: Exclude<TimelineClipCommand, { kind: "choose-animatic-picture" | "detach-audio" | "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
+  commands: Exclude<TimelineClipCommand, { kind: "choose-animatic-picture" | "keep-dialogue-start" | "detach-audio" | "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
   /** What the assembly does, in the lines the banner and the Arke pane say (SPEC-039 R-34). */
   notes: string[];
   placed: string[];
@@ -2457,6 +2460,34 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       replaceTrackClips(working, track.id, [...track.clips, clip]);
       return;
     }
+    case "keep-dialogue-start": {
+      // R-14. Only derive an offset from the two pictures in this edit. The command cannot
+      // supply a recording, a time or a new approval, or repair an already moved voice.
+      if (working.effectAuthority !== "human") throw new TimelineOperationRefused("Keeping dialogue across a picture edit requires a human action.");
+      const before = basePictureTrack(working.timeline)?.clips.find(item => item.id === command.clipId);
+      if (before?.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture.");
+      const shotId = before.source.shotId;
+      const pictures = (tracks: TimelineTrack[]) => basePictureTrack({ tracks })?.clips.filter(item =>
+        item.source.kind === "shot" && item.source.shotId === shotId) ?? [];
+      const now = pictures(working.tracks), after = now[0];
+      if (pictures(working.timeline.tracks).length !== 1 || now.length !== 1 || !after || before.id !== after.id ||
+        before.startFrame === after.startFrame || clipEnd(before) !== clipEnd(after)) {
+        throw new TimelineOperationRefused("Move the start of one picture without changing its end.");
+      }
+      for (const track of working.tracks) {
+        if (!AUDIO_TRACK_KINDS.has(track.kind)) continue;
+        let changed = false;
+        const clips = track.clips.map(clip => {
+          if (clip.source.kind !== "performance" || clip.source.shotId !== shotId) return clip;
+          if (working.touched.has(clip.id)) throw new TimelineOperationRefused("Review the changed dialogue before moving the picture.");
+          touch(working, track.id, clip.id, clip);
+          changed = true;
+          return holdDialogueStart(clip, before.startFrame, after.startFrame, working.timeline.frameRate);
+        });
+        if (changed) replaceTrackClips(working, track.id, clips);
+      }
+      return;
+    }
     case "choose-animatic-picture": {
       const { track, clip, ordered } = findClip(working, command.clipId);
       if (track.kind !== "picture" || clip.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture");
@@ -2944,6 +2975,16 @@ export function finishTrustedTimelineSteps(
   const capabilityProblem = effectTimelineCapabilityProblem(next);
   if (capabilityProblem !== null) throw new TimelineOperationRefused(capabilityProblem);
   return { kind: "changed", timeline: next, entry };
+}
+
+/** A measured start may lie between two frames. Never rebuild it from the drawn clip. */
+export function holdDialogueStart(clip: TimelineClip, from: number, to: number, rate: FrameRate): TimelineClip {
+  if (clip.source.kind !== "performance") throw new TimelineOperationRefused("Choose a recorded line.");
+  const start = framesToSeconds(from, rate) + clip.source.leadInSec;
+  if (start < 0 || secondsToFrames(start, rate) !== clip.startFrame) {
+    throw new TimelineOperationRefused("Review the existing dialogue placement before moving the picture.");
+  }
+  return { ...clip, source: { ...clip.source, leadInSec: start - framesToSeconds(to, rate) } };
 }
 
 /** Apply an ordinary batch as one action, retaining the existing no-change refusal contract. */

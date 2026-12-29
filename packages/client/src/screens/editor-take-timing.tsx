@@ -113,6 +113,7 @@ function PictureCut({ range, production, artifacts, disabled, onCommands }:
     {edit && <p role="status">{edit.ok ? <>
       Shot {shot.number} · {start} → {Number(frame)} · {Math.abs(edit.delta)} {Math.abs(edit.delta) === 1 ? "frame" : "frames"} {edit.delta < 0 ? "earlier" : "later"}.
       {" "}Sound stays in place. Review the new cut before generating.
+      {edit.createsPreLap && " Dialogue will start over the previous shot. Saving requires a version of Studio that supports pre-laps, even after Undo."}
     </> : edit.reason}</p>}
     <Button size="sm" disabled={disabled || !edit?.ok}
       onClick={() => { if (edit?.ok) onCommands(edit.commands, "Move cut to shot " + shot.number); }}>Move cut</Button>

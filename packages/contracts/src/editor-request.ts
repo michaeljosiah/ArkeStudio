@@ -141,6 +141,7 @@ export type ModelEditorRequestInput = z.input<typeof ModelEditorRequestSchema>;
 /** Checked again at acceptance: a persisted generic card cannot inherit later effect authority. */
 export function genericEditorRequestRefusal(base: ProductionTimeline, commands: readonly TimelineCommand[]): string | null {
   for (const command of commands) {
+    if (command.kind === "keep-dialogue-start") return "Move the picture cut in Animatic to keep the dialogue in place.";
     if (command.kind === "choose-animatic-picture" ||
       (command.kind === "place" && command.clip.source.kind === "shot" && command.clip.source.animaticBlockoutId)) {
       return "Choose the drawing or blockout in the Cut’s Animatic inspector.";

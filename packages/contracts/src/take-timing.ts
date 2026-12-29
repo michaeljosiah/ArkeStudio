@@ -9,7 +9,7 @@ import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { applyTimelineCommands, basePictureTrack, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
+import { applyTimelineCommands, basePictureTrack, holdDialogueStart, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
   TimelineOperationRefused, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 import { productionFrameRate } from "./world.js";
 import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
@@ -247,6 +247,17 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
     commands = delta < 0 ? [end, move, resize] : [resize, move, end];
   }
   try {
+    let keepDialogue = false, createsPreLap = false;
+    const expected = timeline.tracks.filter(track => track.id !== base.id).map(track => ({
+      ...track, clips: track.clips.map(clip => {
+        if (clip.source.kind !== "performance" || clip.source.shotId !== right.shotId) return clip;
+        keepDialogue = true;
+        const held = holdDialogueStart(clip, right.startFrame, at, timeline.frameRate);
+        if (held.source.kind === "performance" && held.source.leadInSec < 0 && clip.source.leadInSec >= 0) createsPreLap = true;
+        return held;
+      }),
+    }));
+    if (keepDialogue) commands.push({ kind: "keep-dialogue-start", clipId: incoming.id });
     const next = applyTimelineCommands(timeline, commands, { effectAuthority: "human",
       sources: { production, artifacts }, sourceLength: sourceLengthFramesFor(production, artifacts) });
     const after = captureAnimaticRange({ ...production, timeline: { status: "ready", timeline: next } }, artifacts, range.sceneId);
@@ -256,10 +267,10 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
     }
     if (canonicalJson(after.range.plan.audio) !== canonicalJson(range.plan.audio) ||
       canonicalJson(after.range.plan.unmeasuredAudio ?? []) !== canonicalJson(range.plan.unmeasuredAudio ?? []) ||
-      canonicalJson(next.tracks.filter(track => track.id !== base.id)) !== canonicalJson(timeline.tracks.filter(track => track.id !== base.id))) {
+      canonicalJson(next.tracks.filter(track => track.id !== base.id)) !== canonicalJson(expected)) {
       return refuse("This would change sound or another track. Check the linked clips first.");
     }
-    return { ok: true as const, commands, delta };
+    return { ok: true as const, commands, delta, createsPreLap };
   } catch (error) {
     if (error instanceof TimelineOperationRefused) return refuse(error.message);
     throw error;

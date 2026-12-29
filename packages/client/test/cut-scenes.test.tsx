@@ -1619,6 +1619,44 @@ it("explains why a short excerpt needs a different guide before building the sco
   assert.deepEqual(sent, []);
 });
 
+it("warns before rolling the cut past the selected reply and sends one edit without new audio (#3820)", async () => {
+  const id = "pf_" + ulid(), hash = await animaticDigest("reply");
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    assert.ok(production.timeline?.status === "ready");
+    const tracks = production.timeline.timeline.tracks;
+    const incoming = tracks.flatMap(track => track.clips).find(clip => clip.id === "cl_13")!;
+    const track = tracks.find(item => item.id === "tr_dialogue")!;
+    production.takeMediaInfo["cut-take-12"]!.mediaInfo.durationSec = 4.25;
+    production.performances.push({ id, file: "reply.wav", kind: "scratch",
+      target: { sceneId: page.id, sceneVersion: 1, productionId: production.meta.id, authoredTextHash: hash, shotId: "sh_13", speakerSheetId: "maren-kest" },
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number]);
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: incoming.startFrame, durationFrames: 48, sourceInFrames: 0,
+      source: { kind: "performance", performanceId: id, shotId: "sh_13", label: "Listen.", sourceHash: hash,
+        leadInSec: 0, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  sent = [];
+  const menu = find('[aria-label="Move a picture cut"]');
+  const input = menu.querySelector("input")!;
+  await act(async () => (props(input) as { onChange(e: unknown): void }).onChange({ target: { value: "102" } }));
+  assert.match(menu.textContent!, /6 frames later.*previous shot.*after Undo/);
+  assert.deepEqual(sent, []);
+  await click(menu.querySelector("button")!);
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "timeline-command");
+  assert.deepEqual(message.commands, [
+    { kind: "trim", clipId: "cl_13", edge: "start", deltaFrames: 6 },
+    { kind: "trim", clipId: "cl_12", edge: "end", deltaFrames: 6 },
+    { kind: "keep-dialogue-start", clipId: "cl_13" },
+  ]);
+});
+
 it("previews a reaction six frames earlier and sends a single non-rippling edit (#3820)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;
