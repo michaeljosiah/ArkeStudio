@@ -189,6 +189,7 @@ export function ExportSheet({
         <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped || !worldId || !prodId}
           onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, target, subtitleChoice, fitsInMb)}>
           {evidence.draftSlateFrame !== undefined ? `Export draft · slate at frame ${evidence.draftSlateFrame}`
+            : evidence.draftMissingScene !== undefined ? `Export draft · scene ${evidence.draftMissingScene} missing from Picture`
             : evidence.draftReviewFrame !== undefined ? `Export draft · review scene at frame ${evidence.draftReviewFrame}`
             : episode ? "Export episode" : "Export scene"}
         </button>

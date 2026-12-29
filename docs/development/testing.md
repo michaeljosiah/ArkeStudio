@@ -255,6 +255,13 @@ slate, an unaffected episode and a placed still. Client `exports.test.tsx`
 also checks that an existing film without an animatic approval can still
 export gaps at all resolutions.
 
+In the same suites, add an unplaced scene to a reviewed episode. Check
+the draft button at all four resolutions and the scene position in the
+receipt. Place an unreviewed scene before the reviewed one and check for
+a draft at frame zero. Moving the unfinished scene to a different episode
+should restore the original review IDs. Check that an excerpt of the
+reviewed scene still delivers independently.
+
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
 the large context window and switch to compact mode on a small one.

@@ -629,6 +629,30 @@ describe("export audio status (#908)", () => {
 });
 
 describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
+  it("labels an episode with an unplaced scene as a draft and still offers its saved interval (#3834)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const p = state.world!.productions[0]!;
+    p.meta.kind = "series";
+    const scene = p.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.shots = [scene.shots[0]!];
+    p.episodes = [{ id: "ep_one", version: 1, order: 1, title: "One", scenes: [scene.id, "sc_waiting"] }];
+    const timeline = seedStoryPictureTimeline(p);
+    p.timeline = { status: "ready", timeline };
+    p.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: p.meta.id, sceneId: scene.id,
+      revision: timeline.revision, sceneVersion: 1, approvedAt: AT, digest: HASH, snapshot: "{}", media: [] }];
+    const mounted = await mountSheet(state);
+    try {
+      for (const label of ["master", "vertical master", "vertical", "review"]) {
+        await chooseResolution(mounted, label);
+        const offer = sheet(mounted).querySelector<HTMLButtonElement>(".fy-exsheet__episode button")!;
+        assert.equal(offer.textContent, "Export draft · scene 2 missing from Picture");
+        assert.equal(offer.disabled, false);
+      }
+      assert.deepEqual(exportsSent(mounted), []);
+    } finally { await unmount(mounted); }
+  });
+
   it("offers a labelled draft at each resolution while an approved scene has a slate (#3828)", async () => {
     const state = structuredClone(FIXTURE_STATE);
     const p = state.world!.productions[0]!;

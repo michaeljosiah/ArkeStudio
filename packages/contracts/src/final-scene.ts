@@ -110,27 +110,39 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
     reviewed: previous?.approvalId === approval.requestId && previous.digest === digest };
 }
 
-type Evidence = Pick<FilmDeliveryReview, "draftSlateFrame" | "draftReviewFrame" | "finalReviewIds">;
+type Evidence = Pick<FilmDeliveryReview, "draftSlateFrame" | "draftReviewFrame" | "draftMissingScene" | "finalReviewIds">;
 
 /** SPEC-069 R-36, R-47. A one-frame excerpt uses the same decision as
  * the scene. Unfinished shots in another episode cannot hold it up. */
 export function filmReviewEvidence(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan): Evidence {
   if (!production.animaticApprovals?.length || production.timeline?.status !== "ready") return {};
-  const slate = draftSlateFrame(production, plan);
-  if (slate !== null) return { draftSlateFrame: slate };
   const { timeline } = production.timeline;
   const base = basePictureTrack(timeline);
   if (!base) return {};
   const owners = clipSceneIds(production, timeline);
   const start = Math.round(plan.range.startSec * plan.frameRate);
   const end = Math.round(plan.range.endSec * plan.frameRate);
-  const approved = new Set(production.animaticApprovals.map(item => item.sceneId));
+  const pending = new Set(production.animaticApprovals.map(item => item.sceneId));
+  // SPEC-069 R-51. Once an episode uses animatic review, every listed
+  // scene must be on Picture and reviewed. Other episodes stay independent.
+  const { scope } = plan;
+  if (scope.kind === "episode") {
+    const scenes = production.episodes.find(item => item.id === scope.episodeId)?.scenes;
+    if (scenes?.some(id => pending.has(id))) {
+      const placed = new Set(base.clips.map(clip => owners.get(clip.id)));
+      const missing = scenes.findIndex(id => !placed.has(id));
+      if (missing >= 0) return { draftMissingScene: missing + 1 };
+      for (const id of scenes) pending.add(id);
+    }
+  }
+  const slate = draftSlateFrame(production, plan);
+  if (slate !== null) return { draftSlateFrame: slate };
   const ids: string[] = [];
   for (const clip of orderedTrackClips(base)) {
     if (clip.startFrame >= end) break;
     if (clip.startFrame + clip.durationFrames <= start) continue;
     const sceneId = owners.get(clip.id);
-    if (!sceneId || !approved.delete(sceneId)) continue;
+    if (!sceneId || !pending.delete(sceneId)) continue;
     const draftReviewFrame = Math.max(start, clip.startFrame);
     if (!production.finalSceneReviews?.some(item => item.sceneId === sceneId)) return { draftReviewFrame };
     const capture = captureAnimaticRange(production, artifacts, sceneId);
@@ -142,6 +154,7 @@ export function filmReviewEvidence(production: ProductionBundle, artifacts: read
 }
 
 export function filmDraftReason(review: Evidence) {
+  if (review.draftMissingScene !== undefined) return `Scene ${review.draftMissingScene} in this episode is missing from Picture. Check the episode list and lay out the scene.`;
   if (review.draftSlateFrame !== undefined) return `The approved scene has a slate at Cut frame ${review.draftSlateFrame}. Place footage or a still on Picture for final delivery.`;
   if (review.draftReviewFrame !== undefined) return `The scene at Cut frame ${review.draftReviewFrame} needs final review. Open the scene in Animatic → Take Score timing.`;
   return null;
