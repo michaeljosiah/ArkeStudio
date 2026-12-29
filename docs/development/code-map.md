@@ -734,6 +734,13 @@ picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
+`scene-workspace/dialogue-shots.tsx` opens on demand under Shot coverage.
+It selects a contiguous script range by block ID. `stageSceneDraft` in
+`lib/global-chat.ts` preserves a saved draft and uses the scene subject
+even with a shot selected. Only Send asks Arke. Proposal review still uses
+the normal scene command path. Exercise the picker in `scene-score.test.tsx`
+and conversation history in `global-chat.test.ts`.
+
 `scene-workspace/score-words.tsx` edits one covered block in Read.
 `RichMarkdownEditor` reports each change immediately for this short field.
 Longer documents keep the usual delay. The editor checks whether the text

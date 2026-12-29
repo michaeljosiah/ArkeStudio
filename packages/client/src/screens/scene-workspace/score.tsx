@@ -31,6 +31,7 @@ import type { SceneWriter } from "./scene-writer.js";
 
 // Keep the chapter editor off the startup path until the director opens coverage.
 const ScoreWords = lazy(() => import("./score-words.js").then(module => ({ default: module.ScoreWords })));
+const DialogueShots = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.DialogueShots })));
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
@@ -181,6 +182,7 @@ export function SceneScoreRead({
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
   const [showCoverage, setShowCoverage] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const blocks = useMemo(() => new Map(coverage ? scene.script?.blocks.map(block => [block.id, block]) : []), [coverage, scene]);
@@ -224,7 +226,8 @@ export function SceneScoreRead({
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
-      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}>
+      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}
+        data-score-block={entry.blockId} tabIndex={planning && coverage ? -1 : undefined}>
         {still(entry.shotId, "line")}
         {entry.kind === "dialogue" ? (
           <div className="fy-score__say" style={colour === undefined ? undefined : ({ "--who": colour } as CSSProperties)}>
@@ -277,6 +280,11 @@ export function SceneScoreRead({
       {canReview ? (
         <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
       ) : null}
+      {coverage && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
+      {coverage && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
+        <DialogueShots key={scene.id} scene={scene} world={world} productionId={production.meta.id}
+          characters={characters} coverage={coverage} />
+      </Suspense>}
       {opening && <p className="fy-score__act">
         Suggestion · {opening.message}{" "}
         <Button size="sm" variant="ghost" onClick={() => onOpenShot(opening.about)}>Open first shot</Button>

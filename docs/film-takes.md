@@ -6,6 +6,37 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Plan a conversation
+
+Mara and Tomas sit across a table. An unopened letter lies between them.
+Mara says “You knew.” Tomas repeats her words. You want to see his
+reaction before he speaks.
+
+1. In **Score → Read**, open **Shot coverage → Suggest dialogue shots**.
+   Choose the action with the letter as **First block** and Tomas’s reply
+   as **Last block**. Include both speakers. If one is missing, assign the
+   speaker in the script first. The count tells you how much already has
+   a current shot link.
+2. Choose **Draft in scene chat**. Edit the request before sending it.
+   Try “Hold the wide while neither of them will touch the letter.
+   Let Mara’s last word play over Tomas’s reaction.” An existing draft
+   stays put. Finish or clear it before trying again. Sending uses your
+   usual chat permissions and costs.
+3. Review the proposal against the shots you have. If the extra angle
+   spoils the pause, choose **Deny** and ask for a revision. For example,
+   “Drop the insert. The letter stays closed. Return to the same camera
+   when Tomas speaks.” Choose **Approve** only on the version you want.
+4. Close chat and choose **Show passage**. Check both views of Mara’s line
+   under her words. Tomas’s reply has its own link. Open **Storyboard** to
+   see the sequence. The wide holds the silence, a view over Tomas shows
+   Mara, and the reverse over Mara catches his reaction and holds for his
+   answer. If opening the letter reveals a broken seal, an insert can show
+   that change.
+
+Place the people and cameras in Stage for the 180° check. It needs their
+positions to tell whether the shots cross the line between them. Planning
+the shots leaves recording and picture generation for separate decisions.
+
 ## Check which shots cover a line
 
 In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
