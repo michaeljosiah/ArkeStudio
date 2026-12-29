@@ -10,7 +10,7 @@ import {
   defaultExportPreset,
   filmDeliveryOptions,
   filmReturnWarning,
-  draftSlateFrame,
+  filmDraftReason, filmReviewEvidence,
   filmDeliveryRefusal,
   temporarySoundWarning,
   productionShape,
@@ -119,7 +119,7 @@ export function ExportSheet({
       ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState, scope: { kind: "production" }, preset })
       : null;
   if (plan !== null && !plan.ok && blockedBy === null) blockedBy = plan.reason;
-  const draft = production && plan?.ok ? draftSlateFrame(production, plan.plan) : null;
+  const draft = production && plan?.ok ? filmDraftReason(filmReviewEvidence(production, world?.artifacts ?? [], plan.plan)) : null;
   const deliveryRefusal = (delivery: RenderPlan) => {
     if (!production || !ready) return null;
     const hold = filmDeliveryRefusal(production, delivery);
@@ -175,7 +175,7 @@ export function ExportSheet({
     const refused = deliveryRefusal(delivery) ?? (copy?.ok === false ? copy.reason : null);
     const audio = exportAudioStatus(production, delivery);
     const warning = preset === "review-cut" ? filmReturnWarning(production, delivery) : null;
-    const slate = draftSlateFrame(production, delivery);
+    const evidence = filmReviewEvidence(production, world?.artifacts ?? [], delivery);
     const episode = scope.kind === "episode";
     const target = episode ? scope.episodeId : { startFrame: scope.startFrame, endFrame: scope.endFrame };
     return <>
@@ -188,7 +188,10 @@ export function ExportSheet({
       {refused !== null ? <span className="fy-mono fy-exsheet__refused">{refused}</span> : (
         <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped || !worldId || !prodId}
           onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, target, subtitleChoice, fitsInMb)}>
-          {slate !== null ? `Export draft · slate at frame ${slate}` : episode ? "Export episode" : "Export scene"}
+          {evidence.draftSlateFrame !== undefined ? `Export draft · slate at frame ${evidence.draftSlateFrame}`
+            : evidence.draftMissingScene !== undefined ? `Export draft · scene ${evidence.draftMissingScene} missing from Picture`
+            : evidence.draftReviewFrame !== undefined ? `Export draft · review scene at frame ${evidence.draftReviewFrame}`
+            : episode ? "Export episode" : "Export scene"}
         </button>
       )}
     </>;
@@ -309,7 +312,7 @@ export function ExportSheet({
         )}
         {draft !== null ? (
           <div className="fy-exsheet__warn" role="status">
-            Draft only · The approved scene has a slate at Cut frame {draft}. Place footage or a still on Picture for final delivery.
+            Draft only · {draft}
           </div>
         ) : blockedBy === null && gaps > 0 && (
           <div className="fy-exsheet__warn" role="status">

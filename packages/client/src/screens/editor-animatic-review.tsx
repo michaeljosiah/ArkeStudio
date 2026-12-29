@@ -458,17 +458,10 @@ function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; ur
     if (!host.current) return;
     const layers = new PreviewPictureLayers(host.current, retained);
     let animation: number | undefined;
-    let previous: ReturnType<typeof spanAt> = null;
-    let seek = -1, generation = 0;
     const ready = () => paint(performance.now());
     const paint = (now: number) => {
       const at = Math.min(last, timeRef.current);
-      const span = spanAt(spans, at);
-      // A cut can move within the same file, even by a single frame.
-      if (previous !== span || seek !== (discontinuityRef?.current ?? 0)) generation++;
-      previous = span;
-      seek = discontinuityRef?.current ?? 0;
-      layers.paint(span, undefined, "fy-cutviewer__video", at, playing, now, generation, ready);
+      layers.paint(spanAt(spans, at), undefined, "fy-cutviewer__video", at, playing, now, discontinuityRef?.current, ready);
     };
     const tick = (now: number) => { paint(now); animation = requestAnimationFrame(tick); };
     ready();

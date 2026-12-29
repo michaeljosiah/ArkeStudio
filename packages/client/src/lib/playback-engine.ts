@@ -179,7 +179,8 @@ export function transportClock(positionSec: number, startedAtMs: number, nowMs: 
 /** Per-element bookkeeping, off the DOM node so a detached element takes its state with it. */
 const bookkeeping = new WeakMap<
   HTMLMediaElement,
-  { src: string | null; started: boolean; lastRetry: number; awaiting: boolean; discontinuity?: number }
+  { src: string | null; started: boolean; lastRetry: number; awaiting: boolean; discontinuity?: number;
+    pictureOffsetUs?: number; picturePlaying?: boolean }
 >();
 
 /**
@@ -190,7 +191,7 @@ const bookkeeping = new WeakMap<
  */
 export function syncMediaElement(
   el: HTMLMediaElement,
-  opts: { src: string | null; targetSec: number; playing: boolean; nowMs: number; discontinuity?: number },
+  opts: { src: string | null; targetSec: number; playing: boolean; nowMs: number; discontinuity?: number; pictureOffsetUs?: number },
 ): void {
   const { src, targetSec, playing, nowMs } = opts;
   let state = bookkeeping.get(el);
@@ -202,6 +203,7 @@ export function syncMediaElement(
   if (src === null) {
     if (!el.paused) el.pause();
     state.started = false;
+    delete state.pictureOffsetUs;
     return;
   }
 
@@ -209,6 +211,7 @@ export function syncMediaElement(
   // every tick is an element that never gets as far as showing a frame.
   if (state.src !== src) {
     state.src = src;
+    delete state.pictureOffsetUs;
     state.started = false;
     // A reused decoder starts a new file at zero. The Cut's seek counter
     // may be unchanged, but the first ready frame still needs its own seek.
@@ -237,7 +240,12 @@ export function syncMediaElement(
     return;
   }
   state.awaiting = false;
-  const forceSeek = opts.discontinuity !== undefined && opts.discontinuity !== state.discontinuity;
+  // A cut or hold in one file can be shorter than the drift tolerance.
+  const pictureChanged = opts.pictureOffsetUs !== undefined &&
+    (opts.pictureOffsetUs !== state.pictureOffsetUs || playing !== state.picturePlaying);
+  const forceSeek = pictureChanged || (opts.discontinuity !== undefined && opts.discontinuity !== state.discontinuity);
+  state.pictureOffsetUs = opts.pictureOffsetUs;
+  state.picturePlaying = playing;
   state.discontinuity = opts.discontinuity;
 
   if (!state.started) {

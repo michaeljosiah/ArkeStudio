@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, type TestContext } from "node:test";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
@@ -16,10 +16,24 @@ import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The Preview tab's transport and its lightbox (SPEC-036 R-1, R-19, R-28, R-29).
- *
- * The harness backs requestAnimationFrame with setTimeout, so a transport left playing is a
- * timer loop the runner never exits: every case that presses Play stops it again before it ends.
  */
+const frames = new Map<number, FrameRequestCallback>();
+let nextFrame = 0;
+
+// The transport and the picture each schedule a callback. Run the entire
+// animation frame at one time before checking what the viewer shows.
+function previewClock(t: TestContext) {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  return async (ms: number) => {
+    now += ms;
+    await act(async () => {
+      const batch = [...frames.values()];
+      frames.clear();
+      for (const callback of batch) callback(now);
+    });
+  };
+}
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 openScenesOnStoryboard(dom.window);
@@ -35,9 +49,8 @@ Object.assign(globalThis, {
   Node: dom.Node,
   Event: dom.Event,
   IS_REACT_ACT_ENVIRONMENT: true,
-  requestAnimationFrame: (cb: (t: number) => void) => setTimeout(() => cb(0), 0),
-  // The transport cancels its frame when it stops; the sibling suite never plays, so never needed it.
-  cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+  requestAnimationFrame: (callback: FrameRequestCallback) => { frames.set(++nextFrame, callback); return nextFrame; },
+  cancelAnimationFrame: (id: number) => frames.delete(id),
 });
 
 const SCENE_PATH = `/w/${FIXTURE_WORLD_ID}/p/saltlight/scenes/sc_04`;
@@ -78,6 +91,7 @@ afterEach(async () => {
     mounted.container.remove();
   }
   dom.document.body.replaceChildren();
+  frames.clear();
   __setStateForTest(FIXTURE_STATE);
   __setBridgeForTest(null);
 });
@@ -92,6 +106,46 @@ const click = async (element: HTMLElement): Promise<void> => {
 const transport = (m: Mounted): string => q(m, ".fy-swpreview__transport")?.textContent ?? "";
 
 describe("Preview transport (SPEC-036 R-28, R-29)", () => {
+  it("holds a short segment, then seeks the next trim in the same file (#3822)", async t => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const pass = production.takes.find(take => take.id === production.selections.sh_12!.acceptedTakeId)!;
+    pass.coversShots = ["sh_12", "sh_13"];
+    for (const [id, inSec, outSec] of [["sh_12", 0, 3.5], ["sh_13", 3.5, 5]] as const) {
+      const segment = { ...pass, id: "part-" + id, coversShots: [id], media: undefined,
+        segment: { passTakeId: pass.id, inSec, outSec } };
+      production.takes.push(segment);
+      production.selections[id] = { acceptedTakeId: segment.id, trimInSec: 1 / 24 };
+    }
+    const mounted = await mountPreview();
+    const video = q(mounted, 'video[aria-label="Scene preview"]') as HTMLVideoElement;
+    let paused = true;
+    Object.assign(video, { readyState: 4, currentTime: 0, duration: 12,
+      play() { paused = false; return Promise.resolve(); }, pause() { paused = true; } });
+    Object.defineProperty(video, "paused", { get: () => paused });
+    await act(async () => { __setStateForTest(state); });
+    const src = video.src;
+    assert.match(src, /clip\.mp4/);
+    assert.equal(video.currentTime, 0.041767, "even a one-frame trim seeks on first display");
+    const advance = previewClock(t);
+    await click(q(mounted, ".fy-swpreview__toggle")!);
+    await advance(0);
+    assert.equal(paused, false);
+    video.currentTime = 3.51;
+    await advance(3500);
+    assert.equal(paused, true, "no picture from the next segment during the hold");
+    assert.equal(video.currentTime, 3.4999);
+    await advance(500);
+    assert.equal(video.src, src);
+    assert.equal(video.currentTime, 3.541767, "the next trim is inside the ordinary drift tolerance");
+    assert.equal(paused, false);
+    await advance(6000);
+    assert.equal(paused, true);
+    assert.equal(video.currentTime, 4.9999);
+    await click(q(mounted, ".fy-swpreview__restart")!);
+    assert.equal(video.currentTime, 0.041767);
+  });
+
   it("plays and pauses from one disc, and restart rewinds without playing", async () => {
     const mounted = await mountPreview();
     const toggle = () => q(mounted, ".fy-swpreview__toggle")!;
@@ -109,27 +163,19 @@ describe("Preview transport (SPEC-036 R-28, R-29)", () => {
     assert.ok(q(mounted, ".fy-swpreview__stageplay"), "and the stage disc is back");
   });
 
-  it("plays again from the top once the end has held", async () => {
+  it("plays again from the top once the end has held", async t => {
     const mounted = await mountPreview();
     const toggle = () => q(mounted, ".fy-swpreview__toggle")!;
-    const realNow = Date.now;
-    let skewMs = 0;
-    Date.now = () => realNow() + skewMs;
-    try {
-      await click(toggle());
-      skewMs = 11_000;
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
-      assert.equal(toggle().getAttribute("aria-label"), "Play", "the end holds (R-29)");
-      assert.match(transport(mounted), /^10\.0s/);
+    const advance = previewClock(t);
+    await click(toggle());
+    await advance(11_000);
+    assert.equal(toggle().getAttribute("aria-label"), "Play", "the end holds (R-29)");
+    assert.match(transport(mounted), /^10\.0s/);
 
-      skewMs = 0;
-      await click(toggle());
-      assert.equal(toggle().getAttribute("aria-label"), "Pause");
-      assert.match(transport(mounted), /^0\.0s/, "play at the end goes back to the top");
-      await click(q(mounted, ".fy-swpreview__restart")!);
-    } finally {
-      Date.now = realNow;
-    }
+    await click(toggle());
+    assert.equal(toggle().getAttribute("aria-label"), "Pause");
+    assert.match(transport(mounted), /^0\.0s/, "play at the end goes back to the top");
+    await click(q(mounted, ".fy-swpreview__restart")!);
   });
 });
 
