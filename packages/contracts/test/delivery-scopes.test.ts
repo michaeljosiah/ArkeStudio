@@ -1009,6 +1009,31 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(reset.pieces, draft.pieces);
   });
 
+  it("keeps a repeated camera at one location while allowing a longer take through both rooms (#3824)", () => {
+    const page = scene("sc_a", 1, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    page.inherits = { location: "hall" };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) {
+      shot.camera = "Wide from the door";
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    }
+    page.shots[2]!.description = "The lights come on in the @kitchen.";
+    page.shots[4]!.description = "From the @hall we see the @kitchen.";
+    const world = { sheets: ["hall", "kitchen"].map(id => ({ id, name: id, type: "location" })),
+      referenceKits: ["hall", "kitchen"].map(sheetId => ({ sheetId, tiles: [], compilations: [], establishingViewId: "door",
+        locationViews: [{ id: "door", file: "door.png", status: "active", acceptedAt: AT }] })), props: [] } as unknown as WorldBundle;
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(slot => slot.clipId);
+    const inspect = (clips: string[]) => directTake(world, value, range, clips, 720);
+    assert.deepEqual(inspect(ids).pieces.map(piece => piece.takeStart), [0, 25, 50, 75, 100]);
+    const repeat = inspect([ids[0]!, ids[4]!]);
+    assert.deepEqual(repeat.pieces.map(piece => [piece.sceneStart, piece.takeStart]), [[0, 0], [100, 25]]);
+    assert.deepEqual(repeat.bindings.filter(item => item.role === "room").map(item => item.shotId), ["sh_1", "sh_5", "sh_5"]);
+    assert.throws(() => inspect([ids[0]!, ids[2]!]), /different locations/);
+    assert.deepEqual(inspect(ids.slice(2, 3)).pieces.map(piece => [piece.sceneStart, piece.takeStart]), [[50, 0]]);
+  });
+
   it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }]);
     page.inherits = { location: "kitchen" };
