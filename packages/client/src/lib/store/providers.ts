@@ -165,6 +165,9 @@ export function checkOnboarding(scope?: "workspace"): void { send({ kind: "check
 export function saveOnboarding(plan: import("@arke-studio/contracts").OnboardingPlan, action: "save" | "install" | "finish" = "save"): void {
   send({ kind: "save-onboarding", plan, action });
 }
+export function acceptInstalledWriter(plan: import("@arke-studio/contracts").OnboardingPlan): void {
+  send({ kind: "save-onboarding", plan, action: "finish", verifyLocal: true });
+}
 
 /** Look for the harnesses this machine has. Cheap — discovery only, never a live turn. */
 export function detectHarnesses(): void {

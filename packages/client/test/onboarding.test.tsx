@@ -221,6 +221,7 @@ for (const choice of ["Set up and start", "Skip downloads", "refused"] as const)
       await click(element, choice === "refused" ? "Set up and start" : choice);
       const saved = () => commands.filter(c => c.kind === "save-onboarding");
       assert.equal(saved().at(-1)?.action, choice === "Skip downloads" ? "finish" : "install");
+      assert.equal(saved().at(-1)?.verifyLocal, undefined);
       assert.equal(where, "/setup", "wait for the authoritative acknowledgement");
       if (choice === "refused") {
         await act(async () => {
@@ -257,5 +258,21 @@ it("keeps environment warnings visible on lightweight setup (#2790)", async () =
     assert.match(element.textContent!, /Search is unavailable/);
     await click(element, "Start using Arke"); await acknowledge();
     assert.equal(where, "/worlds", "a search problem does not block manual writing");
+  } finally { await unmount(); }
+});
+
+it("explicitly accepts verification of an already-present local writer without queuing an install (#3966)", async () => {
+  const { element, state, unmount } = await mount({ ...NEW_ONBOARDING, persona: "guided", step: "review", writing: "local", modelId: "writer" });
+  try {
+    state.app.setup = { running: false, diskFreeMb: 100000, diskCheckedAt: null, components: [{
+      id: "model", engine: "ollama", provides: ["writer"], displayName: "Writer", purpose: "Text", sizeMb: 100,
+      installLocation: "models", state: "present", bytesDone: 0, bytesTotal: 0, bytesPerSecond: null, pauseSupported: false,
+    }] };
+    await act(async () => { __setStateForTest(state); await flush(); });
+    await click(element, "Start using Arke");
+    const saves = commands.filter(c => c.kind === "save-onboarding");
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0]?.action, "finish");
+    assert.equal(saves[0]?.verifyLocal, true);
   } finally { await unmount(); }
 });

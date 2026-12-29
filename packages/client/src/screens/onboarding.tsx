@@ -6,7 +6,7 @@ import { ArrowRight, Check, Cloud, Cpu, Folder, Laptop, Mic, Sliders, TriangleAl
 import { LaunchFrame } from "./launch.js";
 import { EnvironmentWarnings } from "../components/environment-warnings.js";
 import { VendorSignInRow } from "./settings.js";
-import { checkOnboarding, saveOnboarding, useStore, subscribeCommandFailures,
+import { acceptInstalledWriter, checkOnboarding, saveOnboarding, useStore, subscribeCommandFailures,
   refreshVendorAuth, listHarnessModels, chooseClaudeExecutable, chooseCodexExecutable,
   setOllamaUrl, useManagedOllama, chooseComfyUiPath, setComfyUiUrl, clearComfyUiEngine,
   chooseComfyUiModelsDir, setupRetry, setupPause, setupResume, setupCancel } from "../lib/store.js";
@@ -86,11 +86,13 @@ export function OnboardingScreen() {
   useEffect(() => { panel.current?.querySelector<HTMLElement>("h2")?.focus(); }, [plan.step]);
   const app = state?.app;
   const connected = connection === "open";
-  const update = (patch: Partial<OnboardingPlan>, action: "save" | "install" | "finish" = "save") => {
+  const update = (patch: Partial<OnboardingPlan>, action: "save" | "install" | "finish" = "save", verifyLocal = false) => {
     if (!connected || pending || saved?.plan.step === "done") return;
     const next = { ...plan, ...patch, ...(action === "finish" ? { step: "done" as const } : action === "install" ? { step: "progress" as const } : {}) }; setError(null); if (action !== "finish") setPlan(next); setPending(true);
     expectedPlan.current = JSON.stringify(next);
-    finishing.current = action === "finish"; saveOnboarding(next, action);
+    finishing.current = action === "finish";
+    if (verifyLocal) acceptInstalledWriter(next);
+    else saveOnboarding(next, action);
   };
   const localModels = app ? onboardingLocalModels(app) : [];
   const components = app?.setup?.components ?? [];
@@ -123,13 +125,6 @@ export function OnboardingScreen() {
   const later = () => update({ writing: "none", modelId: null, account: null, step: advanced ? "sources" : plan.persona === "lightweight" ? "lightweight" : "review" });
   const recheck = () => { setError(null); checkOnboarding(); refreshVendorAuth(); listHarnessModels(); };
   const goReview = () => update({ step: advanced ? "sources" : "review" });
-  const localCheck = useRef("");
-  useEffect(() => {
-    const key = `${plan.modelId}:${app?.ollama?.url}`;
-    if (plan.step === "progress" && plan.writing === "local" && !missing.some(c => c.engine === "ollama") && app?.ollama?.state === "ready" && localCheck.current !== key) {
-      localCheck.current = key; checkOnboarding(); listHarnessModels();
-    }
-  }, [plan.step, plan.modelId, plan.writing, missing.length, app?.ollama?.state, app?.ollama?.url]);
   const restart = async () => {
     try { const result = await desktop?.restartForSetup?.(); if (result?.reason) setError(result.reason); }
     catch { setError("Arke could not restart. Wait for local work to stop, then try again."); }
@@ -143,7 +138,8 @@ export function OnboardingScreen() {
     {saved?.workspace?.detail && <span role="alert">{saved.workspace.detail}</span>}</div>
     <Action onClick={() => { void changeFolder(); }} disabled={pending || !desktop?.chooseWorkspaceFolder}>Change folder</Action></div><EnvironmentWarnings /></>;
   const back = (step: OnboardingPlan["step"]) => <Action onClick={() => update({ step })} disabled={pending}>Back</Action>;
-  const enter = <Action primary disabled={pending || !connected || !saved?.workspace?.ready} onClick={() => update({}, "finish")}>Start using Arke</Action>;
+  const enter = <Action primary disabled={pending || !connected || !saved?.workspace?.ready}
+    onClick={() => update({}, "finish", plan.step === "review" && plan.writing === "local" && !missing.length)}>Start using Arke</Action>;
   let body: ReactNode;
   if (plan.step === "choose" || plan.step === "done") body = <>
     <Head step="WELCOME · SET UP YOUR STUDIO" title="Make Arke yours.">Choose how much to set up now. You can change this later in Settings.</Head>
