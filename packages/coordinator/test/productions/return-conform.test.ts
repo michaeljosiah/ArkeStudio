@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import {
   animaticDecision, captureAnimaticRange, ClientMessageSchema, returnPictureChange, returnRestoration, storyTimelineFingerprint,
-  topviewReturnReview, ulid, type Job, type TopviewDecision,
+  SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION, topviewReturnReview, ulid, type Job, type TopviewDecision,
 } from "@arke-studio/contracts";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
@@ -30,9 +30,20 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   delete page.inherits;
   const coversShots = ["sh_12", "sh_13"];
   page.shots = coversShots.map((id, i) => ({ id, number: 12 + i, title: id, description: "Empty gate", durationSec: 3 }));
-  await writeFile(file, JSON.stringify(page));
+  page.shots.push({ id: "sh_14", number: 14, title: "Rail", description: "Empty rail", durationSec: 4,
+    staging: { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] } });
+  const scene = SceneSchema.parse(page), rail = scene.shots[2]!;
+  const camera = "ar_" + ulid(), movie = Buffer.from("Stage movie for the next shot");
+  rail.staging!.playblast = { artifactId: camera, evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, version: 1,
+    durationSec: 4, aspect: "16:9", sourceFingerprint: sha256(stageSourceFingerprintInput(scene, rail, "16:9")).slice(7) };
+  await writeFile(file, JSON.stringify(scene));
   const selections: Record<string, unknown> = {};
   const at = "2026-12-01T11:00:00Z";
+  await writeFile(join(dir, "artifacts", "rail.mp4"), movie);
+  await writeFile(join(dir, "artifacts", "rail.mp4.json"), JSON.stringify({ id: camera, file: "rail.mp4", kind: "video",
+    hash: sha256(movie), links: [productionId, sceneId, rail.id], created: at, production: productionId,
+    origin: { by: "system", producedBy: "stage:" + rail.id },
+    mediaInfo: { durationSec: 4, frameRate: 30, width: 1280, height: 720, hasAudio: false } }));
   for (const shot of coversShots) {
     const id = "ar_" + ulid();
     const path = join(dir, "artifacts", shot + ".png");
@@ -73,7 +84,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
     previousId: null, expectedDigest: sha256(decision.snapshot) });
   const inspection = await inspectTakeScore(store, { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId,
-    approvalId, resolution: 720, clipIds: original.slots.map(shot => shot.clipId) });
+    approvalId, resolution: 720, clipIds: original.slots.slice(0, 2).map(shot => shot.clipId) });
   if (!inspection.ok) throw new Error(inspection.reason);
   const { request, digest } = inspection;
   const fps = request.frameRate, quoteId = ulid(), payableMicros = 3000000;
@@ -135,7 +146,10 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.deepEqual(coversShots.map(id => production().selections[id]?.acceptedTakeId), segments.map(segment => segment.id));
   const placed = capture();
   assert.deepEqual(placed.plan.audio, original.plan.audio);
-  assert.deepEqual(placed.slots.map(s => s.startFrame - placed.startFrame), [0, actualCut]);
+  assert.deepEqual(placed.slots.map(s => s.startFrame - placed.startFrame), [0, actualCut, 6 * fps]);
+  assert.equal(placed.slots[2]?.sourceId, camera);
+  assert.deepEqual(placed.slots[2], original.slots[2]);
+  assert.equal(production().selections.sh_14, undefined, "placing a pass cannot seed the next shot from its last frame");
   assert.equal(placed.endFrame, original.endFrame);
   assert.ok(returnRestoration(production(), segments[1]!.id, "sh_13"), "restore the muted pair");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: change.baseRevision + 1, requestId: ulid() });
@@ -163,6 +177,8 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   const single = capture();
   assert.deepEqual(single.plan.audio, original.plan.audio);
   assert.deepEqual(single.slots[0], original.slots[0]);
+  assert.deepEqual(single.slots[2], original.slots[2]);
+  assert.equal(production().selections.sh_14, undefined);
   assert.deepEqual(production().selections.sh_12, before.selections.sh_12);
   assert.equal(production().selections.sh_13?.acceptedTakeId, segments[1]!.id);
   assert.equal(single.slots[1]!.sourceInSec * fps, sourceInFrame);
