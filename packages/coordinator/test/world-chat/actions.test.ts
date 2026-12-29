@@ -5197,6 +5197,27 @@ it("shows every omitted viewpoint beyond the card title limit (#967)", async () 
 describe("turn-local scene action sequencing (#1417)", () => {
   const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
   const scene = (w: Awaited<ReturnType<typeof setup>>) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
+  it("keeps the animatic read separate from a scene command receipt (#3829)", async () => {
+    const w = await setup(context);
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    const args = { productionId: PRODUCTION, sceneId: context.sceneId };
+    const { result, receipt } = await retrieval.call(lease.token, "get_scene_animatic", args);
+    assert.equal(receipt.complete, true);
+    assert.equal(receipt.target?.id, "saltlight:sc_04:animatic");
+    assert.match(JSON.stringify((result as ArkeTargetReadPage).items), /"status":"unavailable"/);
+    await assert.rejects(retrieval.call(lease.token, "get_scene_animatic", { ...args, approve: true }));
+    const edit = (check: WorldChatCheckReceipt) => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, {
+      receipts: [check], actions: [{ kind: "production-scene-command", ...args,
+        command: { kind: "edit-scene", synopsis: "A changed scene." }, checkReceiptIds: [check.id] }],
+    }));
+    assert.throws(() => edit(receipt), /requires the complete current scenes read/);
+    assert.equal(edit((await retrieval.call(lease.token, "get_scene", args)).receipt).length, 1);
+    assert.equal((await loaded(w.log)).actions.length, 0);
+  });
+
   async function insertThenPrompt(bind = true) {
     const w = await setup(context), before = structuredClone(scene(w));
     const { id: _id, number: _number, visualFacts: _facts, ...shot } = orderedShots(before)[0]!;
