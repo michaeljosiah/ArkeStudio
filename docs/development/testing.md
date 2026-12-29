@@ -830,6 +830,24 @@ For an action with zero or two citations on one shot, selecting the shot
 sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
 
+### Planning a conversation
+
+Follow [Plan a conversation](../film-takes.md#plan-a-conversation).
+To check the same passage without sending a message, run the #3851
+cases with the scripted responder. From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="#3851" test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts`.
+The opening shot plays two seconds of off-screen speech, then holds
+for two seconds. Check the selected recording, bytes, pause and the
+existing takes through the proposal, approval, retry, reopen, undo,
+refusal and stale-script cases. The two speakers then say the same words.
+Only the first occurrence gets the listener’s reaction.
+
+From `packages/client`, run
+`node --import tsx --test --test-name-pattern="#3851" test/scene-score.test.tsx test/global-chat.test.ts test/production-card-body.test.tsx ../contracts/test/film-direction.test.ts`.
+At phone and desktop widths use Enter to draft the request and return
+with **Show passage**. Leave an unsent message in the scene thread
+and repeat. Check the message survives and the selected line has focus.
+
 ### Dialogue across a picture cut
 
 For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
