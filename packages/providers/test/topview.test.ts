@@ -284,6 +284,7 @@ it("stops stale markers before any upload even if the old approval digest matche
 it("refuses unsupported saved inputs before balance, pricing or the first upload (#3825)", async () => {
   for (const change of [
     (score: typeof request) => { score.aspectRatio = "5:4"; },
+    (score: typeof request) => { score.pieces.push({ ...score.pieces[0]!, clipId: "second" }); },
     (score: typeof request) => { score.inputAudios[0]!.durationSec = 1.99; },
     (score: typeof request) => { score.inputAudios[0]!.bindings[0]!.path = "local/blockout.mp4"; },
     (score: typeof request) => { score.inputImages[0]!.bindings[0]!.role = "guide"; },

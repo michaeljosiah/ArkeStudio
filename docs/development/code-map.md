@@ -976,6 +976,11 @@ route. Keep the sealed request unchanged when an earlier scene moves.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+`directTake` checks each selected shot against every slot of the approved
+scene before pricing. A split Picture clip retains the same shot ID and
+cannot be switched independently by `returnPictureEdits`. Leave rehearsal
+and other shots available. `checkHappyWanReferences` also rejects saved
+requests with repeated shot IDs before a provider call.
 It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.

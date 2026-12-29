@@ -183,7 +183,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
         {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
-          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, split a long shot or change route.</p>}
+          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
         {guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
