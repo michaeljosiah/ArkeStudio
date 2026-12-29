@@ -554,6 +554,10 @@ the control appears only for an existing portrait with no accepted main photo. T
 
 ### Import a finished character look
 
+The character gallery, production cards, cast and shot editors share captions from
+`lib/look-tile-label.ts`. Import this helper directly to keep the gallery and
+generation dialog out of the startup bundle.
+
 Finished character looks enter through client `components/character-look-import.tsx`, using the
 shared PageSheet, bounded browser-media reader and correlated `character-look.imported` event.
 `screens/character-pages.css` keeps its phone sheet and bounds the larger dialog; the shared
@@ -755,6 +759,10 @@ Cut’s sound and range boundaries. The ordinary render plan still owns export a
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
 It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
+`scene-workspace/saved-scene-preview.tsx` plays the saved scene from
+Preview. It scopes the animatic render plan to the Picture stretch and
+uses the Cut viewer, transport and monitor mix. Shot buttons seek to
+the placed clips. The original Preview strip stays on authored timing.
 In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
@@ -878,6 +886,11 @@ recovery. The client never replays the approval.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.
+`take-previews.tsx` verifies ordered Take Score images and voice guides
+through `lib/review-media.ts`, shared with chapter review. Each player
+uses a local blob URL for the verified bytes. Rebuilding the score releases
+the previous previews. Pricing and approval wait for all inputs to load.
+The coordinator still checks files independently at quote and dispatch.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
@@ -1064,6 +1077,9 @@ shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For range and episode exports, `validatePlacedPerformanceBytes` checks
+the clip IDs in the windowed audio plan, including partial frames. Whole
+films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
@@ -1099,6 +1115,12 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 `editor-export.tsx` retains explicit choices per production, while `publication-export.tsx`
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
+
+For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
+collects the Take Score files used by the scoped picture and audio.
+Coordinator `productions/return-delivery.ts` checks each original file
+against its arrival hash before encoding, including when the export
+starts in Production Chat. A segment reads the same file as its pass.
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render

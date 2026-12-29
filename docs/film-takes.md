@@ -55,6 +55,20 @@ for the second beat. Link the reaction shot to the action it shows.
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
 
+## Watch the edited scene from Preview
+
+Once the scene is on the saved Cut, open the scene’s **Preview** tab and
+choose **Watch saved Cut**. This plays the shots in edit order with the
+Cut’s drawings, footage and sound. A hold or a moved reaction can make
+the timing different from the strip in Preview.
+
+Choose a shot or drag the frame slider to hear a line across a cut.
+The first frame of this scene is zero. The Cut frame beside it tells you
+where you are in the film. **Loop scene** repeats only this scene.
+**Close** returns to your strip. Watching here makes no approval.
+If a sound file fails, playback stops. Check the file on the Cut, then
+close and reopen the saved preview to try again.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -199,6 +213,12 @@ the edit. This check leaves the recording, Cut and approval alone.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
+
+Studio checks each preview against the exact file in the Take Score.
+If a picture or voice guide changes or won’t play, live pricing and
+approval stay unavailable. Check the named file, then choose **Refresh
+Take Score**. Compare the updated references and listen to the guides
+before confirming permission again.
 
 ### Check a prompt you wrote
 
@@ -619,6 +639,17 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If a recorded performance file changed, restore the original or place a
+new reading. Even a fraction of a frame of that recording can stop the
+export. An episode or range that leaves it out can still export. The
+whole film and effects that react to sound need the full recording check.
+
+Studio checks the original Topview movie when an export uses its picture
+or sound. If the file changed, restore the original in the project or
+choose another take. This also applies to muted footage, inserts and
+sound you placed separately. You can still export a range that leaves
+the return out.
 
 ## When a mouth misses the line
 

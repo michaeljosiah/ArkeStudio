@@ -151,11 +151,28 @@ node --import tsx --test packages/coordinator/test/productions/animatic-approval
 node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts
 cd packages/client
 node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
+node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
+
+In the desktop app, build a local Take Score with a drawing and a voice.
+Verify that the drawing loads and the guide plays. In a disposable test
+copy, return different bytes at the same preview path. Refresh and check
+that the named reference fails and the live price check stays disabled.
+Restore the bytes and refresh again. No provider connection is needed.
 
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
+`cut-preview` and `plan-audio`. Start the scene after another scene and move
+a reaction six frames earlier. Check both clocks, seek within a word,
+pause, resume, jump between speakers and loop. Close and check the
+original strip and Play lines controls. Reopen the saved film and repeat.
+Check a landscape insert in a portrait project against the Cut. Fail one
+of two sounds during play. The picture and both sounds should stop until
+you close and reopen the player. Run the bundle budget check after a
+client build to keep this viewer on demand.
 
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
@@ -260,6 +277,18 @@ elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
+
+For range delivery, `topview-dialogue.test.ts` changes the second recording
+at the same path. Check that Episode 4 still exports. The reply starts one
+sample before scene frame 84. An exclusive end of 83 omits it and 84 must
+refuse. Episode 2 and the whole film must refuse before encoding. Restore
+the original bytes and check that the complete scene can export again.
+
+In the native two-shot test, change one byte of the returned movie after
+reopen. Check one frame of detached audio and the last frame of muted
+picture. Both must stop before FFmpeg. Check the same refusal in Production
+Chat, export the unaffected next shot and retry after restoring the file.
+Client `exports.test.tsx` also covers upper inserts and zero opacity.
 
 In that fixture the second shot has a two-line video prompt. Check the
 line break, off-screen words and guide in the sealed request. The mock
