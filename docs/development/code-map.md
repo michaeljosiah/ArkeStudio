@@ -736,6 +736,13 @@ request with no proposed changes. Contracts `film-direction.ts` describes
 the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
 to check current links first and explain when the existing coverage works.
 
+In a film or episode, `scene-workspace/workspace.tsx` keeps the current
+Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
+uses that same Score, `sceneSoundBoard` for scene times and spots, and
+the Library’s `reviewableTakesForShot` numbering. It shows planned
+lengths without a Cut. Its print styles apply only to the open report.
+Test navigation and draft recovery in `scene-score-direct.test.tsx`.
+
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
@@ -819,6 +826,9 @@ and the coordinator’s timeline write gate. The human editor command
 source or clears it for Drawing. A new movie needs a new choice.
 If the drawing was cleared, a null `drawingId` can only replace a previous
 explicit choice. A missing or stale movie still exposes the Stage link.
+`editor-animatic-review.tsx` matches the retained approval to the current
+Cut frame minus the scene start. `cut-scenes.test.tsx` checks both directions
+of a drawing and blockout swap in a later episode, including the movie offset.
 `editor-timeline.tsx`
 uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
@@ -1013,6 +1023,11 @@ Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+`directTake` checks each selected shot against every slot of the approved
+scene before pricing. A split Picture clip retains the same shot ID and
+cannot be switched independently by `returnPictureEdits`. Leave rehearsal
+and other shots available. `checkHappyWanReferences` also rejects saved
+requests with repeated shot IDs before a provider call.
 For shots apart in the Cut, `takeTiming` checks the shared set-up letter.
 `directTake` checks the camera location while resolving references. In
 `shotPlaces` the first location is the shot’s own. A second visible room
@@ -1255,6 +1270,9 @@ to Redo. A combined mix and clip edit prevents this shortcut.
 Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
+At the first or last frame it checks two quiet steps on the available side
+of a local change. A flash or flare lasts until the measured fall in light.
+When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.

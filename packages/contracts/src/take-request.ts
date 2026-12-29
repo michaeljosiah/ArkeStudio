@@ -227,6 +227,7 @@ export function checkHappyWanReferences(request: TakeRequest) {
   checkHappyWanAspect(request.aspectRatio);
   checkHappyWanInputs(request);
   const shots = new Set(request.pieces.map(piece => piece.shotId));
+  if (shots.size !== request.pieces.length) throw new Error("Each returned segment needs a separate shot. Review the Take Score again.");
   const camera = request.inputVideos?.[0];
   if (camera && request.omniReferenceTaskType !== "auto") {
     throw new Error("Use the camera clip as a reference only.");

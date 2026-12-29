@@ -1,0 +1,35 @@
+/* SPEC-069 R-56–57. Keep the editor mounted while its sheet is in view. */
+.fy-sw__centre[data-sheet] > .fy-score { display: none; }
+.fy-sw__centre > .fy-sw__layouts { align-self: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
+.fy-direction-sheet {
+  box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto;
+  padding: 3% 4%; border: 1px solid var(--border); color: var(--foreground);
+  font: var(--type-ui); overflow-wrap: anywhere;
+}
+.fy-direction-sheet :is(header, section > div, aside, footer, .fy-direction-sheet__line) { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.fy-direction-sheet :is(header, aside, footer) { padding-block: 16px; }
+.fy-direction-sheet :is(h2, h3, p) { margin: 0; }
+.fy-direction-sheet :is(p, strong) { white-space: pre-wrap; }
+.fy-direction-sheet small { font: var(--type-meta); color: var(--muted-foreground); }
+.fy-direction-sheet section {
+  display: grid; grid-template-columns: minmax(120px,28%) minmax(0,1fr); gap: 22px;
+  padding: 20px 0; border-top: 1px solid var(--border); break-inside: avoid;
+}
+.fy-direction-sheet section[aria-current="true"] small:first-child { color: var(--foreground); font-weight: 600; }
+.fy-direction-sheet img { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: var(--muted); }
+.fy-direction-sheet footer { border-top: 1px solid var(--border); }
+.fy-direction-sheet__print { justify-self: start; border: 1px solid var(--border); padding: 10px 14px; border-radius: var(--radius-sm); cursor: pointer; }
+@media screen and (max-width: 759px) {
+  .fy-direction-sheet section { grid-template-columns: 1fr; gap: 12px; }
+}
+@media print {
+  :is(html, body, body *):has(.fy-direction-sheet) {
+    display: block !important; position: static !important; overflow: visible !important;
+    height: auto !important; max-height: none !important; width: auto !important; padding: 0 !important; margin: 0 !important;
+  }
+  body:has(.fy-direction-sheet) > :not(:has(.fy-direction-sheet)),
+  body *:has(.fy-direction-sheet) > :not(:has(.fy-direction-sheet), .fy-direction-sheet),
+  .fy-direction-sheet button { display: none !important; }
+  .fy-direction-sheet { color: CanvasText; background: Canvas; padding: 0; max-width: none; border: 0; }
+  .fy-direction-sheet small { color: inherit !important; }
+}

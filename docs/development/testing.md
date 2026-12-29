@@ -308,7 +308,11 @@ In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
 the reopened scene with and without an explicit camera choice. Disable the
 route before pricing, replace the original with same-size bytes between
 quote and approval, then change the retained copy before upload. Each
-change must stop the next step. The fake queue admits one current decision.
+change must stop the next step. Approve twice and check the real queue
+with an offline provider. Expect one job, the reviewed request with one
+camera clip and no duplicate drawing, and one ledger entry. Quote three
+credits and settle at 2.4. The take must keep the settled cost after
+reopening the Cut and restoring the Stage picture.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
@@ -358,10 +362,13 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
-In the door fixture a figure fades in over frames 5–7 and out over
-frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+The same source has a flare from 0.68 up to 0.80 seconds. Expect one
+finding covering all three bright frames. In the door fixture, check the
+isolated first and last frames as well as the fade in over frames 5–7
+and out over frames 17–19 at 25 fps. Expect four findings. Keep the sample
 at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
-0.28 seconds still needs review and one at 0.32 seconds is clear.
+0.28 seconds still needs review and one at 0.32 seconds is clear for
+a fade, flash or flare across the same interval.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
@@ -398,8 +405,11 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
-In the eight-episode case, place scenes out of order with drawings missing
-elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+In the eight-episode case, place scenes out of order. Leave the last shot
+before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
+scene 4 and reopen. Only scene 5 should have an approval. Try using it
+for scene 4 and for a group spanning both scenes. Neither attempt should
+reach pricing or queue a job. Quote scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
@@ -958,6 +968,18 @@ From `packages/client`, run
 At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
+
+### Printing scene direction
+
+From `packages/client`, run
+`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+In a film scene, start a note under **Score → Direct**. With the cursor still in
+the field, click **Sheet**. Check the saved note, scene version, selected
+shot and silence. Open **Print report** at desktop and phone widths.
+Preview the pages without the app controls, chat, provider fields or
+unfinished note. Return to Direct and check the draft and selection.
+Finish the edit and confirm the new wording appears on Sheet. Undo and
+check both views. Change the chosen recording and check its length.
 
 ### Dialogue across a picture cut
 

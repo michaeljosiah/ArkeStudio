@@ -652,7 +652,7 @@ it("shows a continuity change on the film clock with a seek and a link to the op
   assert.deepEqual(sent, []);
 });
 
-async function mountQuietScene() {
+async function mountQuietScene(prepare?: (state: ClientState) => void) {
   await mount("/cut?scene=sc_04", state => {
     season(state);
     const production = state.world!.productions[0]!;
@@ -665,6 +665,7 @@ async function mountQuietScene() {
     delete page.script;
     for (const shot of page.shots) delete shot.audio;
     for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+    prepare?.(state);
   });
   const world = mounted!.world!, production = world.productions[0]!;
   const capture = captureAnimaticRange(production, world.artifacts, "sc_04");
@@ -1259,13 +1260,16 @@ it("lists the missing pictures in film time and opens the exact shot for repair 
   assert.deepEqual(sent, []);
 });
 
-async function mountApprovedScene() {
-  const { capture, decision, digest } = await mountQuietScene();
+async function mountApprovedScene(prepare?: (state: ClientState) => void) {
+  const { capture, decision, digest } = await mountQuietScene(prepare);
   const next = structuredClone(mounted!);
   const production = next.world!.productions[0]!;
   production.animaticApprovals = [{ format: 1, requestId: ulid(), sceneId: "sc_04", productionId: production.meta.id,
     sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: new Date().toISOString(),
-    digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
+    digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => {
+      const id = sha256Hex(slot.path);
+      return { path: slot.path, hash: "sha256:" + id, file: id + (slot.still ? ".png" : ".mp4") };
+    }) }];
   return { next, capture, production };
 }
 
@@ -1681,6 +1685,54 @@ it("names the working pictures in Take Score timing and opens the matching Stage
   assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
     ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
   assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(sent, []);
+});
+
+for (const approved of ["drawing", "blockout"] as const) it(`matches the approved ${approved} one second into a changed Stage shot (#3822, #3823)`, async () => {
+  const current = approved === "drawing" ? "blockout" : "drawing";
+  const choice = (picture: "drawing" | "blockout"): TimelineClipCommand => ({ kind: "choose-animatic-picture",
+    clipId: "cl_13", picture, drawingId: "ar_01J8G0000000000000000000ZY", blockoutId: "ar_01J8G0000000000000000000ZX" });
+  const { next, production } = await mountApprovedScene(state => {
+    const { board } = rehearsalPictures(state);
+    const film = state.world!.productions[0]!;
+    film.selections.sh_13!.startFrameArtifactId = board.id;
+    if (film.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+    if (approved === "blockout") film.timeline.timeline = applyTimelineCommands(film.timeline.timeline, [choice(approved)]);
+  });
+  const record = production.animaticApprovals![0]!;
+  const before = structuredClone(record);
+  if (production.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, [choice(current)]);
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const changes = all('[aria-label="Picture changes"] li');
+  assert.equal(changes.length, 1);
+  assert.match(changes[0]!.textContent!, new RegExp(`Approved · Shot 13 · ${approved}.*Now · Shot 13 · ${current}`, "i"));
+  assert.equal(find('[data-clip="cl_13"]').getAttribute("data-source"), current);
+  assert.equal(all(".fy-taketiming button").some(item => item.textContent === "Build Take Score"), false);
+  await click(changes[0]!.querySelector("button")!);
+  const playhead = () => find('[aria-label="Playhead"]');
+  await act(async () => {
+    (props(playhead()) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead(), key: "ArrowRight" });
+  });
+  assert.equal(playhead().getAttribute("aria-valuetext"), "00:00:22:12");
+  await act(async () => {
+    (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value: record.requestId } });
+  });
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Match Cut frame")!);
+  assert.equal(find(".fy-taketiming__baseline").nextElementSibling!.textContent, "Approved frame 120");
+  const saved = record.media.find(item => item.path.endsWith(approved === "drawing" ? "verse-board.png" : "rail.mp4"))!;
+  const media = find(".fy-taketiming__baseline " + (approved === "drawing" ? "img" : "video")) as HTMLImageElement | HTMLVideoElement;
+  assert.ok(media.src.endsWith("animatics/" + saved.file));
+  if (approved === "blockout") {
+    Object.defineProperty(media, "readyState", { value: 2 });
+    media.dispatchEvent(new dom.window.Event("loadeddata"));
+    assert.equal(Math.floor((media as HTMLVideoElement).currentTime * 24), 24, "a full second into the saved movie");
+  }
+  assert.equal(playhead().getAttribute("aria-valuetext"), "00:00:22:12");
+  assert.deepEqual(record, before);
   assert.deepEqual(sent, []);
 });
 

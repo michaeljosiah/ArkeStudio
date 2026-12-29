@@ -170,6 +170,31 @@ Studio checks the words in the name and the links in this scene. It can
 miss a paraphrase or a detail shown without words. If an earlier scene
 already made the point, you can leave the suggestion and approve as usual.
 
+## Print the scene’s direction
+
+In a film or series scene, open **Score → Sheet**. Read the shots in
+story order alongside the dialogue, acting notes, camera and sound cues.
+The heading shows the scene version. **Proposed** means you’re looking
+at a change that hasn’t been kept yet.
+
+Before assembly, the sheet shows planned lengths. Once the scene is
+on the Cut, times start at the scene’s first frame. A repeated shot lists
+each appearance with its own take and time. **Recording** gives the length
+of the whole selected reading. The voice may continue into another shot.
+**Check coverage** means the link to the script needs review in Read.
+When a beat changes inside a shot, its intent and sound cue appear at
+the line where it starts. In **Sound**, look for **Falls away** and its
+start and end times to see when the room goes quiet. Opening Sheet pauses
+**Sound → Watch**.
+When the shot uses a **Stage blockout**, Sheet shows its opening frame.
+If the camera has changed, check the shot in Stage before printing.
+
+Use **Print report** for a copy without controls or chat. Return to
+**Direct** to continue an unfinished note. Sheet leaves that draft in
+the editor and shows the last recorded wording. Return to the edit
+before switching to another scene view. To print a revision,
+finish the edit in Direct, leave the field and check Sheet again.
+
 ## Watch the edited scene from Preview
 
 The **Preview** strip plays shots in scene order. If a trimmed segment
@@ -204,6 +229,11 @@ edit or watching the scene for final review. To work out of order, choose
 **Open scene** beneath any entry. You can open an unplaced scene even
 though it has no frame to jump to yet. A missing scene keeps its number
 so you can check the episode list.
+
+For example, if scene 4 still needs a drawing, open scene 5 and review
+its animatic. You can approve scene 5 on its own. Choose shots for each
+Take Score from that scene. To include the end of scene 4, finish its
+pictures, approve that scene and build a separate Take Score there.
 
 Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
@@ -605,8 +635,15 @@ If both play in one shot, choose shorter recordings or another route.
 
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
-If one shot alone exceeds 45 seconds, split it on the Cut or use another
-route. Choosing shots never submits a job.
+If one shot alone exceeds 45 seconds, divide it into separate shots in
+the scene or use another route. Choosing shots never submits a job.
+
+A returned take replaces a shot wherever it appears. You can rehearse
+two clips from one drawing on the Cut. To generate footage for both,
+give each its own shot in the scene, place each once on Picture and
+review the animatic again. Selecting just one half of a split clip still
+leaves the other half tied to the same shot. You can price other shots
+in the approved scene without changing this edit.
 
 For three visits to the same gate, select just the arrivals. Check each
 take range against the scene frames where it lands. Shots apart in the
@@ -748,6 +785,9 @@ If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
 watch the retained version. **Play approval** pauses the working Cut.
 Playing the Cut pauses the approval, so you hear one mix at a time.
+
+If you switched between a drawing and a Stage blockout, compare the
+first pose in the shot, then check again partway through the camera move.
 Pause the Cut and choose **Match Cut frame** to compare the same moment
 in the scene. If today’s picture is missing, choose **Go to shot** in
 the missing pictures list, then **Match Cut frame**. The saved version
@@ -840,6 +880,10 @@ got there. A figure that fades in beside a closed car door can trigger
 shot. It cannot identify people or tell whether a door opened. Check the
 footage even if the strip is clear.
 
+Check **First** and **Last** for a figure visible for just one frame.
+An abrupt change there can trigger a flag when the rest of the shot
+near that edge is still. A short flash or flare can cover several frames.
+
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
@@ -868,7 +912,8 @@ frame or use another take. An export outside that footage stays available.
 If the shot holds on a flagged last frame, shortening the source to
 exclude that frame also clears the hold. Use the source time in seconds
 when the recording and the Cut have different frame rates. For a short fade,
-trim past the whole change. A clip starting midway through it still needs review.
+flash or flare, trim past the whole change. A clip starting midway through
+it still needs review.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the
