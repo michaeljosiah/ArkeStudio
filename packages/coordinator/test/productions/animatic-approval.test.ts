@@ -27,6 +27,7 @@ import { makeTempWorld } from "../world/helpers.js";
 import { deliveryProbe } from "./dialogue-return.js";
 import { SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { assembleScene } from "./assemble.js";
+import { toneWav } from "./music-world.js";
 
 it("keeps the chosen Stage picture and both approvals across reopen, Undo and Redo (#3822, #3823)", async t => {
   const dir = await makeTempWorld();
@@ -177,6 +178,68 @@ it("keeps the previous scene's picture only when its crossfade reaches this appr
   assert.equal(saved.media.length, 2);
   assert.equal(retainedMediaPath(saved, "artifacts/sh_06.png"), null);
   assert.equal(await readFile(join(dir, retainedMediaPath(saved, "artifacts/sh_07.png")!), "utf8"), "sh_07");
+});
+
+it("requires the exact separated effects and room heard in the scene, then retains those bytes (#3828)", async t => {
+  const dir = await makeTempWorld();
+  const root = join(dir, "productions", "saltlight");
+  const file = join(root, "scenes", "04-the-verse-rises.json");
+  const scene = JSON.parse(await readFile(file, "utf8"));
+  scene.shots = [{ id: "sh_12", number: 12, title: "The gate", description: "Empty gate", durationSec: 4 }];
+  await writeFile(file, JSON.stringify(scene));
+  const origin = { by: "user" }, created = "2026-08-01T00:00:00Z", links: string[] = [];
+  const id = "ar_" + ulid();
+  const picture = join(dir, "artifacts", "gate.png");
+  await writeFile(picture, "gate");
+  await writeFile(picture + ".json", JSON.stringify({ id, kind: "image", file: "gate.png", hash: sha256("gate"), origin, links, created }));
+  await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: { trimInSec: 0, startFrameArtifactId: id } }));
+  const stems = await Promise.all(["effects", "room", "dialogue", "muted", "earlier"].map(async (name, i) => {
+    const kept = i < 3 ? name : "effects";
+    const artifactId = "ar_" + ulid(), bytes = toneWav(1 + i), hash = sha256(bytes);
+    const sound = join(dir, "artifacts", name + ".wav");
+    await writeFile(sound, bytes);
+    await writeFile(sound + ".json", JSON.stringify({ id: artifactId, kind: "audio", file: name + ".wav",
+      hash: hash.slice(0, 23), origin, links, created, mediaInfo: { durationSec: 1 + i, hasAudio: true, audioSampleRateHz: 48000 },
+      generation: { source: "stem", name, kept, productionId: "saltlight", from: { kind: "artifact", artifactId: id },
+        inSec: 0, durationSec: 1 + i, prompt: "Split", provider: "test", model: "test", estimatedMicroUsd: 0, costMicroUsd: 0 } }));
+    return { name, artifactId, hash, bytes, sound };
+  }));
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
+  const timeline = seedStoryPictureTimeline(production());
+  const start = timeline.tracks.flatMap(track => track.clips).find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_12")!.startFrame;
+  for (const [index, { name, artifactId }] of stems.entries()) {
+    timeline.tracks.push({ id: `tr_${name}`, name, order: 20 + index, kind: "audio", muted: name === "muted", clips: [
+      { id: `cl_${name}`, startFrame: start - (name === "earlier" ? 1 : 0), durationFrames: 1, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId, label: name } },
+    ] });
+  }
+  await store.gateOp(() => store.commitUnserialised({ kind: "edit-timeline", source: "user", files: [{
+    path: "productions/saltlight/timeline.json", content: JSON.stringify(timeline) + "\n", action: "create", baseHash: null,
+  }] }));
+  const cut = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+  if (!cut.ok) throw new Error(cut.reason);
+  assert.deepEqual(cut.range.sources.flatMap(source => source.separated ?? []).sort(), ["effects", "room"]);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
+    sceneId: "sc_04", expectedDigest: await animaticDigest(decision.snapshot), previousId: null } satisfies ClientMessage;
+  const speechFree = stems.slice(0, 2).map(({ artifactId, hash }) => ({ artifactId, hash }));
+  await assert.rejects(approveAnimatic(store, request), /Listen to each/);
+  await assert.rejects(approveAnimatic(store, { ...request, speechFree: [speechFree[0]!, speechFree[0]!] }), /Listen to each/);
+  await assert.rejects(approveAnimatic(store, { ...request, speechFree: speechFree.map(item => ({ ...item, hash: sha256("other") })) }), /Listen again/);
+  await writeFile(stems[1]!.sound, "other");
+  await assert.rejects(approveAnimatic(store, { ...request, speechFree }), /changed on disk/);
+  assert.equal(production().animaticApprovals?.length ?? 0, 0);
+  await writeFile(stems[1]!.sound, stems[1]!.bytes);
+  await approveAnimatic(store, { ...request, speechFree });
+  await store.close();
+  store = await WorldStore.open(dir);
+  const saved = latestAnimatic(production(), "sc_04")!;
+  for (const { name, bytes } of stems.slice(0, 2)) {
+    assert.deepEqual(await readFile(join(dir, retainedMediaPath(saved, "artifacts/" + name + ".wav")!)), bytes);
+  }
 });
 
 it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {

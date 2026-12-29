@@ -204,6 +204,11 @@ and Take diagnostics. Check exact line breaks, the approved frames, quote,
 budget and ordered references. Change a word in the saved request, then
 remove the record. Neither case should display a reconstructed prompt.
 
+With two non-adjacent shots, check the intervening scene frames in both
+views. For 133 frames at 24 fps the planned trim is frames 133–143.
+Also check one spare frame and a whole-second edit with none. Move the
+earlier scene and check that the seek moves while the saved trim stays put.
+
 For temporary sound run contracts `timeline-audio.test.ts`, client
 `cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
 `topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
@@ -240,6 +245,10 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
+In the door fixture a figure fades in over frames 5–7 and out over
+frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
+0.28 seconds still needs review and one at 0.32 seconds is clear.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
@@ -255,6 +264,10 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+Step one frame into the second segment before its words arrive. The old
+player must stop. Check the new player shows source frame 51 and seeks to
+51/24 seconds when ready. Opening the first segment starts at frame 0.
 
 For a shared action, `delivery-scopes.test.ts` takes both angles, the reverse
 alone and the angles in a changed order. Check the first selected shot gets
@@ -424,6 +437,15 @@ episode with missing and unplaced entries. Neither may assemble or approve
 a scene. In `delivery-scopes`, check the progress row with a drawing,
 missing footage, a watched final scene, an earlier ripple and a changed fade.
 
+For Lay out again in Animatic, check the before and after frames for a
+hand-placed recording and a changed shot. Cancel must send nothing. Keep
+the dialog open across a shot edit and verify Apply disappears. Run client
+`cut-scenes` and coordinator `editor-import` for these cases, stale replay,
+one revision, exact Undo and the ordinary Cut action outside Animatic.
+Also try a project with placements in `cut.json` and no `timeline.json`.
+Apply the reviewed layout once. Undo must restore the original picture
+and keep the migrated audio tracks.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in
@@ -438,6 +460,17 @@ stale choices, a missing movie, retained pictures and history after reopening.
 Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
 the gap. Check **Use new blockout**, then undo back to the gap after reopening.
 A blockout cannot supply the composition image in the current Take Score.
+
+#### Reject speech in a separated effect
+
+Run client `cut-scenes.test.tsx` and coordinator `animatic-approval.test.ts`.
+Listen to a separated effect twice on the Cut. One audition should cover
+both uses. Reject a voice in the effect, mute its track and check the room
+recording alone. Skip ahead, mute during playback and replace the file
+after listening. None of these passes may authorize the changed sound.
+Check an effect that overlaps just one frame, an earlier effect ending
+on the cut and a separate dialogue stem. Reopen and compare the retained
+bytes for both accepted sounds.
 
 #### Keep a drawing available for the next take
 
@@ -3094,6 +3127,11 @@ run's sampled overlap, and both implementations released all source URLs and clo
 the audio context on unmount. The client tests also verify source inpoints and the individual
 gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
 loads on demand, so cache and storage speed can affect seek latency.
+
+Run client `test/playback-engine.test.ts` for the transition between
+movies on the same layer. Let the second file become ready 100 ms into
+its shot. Check the first seek uses the current source offset and the
+next frame runs without a second seek. Repeat with a paused Cut.
 
 For a picture that fails after planning, run client `test/cut-preview.test.tsx`
 and `test/cut-scenes.test.tsx`. On a temporary copy, make one movie unavailable

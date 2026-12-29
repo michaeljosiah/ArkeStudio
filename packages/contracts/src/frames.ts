@@ -1944,6 +1944,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: FullSha256Schema, previousId: UlidSchema.nullable() }).strict(),
   z.object({ kind: z.literal("approve-animatic"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, sceneId: SceneIdSchema, expectedDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    speechFree: z.array(z.object({ artifactId: ArtifactIdSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()).optional(),
     previousId: UlidSchema.nullable() }).strict(),
   z.object({ kind: z.literal("place-selected-performance"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema, expectedTimelineRevision: z.number().int().nonnegative(),
@@ -3454,7 +3455,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
        * (SPEC-037 R-13), which is how a music-timed production opens on the timeline before any
        * edit. Against a saved record an empty batch changes nothing and is refused.
        */
-      commands: z.array(TimelineCommandSchema).max(50),
+      commands: z.array(valueSchema(TimelineCommandSchema)).max(50),
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: TimelineSourceFingerprintSchema,
       /** What the history entry calls this action; derived from the commands when absent. */
@@ -3689,6 +3690,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: z.string().min(1),
       again: z.literal(true).optional(),
+      assemblyDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("cancel-export"), worldId: UlidSchema, exportId: z.string().min(1) }).strict(),

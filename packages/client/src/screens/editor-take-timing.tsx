@@ -16,6 +16,7 @@ type Props = {
   pauseCut: () => void;
   worldId: string;
   playheadFrame: number;
+  playing?: boolean;
   disabled: boolean;
   urlFor: (path: string) => string | null;
   production: ProductionBundle;
