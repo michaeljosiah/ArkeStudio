@@ -801,6 +801,11 @@ separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
 
+If you choose **Size → Fits in**, listen to the file you’ll send. Studio
+can raise a quiet copy towards −20 LUFS without changing your master.
+Check a soft line followed by a sharp sound, such as a door closing.
+Listen for distortion on the hit and make sure you can still hear the reply.
+
 If a recorded performance file changed, restore the original or place a
 new reading. Even a fraction of a frame of that recording can stop the
 export. An episode or range that leaves it out can still export. The
