@@ -175,6 +175,12 @@ skips lines with an existing performance or selection, even if you still
 need to review it. Changing lines leaves the Cut untouched. For generation,
 choose **Quote** again and check the new line and price before confirming.
 
+If the words, reader or source recording change while you’re here, the
+old price and any open recording prompt disappear. Choose **Quote** to
+price the new reading. An edit won’t cancel a request you already sent.
+While Studio waits for its reply, **Cancel** still applies to that earlier
+request. If it was queued, check **Jobs** before ordering another reading.
+
 On a phone the portrait sits above the controls. Scroll below it to read
 the full line. With a keyboard, press Tab from **Close** to reach the line
 list when there’s more than one line. Escape returns to the button that
