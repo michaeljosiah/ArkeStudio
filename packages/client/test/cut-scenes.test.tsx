@@ -1659,6 +1659,38 @@ it("separates Stage shots in Suggested takes and leaves manual grouping availabl
   assert.deepEqual(sent, []);
 });
 
+it("holds one drawing as a final still and omits it from suggested takes (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const { scene } = rehearsalPictures(state);
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_12"]'));
+  const group = '[aria-label="Animatic picture"]';
+  const button = () => find(group + " button");
+  assert.equal(button().textContent, "Keep as final still");
+  sent = [];
+  await click(button());
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_12", picture: "still",
+    drawingId: "ar_01J8G0000000000000000000ZY", blockoutId: null }]);
+  assert.ok(ClientMessageSchema.safeParse(command).success);
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+  saved.timeline = applyTimelineCommands(saved.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(button().textContent, "Use as drawing");
+  assert.match(find('[data-clip="cl_12"]').getAttribute("aria-label")!, /Final still/);
+  assert.doesNotMatch(find('[data-clip="cl_12"]').getAttribute("aria-label")!, /gap/);
+  await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event("keydown"), { key: "Escape" })); });
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Take Score timing")!);
+  assert.match(find('[aria-label="Shots in this take"] label').textContent!, /Final still/);
+  assert.ok(find('[aria-label="Shots in this take"] input').hasAttribute("disabled"));
+  assert.doesNotMatch(find('[aria-label="Suggested takes"]').textContent!, /Shots? 12/);
+  assert.equal(sent.length, 1);
+});
+
 it("changes one rehearsal picture in the inspector and opens the correct Stage (#3822)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const { board } = rehearsalPictures(state);

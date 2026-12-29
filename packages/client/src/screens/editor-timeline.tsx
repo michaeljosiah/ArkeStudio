@@ -95,13 +95,14 @@ export function pictureClipViews(
   return orderedTrackClips(base).map((clip) => {
     const shotId = clip.source.kind === "shot" ? clip.source.shotId : null;
     const entry = byClip.get(clip.id) ?? (shotId !== null ? byShot.get(shotId) : undefined);
-    const artifact = clip.source.kind === "artifact" ? artifacts.find(item => clip.source.kind === "artifact" && item.id === clip.source.artifactId) : undefined;
+    const artifactId = clip.source.kind === "artifact" ? clip.source.artifactId : entry?.finalStillId;
+    const artifact = artifactId ? artifacts.find(item => item.id === artifactId) : undefined;
     const mediaPath = artifact ? `artifacts/${artifact.file}` : entry?.media?.path;
     const layer = shotId && !mediaPath ? pictures?.get(clip.id) : undefined;
     const drawing = layer?.still ? layer.path : undefined;
     const blockout = layer?.kind === "media" && !layer.still && layer.path
       ? artifacts.find(item => item.kind === "video" && "artifacts/" + item.file === layer.path) : undefined;
-    const preview = blockout ? "Blockout" : drawing ? "Drawing" : null;
+    const preview = entry?.finalStillId ? "Final still" : blockout ? "Blockout" : drawing ? "Drawing" : null;
     const still = artifact !== undefined && artifact.kind !== "video";
     return {
       clip,

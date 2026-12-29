@@ -409,7 +409,7 @@ it("requires the exact separated effects and room heard in the scene, then retai
   }
 });
 
-it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+async function silentSceneWithDrawing() {
   const dir = await makeTempWorld();
   const root = join(dir, "productions", "saltlight");
   const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
@@ -424,6 +424,55 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await writeFile(file + ".json", JSON.stringify({ id, kind: "image", file: "scene.png", hash: sha256(drawing),
     origin: { by: "user" }, links: [], created: "2026-08-01T00:00:00Z" }));
   await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: { trimInSec: 0, startFrameArtifactId: id } }));
+  return { dir, root, file, drawing, id };
+}
+
+it("reviews a deliberate still through reopen and Undo with no video request (#3828)", async t => {
+  const { dir, file, drawing, id } = await silentSceneWithDrawing();
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
+  const { timeline } = await assembleScene(store, "saltlight", "sc_04");
+  const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[0]!.id;
+  const choice = (drawingId: string) => ({ kind: "commands", baseRevision: timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()),
+    commands: [{ kind: "choose-animatic-picture", picture: "still", clipId, drawingId, blockoutId: null }] } as const);
+  await assert.rejects(applyTimelineCommand(store, "saltlight", choice(id)), /Animatic inspector/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", choice("ar_01J8G0000000000000000000ZY")), /pictures changed/);
+  await applyHumanTimelineCommand(store, "saltlight", choice(id));
+  const capture = () => {
+    const result = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+    assert.ok(result.ok);
+    return result.range;
+  };
+  const decision = animaticDecision(production(), capture());
+  assert.ok(decision.ok);
+  const scene = { worldId: store.worldId, productionId: "saltlight", sceneId: "sc_04", previousId: null };
+  await approveAnimatic(store, { kind: "approve-animatic", ...scene, requestId: ulid(), expectedDigest: await animaticDigest(decision.snapshot) });
+  const rows = () => animaticRows(store.getBundle(), "saltlight", "sc_04");
+  assert.deepEqual(rows().map(row => row.key), ["scene", "still:" + clipId]);
+  const review = () => finalSceneForReview(production(), store.getBundle().artifacts, capture());
+  const first = review();
+  assert.ok(first.ok && !first.reviewed);
+  const confirm = { kind: "review-final-scene", ...scene, requestId: ulid(), expectedDigest: first.digest } as const;
+  await writeFile(file, "different image");
+  await assert.rejects(reviewFinalScene(store, confirm), /no longer matches/);
+  await writeFile(file, drawing);
+  await reviewFinalScene(store, confirm);
+  await store.close();
+  store = await WorldStore.open(dir);
+  const saved = review();
+  assert.ok(saved.ok && saved.reviewed);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: timeline.revision + 1 });
+  assert.equal(review().ok, false);
+  assert.deepEqual(rows().map(row => row.key), ["scene", "group:0"]);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: timeline.revision + 2 });
+  const restored = review();
+  assert.ok(restored.ok && restored.reviewed);
+});
+
+it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+  const { dir, root, file, drawing, id } = await silentSceneWithDrawing();
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;

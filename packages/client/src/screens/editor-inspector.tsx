@@ -270,9 +270,9 @@ export function CutInspector({
     const chosen = selectedClip?.source.kind === "shot" ? selectedClip.source.animaticBlockoutId : undefined;
     const blockoutId = animaticChoice?.blockoutId;
     const blockout = chosen !== undefined && chosen === blockoutId;
-    const choosePicture = (picture: "drawing" | "blockout") => {
-      if (selectedClip && animaticChoice && blockoutId) onCommands([{
-        kind: "choose-animatic-picture", clipId: selectedClip.id, picture, drawingId: animaticChoice.drawingId, blockoutId,
+    const choosePicture = (picture: "drawing" | "blockout" | "still") => {
+      if (selectedClip && animaticChoice) onCommands([{
+        kind: "choose-animatic-picture", clipId: selectedClip.id, picture, drawingId: animaticChoice.drawingId, blockoutId: animaticChoice.blockoutId,
       }]);
     };
     const title = selectedSpine?.label ?? selectedStory?.shot.title ?? selectedClip?.source.label ?? "Picture clip";
@@ -287,22 +287,27 @@ export function CutInspector({
         <h2>{compact && selectedClip?.source.kind === "shot" ? `Shot ${selectedClip.source.shotNumber} · ` : ""}{title}</h2>
         {animaticChoice && selectedClip && clipShotId && <div className="fy-taketiming" role="group" aria-label="Animatic picture">
           <strong>Animatic picture</strong>
-          {!blockoutId && <p>Check the shot length and speed or export a new blockout in Stage.
+          {animaticChoice.hasStage && !blockoutId && !animaticChoice.finalStill && <p>Check the shot length and speed or export a new blockout in Stage.
             {animaticChoice.drawingId && " The drawing plays for now."}</p>}
           {blockoutId && !animaticChoice.drawingId &&
             <p>{chosen && !blockout ? "Stage has a new blockout. The previous choice is unavailable." : "Playing the Stage blockout."}</p>}
           <div className="fy-animatic-choice">
             {blockoutId && animaticChoice.drawingId && (["drawing", "blockout"] as const).map(picture => {
-              const active = picture === "blockout" ? blockout : !blockout;
+              const active = picture === "blockout" ? blockout : !blockout && !animaticChoice.finalStill;
               return <Button key={picture} size="sm" variant={active ? "primary" : "secondary"}
                 aria-pressed={active} disabled={commandsDisabled || active} onClick={() => choosePicture(picture)}>
                 {picture === "blockout" ? "Blockout" : "Drawing"}</Button>;
             })}
             {blockoutId && !animaticChoice.drawingId && chosen && !blockout &&
               <Button size="sm" disabled={commandsDisabled} onClick={() => choosePicture("blockout")}>Use new blockout</Button>}
-            <Link to={`/w/${worldId}/p/${prodId}/scenes/${animaticChoice.sceneId}/shots/${clipShotId}?view=stage`}>Edit Stage</Link>
+            {animaticChoice.canKeepStill && !blockout && <Button size="sm" disabled={commandsDisabled}
+              onClick={() => choosePicture(animaticChoice.finalStill ? "drawing" : "still")}>
+              {animaticChoice.finalStill ? "Use as drawing" : "Keep as final still"}
+            </Button>}
+            {animaticChoice.hasStage && <Link to={`/w/${worldId}/p/${prodId}/scenes/${animaticChoice.sceneId}/shots/${clipShotId}?view=stage`}>Edit Stage</Link>}
           </div>
-          <p>Rehearsal only. Review the scene again after changing its picture.</p>
+          <p>{animaticChoice.finalStill ? "Final still. This image holds for the clip in export. Review the scene again."
+            : "Rehearsal only. Review the scene again after changing its picture."}</p>
         </div>}
         <div className="fy-cutinspect__rows">
           {sceneNumber > 0 && <InspectorRow label="Scene">SC {sceneNumber}</InspectorRow>}

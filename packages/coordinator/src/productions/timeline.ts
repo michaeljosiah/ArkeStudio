@@ -282,8 +282,8 @@ async function writeTimeline(
     }
     if (command.kind === "commands" && command.commands.some(c =>
       (c.kind === "choose-animatic-picture" && effectAuthority !== "human") ||
-      (c.kind === "place" && c.clip.source.kind === "shot" && c.clip.source.animaticBlockoutId))) {
-      throw new TimelineCommandRefused("Choose the drawing or blockout in the Cut’s Animatic inspector.");
+      (c.kind === "place" && c.clip.source.kind === "shot" && (c.clip.source.animaticBlockoutId || c.clip.source.finalStillId)))) {
+      throw new TimelineCommandRefused("Choose the drawing, final still or blockout in the Cut’s Animatic inspector.");
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
@@ -429,7 +429,8 @@ async function writeTimeline(
           const { choices } = animaticPictures(boundedBy, store.getBundle().artifacts, next);
           for (const edit of pictures) {
             const choice = choices.get(edit.clipId);
-            if (choice?.drawingId !== edit.drawingId || choice.blockoutId !== edit.blockoutId) {
+            if (choice?.drawingId !== edit.drawingId || choice.blockoutId !== edit.blockoutId ||
+              (edit.picture === "still" && !choice.finalStill)) {
               throw new TimelineCommandRefused("The rehearsal pictures changed. Check the shot and choose again.");
             }
           }

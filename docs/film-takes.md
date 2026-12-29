@@ -216,8 +216,17 @@ leave enough black frames on Picture and check the whole Cut. Extending
 the sound alone won’t lengthen the film.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
-The dashed edge means the shot still needs footage for export. Turn off
+The dashed edge means the shot needs a finished picture for export. Turn off
 **Animatic** to see the gaps.
+
+To hold one image in the finished film, select the clip on Picture.
+On a phone, choose **Trim** to open the clip inspector. **Details** opens
+the scene when no clip is selected. With the shot’s own drawing showing,
+choose **Keep as final still**. The image
+holds for that clip’s full length. The sound and other shots stay in place.
+Review the changed scene. The still stays out of suggested video takes.
+Choose **Use as drawing** to rehearse it again or to make a video take.
+If you select a different image, choose again for that image.
 
 To rehearse a camera move, open the shot in **Stage** and choose **Export
 playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
@@ -532,10 +541,11 @@ shot. Chat keeps two approved Stage movies in separate suggestions even
 if returned footage now plays on the Cut. Open **Take Score timing**
 to check the files, review the exact request and decide whether to spend.
 
-Each shot names the picture on the Cut. Drawings and Stage blockouts are
-provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
-selected footage, including the exact segment of a longer return. Watch
-it before delivery. Choosing a take does not record a viewing.
+Each shot names the picture on the Cut. **Final still** marks a held image.
+Drawings and Stage blockouts are provisional. **Edit Stage** opens that shot.
+**Watch in Takes** opens the selected footage, including the exact segment
+of a longer return. Watch it before delivery. Choosing a take does not
+record a viewing.
 
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
@@ -1041,7 +1051,8 @@ original movie runs longer.
 
 In **Animatic → Take Score timing**, **Awaiting final review** marks footage
 on the Cut until the director confirms this scene’s picture and sound.
-A drawing or Stage blockout stays **Provisional**. Use **Watch in Takes**
+An ordinary drawing or Stage blockout stays **Provisional**. A **Final still**
+needs the same scene review as footage. Use **Watch in Takes**
 to inspect an individual clip while other shots are still being made.
 
 When footage covers every shot and the approved scene is current, choose
@@ -1116,9 +1127,9 @@ Where a shot still needs footage, the exported film shows a labelled slate.
 master resolution, the filename and export record identify it as a draft.
 
 Check the Cut frame named in **Export film** or the Production Chat card.
-Place footage or a still you want in the finished film on the base Picture
-track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Once the footage is in place, **Export draft** stays available until
+Place footage on Picture or select the shot’s drawing in **Animatic** and
+choose **Keep as final still**. A Stage blockout cannot fill that gap.
+Once the picture is in place, **Export draft** stays available until
 you [review the finished scene](#review-the-finished-scene). Check the
 frame named in the warning. Even a one-frame excerpt uses the review
 for that scene. Export again after confirmation to get a new file with

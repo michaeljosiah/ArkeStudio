@@ -32,7 +32,7 @@ export interface RenderPlanInputs {
   subtitleView: TimelineTrackId | null;
   /** The viewed track is muted: not asked for, or the plan would refuse and take the preview with it. */
   subtitleHidden: boolean;
-  /** The monitor and Picture lane share the preview. A drawing never fills an export gap. */
+  /** The monitor and Picture lane share the preview. Provisional drawings leave an export gap. */
   animatic?: boolean;
 }
 

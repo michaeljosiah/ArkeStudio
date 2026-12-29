@@ -283,7 +283,7 @@ const pictureReview = z.object({
   sources: z.array(z.object({ id: z.string(), path: z.string(), kind: z.string(), hash: z.string().nullable() })).readonly(),
   slots: z.array(z.object({
     clipId: z.string(), shotId: z.string(), number: z.number().int(), startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive(),
-    still: z.boolean(), sourceId: z.string(), path: z.string(), sourceInSec: z.number().finite(),
+    still: z.boolean(), finalStill: z.literal(true).optional(), sourceId: z.string(), path: z.string(), sourceInSec: z.number().finite(),
   })).min(1).readonly(),
 });
 
@@ -297,7 +297,7 @@ function pictureWindows(range: z.infer<typeof pictureReview>) {
     return [key, {
       number: slot.number, start: slot.startFrame - range.startFrame, end: slot.endFrame - range.startFrame,
       fps: range.plan.frameRate, sourceInSec: slot.sourceInSec, sourceId: slot.sourceId, hash: source.hash, path: slot.path,
-      kind: slot.still ? "Drawing" : source.kind === "take" ? "Footage" : "Blockout",
+      kind: slot.finalStill ? "Final still" : slot.still ? "Drawing" : source.kind === "take" ? "Footage" : "Blockout",
     }];
   }));
 }
