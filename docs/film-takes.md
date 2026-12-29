@@ -582,6 +582,12 @@ It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
 
+To order two neighbouring shots separately, select just the first shot
+and rebuild the Take Score. Check its voice guides and price. Repeat
+for the second shot. Each order needs its own quote and approval, even
+if it costs the same as the pair. The scene approval stays in place
+when only the grouping changes.
+
 Each suggestion includes at most one Stage movie. If a line crosses between
 two blockouts, listen to both parts. You can approve a drawing for one shot
 to keep them together. A retake still uses the approved references, even
