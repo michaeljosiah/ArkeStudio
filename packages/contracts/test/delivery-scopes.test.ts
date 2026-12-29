@@ -16,6 +16,11 @@ import {
   planPictureCut,
   sceneFootageIssue,
   finalSceneForReview,
+  episodeAnimaticProgress,
+  filmReviewEvidence,
+  filmDraftReason,
+  FilmDeliveryReviewSchema,
+  filmDeliveryOptions,
   ulid,
   animaticContinuity,
   animaticDecision,
@@ -1040,6 +1045,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const capture = () => ok(captureAnimaticRange(value, [], "sc_b")).range;
     const range = capture();
     const review = () => finalSceneForReview(value, [], capture());
+    const progress = () => episodeAnimaticProgress(value, [], "ep_two");
+    assert.equal(progress().next?.step, "watch");
     assert.equal(review().ok, false, "an unapproved scene cannot have a delivery review");
     const { snapshot } = ok(animaticDecision(value, range));
     const approvalId = ulid();
@@ -1048,21 +1055,60 @@ describe("one timeline, three delivery scopes (#682)", () => {
       snapshot, media: range.slots.map(slot => ({ path: slot.path, hash: info.sourceHash, file: info.sourceHash.slice(7) + ".mp4" })) }];
     const first = ok(review());
     assert.equal(first.reviewed, false);
+    assert.equal(progress().next?.step, "review");
     assert.equal(first.plan.preset, "master");
+    const evidence = (scope: RenderPlan["scope"]) => filmReviewEvidence(value, [], ok(buildRenderPlan({
+      production: value, artifacts: [], timeline: value.timeline, scope, preset: "master",
+    })).plan);
+    const episode = { kind: "episode" as const, episodeId: "ep_two" };
+    const one = (startFrame: number) => evidence({ kind: "range", startFrame, endFrame: startFrame + 1 });
+    assert.deepEqual(one(range.startFrame - 1), {});
+    assert.deepEqual(one(range.startFrame), { draftReviewFrame: range.startFrame });
+    assert.deepEqual(one(range.endFrame - 1), { draftReviewFrame: range.endFrame - 1 });
+    assert.deepEqual(evidence(episode), { draftReviewFrame: range.startFrame });
     value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
       approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
+    const receipt = { finalReviewIds: [value.finalSceneReviews[0]!.requestId] };
+    assert.deepEqual(evidence(episode), receipt);
+    assert.deepEqual(one(range.startFrame), receipt);
+    const firstEpisode = { kind: "episode" as const, episodeId: "ep_one" };
+    const second = value.episodes[1]!;
+    value.scenes.push(scene("sc_waiting", 3, [{ id: "sh_5" }]));
+    second.scenes.push("sc_waiting");
+    const draft = evidence(episode);
+    assert.deepEqual(draft, { draftMissingScene: 2 }, "a listed scene is absent from Picture");
+    const recorded = FilmDeliveryReviewSchema.parse({ ...draft, timelineRevision: timeline.revision, options: filmDeliveryOptions("master") });
+    assert.match(filmDraftReason(recorded)!, /Scene 2 .*missing from Picture/);
+    assert.deepEqual(evidence(firstEpisode), {}, "the other episode has no animatic approval");
+    assert.deepEqual(one(range.startFrame), receipt, "the reviewed scene can still deliver independently");
+    second.scenes.pop();
+    value.episodes[0]!.scenes = ["sc_waiting"];
+    assert.deepEqual(evidence(episode), receipt, "another episode can remain unfinished");
+    second.scenes.unshift("sc_a");
+    assert.deepEqual(evidence(episode), { draftReviewFrame: 0 }, "a second scene on Picture still needs its own review");
+    second.scenes.shift();
+    value.episodes[0]!.scenes = ["sc_a"];
+    value.scenes.pop();
     clips[0]!.durationFrames += 7;
     for (const clip of clips.slice(1)) clip.startFrame += 7;
     timeline.revision++;
     assert.equal(ok(review()).reviewed, true);
     assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
+    assert.equal(progress().next, undefined, "another episode's unfinished scene stays outside this one");
+    assert.equal(progress().rows[0]?.step, "reviewed");
+    assert.deepEqual(evidence(episode), receipt);
+    assert.deepEqual(one(range.startFrame), {});
     const shifted = capture(), reaction = shifted.slots[1]!;
     const earlier = ok(planPictureCut(value, [], shifted, reaction.clipId, reaction.startFrame - shifted.startFrame - 6));
     const moved = applyTimelineCommands(timeline, earlier.commands);
     value.timeline = { status: "ready", timeline: moved };
     assert.equal(review().ok, false, "changing a shot boundary invalidates the approved viewing");
+    assert.equal(progress().next?.step, "compare", "the retimed scene needs attention again");
+    assert.deepEqual(evidence(episode), { draftReviewFrame: shifted.startFrame });
     value.timeline = { status: "ready", timeline: undoTimelineHistory(moved) };
     assert.ok(ok(review()).reviewed, "Undo restores the reviewed frames");
+    assert.equal(progress().next, undefined, "Undo also restores episode progress");
+    assert.deepEqual(evidence(episode), receipt, "Undo restores the original review on the receipt");
     value.timeline = { status: "ready", timeline };
     const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
       startFrame: 0, durationFrames: capture().startFrame });
@@ -1075,6 +1121,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     timeline.tracks.pop();
     clips[2]!.fade = { inFrames: 13 };
     assert.equal(review().ok, false);
+    assert.equal(progress().next?.step, "compare");
     clips[2]!.fade = { inFrames: 12 };
     timeline.mix.speechFirst = !timeline.mix.speechFirst;
     assert.equal(review().ok, false);
@@ -1082,6 +1129,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(review()).reviewed, true);
     info.sourceHash = "sha256:" + "d".repeat(64);
     assert.equal(review().ok, false);
+    assert.deepEqual(evidence(episode), { draftReviewFrame: range.startFrame + 7 });
+  });
+
+  it("keeps every episode position, including missing and unplaced scenes, without inventing approvals (#3834)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.episodes = [episode("ep_two", 2, ["sc_absent", "sc_b", "sc_a"])];
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    basePictureTrack(value.timeline.timeline)!.clips.splice(2);
+    const progress = () => episodeAnimaticProgress(value, [board], "ep_two");
+    assert.deepEqual(progress().rows.map(row => row.step), ["missing", "layout", "coverage"]);
+    assert.equal(progress().next?.sceneId, "sc_b");
+    for (const id of ["sh_1", "sh_2"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    assert.equal(progress().rows[2]?.step, "watch");
+    const range = ok(captureAnimaticRange(value, [board], "sc_a")).range;
+    const { snapshot } = ok(animaticDecision(value, range));
+    value.animaticApprovals = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: "sc_a",
+      sceneVersion: range.sceneVersion, revision: value.timeline.timeline.revision, approvedAt: AT, digest: "sha256:" + sha256Hex(snapshot),
+      snapshot, media: [] }];
+    assert.equal(progress().rows[2]?.step, "footage");
+    assert.match(progress().rows[2]!.action, /drawing/);
   });
 
   it("pairs identical speeches by block and separates a rewrite from a move or an insertion (#3818, #3823)", () => {

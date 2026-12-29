@@ -45,7 +45,7 @@ export function planSpans(plan: ExportPlan): PlaybackSpan[] {
 function continuousLayers(before: VisiblePicture[], after: VisiblePicture[], elapsed: number): boolean {
   return before.length === after.length && before.every((picture, index) => {
     const other = after[index]!;
-    return picture.layer === other.layer && picture.path === other.path && picture.still === other.still &&
+    return picture.layer === other.layer && picture.path === other.path && picture.still === other.still && picture.sourceOutSec === other.sourceOutSec &&
       (picture.path === null ? picture.label === other.label : picture.still || picture.sourceSec + elapsed === other.sourceSec);
   });
 }

@@ -6,6 +6,37 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Plan a conversation
+
+Mara and Tomas sit across a table. An unopened letter lies between them.
+Mara says “You knew.” Tomas repeats her words. You want to see his
+reaction before he speaks.
+
+1. In **Score → Read**, open **Shot coverage → Suggest dialogue shots**.
+   Choose the action with the letter as **First block** and Tomas’s reply
+   as **Last block**. Include both speakers. If one is missing, assign the
+   speaker in the script first. The count tells you how much already has
+   a current shot link.
+2. Choose **Draft in scene chat**. Edit the request before sending it.
+   Try “Hold the wide while neither of them will touch the letter.
+   Let Mara’s last word play over Tomas’s reaction.” An existing draft
+   stays put. Finish or clear it before trying again. Sending uses your
+   usual chat permissions and costs.
+3. Review the proposal against the shots you have. If the extra angle
+   spoils the pause, choose **Deny** and ask for a revision. For example,
+   “Drop the insert. The letter stays closed. Return to the same camera
+   when Tomas speaks.” Choose **Approve** only on the version you want.
+4. Close chat and choose **Show passage**. Check both views of Mara’s line
+   under her words. Tomas’s reply has its own link. Open **Storyboard** to
+   see the sequence. The wide holds the silence, a view over Tomas shows
+   Mara, and the reverse over Mara catches his reaction and holds for his
+   answer. If opening the letter reveals a broken seal, an insert can show
+   that change.
+
+Place the people and cameras in Stage for the 180° check. It needs their
+positions to tell whether the shots cross the line between them. Planning
+the shots leaves recording and picture generation for separate decisions.
+
 ## Check which shots cover a line
 
 In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
@@ -53,6 +84,20 @@ and start from the current line. Save or copy your draft before closing
 the window.
 
 ### Link an action or confirm a changed line
+
+In scene chat, ask Arke to propose a reaction on a specific line. For
+example, “On Mara’s first ‘You knew’, cut to Tomas hearing it. Keep her
+voice over his reaction. Leave the rest of the shots alone.” Check the
+proposed shots before accepting. If both characters say the same words,
+name the speaker and the occurrence. In **Shot coverage**, the speaker’s
+shot and the reaction should appear under the same line.
+
+For a quieter exchange, try “Keep both people in frame through the
+reply. Is the wide enough?” If the pause works because you can watch
+both faces, keep the wide. Each line still has its own shot and reading.
+With matching views, framing and camera directions, the two shots can
+play as one take. If you already have that coverage, you can finish
+the conversation without adding a shot.
 
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
@@ -127,6 +172,10 @@ already made the point, you can leave the suggestion and approve as usual.
 
 ## Watch the edited scene from Preview
 
+The **Preview** strip plays shots in scene order. If a trimmed segment
+ends early, the strip holds its last picture until the next shot starts.
+Choose another shot in the strip to jump to its trimmed start.
+
 Once the scene is on the saved Cut, open the scene’s **Preview** tab and
 choose **Watch saved Cut**. This plays the shots in edit order with the
 Cut’s drawings, footage and sound. A hold or a moved reaction can make
@@ -148,6 +197,17 @@ continue through the episode. **Watch episode** starts at the episode’s
 beginning. When a scene or episode finishes, the viewer holds its last
 picture. Press **Play** to watch again, or seek to a frame to start there.
 **Loop whole video** repeats the full Cut, including the other episodes.
+
+**Next** opens the first unfinished scene in the episode’s saved order.
+It tells you what needs attention, from placing shots to checking a changed
+edit or watching the scene for final review. To work out of order, choose
+**Open scene** beneath any entry. You can open an unplaced scene even
+though it has no frame to jump to yet. A missing scene keeps its number
+so you can check the episode list.
+
+Opening a scene leaves its clips and approvals alone. Return to the episode
+with the Cut title. The count shows how many scene reviews still match the
+edit. Check the joins and export warnings separately.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
@@ -340,7 +400,12 @@ speech recognition and leaves the screenplay and the edit alone.
 
 To check another recording before choosing it, open **Take Score timing**
 and expand **Other readings**. On a narrow screen, open **Details** first.
-Find the line and recording, then choose **Check words locally** if needed.
+Compare the recordings in seconds and frames before you switch. At 24 fps,
+a two-second recording uses 48 frames. A 50-frame alternate needs two
+more frames at the same start. These lengths cover the whole recordings.
+Check trims and room before the next cue in **Review placement**.
+If Studio shows **Length unknown**, check the recording first.
+Choose **Check words locally** if needed.
 Compare the transcript and any missing or extra words.
 Even a match leaves the selected reading and the Cut unchanged.
 
@@ -852,9 +917,7 @@ Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
-put and the mix plays once. **Undo** restores the picture and timing. You
-can also choose **Review restoration** on the take while this is the
-latest edit.
+put and the mix plays once. **Undo** restores the picture and timing.
 
 A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
@@ -877,7 +940,23 @@ Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
 
+### Restore a previous picture after adjusting the mix
+
+If you changed the mix after placing a return, open **Take diagnostics**
+on the selected take and choose **Review restoration**. Check every shot
+and frame range listed. **Restore previous picture** reverses the placement
+and its timing together. The take, its charge and your later mix settings
+stay in place. **Redo** puts the return back.
+
+This works for one shot or a group when the only later edits changed mix
+settings such as speech ducking or master loudness. If you trimmed a clip,
+switched a take or changed a track, review those edits on the Cut first.
+
 ## Plan the next take after placing footage
+
+Placing a return changes only the shots shown in the preview. If the
+next shot uses a Stage movie without a drawing, it keeps that movie.
+Studio leaves its starting frame alone.
 
 Open **Animatic → Take Score timing** again. When a measured Topview
 return fits the approved shot exactly, the Cut plays the footage and
@@ -981,11 +1060,22 @@ master resolution, the filename and export record identify it as a draft.
 Check the Cut frame named in **Export film** or the Production Chat card.
 Place footage or a still you want in the finished film on the base Picture
 track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Export again to update readiness. You can still export a finished episode
-while another has slates.
+Once the footage is in place, **Export draft** stays available until
+you [review the finished scene](#review-the-finished-scene). Check the
+frame named in the warning. Even a one-frame excerpt uses the review
+for that scene. Export again after confirmation to get a new file with
+the review on its record. The earlier draft keeps its label.
 
-The check applies to scenes with an approved animatic. Other scenes keep
-the existing **Export with gaps** option.
+Once you approve an animatic in an episode, **Export episode** checks
+every scene in that episode. If the draft button names a missing scene,
+open **Find a scene in this episode** in the Cut. Check the list and lay
+out that scene on Picture. Review each finished scene before exporting
+the episode again. A draft contains only the saved interval.
+
+You can export a reviewed scene on its own and finish an episode while
+others still have slates. Episodes without an animatic approval keep
+their existing export options. **Export with gaps** remains available
+for films without an animatic approval.
 
 ## When dialogue is missing or plays twice
 

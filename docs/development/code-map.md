@@ -722,6 +722,19 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In scene chat, coordinator `world-chat/target-reads.ts` uses contracts
+`scriptCoverageDigests` to return a ready-to-copy `citation` beside each
+`get_scene` script block. Duplicate IDs have no usable citation.
+`world-chat/action-sequencing.ts` checks new `insert-shot` links against
+the resulting script before offering a card. Approval still rechecks the
+scene read and the complete proposed result. Run the #3851 cases in
+`test/world-chat/actions.test.ts` with `--test-name-pattern="#3851"`.
+The held two-shot case follows the scene read through its last page,
+checks the linked shots against `sceneSetUps` and exercises a second
+request with no proposed changes. Contracts `film-direction.ts` describes
+the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
+to check current links first and explain when the existing coverage works.
+
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
@@ -734,6 +747,13 @@ to address one existing dialogue block with `set-beat-line`. The speaker
 picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
+
+`scene-workspace/dialogue-shots.tsx` opens on demand under Shot coverage.
+It selects a contiguous script range by block ID. `stageSceneDraft` in
+`lib/global-chat.ts` preserves a saved draft and uses the scene subject
+even with a shot selected. Only Send asks Arke. Proposal review still uses
+the normal scene command path. Exercise the picker in `scene-score.test.tsx`
+and conversation history in `global-chat.test.ts`.
 
 `scene-workspace/score-words.tsx` edits one covered block in Read.
 `RichMarkdownEditor` reports each change immediately for this short field.
@@ -824,6 +844,11 @@ line and voice, review and recording bytes before writing the batch.
 `cut.tsx` offers the same review from the scene notice or compact
 inspector. On phones, Details lists unplaced scenes with selected readings
 without entering the scene trim mode.
+
+For SPEC-069 R-49, `episodeAnimaticProgress` in contracts `final-scene.ts`
+reads the episode list, saved Picture ranges and current animatic and final
+reviews. The inspector derives the next openable scene from those rows and
+uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
@@ -906,6 +931,14 @@ current base Picture clips via `clipSceneIds` for scenes with an animatic
 approval. Black under a placed still stays eligible. The export sheet and
 Production Chat card identify the draft. The coordinator repeats the check
 for the encoder, naming the file and recording the frame in `filmDelivery`.
+`filmReviewEvidence` in `final-scene.ts` checks each approved scene used
+by that delivery once. An unreviewed scene sets `draftReviewFrame` on
+the receipt. A reviewed delivery records the matching `finalReviewIds`.
+An episode containing an approved animatic also checks every listed scene
+against base Picture. The receipt records the first absent scene by its
+one-based episode position in `draftMissingScene`. Each placed scene
+needs a current review before the episode can leave draft status.
+The Cut and Production Chat use the same evidence before export.
 `deriveProductionReadiness` keeps the receipt visible and the export check
 open until a finished film replaces it.
 
@@ -917,6 +950,9 @@ and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
 For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
 the selected ID or explicit null for a line with no selection. This allows a
 comparison only. Omitting the field still requires the selected recording.
+The comparison uses the measured duration of each whole file and
+`performanceClipFrames` at the Cut rate. Match the selected recording by
+`performanceLineKey`. The Library still owns the placement preview.
 Alternate readings and separated tracks share the verified `Audition` player
 in `editor-sound-approval.tsx`. The optional `checkedReading` on
 `review-performance` binds the line selection to the audio and script hashes
@@ -1106,8 +1142,10 @@ The planner bounds it by the filed segment or the measured single-shot
 file. A slip across approved dialogue stays in preview because sync reviews
 belong to the original picture interval. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
-and the actual batch inside the timeline write gate. The ordinary Cut
-history owns the selection changes, mute and timing together.
+and the actual batch inside the timeline write gate. It preserves the
+following shot’s starting frame. Ordinary take acceptance still offers
+the preceding pass’s last frame (SPEC-013 R-12). The ordinary Cut history
+owns the selection changes, mute and timing together.
 
 For checked dialogue, `return-voices.ts` compares the complete selected
 pass against its order and the saved mix with original voices. The same
@@ -1119,7 +1157,6 @@ resolves it for the mix and effects. The original performance still owns
 timing and selection. A new score resolves the approved guides.
 `verifiedVoiceClips` checks only the substitutions heard in the plan.
 They stand in for master sync review only at the expected sample offsets.
-
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
@@ -1128,7 +1165,10 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-The same entry is available to Redo. Rejection feedback remains separate.
+For **Restore previous picture** only, later changes confined to master
+mix settings can stay on Undo in their original order. The placement moves
+to Redo. A combined mix and clip edit prevents this shortcut.
+Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 It compares settled frames on both sides of a local fade lasting up to
@@ -1252,6 +1292,14 @@ Episode order and each episode's scene list precede unassigned scenes in story o
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client
 `cut-scenes` tests and the coordinator's whole-cut chat tests in `world-chat/actions.test.ts`.
+
+In the original Preview strip, `screens/scene-workspace/preview.tsx` uses
+contracts `playbackWindow` for a shot’s trim and `lib/cut-playback.ts` for
+its picture seek. The scene clock continues through a short segment’s hold.
+The plain Cut and retained animatic read the same exclusive segment end
+from `render-plan.ts` through `plan-playback.ts`. Each decoder in
+`preview-picture-layers.ts` follows its own source offset. An overlay
+edge alone leaves continuous footage playing.
 
 For scene and episode playback, `screens/cut-scenes.tsx` derives the start,
 last picture frame and exclusive end from the saved Cut. `lib/playback-engine.ts`

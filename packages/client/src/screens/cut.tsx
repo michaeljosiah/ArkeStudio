@@ -2321,7 +2321,7 @@ function CutEditorScreen() {
                 // A scene open counts its own shots, and its own gaps (293c, 293e).
                 ? `${openScene.placed} of ${openScene.shots} shots placed${openStretch === null ? "" : ` · ${sceneGaps} gap${sceneGaps === 1 ? "" : "s"}`}`
                 : openEpisode !== null
-                ? `${openEpisode.placed} of ${openEpisode.shots} shots placed · ${openEpisode.scenes.filter((scene) => scene.stretch !== null).length} of ${openEpisode.scenes.length} scenes`
+                ? `${openEpisode.placed} of ${openEpisode.shots} shots placed · ${openEpisode.scenes.filter((scene) => scene.stretch !== null).length} of ${openEpisode.sceneCount} scenes`
                 : spineCut
                 ? `${spineCut.segments.filter((seg) => seg.kind === "clip").length} of ${spineCut.segments.filter((seg) => seg.kind !== "black").length} anchors covered`
                 : mediaOnly
@@ -2520,7 +2520,8 @@ function CutEditorScreen() {
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
                 : phone && timingScene && timing ? { scene: <><strong>Scene {timingScene.number} · {timingScene.title}</strong>{timing}</> }
                 : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate}
-                  onSeek={animatic ? seconds => transport.seek(seconds) : undefined}
+                  animatic={animatic && production && worldArtifacts ? { production, artifacts: worldArtifacts,
+                    onScene: openSceneById, onSeek: seconds => transport.seek(seconds) } : undefined}
                   onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
             />}
             {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}

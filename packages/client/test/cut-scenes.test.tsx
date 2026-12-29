@@ -535,6 +535,18 @@ it("requires playback of the working scene and a separate human confirmation bef
   await act(async () => { __setStateForTest(saved); });
   assert.match(find('[aria-label="Scene footage"]').textContent!, /Final review saved/);
   assert.equal(button("Watch final scene"), undefined);
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export scene");
+  assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export film");
+});
+
+it("keeps a fully placed but unreviewed scene available as a draft in just its own scopes (#3828)", async () => {
+  await sceneWithFootage();
+  await openExportSheet();
+  assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export draft · review scene at frame 420");
+  assert.match(find(".fy-exsheet").textContent!, /Draft only.*Cut frame 420 needs final review/);
+  assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export draft");
+  assert.deepEqual(sent, []);
 });
 
 it("offers a shared shot for a declared turn and leaves approval available (#3818)", async () => {
@@ -964,7 +976,10 @@ it("compares another recording with the script before choosing it (#3819)", asyn
       provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number];
     const speaker = state.world!.sheets.find(item => item.id === target.speakerSheetId)!;
     speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
-    production.performances.push(recording, { ...recording, id: selected },
+    const current = structuredClone(recording);
+    current.id = selected;
+    current.provenance.outputTechnical.durationSec = 100000 / 48000;
+    production.performances.push(recording, current,
       { ...recording, id: "pf_" + ulid(), kind: "generated-tts",
         voiceAssignment: { ...speaker.voice, assignedAtVersion: 3 } } as typeof recording,
       { ...recording, id: "pf_" + ulid(), target: { ...target, authoredTextHash: hash } });
@@ -977,6 +992,14 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   const list = others.parentElement!;
   list.setAttribute("open", "");
   assert.match(list.textContent!, /Listen, Bray.*Check words locally/);
+  assert.match(list.textContent!, /Whole recording · 2\.000 s · 48 frames/);
+  assert.match(list.textContent!, /Selected recording · 2\.083 s · 50 frames/);
+  assert.deepEqual(sent, []);
+  const unknown = structuredClone(mounted!);
+  unknown.world!.productions[0]!.performances.find(read => read.id === selected)!.provenance.outputTechnical.durationSec = null;
+  await act(async () => __setStateForTest(unknown));
+  assert.match(list.textContent!, /Selected recording · Length unknown/);
+  assert.doesNotMatch(list.textContent!, /50 frames|NaN|0\.000 s/);
   await click(list.querySelector("button")!);
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && check.performanceId === id && check.alternateFor === selected);
@@ -1014,6 +1037,7 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   delete selections["sc_04/sh_12/legacy"];
   await act(async () => __setStateForTest(angles));
   assert.match(list.textContent!, /Shot 12 already has a reading/);
+  assert.doesNotMatch(list.textContent!, /Selected recording ·/);
   await click(button("Hear reading"));
   const reverse = await hearRecording("Alternate reading");
   await reverse("onPlay");
@@ -1652,11 +1676,15 @@ it("seeks to the fifth scene on the episode clock without changing scope or edit
   const toggle = all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!;
   assert.equal(find(".fy-episode-seek"), null);
   await click(toggle);
-  const rows = all(".fy-episode-seek button");
+  const rows = all(".fy-episode-seek__position");
   assert.equal(rows.length, 3);
   assert.match(rows[1]!.textContent!, /Scene 3 · The ebbNot laid out/);
   assert.ok(rows[1]!.hasAttribute("disabled"));
   assert.match(rows[2]!.textContent!, /Scene 5 · The verse risesEpisode frame 420 · Cut frame 420/);
+  assert.match(find(".fy-episode-seek").textContent!, /Scene 2 · Missing scene/);
+  assert.match(find(".fy-episode-seek").textContent!, /Scene 4 · Missing scene/);
+  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /5 scenes/);
+  assert.match(all(".fy-cutfoot .fy-mono")[1]!.textContent!, /2 of 5 scenes/);
   await click(rows[2]!);
   assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
@@ -1665,6 +1693,44 @@ it("seeks to the fifth scene on the episode clock without changing scope or edit
   await click(toggle);
   assert.equal(find(".fy-episode-seek"), null);
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
+it("opens the next unplaced scene in episode order without seeking, assembling or approving it (#3834)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[1]!.scenes = ["sc_05", "sc_04"];
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  assert.equal(find(".fy-episode-next"), null);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  assert.match(find(".fy-episode-next").textContent!, /Next · Scene 1 · The ebb/);
+  assert.match(find(".fy-episode-next").textContent!, /Lay out/);
+  assert.equal(all(".fy-episode-seek__open").length, 2);
+  assert.equal(find(".fy-episode-seek__position").hasAttribute("disabled"), true);
+  await click(find(".fy-episode-next"));
+  assert.match(find(".fy-cutpick h1").textContent!, /The ebb/);
+  assert.match(find("[data-testid=scene-notice]").textContent!, /Lay out 3 shots/);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
+it("can open a scene directly when the episode has no seekable range yet (#3834)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[1]!.scenes = ["sc_missing", "sc_05"];
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  assert.match(find(".fy-episode-next").textContent!, /Next · Scene 2/);
+  assert.equal(find(".fy-episode-seek__position").hasAttribute("disabled"), true);
+  await click(find(".fy-episode-seek__open"));
+  assert.match(find(".fy-cutpick h1").textContent!, /The ebb/);
   assert.deepEqual(sent, []);
 });
 
