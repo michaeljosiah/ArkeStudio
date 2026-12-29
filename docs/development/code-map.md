@@ -722,6 +722,19 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In scene chat, coordinator `world-chat/target-reads.ts` uses contracts
+`scriptCoverageDigests` to return a ready-to-copy `citation` beside each
+`get_scene` script block. Duplicate IDs have no usable citation.
+`world-chat/action-sequencing.ts` checks new `insert-shot` links against
+the resulting script before offering a card. Approval still rechecks the
+scene read and the complete proposed result. Run the #3851 cases in
+`test/world-chat/actions.test.ts` with `--test-name-pattern="#3851"`.
+The held two-shot case follows the scene read through its last page,
+checks the linked shots against `sceneSetUps` and exercises a second
+request with no proposed changes. Contracts `film-direction.ts` describes
+the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
+to check current links first and explain when the existing coverage works.
+
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
