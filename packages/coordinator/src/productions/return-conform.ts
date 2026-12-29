@@ -18,15 +18,16 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     const source = production?.takes.find(item => item.id === sourceId && !item.segment);
     const shotId = source?.coversShots[0];
     const review = production && source && shotId && topviewReturnReview(production, source, shotId, store.getBundle().artifacts);
-    const change = production && review && returnPictureChange(production, review, groupId);
+    const change = production && review && returnPictureChange(production, review, groupId, request.sourceInFrame);
     if (!change || change.expectedDigest !== expectedDigest) {
       throw new Error("The proposed cuts, return or approved scene changed. Compare them again.");
     }
     return change;
   };
   const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
+  const label = request.sourceInFrame === undefined ? "Use proposed cuts with approved sound" : "Use slot with approved sound";
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
-    requestId, label: "Use proposed cuts with approved sound" }, async (production, timeline, selections, hash) => {
+    requestId, label }, async (production, timeline, selections, hash) => {
     const { switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);
     const state = production.timeline;
     if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
