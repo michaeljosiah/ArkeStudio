@@ -5,6 +5,7 @@ import {
   buildRenderPlan, filmDeliveryRefusal, happyWanEstimate, TopviewDecisionSchema, ulid, type ReturnSyncReview,
   legacySceneView,
   orderedShots,
+  filmReturnSources,
   seedEmptyPictureTimeline,
   seedSpinePictureTimeline,
   seedStoryPictureTimeline,
@@ -347,6 +348,19 @@ describe("export audio status (#908)", () => {
       assert.ok(!mounted.sent.some(item => item.kind === "export-cut"));
     } finally { await unmount(mounted); }
     timeline.tracks[0]!.clips[0]!.audio = "mute";
+    const voice = timeline.tracks.find(track => track.id === "tr_read")!;
+    voice.temporary = true;
+    const rehearsal = await mountSheet(state);
+    try {
+      await chooseResolution(rehearsal, "review");
+      assert.match(warnings(rehearsal).join(" "), /Temporary track.*Dialogue.*Cut frame 12/);
+      assert.equal(primary(rehearsal).disabled, false);
+      await chooseResolution(rehearsal, "master");
+      assert.equal(primary(rehearsal).disabled, true);
+      assert.match(sheet(rehearsal).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.ok(!rehearsal.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(rehearsal); }
+    delete voice.temporary;
     const muted = await mountSheet(state);
     try {
       await chooseResolution(muted, "master");
@@ -500,6 +514,10 @@ describe("export audio status (#908)", () => {
     const upper = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
       scope: { kind: "production" }, preset: "master" });
     assert.ok(upper.ok);
+    const pass = { path: `productions/${productionId}/takes/${take.id}/${take.media}`, id: take.id, hash: HASH };
+    assert.deepEqual(filmReturnSources(insert, upper.plan), [pass], "an upper insert needs its original return");
+    assert.deepEqual(filmReturnSources(insert, { ...upper.plan, audio: [{ ...read, path: pass.path }] }), [pass],
+      "picture and detached audio refer to one file");
     assert.ok(upper.plan.overlays.some(item => item.path.includes(CLIP)));
     assert.ok(!upper.plan.items.some(item => item.type === "clip" && item.path.includes(CLIP)));
     assert.match(filmDeliveryRefusal(insert, upper.plan)!, /Cut frame 24/);
@@ -510,6 +528,7 @@ describe("export audio status (#908)", () => {
       const window = buildRenderPlan({ production: insert, artifacts: state.world!.artifacts, timeline: insert.timeline,
         scope: { kind: "range", startFrame: 27, endFrame: 30 }, preset: "master" });
       assert.ok(window.ok && window.plan.effectRender);
+      assert.deepEqual(filmReturnSources(insert, window.plan), opacity === 0 ? [] : [pass]);
       if (opacity === 0) assert.equal(filmDeliveryRefusal(insert, window.plan), null, "an invisible insert needs no voice");
       else assert.match(filmDeliveryRefusal(insert, window.plan)!, /Cut frame 27/);
     }

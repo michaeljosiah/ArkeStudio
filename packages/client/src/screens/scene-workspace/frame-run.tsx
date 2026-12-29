@@ -31,7 +31,7 @@ import { productionModel, resolveModel, strandReason, usableModels } from "../..
 import { X } from "../../components/icons.js";
 import { modelLabel } from "../../components/models-card.js";
 import { characterPortraitPath, locationPortraitPath, Portrait } from "../../components/portrait.js";
-import { lookTileLabel } from "../character-reference.js";
+import { lookTileLabel } from "../../lib/look-tile-label.js";
 import { Button } from "../../components/ui.js";
 import {
   clearFrameRunQuote,

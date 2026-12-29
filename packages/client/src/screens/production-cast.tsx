@@ -25,7 +25,7 @@ import { Button, Card, Input, Textarea } from "../components/ui.js";
 import { ConnectedProposalPanel } from "../domain/connected.js";
 import { useProduction } from "../lib/selectors.js";
 import { attachCharacterLook, createSheetFromSentence } from "../lib/store.js";
-import { lookTileLabel } from "./character-reference.js";
+import { lookTileLabel } from "../lib/look-tile-label.js";
 import { DramaCastScreen } from "./drama-cast.js";
 
 /**

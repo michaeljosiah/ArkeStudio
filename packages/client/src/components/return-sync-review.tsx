@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  canonicalJson, ulid, type AnimaticRange, type RenderAudioItem, type returnSyncIntervals, type ReturnSyncReview,
+  canonicalJson, ulid, type AnimaticRange, type ApprovedSound, type RenderAudioItem, type returnSyncIntervals, type ReturnSyncReview,
 } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
-import type { ApprovedSound } from "./return-approved-sound.js";
 import { Button } from "./ui.js";
 
 export type Passage = ReturnType<typeof returnSyncIntervals>[number];
@@ -25,6 +24,7 @@ function covered(ranges: TimeRanges, start: number, end: number, slack: number) 
 /** Use a fresh audio element for the review. Require the chosen master
  * itself to play in step with the video, including across any overlap. */
 export function watchSync(passage: Passage, sound: ApprovedSound) {
+  if (sound.returnPath) return null;
   const { cues } = JSON.parse(sound.record.snapshot) as AnimaticRange;
   const { frameRate: fps } = sound.mix;
   const voice = sound.mix.audio.find(item => item.role === "dialogue" && item.clipId &&

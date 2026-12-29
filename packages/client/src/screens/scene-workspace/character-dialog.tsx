@@ -25,7 +25,7 @@ import { characterPortraitPath } from "../../components/portrait.js";
 import { playClip } from "../../lib/audio.js";
 import { mediaUrl } from "../../lib/media.js";
 import { attachCharacterLook, send, subscribePerformanceResults, useStore } from "../../lib/store.js";
-import { lookTileLabel } from "../character-reference.js";
+import { lookTileLabel } from "../../lib/look-tile-label.js";
 import { GenerateLineSheet, RecordLineSheet, textHash, type SpokenLine } from "./line-doors.js";
 
 type Command = Extract<ClientMessage, { kind: "scene-command" }>["command"];
