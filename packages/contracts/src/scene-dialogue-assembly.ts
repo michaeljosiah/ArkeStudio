@@ -1,5 +1,5 @@
 import { DialogueTimingIntentSchema } from "./cut.js";
-import { dialogueSlots } from "./dialogue-timing.js";
+import { dialogueSlots, performanceClipFrames } from "./dialogue-timing.js";
 import { performanceLineKey, resolvePerformanceLine, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
 import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, newAudioTrack, sceneStretches,
@@ -35,8 +35,7 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
     if (!duration || !Number.isFinite(duration) || duration <= 0) return { refused: "Measure each selected recording first." };
     if (blockId) blocks.add(blockId);
     reads.set(shotId, { read, label: `${speakerSheetId} · ${line.text}` });
-    // Starts are whole frames. Round the final boundary up to keep even the last sample.
-    minimumFrames.set(shotId, Math.ceil(duration * timeline.frameRate - 1e-9));
+    minimumFrames.set(shotId, performanceClipFrames(duration, timeline.frameRate));
   }
   if (!reads.size) return { refused: "Select a reading for this scene first." };
   if (timeline.tracks.some(track => track.solo)) return { refused: "Clear Solo to review the new dialogue in the mix." };

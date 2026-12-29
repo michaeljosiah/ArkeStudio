@@ -436,6 +436,12 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+For a replacement next to a fixed sound, run the whole-reading case in
+`library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
+At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
+before a bell at 56. A 100,001-sample reading still needs frame 56.
+Only the exact fit can replace the original without moving the bell.
+
 Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 2.5 seconds into the recording starts at sample 120,000. The Take Score shows
 the last included sample. Its prompt must name the same audio input as the

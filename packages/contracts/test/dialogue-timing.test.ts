@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { AudioEntrySchema, audioSourceOf, calculateDialogueTiming, DialogueTimingIntentSchema, dialogueTimingProblems, resolvedAuthoredDuration } from "../src/index.js";
+import { AudioEntrySchema, audioSourceOf, calculateDialogueTiming, DialogueTimingIntentSchema, dialogueTimingProblems, performanceClipFrames, resolvedAuthoredDuration } from "../src/index.js";
 const slot={shotId:"sh_a",startSec:2,endSec:6,source:"shot-duration" as const};
+it("keeps exact dialogue ends and a single trailing sample at every Cut frame rate (#3820)", () => {
+  for (const rate of [24, 25, 30] as const) {
+    for (const frames of [5, 7, 23, 50, 151, 3601, rate * 7200 + 7]) {
+      const samples = frames * (48000 / rate);
+      assert.equal(performanceClipFrames(samples / 48000, rate), frames);
+      assert.equal(performanceClipFrames((samples - 1) / 48000, rate), frames);
+      assert.equal(performanceClipFrames((samples + 1) / 48000, rate), frames + 1);
+    }
+  }
+});
+
 it("physical trim, lead-in and reaction handle retain full precision",()=>{
   const result=calculateDialogueTiming(slot,5,0.125,DialogueTimingIntentSchema.parse({sourceRange:{inSec:1,outSec:4.123},postHandle:{kind:"reaction",durationSec:0.5}}));
   assert.ok(result.ok); assert.equal(result.timing.spokenSec,3.123);assert.equal(result.timing.requiredMinimumSec,3.748);
