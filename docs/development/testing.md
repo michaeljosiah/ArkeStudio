@@ -569,6 +569,13 @@ At 390 px, open **Details** on an empty Cut with Animatic on. Check the
 scene name in the review, cancel and reopen. Apply once and check that the
 phone still edits the whole film. Without Animatic the action stays hidden.
 
+For a shared shot, select the reply first and reverse the coverage list.
+Check screenplay order, the frame after a partial final sample, the
+later scene’s new start and Cancel. Contracts `dialogue-timing` compares
+an exact fit with a one-sample collision. Coordinator `topview-dialogue`
+reopens the layout, approves the scene and inspects two separate cues
+that share one guide. This test makes no provider call.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in
@@ -863,6 +870,24 @@ the current digest and that staged shots cannot confirm coverage.
 For an action with zero or two citations on one shot, selecting the shot
 sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
+
+### Planning a conversation
+
+Follow [Plan a conversation](../film-takes.md#plan-a-conversation).
+To check the same passage without sending a message, run the #3851
+cases with the scripted responder. From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="#3851" test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts`.
+The opening shot plays two seconds of off-screen speech, then holds
+for two seconds. Check the selected recording, bytes, pause and the
+existing takes through the proposal, approval, retry, reopen, undo,
+refusal and stale-script cases. The two speakers then say the same words.
+Only the first occurrence gets the listener’s reaction.
+
+From `packages/client`, run
+`node --import tsx --test --test-name-pattern="#3851" test/scene-score.test.tsx test/global-chat.test.ts test/production-card-body.test.tsx ../contracts/test/film-direction.test.ts`.
+At phone and desktop widths use Enter to draft the request and return
+with **Show passage**. Leave an unsent message in the scene thread
+and repeat. Check the message survives and the selected line has focus.
 
 ### Dialogue across a picture cut
 
@@ -3244,6 +3269,13 @@ the second limiter on a raised master. The analysis test compares PCM with that 
 For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
+
+In `export-sound-format-native.test.ts`, also decode the composited
+91-frame movie. Only the last partial AAC packet contains a tone.
+Check all 91 pictures and the tone in the last 480 samples before the
+end. A decoder can return padding beyond the end. Ignore that padding
+when checking the cue. The send-copy and crossfade contract tests check
+the picture filter’s exact frame limit.
 
 Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
 `packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A

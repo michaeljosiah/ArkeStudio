@@ -7,6 +7,7 @@ import {
   buildRenderPlan,
   assembleSceneCommands,
   assembleSceneWithReads,
+  sceneAssemblyDigest,
   performanceLineKey,
   sha256Hex,
   clipSceneIds,
@@ -61,6 +62,51 @@ function production(): ProductionBundle {
     cut: { audio: [], overlays: [] }, editorRequests: [], takeMediaInfo: {},
   };
 }
+
+it("places two readings on one shot in screenplay order and keeps a partial frame of speech (#3822)", () => {
+  const value = production();
+  const page = value.scenes[1]!;
+  if (!("shots" in page)) assert.fail("Expected a filmed scene.");
+  const blocks = [
+    { id: "blk_wait", kind: "dialogue" as const, speaker: "mira", text: "Wait." },
+    { id: "blk_why", kind: "dialogue" as const, speaker: "ben", text: "Why?" },
+  ];
+  page.script = { blocks };
+  const shot = page.shots[0]!;
+  shot.covers = blocks.map(block => ({ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) })).reverse();
+  for (const index of [1, 0]) {
+    const block = blocks[index]!;
+    const id = "pf_01J8E0000000000000000000T" + index;
+    const target = { sceneId: page.id, shotId: shot.id, blockId: block.id, speakerSheetId: block.speaker, sceneVersion: 1,
+      productionId: value.meta.id, authoredTextHash: "sha256:" + sha256Hex(block.text) };
+    value.performances.push({ id, target, file: "line.wav", kind: "scratch", provenance: { outputHash: target.authoredTextHash,
+      outputTechnical: { durationSec: index ? 2 : 52 / RATE + 1 / 48000 } } } as never);
+    value.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+    value.performanceReview.reviews.push({ performanceId: id, decision: "accept" } as never);
+  }
+  const base = assemble(value, assemble(value, seedEmptyPictureTimeline(value), "sc_one"), "sc_three");
+  const propose = () => {
+    const plan = assembleSceneWithReads({ production: value, timeline: base, sceneId: page.id, artifacts: [] });
+    if ("refused" in plan) assert.fail(plan.refused);
+    return plan;
+  };
+  const plan = propose();
+  const digest = sceneAssemblyDigest(value, base, page.id, plan);
+  const after = applyTimelineCommands(base, plan.commands);
+  assert.deepEqual(after.tracks.flatMap(track => track.clips.flatMap(clip => clip.source.kind === "performance"
+    ? [[clip.source.label, clip.startFrame, clip.durationFrames, clip.source.leadInSec]] : [])), [
+    ["mira · Wait.", 100, 53, 0], ["ben · Why?", 153, 50, 53 / RATE],
+  ]);
+  assert.equal(sceneStretches(value, after).get("sc_three")!.startFrame, 203);
+  const timeline = { status: "ready" as const, timeline: after };
+  const render = buildRenderPlan({ production: { ...value, timeline }, timeline, artifacts: [], preset: "review-cut", scope: { kind: "production" } });
+  if (!render.ok) assert.fail(render.reason);
+  assert.deepEqual(render.plan.audio.map(clip => [Math.round(clip.startSec * RATE), Math.round((clip.endSec - clip.startSec) * 48000)]),
+    [[100, 99841], [153, 96000]]);
+  assert.deepEqual(undoTimelineHistory(after).tracks, base.tracks);
+  page.script.blocks.reverse();
+  assert.notEqual(sceneAssemblyDigest(value, base, page.id, propose()), digest, "reordering the screenplay needs fresh review");
+});
 
 function measuredScene() {
   const value = production();
