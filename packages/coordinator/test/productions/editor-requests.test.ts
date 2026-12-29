@@ -16,7 +16,7 @@ import {
 } from "@arke-studio/contracts";
 import { decideEditorRequest, EditorRequestRefused, retainEditorRequests, stageEditorRequests } from "../../src/productions/editor-requests.js";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
-import { scanWorld } from "../../src/world/scan.js";
+import { readWorldMeta, scanWorld } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -53,6 +53,20 @@ async function moveSecondEarlier(store: WorldStore): Promise<{ timeline: Product
 }
 
 describe("Arke's editor requests (issue 684)", () => {
+  it("protects the world as soon as a request carries a temporary track, before acceptance", async () => {
+    const store = await open();
+    const commands: ModelEditorRequest["commands"] = [
+      { kind: "add-track", trackId: "tr_music", trackKind: "music", name: "Rehearsal" },
+      { kind: "set-track", trackId: "tr_music", temporary: true },
+    ];
+    assert.ok((await readWorldMeta(store.dir)).schemaVersion < 202);
+    await stageEditorRequests(store, { conversationId: CONVERSATION, entryContext: THREAD,
+      requests: [{ summary: "Try a temporary track", commands }], now: NOW });
+    await assert.rejects(readFile(timelinePath(store), "utf8"), { code: "ENOENT" });
+    assert.equal((await readWorldMeta(store.dir)).schemaVersion, 202);
+    await assert.rejects(readWorldMeta(store.dir, { supports: 201 }), /newer Arke Studio/);
+  });
+
   it("refuses effect-track edits both at staging and generic Accept (SPEC-053 R-26, R-36)", async () => {
     const store = await open();
     const timeline = await assembleStory(store, PRODUCTION);

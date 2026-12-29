@@ -21,6 +21,7 @@ import {
   duckingEnvelope,
   detachAudioCommands,
   effectiveAudioRole,
+  filmDeliveryRefusal,
   migrateLegacyCut,
   playsWholeAudioSource,
   redoTimelineHistory,
@@ -461,6 +462,34 @@ describe("typed audio tracks and the speech-first mix (#681)", () => {
     assert.match(graphOf(buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf")), /volume=-6dB\[ac1\]/);
   });
 
+  it("keeps temporary audio in rehearsal and holds just the delivery it plays in (#3828)", () => {
+    const original = mixed();
+    const mark = { kind: "set-track", trackId: "tr_dialogue", temporary: true } as const;
+    const rehearsal = valid(apply(original, mark));
+    const render = (timeline: ProductionTimeline, startFrame: number, endFrame: number) => {
+      const film = production();
+      film.timeline = { status: "ready", timeline };
+      const result = buildRenderPlan({ production: film, artifacts, timeline: film.timeline,
+        scope: { kind: "range", startFrame, endFrame }, preset: "master" });
+      if (!result.ok) throw new Error(result.reason);
+      const { plan } = result;
+      assert.equal(filmDeliveryRefusal(film, { ...plan, preset: "review-cut" }), null);
+      return { held: filmDeliveryRefusal(film, plan), audio: plan.audio };
+    };
+    assert.match(render(rehearsal, 50, 51).held!, /Temporary.*Dialogue.*Cut frame 50/);
+    assert.match(render(rehearsal, 78, 120).held!, /Cut frame 78/);
+    assert.equal(render(rehearsal, 0, 50).held, null);
+    assert.equal(render(rehearsal, 100, 188).held, null);
+    assert.deepEqual(render(original, 0, 188).audio, render(rehearsal, 0, 188).audio);
+    const undo = valid(undoTimelineHistory(rehearsal));
+    assert.deepEqual(undo.tracks, original.tracks);
+    assert.deepEqual(valid(redoTimelineHistory(undo)).tracks, rehearsal.tracks);
+    assert.deepEqual(valid(apply(rehearsal, { ...mark, temporary: false })).tracks, original.tracks);
+    assert.equal(render(valid(apply(rehearsal, { kind: "set-track", trackId: "tr_dialogue", muted: true })), 0, 188).held, null);
+    assert.equal(render(valid(apply(rehearsal, { kind: "set-track", trackId: "tr_music", solo: true })), 0, 188).held, null);
+    assert.throws(() => apply(original, { ...mark, trackId: "tr_picture" }), /audio track/);
+  });
+
   it("mixes without normalisation, mutes and solos deterministically, and never extends the film", () => {
     const withBells = valid(
       apply(
@@ -812,7 +841,8 @@ describe("a track's level, a track that holds under speech, and even-power fades
       asked({ kind: "match-loudness", clipId: "cl_song", lufs: -4 }), asked({ kind: "sound-gate", clipId: "cl_song" })], [true, true, false, false]);
     assert.deepEqual([asked({ kind: "set-track", trackId: "tr_music", levelDb: -6, ducks: false }), asked({ kind: "sound-fade", clipId: "cl_song", inFrames: 30, power: true }),
       asked({ kind: "set-track", trackId: "tr_music", levelDb: 13 }), asked({ kind: "sound-fade", clipId: "cl_song", power: "even" })], [true, true, false, false]);
-    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /set-track \(trackId, name, defaultRole, muted, solo, order, levelDb, ducks, language\)/);
+    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /set-track \(trackId, name, defaultRole, muted, solo, temporary, order, levelDb, ducks, language\)/);
+    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /temporary true keeps an audio track in rehearsal/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /set-track's levelDb is added to the gain of every clip on an audio track/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /ducks false holds that track's level under speech/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /power true draws both fades as even-power curves/);

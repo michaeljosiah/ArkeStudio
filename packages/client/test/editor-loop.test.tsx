@@ -70,6 +70,49 @@ it("keeps loop, pause/seek and the canonical clock through Current/Suggested wit
   assert.equal(button().disabled, true); assert.equal(transport.canLoop, false);
 });
 
+it("holds the last picture of an open episode, then replays from its first frame (#3822)", async () => {
+  now = 0; Date.now = () => now;
+  const range = { startSec: 1, endSec: 15.5, lastFrameSec: 371 / 24 };
+  const stop = { current: range };
+  const spans = [
+    { startSec: 1, endSec: range.lastFrameSec, path: null, mediaInSec: 0, label: "Opening" },
+    { startSec: range.lastFrameSec, endSec: 15.5, path: null, mediaInSec: 0, label: "One frame insert" },
+    { startSec: 15.5, endSec: 16.5, path: null, mediaInSec: 0, label: "Following episode" },
+  ];
+  let transport!: CutTransport;
+  function Harness() {
+    transport = useCutTransport(16.5, stop);
+    return <CutPreview slug={undefined} spans={spans} totalSec={16.5} range={range} transport={transport} restartToken={0} />;
+  }
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host); roots.push(root);
+  await act(async () => root.render(<Harness />));
+  const play = async () => act(async () => host.querySelector<HTMLButtonElement>(".fy-playbtn")!.click());
+  await play();
+  await tick(14499);
+  assert.ok(transport.playing, "keep the full final frame");
+  await tick(14550);
+  assert.equal(transport.playing, false);
+  assert.match(host.textContent!, /One frame insert/);
+  assert.match(host.textContent!, /0:15 · One frame insert/, "duration agrees with the episode inspector");
+  assert.equal(transport.timeRef.current, range.lastFrameSec);
+  assert.equal(transport.time, range.lastFrameSec);
+  await play();
+  assert.equal(transport.timeRef.current, 1);
+  now += 14600;
+  await act(async () => transport.setPlaying(false));
+  assert.equal(transport.timeRef.current, range.lastFrameSec, "pausing after a delayed tick also holds the last frame");
+  await act(async () => transport.seek(range.lastFrameSec));
+  await play();
+  assert.equal(transport.timeRef.current, range.lastFrameSec, "an explicit seek cancels replay");
+  await tick(now + 60);
+  await act(async () => transport.seek(range.endSec));
+  assert.match(host.textContent!, /Following episode/, "a manual seek can still inspect the next shot");
+  await act(async () => { transport.setLoop(true); transport.seek(15.48); transport.setPlaying(true); });
+  await tick(now + 100);
+  assert.ok(transport.playing && transport.timeRef.current > range.endSec, "Loop whole video keeps the film clock");
+});
+
 it("holds an explicitly paused end frame and wraps on resume, with invalid deliveries disabled", async () => {
   now = 0; Date.now = () => now;
   let transport!: CutTransport;

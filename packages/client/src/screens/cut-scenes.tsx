@@ -423,9 +423,11 @@ export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch
 }
 
 /** The scene's own length and start, as the film's frames say them. */
-export function useSceneRange(open: { stretch: { startFrame: number; endFrame: number } | null } | null, frameRate: FrameRate): { startSec: number; endSec: number } | null {
+export function useSceneRange(open: { stretch: { startFrame: number; endFrame: number } | null } | null, frameRate: FrameRate) {
   const start = open?.stretch?.startFrame, end = open?.stretch?.endFrame;
-  return useMemo(() => (start === undefined || end === undefined ? null : { startSec: start / frameRate, endSec: end / frameRate }), [start, end, frameRate]);
+  return useMemo(() => start === undefined || end === undefined ? null : {
+    startSec: start / frameRate, endSec: end / frameRate, lastFrameSec: (end - 1) / frameRate,
+  }, [start, end, frameRate]);
 }
 
 /**
