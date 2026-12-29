@@ -8,7 +8,7 @@ import { sceneCommandCandidate, SceneCommandSchema, sceneScore, scoreCoverage, s
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { SceneScoreRead } from "../src/screens/scene-workspace/score.js";
 import { App } from "../src/App.js";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { showPassage } from "./scene-adaptation-fixture.js";
@@ -219,6 +219,93 @@ describe("the Score tab", () => {
     const coverage = all(m, ".fy-score__coverage")[1]!.textContent!;
     assert.match(coverage, /Check speaker/);
     assert.doesNotMatch(coverage, /Speaker (on|off) screen/);
+  });
+
+  it("repairs a missing speaker once across two angles without rewriting mentions or accepting coverage (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const block = scene.script!.blocks[1]!;
+    delete block.speaker;
+    block.text = "Call @maren-kest.";
+    scene.shots[1]!.covers!.push({ blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` });
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "retired-maren", retired: true }, { ...person, id: "guest-maren", production: "elsewhere" });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const line = all(m, ".fy-score__coverage")[1]!;
+    const button = (label: string) => [...line.querySelectorAll("button")].find(el => el.textContent === label)!;
+    assert.ok(button("Choose speaker"));
+    await click(button("Choose speaker"));
+    const select = line.querySelector("select")!;
+    assert.equal(line.querySelectorAll("select").length, 1);
+    assert.ok(select.querySelector('option[value="maren-kest"]'));
+    assert.equal(select.querySelector('option[value="guest-maren"], option[value="retired-maren"]'), null);
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: "maren-kest" });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(commands().length, 0, "choosing alone sends nothing");
+    await click(button("Save speaker"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "set-beat-line", shotId: scene.shots[0]!.id, blockId: block.id, text: block.text, speaker: "maren-kest" });
+    assert.equal(command.kind, "set-beat-line");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, { ...command, textDigest: `sha256:${sha256Hex(block.text)}` });
+    assert.deepEqual(next.script!.blocks[1], { ...block, speaker: "maren-kest" });
+    assert.deepEqual(scoreCoverage(next).get(block.id)!.map(link => link.status), ["changed", "fresh"]);
+    assert.ok(button("Save speaker").disabled);
+    await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+      worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "The scene changed." }));
+    assert.equal(button("Save speaker").disabled, false);
+    await click(button("Cancel"));
+    assert.equal(line.querySelector("select"), null);
+    assert.equal(commands().length, 1);
+  });
+
+  it("distinguishes characters with one name and clears the proposed change when the scene moves (#3818)", async () => {
+    const state = withScript();
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "other-maren" });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    await click(all(m, ".fy-score__coverage button").find(button => button.textContent === "Change speaker")!);
+    const select = all(m, ".fy-score__coverage")[1]!.querySelector("select")!;
+    assert.ok(select.querySelector('option[value="maren-kest"]')!.hasAttribute("disabled"));
+    assert.match(select.querySelector('option[value="other-maren"]')!.textContent!, /@other-maren/);
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: "other-maren" });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(all(m, ".fy-score__coverage button").find(button => button.textContent === "Save speaker")!.hasAttribute("disabled"), false);
+    const next = structuredClone(state);
+    next.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!.version++;
+    await act(async () => __setStateForTest(next));
+    assert.equal(all(m, ".fy-score__coverage")[1]!.querySelector("select"), null);
+    assert.equal(commands().length, 0);
+  });
+
+  it("does not reassign ambiguous, unlinked or whitespace-sensitive dialogue (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [first, other] = scene.shots;
+    first!.covers!.push({ ...first!.covers![1]! });
+    const block = { ...scene.script!.blocks[1]!, id: "blk_end", speaker: "unknown", text: "  Hold." };
+    scene.script!.blocks.push(block);
+    other!.covers!.push({ blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` });
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const lines = all(m, ".fy-score__coverage");
+    assert.match(lines[1]!.textContent!, /Ambiguous link/);
+    assert.match(lines[2]!.textContent!, /No linked shot/);
+    for (const line of lines.slice(1, 3)) assert.doesNotMatch(line.textContent!, /(Choose|Change) speaker/);
+    await click(all(m, ".fy-score__coverage button").find(button => button.textContent === "Choose speaker")!);
+    assert.match(lines[4]!.textContent!, /surrounding spaces/);
+    assert.equal(lines[4]!.querySelector("select"), null);
+    assert.equal(commands().length, 0);
   });
 
   it("reviews all linked shots on demand and sends one versioned confirmation for the chosen view", async () => {
