@@ -168,6 +168,10 @@ For the original **Preview** strip run client `scene-workspace-preview`.
 Choose two segments of one movie and trim a frame from each start. The
 first segment should hold at its out-point until the second slot starts.
 Check the second trim, the final hold and Restart.
+In client `cut-preview` and `plan-playback`, cover the end of a short
+segment with a still. Inspect the picture under the insert, then after
+it leaves. The base must stay held in the working and approved players.
+Check a one-frame jump within the same movie and a continuous join.
 
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move

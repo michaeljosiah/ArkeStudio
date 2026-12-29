@@ -25,7 +25,7 @@ import {
 import { ImageMark, PauseSolid, PlaySolid, RotateCcw } from "../../components/icons.js";
 import { artifactsForProduction } from "../../lib/artifact-view.js";
 import { loadPlaylist, playPlaylistLine, setPlaylistRate, setPlaylistSolo, type PlaylistState } from "../../lib/audio.js";
-import { pictureSeekSec } from "../../lib/cut-playback.js";
+import { picturePlayback } from "../../lib/cut-playback.js";
 import { mediaUrl } from "../../lib/media.js";
 import { posterize } from "../../lib/poster.js";
 import { onMediaReady, syncMediaElement, useTransport } from "../../lib/playback-engine.js";
@@ -208,8 +208,6 @@ export function ScenePreview({
   const [failedFrames, setFailedFrames] = useState<ReadonlySet<string>>(() => new Set());
   const timeRef = useRef(0);
   const discontinuity = useRef(0);
-  const activeSpan = useRef<PreviewSpan | null>(null);
-  const running = useRef(false);
   const viewport = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const still = useRef<HTMLImageElement>(null);
@@ -283,20 +281,9 @@ export function ScenePreview({
     const media = video.current;
     const image = still.current;
     if (media !== null) {
-      const sourceSec = span === null ? 0 : span.clipInSec + Math.max(0, timeRef.current - span.startSec);
-      const run = playing && span !== null && sourceSec < span.clipOutSec;
-      // A single file can carry both shots. Seek on a new segment, hold or
-      // resume even when the trim is shorter than the player's drift tolerance.
-      if (span !== activeSpan.current || run !== running.current) discontinuity.current++;
-      activeSpan.current = span;
-      running.current = run;
-      syncMediaElement(media, {
-        src: clipSrc,
-        targetSec: span === null ? 0 : pictureSeekSec(sourceSec, span.clipOutSec),
-        playing: run,
-        discontinuity: discontinuity.current,
-        nowMs,
-      });
+      const playback = span === null ? { targetSec: 0, playing: false }
+        : picturePlayback(span, timeRef.current, playing, span.clipInSec, span.clipOutSec);
+      syncMediaElement(media, { src: clipSrc, ...playback, discontinuity: discontinuity.current, nowMs });
       media.style.opacity = clipSrc === null || clipFailed ? "0" : "1";
     }
     if (image !== null) {
