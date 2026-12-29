@@ -952,7 +952,7 @@ it("allows explicitly temporary music in the approved animatic and locates it on
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   assert.match(find(".fy-taketiming").textContent!, /Temporary sound.*Guide music.*Approve animatic/);
-  await click(all(".fy-taketiming button").find(item => item.textContent === "Guide music · Go to Cut frame 480")!);
+  await click(all(".fy-taketiming button").find(item => item.textContent?.startsWith("Guide music · Go to Cut frames 480–"))!);
   assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:00");
   assert.equal(sent.length, 0);
   await click(find(`[data-clip="${clip.id}"]`));
@@ -1373,6 +1373,10 @@ it("checks one separated recording once and rejects speech, silent playback, ski
   await click(find(".fy-taketiming button"));
   const button = (name: string) => all(".fy-taketiming button").find(item => item.textContent === name)!;
   assert.match(find(".fy-taketiming").textContent!, /Temporary sound · 2 clips.*Latch/);
+  for (const at of [66, 90]) {
+    const first = capture.range.startFrame + at;
+    assert.ok(button(`Latch · Go to Cut frames ${first}–${first + 11}`));
+  }
   assert.equal(all(".fy-taketiming button").filter(item => item.textContent === "Listen alone").length, 1);
   assert.ok(button("Approve animatic").hasAttribute("disabled"));
   await click(button("Listen alone"));

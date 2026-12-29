@@ -1,6 +1,6 @@
 import {
   animaticDecision, approvedTakeRange, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
-  productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, type WorldBundle,
+  productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, temporaryAudio, type WorldBundle,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
 import { productionReadFence, type ProductionReadRow } from "./production-reads.js";
@@ -33,16 +33,21 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   // Check what plays on the Cut. The range rebuilt for the next take can still contain drawings.
   const gap = approved && sceneFootageIssue(production, range);
   const final = current && !gap ? finalSceneForReview(production, bundle.artifacts, range) : null;
+  const temporary = temporaryAudio(production, range.plan);
   const rows: ProductionReadRow[] = [{
     key: "scene", value: { ...info, startFrame: range.startFrame, endFrame: range.endFrame,
       status: current ? "approved" : approved ? "changed" : "unapproved",
       ...(gap && { footageIssue: { shotId: gap.shotId, frame: gap.frame, reason: gap.reason } }),
       ...(final?.ok && { finalReview: final.reviewed ? "reviewed" : "needed" }),
+      ...(temporary.length > 0 && { temporaryClips: temporary.length }),
       ...(decision.ok ? { editDigest: sha256(decision.snapshot) } : decision.issues.length ? {} : { reason: decision.reason }),
     },
   }];
   if (!decision.ok) decision.issues.forEach(({ reason, shotId, startFrame, endFrame }, i) => {
     rows.push({ key: `check:${i}`, value: { kind: "check", reason, shotId, startFrame, endFrame } });
+  });
+  temporary.forEach(({ clipId, startFrame, endFrame }, i) => {
+    rows.push({ key: `temporary:${i}`, value: { kind: "temporary-sound", clipId, startFrame, endFrame } });
   });
   // One returned movie may span a drawing and a Stage slot. Match by Cut clip.
   const playing = new Map(range.slots.map(slot => [slot.clipId, slot]));
