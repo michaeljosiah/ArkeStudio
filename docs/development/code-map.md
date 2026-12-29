@@ -1148,8 +1148,11 @@ For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
 frames. `components/return-slot-preview.tsx` compares suggested or manual
 source in points with the original scene slot at normal speed. A short shot
-keeps its previous picture. The preview reports the missing frames and leaves
-other scene positions alone. First-word comparisons and gaps between lines
+keeps its previous picture. In `topview-return.ts`, diagnostics and
+`returnPictureHold` count whole frames up to the earlier of the segment
+end and the measured movie end. Only the reviewed conform in coordinator
+`productions/return-conform.ts` can validate new slot lengths in the same
+transaction as a switch. First-word comparisons and gaps between lines
 are timing evidence only. `return-dialogue.ts` resolves the original performance
 ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
