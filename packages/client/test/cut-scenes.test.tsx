@@ -99,6 +99,45 @@ it("lists the whole film and every scene in story order, the scene not laid out 
   assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
 });
 
+it("watches the saved scene in Preview on the Cut clock and returns to the original strip (#3822)", async () => {
+  await mount("/scenes/sc_04?view=preview", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.meta.aspect = "9:16";
+    if (production.timeline?.status !== "ready") throw new Error("Expected timeline");
+    const picture = production.timeline.timeline.tracks.find(track => track.kind === "picture")!;
+    // A hand edit moves the reaction six frames earlier. Leave the script alone.
+    const first = picture.clips.find(clip => clip.id === "cl_12")!;
+    const next = picture.clips.find(clip => clip.id === "cl_13")!;
+    first.durationFrames -= 6;
+    next.startFrame -= 6;
+    next.durationFrames += 6;
+  });
+  const strip = find('[aria-label="Scene shots"]');
+  assert.ok(strip);
+  const watch = all(".fy-swpreview button").find(item => item.textContent === "Watch saved Cut");
+  assert.ok(watch);
+  sent = [];
+  await click(watch);
+  await act(async () => { await import("../src/screens/scene-workspace/saved-scene-preview.js"); });
+  assert.equal(find(".fy-saved-scene").style.getPropertyValue("--cut-aspect"), "9/16");
+  const button = (label: string) => all('[role="dialog"] button').find(item => item.textContent === label)!;
+  const position = () => find('[aria-label="Frame in saved scene"]');
+  assert.equal(position().getAttribute("max"), "1187");
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(button("Shot 13"));
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 90 · Cut frame 510");
+  await click(button("Loop scene"));
+  assert.equal(button("Loop scene").getAttribute("aria-pressed"), "true");
+  await click(button("Restart"));
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(button("Close"));
+  assert.equal(find('[aria-label="Frame in saved scene"]'), null);
+  assert.equal(find('[aria-label="Scene shots"]'), strip);
+  assert.deepEqual([...sent], [], "watching grants no approval and makes no edit");
+});
+
 it("opens a scene as its stretch of the film, between its neighbours, with The cut the way back (293c)", async () => {
   await mount("/cut?scene=sc_04");
   assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
