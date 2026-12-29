@@ -4,12 +4,32 @@ import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePr
 import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming } from "./scene.js";
+import type { ShotVisualFacts } from "./shot-visual-facts.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
 import { checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
+
+const presentation = {
+  "face-front": "face toward camera",
+  "face-three-quarter": "three-quarter view of the face",
+  "face-profile": "face in profile",
+  "turned-away": "turned away from camera",
+  "back-of-head": "back of head only",
+  "body-only": "body only, keep the face out of frame",
+  unknown: "",
+};
+
+function composition(facts: ShotVisualFacts, nameOf: (id: string) => string | undefined) {
+  const framing = facts.composition === "other" ? "" : `Keep the ${facts.composition} composition.`;
+  const cast = facts.onScreenCharacters.map(person => {
+    const view = presentation[person.presentation];
+    return `${nameOf(person.characterId) ?? person.characterId} in the ${person.depth}${view ? ", " + view : ""}.`;
+  });
+  return [framing, ...cast].filter(Boolean).join(" ");
+}
 
 /** Build from the existing direction and camera choices. Never estimate speech from word counts. */
 export function directTake(world: WorldBundle, production: ProductionBundle, range: AnimaticRange,
@@ -127,7 +147,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       shot.framing?.focus ?? setup?.focus ?? framing.focus, shot.framing?.movement ?? setup?.movement ?? framing.movement,
       framing.pace, framing.lighting, framing.grade].filter(Boolean).join(", ");
     directions.push(`${boundary} ${camera} ${shot.description}`,
-      ...[beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
+      ...[shot.visualFacts && composition(shot.visualFacts, nameOf),
+        beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
         ...(actions.get(clipId) ?? [])].filter((line): line is string => !!line));

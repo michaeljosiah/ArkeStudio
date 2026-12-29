@@ -373,6 +373,11 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `delivery-scopes.test.ts`, check the profile and reverse separately.
+Keep the same wardrobe and room references when a person turns away.
+In the eight-episode case in `topview-dialogue.test.ts`, check that the
+profile appears once in the reviewed prompt and in the provider body.
+
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start

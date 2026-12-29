@@ -281,6 +281,11 @@ that recording when the picture changes. For a take of the reaction alone,
 check the excerpt’s start time and listen to the full guide before pricing.
 The prompt should direct only the reaction shot.
 
+If a shot has a saved description of who is on screen and how they face
+the camera, check that angle in the prompt. A profile in one shot can
+become the back of a head in the reverse. A handwritten video prompt
+keeps your own direction for that shot.
+
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,
 check both uses before pricing. In the generation prompt, each use names

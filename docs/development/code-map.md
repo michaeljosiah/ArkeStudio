@@ -839,6 +839,9 @@ Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
 It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
+For automatic shots, `shot.visualFacts` supplies the confirmed composition,
+depth and view of each person. These stay with the picture even when
+another shot supplies the voice. A video override owns its shot’s direction.
 Dialogue timing still comes from the selected recordings on the Cut.
 For a crossing line, the guide binding keeps the performance’s original
 `shotId` for rights checks. Optional `playsIn` lists the distinct shots
