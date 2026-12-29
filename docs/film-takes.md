@@ -242,6 +242,9 @@ spoken cue and the samples to play from the recording can be shorter.
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
 9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
 WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+Watching a Stage blockout grants no permission to send the movie. Check
+the ordered references before approving a price. A camera reference can
+change the cost even when the length of the take stays the same.
 If an input is unsupported, replace it or choose a different route. Studio
 leaves your framing and source files alone.
 

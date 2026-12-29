@@ -192,6 +192,15 @@ second upload URL is in flight, then during the last price check. Expect zero,
 one and two files respectively and no task submission in any case. Also check
 expiry and changed bytes while waiting for the first URL.
 
+The same offline suite exercises a camera reference. The [Omni Reference
+rates](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
+put a four-second HappyWan take at 720p at four credits with a clip.
+Check that the [estimate](https://docs.topview.ai/reference/estimate-task-credits)
+receives only settings with `hasReferenceVideo` enabled. A two-credit
+estimate must still block a four-credit balance. Refuse a second clip, a
+duplicate composition picture, changed bytes, lost permission or edit mode.
+The provider double checks the exact order and task body without uploading.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
