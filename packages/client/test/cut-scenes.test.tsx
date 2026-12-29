@@ -486,9 +486,40 @@ it("requires playback of the working scene and a separate human confirmation bef
     });
   };
   await play(false);
-  assert.match(find('[role="dialog"] [role="status"]').textContent!, /didn’t play through/);
+  assert.match(find('[role="dialog"] [role="status"]').textContent!, /Shot 12.*Cut frames 420–515.*didn’t play through/);
   assert.ok(button("Confirm final review").hasAttribute("disabled"));
-  await click(button("Close"));
+  await click(button("Go to Cut frame 420"));
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:17:12");
+
+  // The pictures decode, but this test browser has no audio context.
+  const withSound = structuredClone(next);
+  const cut = withSound.world!.productions[0]!;
+  if (cut.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  const track = cut.timeline.timeline.tracks.find(item => item.id === "tr_ambience")!;
+  track.muted = false;
+  const cue = track.clips[0]!;
+  const artifactId = "ar_" + ulid();
+  cue.source = { kind: "artifact", artifactId, label: "Latch" };
+  cue.startFrame = 564;
+  cue.durationFrames = 1;
+  cut.timeline.timeline.revision++;
+  withSound.world!.artifacts.push({ ...withSound.world!.artifacts[0]!, id: artifactId, file: "latch.wav", kind: "audio",
+    hash: "sha256:" + sha256Hex("latch"), production: cut.meta.id, mediaInfo: { durationSec: 1, hasAudio: true, audioSampleRateHz: 48000 } });
+  const capture = captureAnimaticRange(cut, withSound.world!.artifacts, "sc_04");
+  if (!capture.ok) assert.fail(capture.reason);
+  const decision = animaticDecision(cut, capture.range);
+  if (!decision.ok) assert.fail(decision.reason);
+  cut.animaticApprovals = [{ ...cut.animaticApprovals![0]!, requestId: ulid(),
+    digest: await animaticDigest(decision.snapshot), snapshot: decision.snapshot }];
+  await act(async () => { __setStateForTest(withSound); });
+  assert.ok(button("Watch final scene"), find('[aria-label="Scene footage"]')?.textContent ?? "No footage panel");
+  await play(true);
+  assert.match(find('[role="dialog"] [role="status"]').textContent!, /Sound · Latch.*Cut frame 564.*didn’t play through/);
+  assert.ok(button("Confirm final review").hasAttribute("disabled"));
+  await click(button("Go to Cut frame 564"));
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:23:12");
+  assert.deepEqual(sent, []);
+  await act(async () => { __setStateForTest(next); });
   await play(true);
   assert.equal(button("Confirm final review").hasAttribute("disabled"), false);
   assert.deepEqual(sent, []);

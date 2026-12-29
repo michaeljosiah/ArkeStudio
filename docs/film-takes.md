@@ -842,8 +842,10 @@ This review covers picture and sound. Check the subtitles for your
 chosen export separately. A scene with an audio-reactive effect can’t
 use this review yet. A preview of the base effect can miss the reaction.
 
-If playback misses picture or sound, close the review, check the source
-and play again. If the timing feels wrong, close the review and go back
+If playback finishes with a missing picture or sound, Studio names the
+first affected shot or cue and its Cut frames. Choose **Go to Cut frame**
+to close the review and find it. Check the source and play the scene
+again from the start. If the timing feels wrong, close the review and go back
 to the Cut or Take diagnostics. When the whole scene looks and sounds
 right, choose **Confirm final review**. Studio checks the local files
 again before saving.
