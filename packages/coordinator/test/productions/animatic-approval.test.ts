@@ -622,7 +622,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     sub.after(() => queue.dispose());
     const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest, reviewedRightsAndLikenesses: true as const };
     const approve = async () => {
-      const result = await service.run(check);
+      const result = await service.run({ ...check, requestId: ulid() });
       if (result.kind !== "quote") throw new Error(JSON.stringify(result));
       return TopviewApprovalSchema.parse({ kind: "approve-topview-take", requestId: ulid(), worldId: store.worldId,
         productionId: "saltlight", quoteId: result.quote.id, digest: plan.digest, payableMicros: result.quote.payableMicros, budgetMicros: 2000000,
@@ -645,14 +645,25 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     await writeFile(join(dir, copy), "new bytes");
     assert.equal((await service.run(edited)).kind, "refused");
     await writeFile(join(dir, copy), drawing);
+    // Two panels can inspect the same score. A refresh replaces the earlier
+    // quote even when its price, balance and expiry are identical.
+    const earlier = await approve();
     const authorized = await approve();
+    assert.notEqual(earlier.quoteId, authorized.quoteId);
+    assert.equal((await service.run(earlier)).kind, "refused");
     assert.equal((await new TopviewTakes(host).run(authorized)).kind, "refused");
     assert.equal(calls, 0);
-    const outcomes = await Promise.all([service.run(authorized), service.run(authorized)]);
-    assert.deepEqual(outcomes.map(item => item.kind), ["queued", "refused"], JSON.stringify(outcomes));
+    const replayApproval = () => service.run({ ...authorized, requestId: ulid() });
+    const outcomes = await Promise.all([service.run(authorized), service.run(authorized), replayApproval()]);
+    assert.deepEqual(outcomes.map(item => item.kind), ["queued", "refused", "refused"], JSON.stringify(outcomes));
     await until(() => terminals.length > 0, "Topview terminal state");
     assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Unexpected terminal state");
     await until(() => arrived.length === 1, "Topview filing");
+    const settledPrices = prices;
+    assert.equal((await replayApproval()).kind, "refused");
+    assert.equal(prices, settledPrices);
+    assert.deepEqual(queue.listJobs().map(job => job.idempotencyKey), [authorized.quoteId]);
+    assert.deepEqual(ledger.map(row => row.jobId), [terminals[0]!.id]);
     assert.equal(calls, 1);
     assert.equal(arrived[0]!.prompt, plan.request.prompt);
     assert.equal(arrived[0]!.references[0], copy);

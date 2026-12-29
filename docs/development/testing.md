@@ -182,6 +182,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+For #3826, run coordinator `arke-actions/human-decision-parity.test.ts`
+and `productions/animatic-approval.test.ts`. Check that Production Chat
+cannot request a live price or submit an approval. Refresh a quote from
+a second screen, retry the earlier quote, double-click the current approval
+and replay it with another request ID. Expect one job and one ledger row.
+After settlement, a replay must make no new pricing call.
+
 `animatic-approval.test.ts` also reopens copies of the Take Score journal
 immediately before and after the remote task ID is recorded. Without the ID,
 expect a hold that survives restart and refuses resubmission. Discarding it
