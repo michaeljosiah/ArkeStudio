@@ -170,7 +170,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
       Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1) return null;
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
-    if (!strip || strip.samples.some(item => item.finding && !item.excepted)) return null;
+    if (!strip || openPictureFinding(strip, take)) return null;
     replacements.set(slot.path, source.mediaHash);
     const { acceptedTakeId: _take, ...previous } = selection;
     selections[slot.shotId] = previous;
@@ -194,9 +194,17 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
     ...(slot.picture?.endsWith(".mp4") ? { cameraFrame: local } : {}) };
 }
 
+// Reconstruct an earlier choice with the same interval used to select it.
+function openPictureFinding(picture: NonNullable<ReturnType<typeof returnPicture>>, take: Take) {
+  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
+  return picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
+    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
+}
+
 /** SPEC-069 R-33, R-68. Check the original strip even when selecting a
- * manually cut segment. An independent part can still be used. */
-export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
+ * manually cut segment. For a new choice, pass artifacts to check the current
+ * edit. Redo replays an earlier choice and can retain later mix changes. */
+export function returnPictureHold(production: ProductionBundle, take: Take, artifacts?: readonly ArtifactSidecar[]): string | null {
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
   if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
   if (source?.provider !== "topview") return null;
@@ -216,10 +224,13 @@ export function returnPictureHold(production: ProductionBundle, take: Take): str
   if (source.params.topviewPicture === undefined) return null;
   const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
-  const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
-  const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
-    (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
-  return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+  const open = openPictureFinding(picture, take);
+  if (open) return `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.`;
+  // A job can arrive between changing the scene and approving the revision.
+  if (artifacts && !currentScene(production, artifacts, request, current)) {
+    return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
+  }
+  return null;
 }
 
 /** SPEC-069 R-29. The filed pass owns the original decision for all its
