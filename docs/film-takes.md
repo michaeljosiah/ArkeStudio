@@ -477,8 +477,12 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
-   Match the guide name, such
-   as **Audio1**, to the player below. The seconds and samples refer to
+   If you see **Less than one frame**, use **Go to cue** to see which
+   picture contains the sound. A single sample can fall just before the
+   picture changes. If the excerpt is too short to hear, try including
+   the neighbouring shot and review the new Take Score.
+   Match the guide name, such as **Audio1**, to the player below.
+   The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
    to check where the line continues. Use **Edit shot** to open the source,
    then review any changes before generating.
@@ -553,6 +557,12 @@ You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
+
+For three visits to the same gate, select just the arrivals. Check each
+take range against the scene frames where it lands. Shots apart in the
+scene must repeat one camera set-up at one location. A view from the hall
+into the kitchen still belongs to the hall. For a camera inside the
+kitchen, build a separate take or include the shots between them.
 
 If the speaker starts in shot 12 and the last words play over a reaction
 in shot 13, check the voice guide under **Take Score**. **Recorded for**
@@ -696,9 +706,14 @@ still tell the versions apart. Use **Compare a previous approval…** to
 watch the retained version. **Play approval** pauses the working Cut.
 Playing the Cut pauses the approval, so you hear one mix at a time.
 Pause the Cut and choose **Match Cut frame** to compare the same moment
-in the scene. If the saved sound is unavailable, you can still compare
-frames. Restore the missing audio from the project backup and reopen
-the comparison before listening.
+in the scene. If today’s picture is missing, choose **Go to shot** in
+the missing pictures list, then **Match Cut frame**. The saved version
+shows that point in the scene even if an earlier scene changed length.
+The gap stays on the Cut until you repair it.
+
+If the saved sound is unavailable, you can still compare frames. Restore
+the missing audio from the project backup and reopen the comparison
+before listening.
 
 Open **Sound changes since approval** to compare recordings, trims, levels
 and timing. A latch moved six frames earlier should start at scene frame
@@ -1041,6 +1056,11 @@ to choose another take. A segment ends at its own cut even when the
 original movie runs longer.
 
 ## Review the finished scene
+
+In **Animatic → Take Score timing**, **Awaiting final review** marks footage
+on the Cut until the director confirms this scene’s picture and sound.
+A drawing or Stage blockout stays **Provisional**. Use **Watch in Takes**
+to inspect an individual clip while other shots are still being made.
 
 When footage covers every shot and the approved scene is current, choose
 **Watch final scene** and **Play scene**. Check the cuts, the words you

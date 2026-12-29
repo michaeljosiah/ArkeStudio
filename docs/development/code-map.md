@@ -857,6 +857,10 @@ reads the episode list, saved Picture ranges and current animatic and final
 reviews. The inspector derives the next openable scene from those rows and
 uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+It derives **Awaiting final review** on footage from the current
+`finalSceneForReview` result, including while neighbouring shots are
+provisional. The review belongs to the whole scene. Choosing or playing
+a take cannot clear the label.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
@@ -879,6 +883,9 @@ onto a take. `editor-animatic-review.tsx` offers approval and comparison in the 
 Its retained player uses the Cut’s existing pause control. Starting the
 working Cut pauses the comparison. Both keep their own positions. The
 approval case in `cut-scenes.test.tsx` exercises both handoffs.
+For **Match Cut frame**, `cut.tsx` subtracts the current scene start from
+the film playhead. A missing picture can prevent a new capture without
+changing the position of the scene. Pass no match outside its range.
 `animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
 The reminder uses Cut frames and links to the opening shot. These notes
@@ -985,7 +992,11 @@ route. Keep the sealed request unchanged when an earlier scene moves.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
-It maps script actions to selected clips in Cut order using `scoreCoverage`.
+For shots apart in the Cut, `takeTiming` checks the shared set-up letter.
+`directTake` checks the camera location while resolving references. In
+`shotPlaces` the first location is the shot’s own. A second visible room
+still needs a reference. Neighbouring shots can change rooms.
+`directTake` maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
 For automatic shots, `shot.visualFacts` supplies the confirmed composition,
@@ -1272,7 +1283,10 @@ authorize a job.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker, take frames
 and source interval in the local Take Score. Inspection checks the named input
 against the recording hash. The timed prompt names that input and the portion
-to use. `happyWanBody` omits the local cue records. The existing local
+to use. When rounding would erase an excerpt, keep the frames it touches.
+`takeCueTimes` shows sub-millisecond intervals to six decimal places in
+both the prompt and the guide review. A known empty sample range stops
+inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment
 measurements on the source clock and compares complete lines in order. The

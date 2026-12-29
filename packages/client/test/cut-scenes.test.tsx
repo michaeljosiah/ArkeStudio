@@ -491,6 +491,9 @@ it("seeks to the first held frame on the film clock without changing a saved app
 
 it("requires playback of the working scene and a separate human confirmation before saving final review (#3828)", async t => {
   const next = await sceneWithFootage();
+  const footage = () => all('[aria-label="Shots in this take"] label');
+  assert.ok(footage().length > 0);
+  for (const row of footage()) assert.match(row.textContent!, /Awaiting final review/);
   const button = (label: string) => all('[role="dialog"] button, [aria-label="Scene footage"] button')
     .find(item => item.textContent === label)!;
   const callbacks = new Map<number, FrameRequestCallback>();
@@ -572,6 +575,14 @@ it("requires playback of the working scene and a separate human confirmation bef
   await act(async () => { __setStateForTest(saved); });
   assert.match(find('[aria-label="Scene footage"]').textContent!, /Final review saved/);
   assert.equal(button("Watch final scene"), undefined);
+  assert.ok(footage().length > 0);
+  for (const row of footage()) assert.doesNotMatch(row.textContent!, /Awaiting final review/);
+  const changed = structuredClone(saved);
+  changed.world!.productions[0]!.takeMediaInfo["cut-take-13"]!.mediaInfo.durationSec -= 1 / 24;
+  await act(async () => { __setStateForTest(changed); });
+  assert.match(footage()[0]!.textContent!, /Awaiting final review/, "the old viewing cannot qualify a changed scene");
+  await act(async () => { __setStateForTest(saved); });
+  assert.doesNotMatch(footage()[0]!.textContent!, /Awaiting final review/);
   await openExportSheet();
   assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export scene");
   assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export film");
@@ -1258,6 +1269,40 @@ async function mountApprovedScene() {
   return { next, capture, production };
 }
 
+it("matches a missing picture to the same approved frame after an earlier scene moves (#3823)", async () => {
+  const { next, production, capture } = await mountApprovedScene();
+  assert.equal(capture.range.startFrame, 420);
+  const saved = production.animaticApprovals![0]!;
+  const missingPath = capture.range.slots.find(slot => slot.shotId === "sh_13")!.path;
+  const copy = saved.media.find(item => item.path === missingPath)!;
+  copy.hash = await animaticDigest(missingPath);
+  copy.file = copy.hash.slice(7) + ".mp4";
+  if (production.timeline?.status !== "ready") assert.fail("Expected saved Cut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, [
+    { kind: "ripple", atFrame: 420, deltaFrames: 37 },
+  ]);
+  delete production.selections.sh_13;
+  const before = structuredClone(production.timeline);
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const missing = find('[aria-label="Missing pictures"]');
+  assert.match(missing.textContent!, /Cut frames 553–696/);
+  await click(missing.querySelector("button")!);
+  const compare = props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void };
+  await act(async () => compare.onChange({ target: { value: saved.requestId } }));
+  const match = all(".fy-taketiming button").find(item => item.textContent === "Match Cut frame")!;
+  assert.equal(match.hasAttribute("disabled"), false);
+  await click(match);
+  assert.ok(all(".fy-taketiming__review span").some(item => item.textContent === "Approved frame 96"));
+  const picture = find(".fy-taketiming__baseline video") as HTMLVideoElement;
+  assert.ok(picture.src.endsWith("animatics/" + copy.file));
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  assert.deepEqual(production.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
 it("reports an absent approved sound instead of playing the comparison silently (#3823)", async () => {
   const { next, production } = await mountApprovedScene();
   const saved = production.animaticApprovals![0]!;
@@ -1625,6 +1670,7 @@ it("names the working pictures in Take Score timing and opens the matching Stage
   const labels = all(group + " label");
   assert.match(labels[0]!.textContent!, /Drawing · Provisional/);
   assert.match(labels[1]!.textContent!, /Stage blockout · Provisional/);
+  assert.deepEqual(labels.map(label => label.textContent!.includes("Awaiting final review")), [false, false, true, true]);
   assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
     ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
   assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
