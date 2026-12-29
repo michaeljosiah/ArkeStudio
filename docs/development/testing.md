@@ -240,6 +240,10 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
+In the door fixture a figure fades in over frames 5–7 and out over
+frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
+0.28 seconds still needs review and one at 0.32 seconds is clear.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene

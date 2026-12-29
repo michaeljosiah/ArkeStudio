@@ -54,6 +54,51 @@ it("flags a figure appearing beside a stationary shut door and disappearing agai
   assert.equal(pictureExclusions(samples.map(item => ({ finding: item.finding }))).length, 1);
 });
 
+it("allows a local fade across a strip sample for up to 200 ms and keeps single-frame findings bounded", () => {
+  const picture = clip();
+  picture.times = picture.times.map((_, i) => i / 25);
+  for (const [i, frame] of picture.frames.entries()) frame.fill(60 + 20 * Math.max(0, Math.min(5, i - 4)), 0, 120);
+  const evidence = scanReturnPicture(picture, 1.92, hash)!.evidence;
+  const change = evidence.samples.find(item => item.finding)!;
+  assert.deepEqual(change, { at: .2, endSec: .4, finding: "change" });
+  change.finding = "flare";
+  assert.equal(ReturnPictureSchema.safeParse(evidence).success, false);
+  change.finding = "change";
+  change.endSec = .41;
+  assert.equal(ReturnPictureSchema.safeParse(evidence).success, false);
+  picture.times = picture.times.map((_, i) => i / 24);
+  assert.ok(scanReturnPicture(picture, 2, hash)!.evidence.samples.every(item => !item.finding));
+});
+
+it("holds the whole fade once when one of its steps also counts as a jump", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) {
+    frame.fill(i < 5 ? 60 : i === 5 ? 80 : i === 6 ? 140 : 160, 0, 120);
+  }
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [{ at: 5 / 24, endSec: 8 / 24, finding: "change" }]);
+});
+
+it("keeps a flare on its own native frame during a local fade", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) frame.fill(60 + 25 * Math.max(0, Math.min(3, i - 4)), 0, 120);
+  picture.frames[6]!.fill(255, 400, 500);
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [
+    { at: 5 / 24, endSec: 8 / 24, finding: "change" }, { at: 6 / 24, endSec: 7 / 24, finding: "flare" },
+  ]);
+});
+
+it("leaves sustained motion, broad fades and a brief return to the same picture alone (#3827)", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) {
+    frame.fill(60 + 24 * Math.max(0, Math.min(i - 2, 3)));
+    if (i >= 10 && i < 23) frame.fill(30, (i - 10) * 40, (i - 8) * 40);
+    if (i >= 32 && i < 35) frame.fill(132 - 25 * (2 - Math.abs(i - 33)), 0, 220);
+  }
+  assert.deepEqual(scanReturnPicture(picture, 2, hash)!.evidence.samples.filter(item => item.finding), []);
+});
+
 it("keeps a repeated fault excluded until both moments are reviewed on the matching approval", () => {
   const picture = clip();
   picture.frames[3]!.fill(255);

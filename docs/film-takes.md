@@ -433,10 +433,11 @@ A voice alone doesn’t put someone in the frame. Extra footage beyond the
 plan has no assigned cast.
 
 For a picture without a flag, choose **Watch around frame** to play up to
-a second on either side, muted. Check how each person got there. If
-someone appears beside a parked car, for example, did a door open?
-Studio can flag sudden picture changes. You still need to check the
-people and the action yourself.
+a second on either side, muted. Check who enters and leaves and how they
+got there. A figure that fades in beside a closed car door can trigger
+**Abrupt picture change**. Studio looks for short changes in a settled
+shot. It cannot identify people or tell whether a door opened. Check the
+footage even if the strip is clear.
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
@@ -458,7 +459,8 @@ edit before allowing a new exception. You can also trim out the flagged
 frame or use another take. An export outside that footage stays available.
 If the shot holds on a flagged last frame, shortening the source to
 exclude that frame also clears the hold. Use the source time in seconds
-when the recording and the Cut have different frame rates.
+when the recording and the Cut have different frame rates. For a short fade,
+trim past the whole change. A clip starting midway through it still needs review.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the
