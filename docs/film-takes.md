@@ -324,6 +324,10 @@ Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
 
+In Production Chat, ask “Which cuts need a continuity check?” Chat can
+point to both shots and the frame on each side of the cut. Read the
+position notes together in **Take Score timing**.
+
 ## Move a reaction earlier or later
 
 In **Animatic → Take Score timing**, open **Move a picture cut**. Choose

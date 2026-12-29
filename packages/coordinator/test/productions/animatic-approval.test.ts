@@ -107,6 +107,28 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   assert.match(JSON.stringify(approvedRead.items), /"finalReview":"blocked"/);
   assert.match(JSON.stringify(approvedRead.items), /"footageIssue":\{"shotId":"sh_11","frame":0,"reason":"Replace the Stage blockout with footage\."/);
   assert.match(JSON.stringify((await read(approvedRead.nextCursor!)).items), /"picture":"drawing"/);
+  await t.test("shows the Cut continuity reminder without sharing the notes or blocking approval (#3823, #3829)", async () => {
+    const bundle = structuredClone(store.getBundle());
+    const film = bundle.productions.find(item => item.meta.id === "saltlight")!;
+    const page = film.scenes.find(item => item.id === scene.id)!;
+    assert.ok("shots" in page);
+    const [before, after] = page.shots;
+    before!.whereabouts = { ends: "@case at the private gate" };
+    after!.whereabouts = { opens: "@case inside the carriage" };
+    const query = async (cursor?: string) => (await new WorldChatTargetReads().call(lease, bundle, "get_scene_animatic",
+      { productionId: "saltlight", sceneId: scene.id, limit: 1, ...(cursor && { cursor }) })).result;
+    const status = await query();
+    assert.match(JSON.stringify(status.items), /"status":"approved"/);
+    assert.notEqual(status.observedRevisionOrDigest, approvedRead.observedRevisionOrDigest);
+    await assert.rejects(query(approvedRead.nextCursor!), /cursor|changed/i);
+    const check = await query(status.nextCursor!);
+    assert.deepEqual(check.items, [{ kind: "continuity", advisory: true, beforeShotId: "sh_11", shotId: "sh_12",
+      startFrame: 95, endFrame: 97, changes: 1 }]);
+    assert.match(JSON.stringify((await query(check.nextCursor!)).items), /"picture":"drawing"/);
+    after!.whereabouts.jump = true;
+    assert.equal((await query()).observedRevisionOrDigest, approvedRead.observedRevisionOrDigest);
+    await assert.rejects(query(check.nextCursor!), /cursor|changed/i);
+  });
   const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.id;
   const choice = (id: string) => ({ kind: "commands", sourceFingerprint: storyTimelineFingerprint(production()),
     baseRevision: timeline.revision, commands: [{ kind: "choose-animatic-picture", picture: "blockout", clipId, drawingId, blockoutId: id }] } as const);
