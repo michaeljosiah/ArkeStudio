@@ -554,6 +554,10 @@ the control appears only for an existing portrait with no accepted main photo. T
 
 ### Import a finished character look
 
+The character gallery, production cards, cast and shot editors share captions from
+`lib/look-tile-label.ts`. Import this helper directly to keep the gallery and
+generation dialog out of the startup bundle.
+
 Finished character looks enter through client `components/character-look-import.tsx`, using the
 shared PageSheet, bounded browser-media reader and correlated `character-look.imported` event.
 `screens/character-pages.css` keeps its phone sheet and bounds the larger dialog; the shared
@@ -755,6 +759,10 @@ Cut’s sound and range boundaries. The ordinary render plan still owns export a
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
 It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
+`scene-workspace/saved-scene-preview.tsx` plays the saved scene from
+Preview. It scopes the animatic render plan to the Picture stretch and
+uses the Cut viewer, transport and monitor mix. Shot buttons seek to
+the placed clips. The original Preview strip stays on authored timing.
 In Animatic, `cut-scenes.tsx` lists episode positions in season order, including
 the frame offset from the episode start. `EpisodePanel` seeks the existing
 Cut transport on the film clock without changing the open episode.
@@ -762,6 +770,9 @@ Cut transport on the film clock without changing the open episode.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
+`planPictureCut` in `take-timing.ts` previews one batch of timeline commands
+for a shared boundary. It checks the resulting pictures, sound and other tracks.
+The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
@@ -918,6 +929,9 @@ hash-matched measurements. Client `components/topview-return.tsx` in Take diagno
 scrubs muted footage against the retained composition at the same source frame,
 mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
 the Cut. Unknown costs remain unknown on all shot segments.
+The return monitor keeps the cursor for that source, shot and approval.
+New speech measurements restart playback and clear viewing evidence
+without losing the frame the director selected.
 For R-35, `returnSoundRange` follows adjoining scene slots up to the measured
 end of the return. Contracts `return-sound.ts` uses `windowPlan` on the
 pinned animatic. Client `components/return-approved-sound.tsx` runs
@@ -1083,6 +1097,9 @@ shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For range and episode exports, `validatePlacedPerformanceBytes` checks
+the clip IDs in the windowed audio plan, including partial frames. Whole
+films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
@@ -1118,6 +1135,12 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 `editor-export.tsx` retains explicit choices per production, while `publication-export.tsx`
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
+
+For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
+collects the Take Score files used by the scoped picture and audio.
+Coordinator `productions/return-delivery.ts` checks each original file
+against its arrival hash before encoding, including when the export
+starts in Production Chat. A segment reads the same file as its pass.
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render

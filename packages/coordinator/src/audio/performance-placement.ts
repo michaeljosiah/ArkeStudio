@@ -2,7 +2,8 @@ import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
 import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
-  type RenderPlan, type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
+  type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle,
+  type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
 import { hashContainedProductionMedia } from "../world/reference-files.js";
@@ -111,18 +112,23 @@ export function placedPerformanceTimings(production: ProductionBundle): Dialogue
 }
 
 /** Revalidate immutable local bytes immediately before the existing export runner reads them. */
-export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle, signal: AbortSignal = store.closingSignal,
-  plan?: RenderPlan): Promise<void> {
+export async function validatePlacedPerformanceBytes(store: WorldStore, production: ProductionBundle,
+  signal: AbortSignal = store.closingSignal, plan?: RenderPlan): Promise<void> {
   signal.throwIfAborted();
   if (production.timeline?.status !== "ready") return;
-  const audible = plan && new Set(plan.audio.map(item => item.clipId));
+  // SPEC-038 R-93. The planned sound uses measured sample boundaries. A
+  // rounded clip edge can miss speech that reaches the delivered window.
+  // Audio-reactive effects also consume the original full-length analysis.
+  const reaction = plan?.effectRender && deliveredEffectLayers(plan.effectRender).some(({ effect }) => effect.reaction.enabled);
+  const delivered = plan && plan.scope.kind !== "production" && !reaction ? new Set(plan.audio.map(item => item.clipId)) : null;
   const checked = new Set<string>();
   const seen=new Set<string>();
   for (const track of production.timeline.timeline.tracks) for (const clip of track.clips) {
     signal.throwIfAborted();
+    if (delivered && !delivered.has(clip.id)) continue;
     if (clip.source.kind !== "performance") continue;
     const choice = clip.source.takeSound;
-    if (choice && (!audible || audible.has(clip.id)) && !checked.has(choice.takeId)) {
+    if (choice && !checked.has(choice.takeId)) {
       const pass = production.takes.find(item => item.id === choice.takeId);
       const path = pass?.media && `productions/${production.meta.id}/takes/${pass.id}/${pass.media}`;
       if (!path || !await hashContainedProductionMedia(store.dir, path, choice.sourceHash, signal).catch(() => null)) {

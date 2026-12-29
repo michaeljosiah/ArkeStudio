@@ -4,10 +4,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
-  MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps,
+  MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
+import { Coordinator } from "../../src/coordinator.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
@@ -49,7 +50,8 @@ async function unfinishedSeries(root: string, sceneId: string) {
   }
 }
 
-async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false, sharedAction = false } = {}) {
+async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
+  sharedAction = false, leadIn = .5 } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -132,7 +134,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     if (current.timeline?.status !== "ready") throw new Error("No saved Cut");
     await placeSelectedPerformance(store, { ...base, kind: "place-selected-performance", requestId: ulid(), performanceId: read.id,
       expectedTimelineRevision: current.timeline.timeline.revision, expectedTimelineHash: current.timeline.hash!,
-      expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: sameShot ? .5 + 3 * i : .5,
+      expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: leadIn + (sameShot ? 3 * i : 0),
       timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
   }
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
@@ -140,6 +142,53 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
     async reopen() { await store.close(); store = await WorldStore.open(dir); } };
 }
+
+it("validates the recordings used by the exported frames across eight episodes (#3828, #3834)", async t => {
+  const { store, production, base, cut, dir, recordings } = await dialogue(t, { series: true, leadIn: .5 - 1 / 48000 });
+  const saved = production().timeline;
+  assert.ok(saved?.status === "ready");
+  const events: Extract<DomainEvent, { type: "export.progress" }>[] = [];
+  const renders: string[][] = [];
+  const coordinator = new Coordinator({
+    provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store },
+    adapter: null, appVersion: "test", changeLogPath: join(dir, ".cache/test-events.jsonl"),
+    observeEvent(event) { if (event.type === "export.progress") events.push(event); },
+    ffmpeg: { slateFont: "/fonts/Geist-Regular.ttf", async run(args) {
+      renders.push(args);
+      await writeFile(args.at(-1)!, Buffer.alloc(2048));
+    } },
+  });
+  const deliver = async (target: { episodeId?: string; range?: { startFrame: number; endFrame: number } }) => {
+    events.length = 0;
+    await coordinator.dispatch({ ...base, kind: "export-cut", preset: "review-cut", timelineRevision: saved.timeline.revision, ...target });
+    await Promise.all(coordinator["backgroundWork"]);
+    return events.at(-1)!;
+  };
+  const { startFrame, endFrame } = cut.range;
+  const reply = recordings[1]!;
+  // The clip is drawn at [84,132), but the reply starts one sample before
+  // frame 84. Replace the bytes without changing the path or Cut revision.
+  await writeFile(reply.path, recordings[0]!.bytes);
+  try {
+    for (const target of [{ episodeId: "ep_4" }, { range: { startFrame, endFrame: startFrame + 83 } },
+      { range: { startFrame: startFrame + 132, endFrame } }]) {
+      const result = await deliver(target);
+      assert.equal(result.status, "done", result.error ?? JSON.stringify(target));
+    }
+    assert.equal(renders.length, 3);
+    assert.ok(renders[1]!.some(arg => arg.includes(recordings[0]!.id)));
+    assert.ok(renders.every(args => !args.some(arg => arg.includes(reply.id))));
+    for (const target of [{ range: { startFrame, endFrame: startFrame + 84 } },
+      { range: { startFrame: startFrame + 131, endFrame } }, { episodeId: "ep_2" }, {}]) {
+      await assert.rejects(deliver(target), /immutable performance media changed/);
+    }
+    assert.equal(renders.length, 3, "no changed recording reached the encoder");
+    await writeFile(reply.path, reply.bytes);
+    assert.equal((await deliver({ range: { startFrame, endFrame } })).status, "done");
+  } finally {
+    await coordinator["changeLog"].drain();
+  }
+});
 
 it("keeps Episode 2 scene 5 independent across eight episodes when the earlier edit moves (#3830)", async t => {
   const fixture = await dialogue(t, { series: true, pause: true });

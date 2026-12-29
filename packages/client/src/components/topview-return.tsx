@@ -77,10 +77,20 @@ function ApprovedPicture({ src }: { src: string }) {
 
 type Playback = { onPlay?: ((video: HTMLVideoElement) => void) | undefined };
 
-export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | undefined; review: Review } & Playback) {
+type MonitorProps = { world: WorldBundle | null | undefined; review: Review } & Playback;
+
+// A transcript can arrive while the director is stepping through the shot.
+// Keep only the cursor. Remount playback so no watch counts against new evidence.
+export function ReturnMonitor({ evidenceKey, ...props }: MonitorProps & { evidenceKey?: string }) {
+  const [cursor, setCursor] = useState(props.review.piece.takeStart);
+  return <MonitorPlayback key={evidenceKey} {...props} cursor={cursor} setCursor={setCursor} />;
+}
+
+function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorProps & {
+  cursor: number; setCursor: (frame: number) => void;
+}) {
   const slug = world?.meta.slug;
   const video = useRef<HTMLVideoElement>(null);
-  const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [sound, setSound] = useState<ApprovedSound | null>(null);
@@ -153,7 +163,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
       player.currentTime = seconds;
     }
     setCursor(at);
-  }, [review.fps]);
+  }, [review.fps, setCursor]);
   const compare = useCallback((value: SlotPreview | null, last = false) => {
     const slot = review.mapping?.windows.find(item => item.clipId === (value ?? preview)?.clipId);
     if (!slot) return;
@@ -288,7 +298,7 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
     };
     let id = player.requestVideoFrameCallback(follow);
     return () => player.cancelVideoFrameCallback(id);
-  }, [playing, review.fps, failed, stopSlot]);
+  }, [playing, review.fps, failed, stopSlot, setCursor]);
   if (!world || !slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
     return review.findings.length ? <ul>{review.findings.map(({ frame, message }, i) =>
       <li key={i}>Frame {frame} · {message}</li>)}</ul> : null;
@@ -399,12 +409,13 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
   const review = topviewReturnReview(production, take, shotId, world?.artifacts);
   if (!review) return <p>The original Topview request or shot mapping is unavailable.</p>;
   // Playback evidence expires when the measured source, approval or decisions change.
-  const monitorKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.picture?.sourceHash, review.picture?.durationSec,
+  const sourceKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.fps, review.sourcePath,
+    review.picture?.sourceHash, review.picture?.durationSec,
     review.approved?.digest, review.sourceHash, review.mapping, review.slots.map(slot => slot.segmentId),
-    review.info?.hasAudio, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
-    review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5),
-    review.retake?.record.requestId, review.retake?.record.digest,
+    review.info?.hasAudio, review.retake?.record.requestId, review.retake?.record.digest,
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
+  const monitorKey = JSON.stringify([sourceKey, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
+    review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5)]);
   return <section aria-label="Topview return">
     <strong>Topview return · {review.fps} fps Cut</strong>
     <SentTakeScore decision={review.decision} />
@@ -425,7 +436,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
         {" "}Open Animatic → Take Score timing. To review the original passage, restore the approved scene, including its timing and sound.
       </p>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
-    <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
+    <ReturnMonitor key={sourceKey} evidenceKey={monitorKey} world={world} review={review} onPlay={onPlay} />
     {world && review.decision.request.sound === "checked-return-or-master" &&
       <ReturnVoiceAction key={take.id} world={world} production={production} sourceId={take.segment?.passTakeId ?? take.id} />}
     {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}
