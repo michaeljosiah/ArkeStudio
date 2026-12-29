@@ -491,6 +491,9 @@ it("seeks to the first held frame on the film clock without changing a saved app
 
 it("requires playback of the working scene and a separate human confirmation before saving final review (#3828)", async t => {
   const next = await sceneWithFootage();
+  const footage = () => all('[aria-label="Shots in this take"] label');
+  assert.ok(footage().length > 0);
+  for (const row of footage()) assert.match(row.textContent!, /Awaiting final review/);
   const button = (label: string) => all('[role="dialog"] button, [aria-label="Scene footage"] button')
     .find(item => item.textContent === label)!;
   const callbacks = new Map<number, FrameRequestCallback>();
@@ -572,6 +575,14 @@ it("requires playback of the working scene and a separate human confirmation bef
   await act(async () => { __setStateForTest(saved); });
   assert.match(find('[aria-label="Scene footage"]').textContent!, /Final review saved/);
   assert.equal(button("Watch final scene"), undefined);
+  assert.ok(footage().length > 0);
+  for (const row of footage()) assert.doesNotMatch(row.textContent!, /Awaiting final review/);
+  const changed = structuredClone(saved);
+  changed.world!.productions[0]!.takeMediaInfo["cut-take-13"]!.mediaInfo.durationSec -= 1 / 24;
+  await act(async () => { __setStateForTest(changed); });
+  assert.match(footage()[0]!.textContent!, /Awaiting final review/, "the old viewing cannot qualify a changed scene");
+  await act(async () => { __setStateForTest(saved); });
+  assert.doesNotMatch(footage()[0]!.textContent!, /Awaiting final review/);
   await openExportSheet();
   assert.equal(find('[aria-label="Export open scene"] button').textContent, "Export scene");
   assert.equal(find(".fy-exsheet__foot [data-primary]").textContent, "Export film");
@@ -1625,6 +1636,7 @@ it("names the working pictures in Take Score timing and opens the matching Stage
   const labels = all(group + " label");
   assert.match(labels[0]!.textContent!, /Drawing · Provisional/);
   assert.match(labels[1]!.textContent!, /Stage blockout · Provisional/);
+  assert.deepEqual(labels.map(label => label.textContent!.includes("Awaiting final review")), [false, false, true, true]);
   assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
     ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
   assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);

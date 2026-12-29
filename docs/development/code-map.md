@@ -857,6 +857,10 @@ reads the episode list, saved Picture ranges and current animatic and final
 reviews. The inspector derives the next openable scene from those rows and
 uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+It derives **Awaiting final review** on footage from the current
+`finalSceneForReview` result, including while neighbouring shots are
+provisional. The review belongs to the whole scene. Choosing or playing
+a take cannot clear the label.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.

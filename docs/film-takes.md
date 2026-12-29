@@ -1039,6 +1039,11 @@ original movie runs longer.
 
 ## Review the finished scene
 
+In **Animatic → Take Score timing**, **Awaiting final review** marks footage
+on the Cut until the director confirms this scene’s picture and sound.
+A drawing or Stage blockout stays **Provisional**. Use **Watch in Takes**
+to inspect an individual clip while other shots are still being made.
+
 When footage covers every shot and the approved scene is current, choose
 **Watch final scene** and **Play scene**. Check the cuts, the words you
 hear, the faces you see and the pauses between lines. Listen through the
