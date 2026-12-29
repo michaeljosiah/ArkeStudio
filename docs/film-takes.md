@@ -687,6 +687,11 @@ sound** mutes the return and plays the mix saved with its animatic. You can
 also try this after choosing a different start in **Preview slot**. The mix
 keeps the approved timing while you move the picture.
 
+If the Sent Take Score includes a Stage camera clip, the left side shows
+the silent blockout saved with that approval. Use **Next frame** to compare
+the move with the return. The blockout starts at the first frame of its
+shot. Extra footage after the planned edit has no approved picture.
+
 If the local words check finishes while you compare frames, the player
 stops on the current frame. Play the passage again to review it with
 the new timings. Opening another shot starts at that shot’s first frame.

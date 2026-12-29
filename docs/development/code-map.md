@@ -1015,8 +1015,10 @@ including unmatched cuts and single-shot results. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
 hash-matched measurements. Client `components/topview-return.tsx` in Take diagnostics
 scrubs muted footage against the retained composition at the same source frame,
-mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
-the Cut. Unknown costs remain unknown on all shot segments.
+mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33).
+For an approved camera input, `topviewFrame` also supplies the shot-local
+frame. The muted Stage player follows the return through `syncMediaElement`.
+Review leaves the Cut alone. Unknown costs remain unknown on all shot segments.
 The return monitor keeps the cursor for that source, shot and approval.
 New speech measurements restart playback and clear viewing evidence
 without losing the frame the director selected.
@@ -1171,8 +1173,9 @@ movies, the first ready frame follows the current Cut time, even when
 the decoder element and the transport's seek counter are unchanged.
 For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
 checks the filed evidence and timing, then rebuilds the range with its
-original drawings. Footage already in the approval stays in the range
-for the full comparison. Only an unchanged approval and audible mix can use
+original drawings or explicitly requested Stage movies. Footage already in
+the approval stays in the range for the full comparison.
+Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
 
