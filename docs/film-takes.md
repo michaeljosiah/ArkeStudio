@@ -198,6 +198,12 @@ beginning. When a scene or episode finishes, the viewer holds its last
 picture. Press **Play** to watch again, or seek to a frame to start there.
 **Loop whole video** repeats the full Cut, including the other episodes.
 
+Listen across the first and last cuts, especially when room tone starts
+before the scene or music continues after it. The scene plays only the
+part within its shots. To hear a sound over black at the end of the film,
+leave enough black frames on Picture and check the whole Cut. Extending
+the sound alone won’t lengthen the film.
+
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.

@@ -685,6 +685,58 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
   });
 
+  it("reopens one mixed animatic on the same frames and samples in every playback scope (#3822)", () => {
+    const shots = mixShots.map(([start, end], i) => ({ id: "sh_" + (i + 1), durationSec: (end - start) / 24 }));
+    const value = production({
+      scenes: [scene("sc_a", 1, [{ id: "sh_intro", durationSec: 1 }]),
+        scene("sc_b", 2, [{ id: "sh_lead", durationSec: 0.5 }]), scene("sc_c", 3, shots)],
+      episodes: [episode("ep_one", 1, ["sc_a"]), episode("ep_two", 2, ["sc_b", "sc_c"])],
+      takes: [take(TAKE_A, "sh_1"), take(TAKE_C, "sh_4")],
+      selections: { sh_1: { acceptedTakeId: TAKE_A, trimInSec: 0 }, sh_2: { startFrameArtifactId: PLATE, trimInSec: 0 },
+        sh_4: { acceptedTakeId: TAKE_C, trimInSec: 0 } },
+    });
+    value.meta.frameRate = 24;
+    value.meta.kind = "series";
+    const cut = seedStoryPictureTimeline(value);
+    const picture = basePictureTrack(cut)!;
+    picture.endFrame = 144; // The film has twelve frames of black after the last shot.
+    for (const clip of picture.clips) clip.audio = "mute";
+    const sounds = mixCues.map(([name, kind, start, end], i) => {
+      const id = PLATE.slice(0, -1) + (i + 2);
+      const from = 36 + start - (name === "room" ? 6 : 0);
+      const until = 36 + end + (name === "tail" ? 12 : 0);
+      cut.tracks.push({ id: `tr_${name}`, name, kind, order: i + 1, muted: false, ...(kind === "music" && { temporary: true as const }), clips: [{
+        id: `cl_${name}`, startFrame: from, durationFrames: until - from, sourceInFrames: 3,
+        source: { kind: "artifact", artifactId: id, label: name },
+      }] });
+      return { ...board, id, file: name + ".wav", kind: "audio" as const, mediaInfo: { hasAudio: true, durationSec: 6 } };
+    });
+    const timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(cut)));
+    const preview = (scope: RenderPlan["scope"]) => ok(buildAnimaticPreview({ production: value,
+      timeline: { status: "ready", timeline }, artifacts: [board, ...sounds], scope, preset: "review-cut" })).plan;
+    const film = preview({ kind: "production" });
+    assert.equal(film.totalSec * 24, 144);
+    assert.equal(pictureAtSec(film, 72 / 24)?.path, "artifacts/drawing.png");
+    assert.equal(pictureAtSec(film, 108 / 24)?.path, null, "one missing picture while the hit sounds");
+    assert.deepEqual(audioAtSec(film, 29 / 24), []);
+    assert.deepEqual(audioAtSec(film, 30 / 24).map(item => item.role), ["ambience"]);
+    assert.deepEqual(audioAtSec(film, 108 / 24).map(item => item.path), ["artifacts/room.wav", "artifacts/hit.wav", "artifacts/tail.wav"]);
+    assert.deepEqual(audioAtSec(film, 143 / 24).map(item => item.role), ["music"]);
+    const at = (plan: RenderPlan, frame: number) => {
+      const sec = frame / 24, image = pictureAtSec(plan, sec);
+      return [image?.path, Math.round((image?.sourceSec ?? 0) * 24), audioAtSec(plan, sec).map(item =>
+        [item.path, Math.round((item.sourceInSec + sec - item.startSec) * 48000), item.effectiveGainDb.toFixed(6)])];
+    };
+    for (const [plan, start, end] of [[preview({ kind: "episode", episodeId: "ep_two" }), 24, 132],
+      [preview({ kind: "range", startFrame: 36, endFrame: 132 }), 36, 132],
+      [preview({ kind: "range", startFrame: 69, endFrame: 112 }), 69, 112]] as const) {
+      assert.equal(Math.round(plan.totalSec * 24), end - start);
+      for (let frame = start; frame < end; frame++) {
+        assert.deepEqual(at(plan, frame - start), at(film, frame), `scope at ${start}, Cut frame ${frame}`);
+      }
+    }
+  });
+
   it("seeks to the same drawing, footage and sound on exact scene and episode frames (#3822)", () => {
     const fps = 24;
     const lengths = [97, 73, 109, 317, 97, 72, 48];

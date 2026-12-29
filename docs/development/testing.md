@@ -196,6 +196,19 @@ of two sounds during play. The picture and both sounds should stop until
 you close and reopen the player. Run the bundle budget check after a
 client build to keep this viewer on demand.
 
+Run `node --import tsx --test --test-name-pattern="reopens one mixed animatic" packages/contracts/test/delivery-scopes.test.ts`.
+This reopens the saved timeline for a later scene with two voices,
+room tone, temporary music and a hit in a one-frame picture gap. It
+checks source frames, sample offsets and gain against the full film.
+The room starts before the scene. Music continues over twelve frames
+of black in the film. Both the scene and episode end at the last shot.
+
+In the player, use local clips and a spoken recording. Seek rapidly
+from footage to a drawing, a gap and back into a word. Pause and resume.
+Check **Loop scene** in saved Preview and **Loop whole video** in the Cut.
+During playback the monitor fades a sound out before pausing its media
+element. Check its gain and the next cue, as well as the paused flag.
+
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
 Check that the untouched line stays out of the comparison. Reorder the
