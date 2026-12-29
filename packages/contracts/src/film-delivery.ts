@@ -46,7 +46,7 @@ export function* filmDialogueOverlaps(production: ProductionBundle, plan: Render
     const saved = TopviewDecisionSchema.safeParse(take.params.topviewDecision);
     if (!saved.success) continue;
     const { request } = saved.data;
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     if (!request.inputAudios.length) continue;
     const guides = new Set(request.inputAudios.map(item => item.digest));
     const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
@@ -130,6 +130,20 @@ function pictureWindows(plan: RenderPlan) {
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
 }
 
+/** SPEC-069 R-36. Segments, inserts and detached audio all read the
+ * original file. Verify each used Take Score return once per export. */
+export function filmReturnSources(production: ProductionBundle, plan: RenderPlan) {
+  const passes = production.takes.filter(take => !take.segment && take.provider === "topview" &&
+    take.params.topviewDecision !== undefined && take.media);
+  if (!passes.length) return [];
+  const used = new Set(plan.audio.map(item => item.path));
+  for (const picture of pictureWindows(plan)) used.add(picture.path);
+  return passes.flatMap(take => {
+    const path = `productions/${production.meta.id}/takes/${take.id}/${take.media}`;
+    return used.has(path) ? [{ path, id: take.id, hash: take.mediaHash }] : [];
+  });
+}
+
 const approvedSound = z.object({
   startFrame: z.number().int(),
   slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
@@ -178,7 +192,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     }
     if (!request) continue;
     const scene = scenes.get(request.sceneId);
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;

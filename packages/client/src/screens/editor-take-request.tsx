@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { creditText, matchesSentTake, remakeDifference, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { TopviewApproval } from "./editor-topview.js";
+import { useTakePreviews } from "./take-previews.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
@@ -46,10 +47,15 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
-    {score.pieces.map(piece => {
+    {score.pieces.map((piece, index) => {
       const slot = slotFor(piece);
       const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
+      const previous = score.pieces[index - 1];
+      const gapStart = previous && previous.sceneStart + previous.takeEnd - previous.takeStart;
       return <div key={piece.clipId}>
+        {gapStart !== undefined && gapStart < piece.sceneStart && <p>
+          {gapStart + 1 === piece.sceneStart ? `Scene frame ${gapStart} stays` : `Scene frames ${gapStart}–${piece.sceneStart - 1} stay`} in the Cut between these shots.
+        </p>}
         {cut && slot ? <div className="fy-taketiming__piece">
           <Button size="sm" variant="ghost" onClick={() => cut.onSeek(slot.startFrame / score.frameRate)}>Go to shot {slot.number}</Button>
           <Link to={`/w/${worldId}/p/${score.productionId}/scenes/${score.sceneId}/shots/${slot.shotId}`}>Edit shot {slot.number}</Link>
@@ -90,6 +96,20 @@ function referenceLabel(score: TakeRequest, binding: TakeBinding) {
   return `${binding.role} · ${binding.subject} · ${shot}${playback}${picture}`;
 }
 
+function ScorePlan({ score }: { score: TakeRequest }) {
+  // HappyWan starts on frame zero. Whole-second rounding adds only a tail.
+  const { durationFrames: frames, tailFrames: tail } = score;
+  const trim = tail === 1 ? `Trim the last frame (${frames}).` : `Trim ${tail} frames from the end (${frames}–${frames + tail - 1}).`;
+  return <>
+    <p>Keep {frames} {frames === 1 ? "frame" : "frames"} ({(frames / score.frameRate).toFixed(3)} s).{" "}
+      {tail === 0 ? "No spare frames at either end." : "No spare frames at the start. " + trim}
+    </p>
+    <p>{score.sound === "checked-return-or-master"
+      ? "Request spoken dialogue. Keep the master until you check the returned words and timing and choose the take’s sound."
+      : "Mute the return and keep the Cut’s master sound."} Voice matching is unverified.</p>
+  </>;
+}
+
 /** The saved order can outlive both the approval media and the live
  * references. Never illustrate it with today's files or price. */
 export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
@@ -101,7 +121,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <p>Approved {approvedAt} · Quoted {creditText(quote.payableMicros)} credits
       {approval.budgetMicros !== undefined && <> · Budget {creditText(approval.budgetMicros)} credits</>}
     </p>
-    <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound.</p>
+    <ScorePlan score={score} />
     <ScoreTiming score={score} worldId={approval.worldId} sent />
     <strong>Generation prompt</strong>
     <pre className="fy-scoresent__prompt">{score.prompt}</pre>
@@ -120,7 +140,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 /** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
-  retake?: { sourceId: string; resolution: TakeRequest["resolution"] };
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"] };
   remake?: TakeRequest;
   cut?: Cut;
 }) {
@@ -128,6 +148,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const sizes = takeSizes(route ?? [480, 720, 1080], remake?.resolution);
   const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
+  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
   const [previous, remember] = useState<TakeRequest>();
@@ -153,22 +174,24 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     setBusy(false);
     show(event.result);
   }), [worldId, record.productionId]);
-  const inspect = (size: TakeRequest["resolution"]) => {
+  const inspect = (size: TakeRequest["resolution"], choice = sound) => {
     if (pending.current || locked || !sizes.includes(size)) return;
     setResolution(size);
+    setSound(choice);
     const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
     discard();
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
-      approvalId: record.requestId, clipIds, resolution: size, ...(retakeFor ? { retakeFor } : {}) })) return;
+      approvalId: record.requestId, clipIds, resolution: size, sound: choice, ...(retakeFor ? { retakeFor } : {}) })) return;
     setBusy(false);
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });
   };
   const score = result?.ok && result.request;
   const difference = score && remake ? remakeDifference(remake, score) : null;
+  const previews = useTakePreviews(score && !difference ? score : null, urlFor);
   const changes = score && previous ? takeRequestChanges(previous, score) : [];
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
@@ -184,6 +207,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
     <Button size="sm" disabled={locked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
     {result && !result.ok && <p role="status">{result.reason}</p>}
+    {!remake && sound === "checked-return-or-master" &&
+      <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
       {previous && changes.length > 0 && <div role="status">
@@ -194,7 +219,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       {remake && <p>{remake.resolution}p → {score.resolution}p · Estimated credits {(remake.estimate.totalHundredths / 100).toFixed(2)} → {(score.estimate.totalHundredths / 100).toFixed(2)}.
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
-      <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound. Voice matching is unverified.</p>
+      <ScorePlan score={score} />
+      {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
+        <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>
@@ -202,9 +229,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {[...score.inputImages, ...score.inputAudios].map(item => {
-        const url = urlFor(item.bindings[0]!.path);
         return <figure key={item.name}>
-          {url ? item.durationSec ? <audio controls preload="none" src={url} /> : <img loading="lazy" src={url} alt={item.name} /> : "Media unavailable"}
+          {previews.media(item)}
           <figcaption><strong>{item.name}</strong>
             {item.boundarySilence && <p>
               {item.boundarySilence.leadingSec >= 1 && <>{item.boundarySilence.leadingSec.toFixed(2)} s of silence at the start. </>}
@@ -221,7 +247,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;

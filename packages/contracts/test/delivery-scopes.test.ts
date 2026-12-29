@@ -12,6 +12,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  planPictureCut,
   sceneFootageIssue,
   animaticContinuity,
   animaticDecision,
@@ -562,6 +563,18 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const other = cut === 72 ? 66 : 72;
+    const change = ok(planPictureCut(value, input.artifacts, pinned, ids[1]!, other));
+    const changed = applyTimelineCommands(timeline, change.commands);
+    const result = ok(captureAnimaticRange({ ...value, timeline: { status: "ready", timeline: changed } }, input.artifacts, "sc_a")).range;
+    assert.deepEqual(result.slots.map(slot => slot.startFrame), [0, other, 120, 156]);
+    assert.equal(result.endFrame, 228);
+    assert.deepEqual(result.plan.audio, pinned.plan.audio);
+    const excerpt = ok(takeTiming(result, ids.slice(1, 2))).audio[0]!;
+    assert.equal(excerpt.sourceSample, other === 66 ? 108000 : 120000);
+    assert.equal(other + Math.round(excerpt.endSec * 24), 108);
+    assert.deepEqual(undoTimelineHistory(changed).tracks, timeline.tracks);
+    for (const frame of [0, cut, 120, 65.5]) assert.equal(planPictureCut(value, input.artifacts, pinned, ids[1]!, frame).ok, false);
     const suggestions = suggestTakeGroups(pinned);
     assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
     assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
@@ -585,6 +598,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
     assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
+    value.takeMediaInfo[TAKE_A]!.mediaInfo.durationSec = 4;
+    const audible = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
+    const blocked = planPictureCut(value, input.artifacts, audible, ids[1]!, other);
+    assert.ok(!blocked.ok && /change sound/.test(blocked.reason));
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
     // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
@@ -1172,6 +1189,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.throws(() => directTake(world, value, range, [range.slots[1]!.clipId], 720, "checked-return-or-master"),
+      /complete, separate readings/);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
       startFrame: 0, endFrame: 36, wholeReading: false,
       guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);

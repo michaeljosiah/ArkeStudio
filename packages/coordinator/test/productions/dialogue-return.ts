@@ -197,8 +197,19 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal(result.status, "failed");
   assert.equal(events.findLast(event => event.type === "export.progress")?.error, blocked.error);
   assert.equal(calls(), 0);
-  assert.equal((await deliver(0, 12))?.status, "done", "touching the master start is safe");
+  // Same path, size, Cut revision and cached probe. Only the bytes changed.
+  const path = join(store.dir, review.sourcePath!);
+  const original = await readFile(path);
+  const changed = Buffer.from(original);
+  changed[changed.length - 1] = changed.at(-1)! ^ 1;
+  await writeFile(path, changed);
+  const alteredSound = await deliver(11, 12);
+  assert.equal(alteredSound?.status, "failed", "one frame of changed return audio must not reach the encoder");
+  assert.match(alteredSound.error ?? "", /Restore the original return/);
+  assert.equal(calls(), 0);
   assert.equal((await deliver(first.takeEnd, first.takeEnd * 2))?.status, "done", "the next shot uses just its own guide");
+  await writeFile(path, original);
+  assert.equal((await deliver(0, 12))?.status, "done", "touching the master start is safe");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.ok(reviewMix().ok, "Undo restores an approvable mix");
   const voiceTrack = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
@@ -220,7 +231,16 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
       { kind: "set-clip-audio", clipId: TimelineClipIdSchema.parse(first.clipId), audio: "mute" },
       { kind: "set-track", trackId: dialogue.id, muted: true },
     ] });
-  assert.equal((await deliver(0, 12))?.status, "done");
+  // The same source is now on Picture only. Its last frame matters.
+  await writeFile(path, changed);
+  const alteredPicture = await deliver(first.takeEnd - 1, first.takeEnd);
+  assert.equal(alteredPicture?.status, "failed");
+  assert.equal(alteredPicture.error, alteredSound.error);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, alteredPicture.error);
+  assert.equal(calls(), 3);
+  await writeFile(path, original);
+  assert.equal((await deliver(first.takeEnd - 1, first.takeEnd))?.status, "done");
   const missing = await deliver(12, 13);
   assert.equal(missing?.status, "failed");
   assert.match(missing?.error ?? "", /Restore.*recording.*Cut frame 12/);
