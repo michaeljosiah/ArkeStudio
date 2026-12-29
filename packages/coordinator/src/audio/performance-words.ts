@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  AcousticWordsSchema, performanceLineKey, performanceWords, PerformanceWordCheckSchema, spokenWords, validateAcousticWords,
+  AcousticWordsSchema, performanceLineKey, performanceWords, PerformanceWordCheckSchema, sameVoiceAssignment, spokenWords, validateAcousticWords,
   type AcousticWords, type ClientMessage, type PerformanceWordCheck,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -17,18 +17,26 @@ type LocalSpeech = AudioTranscriber & { transcribeWords?: (wav: Uint8Array, sign
  * may explain a particular difference but cannot supply a transcript. */
 export async function checkPerformanceWords(store: WorldStore, request: Request, transcriber?: LocalSpeech) {
   if (store.worldId !== request.worldId) throw new Error("Open the recording’s world first.");
-  const { productionId, performanceId, expectedHash, expectedTextHash, exception, measureTiming } = request;
+  const { productionId, performanceId, expectedHash, expectedTextHash, exception, measureTiming, alternateFor } = request;
+  if (alternateFor !== undefined && (measureTiming || exception || alternateFor === performanceId)) {
+    throw new Error("Only check the words of another reading here.");
+  }
   if (measureTiming && exception) throw new Error("Measure only a reading that matches the script.");
   const root = `productions/${productionId}`;
   const inspect = async () => {
     const read = await readPerformance(store, productionId, performanceId);
     const production = store.getBundle().productions.find(item => item.meta.id === productionId);
+    const selected = production?.performanceReview.selections[performanceLineKey(read.target)]?.performanceId ?? null;
     if (!production || read.provenance.outputHash !== expectedHash || read.target.authoredTextHash !== expectedTextHash ||
-      production.performanceReview.selections[performanceLineKey(read.target)]?.performanceId !== performanceId ||
+      selected !== (alternateFor === undefined ? performanceId : alternateFor) ||
+      (alternateFor !== undefined && production.performanceReview.reviews.findLast(item => item.performanceId === performanceId)?.decision === "reject") ||
       !currentPerformanceTarget(store, read.target)) throw new Error("The recording or line changed. Review the current reading.");
     const bytes = await readAudioBytes(await audioWorldPath(store.dir, `${root}/performances/${read.id}/${read.file}`), store.closingSignal);
     if (sha256(bytes) !== expectedHash) throw new Error("The recording changed on disk. Restore it before checking words.");
-    const { text } = performanceTarget(store, read.target);
+    const { text, sheet } = performanceTarget(store, read.target);
+    if (alternateFor !== undefined && read.kind !== "scratch" && !sameVoiceAssignment(sheet.voice, read.voiceAssignment)) {
+      throw new Error("This performance uses an earlier voice assignment.");
+    }
     const history = production.performanceWordChecks ?? [];
     return { read, bytes, text, history, words: performanceWords(read, text, history) };
   };

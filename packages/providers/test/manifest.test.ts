@@ -47,6 +47,13 @@ const model = (id: string) => {
 };
 
 describe("the shipped manifest (R-9, §3.2)", () => {
+  it("limits the Topview preview to one camera reference in a reviewed Take Score (#3825)", () => {
+    assert.deepEqual(SHIPPED_MANIFEST.takeRoutes?.map(route =>
+      [route.id, route.maxVideo, route.qualification, route.exactVoicePlayback, route.pricing]),
+    [["topview-happywan", 1, "preview", false, "live-credits"]]);
+    assert.ok(!SHIPPED_MANIFEST.models.some(model => model.provider === "topview"));
+  });
+
   it("offers Codex against an included allowance, with four references and no invented output controls", () => {
     const codex = model("codex-image");
     assert.equal(codex.provider, "codex");
