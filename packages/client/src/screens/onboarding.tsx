@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { NEW_ONBOARDING, componentIsSettled, harnessModelReference, onboardingComponents, onboardingLocalModels,
-  onboardingWritingModels, onboardingWritingReadiness, type OnboardingPlan } from "@arke-studio/contracts";
+  onboardingWritingModels, onboardingWritingReadiness, remainingDownloadMb, type OnboardingPlan, type SetupComponent } from "@arke-studio/contracts";
 import { ArrowRight, Check, Cloud, Cpu, Folder, Laptop, Mic, Sliders, TriangleAlert } from "../components/icons.js";
 import { LaunchFrame } from "./launch.js";
 import { EnvironmentWarnings } from "../components/environment-warnings.js";
@@ -25,10 +25,21 @@ function Row({ title, detail, state = "Included", icon = <Check size={18} /> }: 
   return <div className="ij-row">{icon}<div><strong>{title}</strong><p>{detail}</p></div><span className="ij-state">{state}</span></div>;
 }
 const size = (mb: number) => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.ceil(mb)} MB`;
+function ToolChoice({ title, detail, icon, checked, disabled, onChange, files, catalogue }: {
+  title: string; detail: string; icon: ReactNode; checked: boolean; disabled: boolean; onChange(value: boolean): void;
+  files: SetupComponent[]; catalogue: SetupComponent[];
+}) {
+  const amount = files.length === 0 ? "Unavailable" : files.every(c => componentIsSettled(c.state))
+    ? "Already here" : size(remainingDownloadMb(files, catalogue));
+  return <label className="ij-tool">
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+    {icon}<span><strong>{title}</strong><span>{detail}</span></span><span className="ij-state">{amount}</span>
+  </label>;
+}
 const accounts = [{ id: "openai" as const, name: "ChatGPT", detail: "Sign in with your ChatGPT account.", note: "Requires an eligible plan · uses your plan’s allowance" },
   { id: "github-copilot" as const, name: "GitHub Copilot", detail: "Sign in with your GitHub account.", note: "Requires Copilot access · uses your plan’s allowance" }];
 
-/** Approved turns 242–244, backed by existing settings, discovery, sign-in and acquisition owners. */
+/** Approved turns 242–244 and 304d, backed by existing settings, discovery, sign-in and acquisition owners. */
 export function OnboardingScreen() {
   const desktop = typeof window === "undefined" ? undefined : window.arke;
   const { state, connection } = useStore();
@@ -83,9 +94,10 @@ export function OnboardingScreen() {
   };
   const localModels = app ? onboardingLocalModels(app) : [];
   const components = app?.setup?.components ?? [];
-  const selected = onboardingComponents(plan, components, state?.app.voiceRuntime?.backend ?? "voxa");
+  const backend = app?.voiceRuntime?.backend ?? "voxa";
+  const selected = onboardingComponents(plan, components, backend);
   const missing = selected.filter(c => !componentIsSettled(c.state));
-  const downloadMb = missing.reduce((sum, c) => sum + Math.max(0, c.sizeMb - c.bytesDone / 1048576), 0);
+  const downloadMb = remainingDownloadMb(selected, components);
   const peakMb = missing.reduce((sum, c) => sum + (c.installedMb ?? c.sizeMb), 0);
   const mediaSupported = app?.runtime?.probes.platform === "win32" && app.runtime.probes.accelerators?.includes("cuda") === true &&
     app.runtime.models.some(m => ["image", "video"].includes(m.capability) && ["runs-well", "runs-slowly"].includes(m.fit ?? ""));
@@ -104,7 +116,8 @@ export function OnboardingScreen() {
   }, [plan.step, plan.modelId, writingModels.map(harnessModelReference).join("|")]);
   useEffect(() => {
     if (plan.step !== "check" || pending || !saved?.workspace || !app?.harness) return;
-    update({ step: detected.length || advanced ? "assistant" : "writing", media: mediaSupported, voice: !advanced && voiceSupported });
+    // Detection controls which choices we offer. Only the user selects downloads.
+    update({ step: detected.length || advanced ? "assistant" : "writing" });
   }, [plan.step, pending, saved?.workspace, app?.harness]);
 
   const later = () => update({ writing: "none", modelId: null, account: null, step: advanced ? "sources" : plan.persona === "lightweight" ? "lightweight" : "review" });
@@ -135,8 +148,8 @@ export function OnboardingScreen() {
   if (plan.step === "choose" || plan.step === "done") body = <>
     <Head step="WELCOME · SET UP YOUR STUDIO" title="Make Arke yours.">Choose how much to set up now. You can change this later in Settings.</Head>
     <div className="ij-choices">
-      <Choice icon={<Laptop />} title={<>Set it up for me <small>Recommended</small></>} detail="Arke checks your computer and suggests a setup that fits." note="You’ll see any downloads before they start" disabled={pending} onClick={() => update({ persona: "guided", step: "check" })} />
-      <Choice icon={<Sliders />} title="Choose my setup" detail="Use your existing assistant, choose capabilities and folders." note="OpenCode included · detected Claude Code or Codex optional" disabled={pending} onClick={() => update({ persona: "advanced", step: "check" })} />
+      <Choice icon={<Laptop />} title={<>Set it up for me <small>Recommended</small></>} detail="Arke checks your computer and suggests a setup that fits." note="You’ll see any downloads before they start" disabled={pending} onClick={() => update({ ...NEW_ONBOARDING, persona: "guided", step: "check" })} />
+      <Choice icon={<Sliders />} title="Choose my setup" detail="Use your existing assistant, choose capabilities and folders." note="OpenCode included · detected Claude Code or Codex optional" disabled={pending} onClick={() => update({ ...NEW_ONBOARDING, persona: "advanced", step: "check" })} />
       <Choice icon={<Folder />} title="Start lightweight" detail="Write, organise and use your own media. Add AI later." note="No additional AI downloads" disabled={pending} onClick={() => update({ ...NEW_ONBOARDING, persona: "lightweight", step: "lightweight" })} />
     </div><p className="ij-note">No Arke account is required. Your worlds stay on your computer.</p>
   </>;
@@ -217,20 +230,54 @@ export function OnboardingScreen() {
     {location}<details><summary>Advanced</summary><p>Existing services keep their own packages and lifecycle. Manage additional locations and models in Settings.</p></details>
     <div className="ij-actions">{back("capabilities")}<Action primary disabled={pending} onClick={() => update({ step: "review" })}>Review selected setup</Action></div>
   </>;
-  else if (plan.step === "review") body = <>
-    <Head step={advanced ? "CUSTOM · REVIEW YOUR PLAN" : "GUIDED · REVIEW YOUR PLAN"} title={advanced ? "Just what you chose." : "A good place to start."}>Check your tools and space before starting any downloads.</Head>
-    {plan.writing !== "none" && <Row title={plan.writing === "local" ? "Writing help on this computer" : "AI writing agent"} detail={plan.writing === "local" ? localModels.find(m => m.modelId === plan.modelId)?.displayName ?? "Selected local model" : writing.detail} state={writing.ready ? "Ready" : "Set up"} icon={<Laptop size={18} />} />}
-    {plan.voice && <Row title="Read aloud & dictation" detail="Hear your words or speak instead of typing." state="Set up" icon={<Mic size={18} />} />}
-    {plan.media && <Row title="Picture & video tools" detail="Prepare the tools. Choose recipe downloads later." state="Set up" icon={<Cpu size={18} />} />}
-    {location}<div className="ij-facts"><div><span>Download remaining</span><strong>{size(downloadMb)}</strong></div><div><span>Kept on disk</span><strong>{missing.length ? "Not yet measured" : "No extra files"}</strong></div><div><span>Setup space estimate</span><strong>{size(peakMb)}</strong></div></div>
+  else if (plan.step === "review") {
+    const guided = plan.persona === "guided";
+    const local = plan.writing === "local";
+    const model = local ? localModels.find(m => m.modelId === plan.modelId) : localModels[0];
+    const localId = local ? plan.modelId : model?.modelId ?? null;
+    const writerFiles = onboardingComponents({ ...NEW_ONBOARDING, writing: "local", modelId: localId }, components);
+    const voiceFiles = onboardingComponents({ ...NEW_ONBOARDING, voice: true }, components, backend);
+    const mediaFiles = onboardingComponents({ ...NEW_ONBOARDING, media: true }, components);
+    const existingMedia = app?.comfyui?.engine.source === "user-url" || app?.comfyui?.engine.source === "user-path";
+    const offerVoice = voiceSupported && voiceFiles.filter(c => c.engine === "voxa").length === (backend === "pipecat" ? 3 : 2);
+    const offerMedia = (mediaSupported || existingMedia) && mediaFiles.length > 0;
+    const mediaDetail = `${existingMedia ? "Your existing ComfyUI service" : "ComfyUI engine only"}. Choose a recipe before generating.`;
+    const needsFiles = (files: SetupComponent[]) => files.some(c => !componentIsSettled(c.state));
+    const skip = () => update({
+      ...(local && needsFiles(writerFiles) ? { writing: "none", modelId: null } : {}),
+      voice: plan.voice && !needsFiles(voiceFiles), media: plan.media && !needsFiles(mediaFiles),
+    }, "finish");
+    body = <>
+    <Head step={guided ? "OPTIONAL TOOLS" : "REVIEW YOUR PLAN"} title={guided ? "What would you like to do?" : "Just what you chose."}>
+      {guided ? "Choose only what you need. You can add more while you work." : "Check your tools and space before starting any downloads."}</Head>
+    {plan.writing !== "none" && !(guided && local) && <Row title={local ? "Writing help on this computer" : "AI writing agent"} detail={local ? model?.displayName ?? "Selected local model" : writing.detail} state={writing.ready ? "Ready" : "Set up"} icon={<Laptop size={18} />} />}
+    {guided ? <div className="ij-options">
+      {(local || (plan.writing === "none" && plan.harness === "opencode" && model)) && <ToolChoice title="Writing help on this computer" icon={<Laptop size={20} />}
+        detail={`${model?.displayName ?? "Selected local model"} · ${app?.ollama?.source === "user-url" ? "Your existing Ollama service" : "Ollama"}`}
+        checked={local} disabled={pending} files={writerFiles} catalogue={components}
+        onChange={checked => setPlan({ ...plan, writing: checked ? "local" : "none", modelId: checked ? localId : null, account: null })} />}
+      {(offerVoice || plan.voice) && <ToolChoice title="Read aloud and dictate" icon={<Mic size={20} />} detail="Speech and English dictation"
+        checked={plan.voice} disabled={pending} files={voiceFiles} catalogue={components} onChange={voice => setPlan({ ...plan, voice })} />}
+      {(offerMedia || plan.media) && <ToolChoice title="Picture and video tools" icon={<Cpu size={20} />} detail={mediaDetail}
+        checked={plan.media} disabled={pending} files={mediaFiles} catalogue={components} onChange={media => setPlan({ ...plan, media })} />}
+    </div> : <>
+      {plan.voice && <Row title="Read aloud & dictation" detail="Hear your words or speak instead of typing." state="Set up" icon={<Mic size={18} />} />}
+      {plan.media && <Row title="Picture & video tools" detail={mediaDetail} state="Set up" icon={<Cpu size={18} />} />}
+    </>}
+    {location}<div className="ij-facts"><div aria-live="polite" aria-atomic="true"><span>Download remaining</span><strong>{selected.length ? size(downloadMb) : "No downloads selected"}</strong></div><div><span>Kept on disk</span><strong>{missing.length ? "Not yet measured" : "No extra files"}</strong></div><div><span>Setup space estimate</span><strong>{size(peakMb)}</strong></div></div>
     <p className="ij-note">Only missing selected files count. Setup checks each actual destination before downloading. These catalogue estimates do not guarantee the final installed size.</p>
     {missing.some(c => c.blockedBy === "disk") && <p className="ij-note">Some selected downloads need more space. Their destination and required space are shown below. You can change the selection or start writing while you make room.</p>}
-    <details><summary>{advanced ? "Dependencies and destinations" : "Download details"}</summary>{selected.map(c => <Row key={c.id} title={c.displayName} detail={c.installLocation ?? "Managed by the selected service"} state={componentIsSettled(c.state) ? "Already here" : size(c.sizeMb)} />)}</details>
+    {selected.length > 0 && <details><summary>{advanced ? "Dependencies and destinations" : "Download details"}</summary>{selected.map(c => <Row key={c.id} title={c.displayName}
+      detail={<>{c.installLocation ?? "Managed by the selected service"}
+        {!componentIsSettled(c.state) && <> · {size(c.installedMb ?? c.sizeMb)} setup space</>}
+        {c.blockedBy === "disk" && c.detail && <><br />{c.detail}</>}</>}
+      state={componentIsSettled(c.state) ? "Already here" : size(remainingDownloadMb([c], components))} />)}</details>}
     {missing.length > 0 && <p className="ij-note">Downloads continue while you work. Follow their progress in Settings.</p>}
     <div className="ij-actions">{back(advanced ? "capabilities" : "writing")}<Action disabled={pending} onClick={recheck}>Check again</Action>
-      {missing.length > 0 ? <><Action disabled={pending || !connected || !saved?.workspace?.ready} onClick={() => update({}, "finish")}>Skip downloads</Action>
+      {missing.length > 0 ? <><Action disabled={pending || !connected || !saved?.workspace?.ready} onClick={skip}>Skip downloads</Action>
         <Action primary disabled={pending || !connected || !saved?.workspace?.ready} onClick={() => { startAfterInstall.current = true; update({}, "install"); }}>Set up and start</Action></> : enter}</div>
   </>;
+  }
   else if (plan.step === "progress") {
     const needsAttention = missing.some(c => ["paused", "failed", "blocked"].includes(c.state));
     const ready = missing.length === 0 && (plan.writing === "none" || writing.ready) && (!plan.media || app?.comfyui?.engine.state === "ready") && (!plan.voice || app?.health.voice.status === "healthy");

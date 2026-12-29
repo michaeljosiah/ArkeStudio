@@ -2115,7 +2115,10 @@ Contracts `setup.ts` and Coordinator project installation/health into `setup.loc
 before detection and refreshed by both engine subscriptions. This full-stack status no longer
 gates manual app entry (approved turns 242–244, SPEC-016 R-21–R-28). `contracts/src/onboarding.ts`
 owns the saved journey and readiness decisions; client `screens/onboarding.tsx` implements the
-three paths at `/setup`. Review queues selected downloads before finishing, with an explicit secondary skip; `components/environment-warnings.tsx` carries environment problems on setup and empty Home. The old `/first-run` redirects through `/starting` (approved turn 280, #2790). Coordinator `setup/onboarding.ts` checks workspace writability; existing
+three paths at `/setup`. Guided review offers independent writing, speech and media choices (turn 304d, SPEC-016 R-30).
+Review and Settings use `remainingDownloadMb` from `contracts/src/setup.ts` for shared and partial files.
+Only explicit installation queues downloads. Skip drops missing tools and retains existing services.
+`components/environment-warnings.tsx` carries environment problems on setup and empty Home. The old `/first-run` redirects through `/starting` (approved turn 280, #2790). Coordinator `setup/onboarding.ts` checks workspace writability. Existing
 settings, discovery, vendor sign-in and setup services persist and execute choices. Desktop
 `workspace-location.ts` remembers a library selection without moving worlds or copying credentials;
 main/preload restart after confirmed shutdown. `world/import-world.ts` checks a chosen closed world
