@@ -5,16 +5,19 @@ import {
   characterLabels,
   openingFinding,
   narrationFindings,
+  pickableSheets,
   turnFindings,
   planCast,
   sceneScore,
   sceneUnderLook,
   scoreCoverage,
+  takeShotCast,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
   type SceneScore,
   type ScoreLine,
+  type ScriptBlock,
   type Sheet,
   type WorldBundle,
 } from "@arke-studio/contracts";
@@ -29,8 +32,8 @@ import type { SceneWriter } from "./scene-writer.js";
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
  * Read is a screenplay with pictures: each beat on a rule with the strip of its cut, and each line
- * beside the picture of the set-up it plays on. Everything here is read from what the scene holds
- * (`sceneScore`); nothing is written from it yet.
+ * beside the picture of the set-up it plays on. Shot coverage makes individual repairs through
+ * the same scene writer as the storyboard.
  */
 
 /** A colour from the cast palette as CSS: the Plan's numbers, never a literal in the source. */
@@ -104,6 +107,45 @@ function LinkAction({ scene, blockId, write }: {
   );
 }
 
+/** One speaker per script block, however many shots cover it. Never save the display text with mentions expanded. */
+function LineSpeaker({ block, shotId, characters, write }: {
+  block: ScriptBlock;
+  shotId: string;
+  characters: ReadonlyMap<string, string>;
+  write: SceneWriter["write"] | undefined;
+}) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const current = block.speaker && characters.has(block.speaker);
+  if (!characters.size) return <p>Add a character to choose a speaker.</p>;
+  if (current && characters.size === 1) return null;
+  if (choice === null) return (
+    <div><Button size="sm" variant="ghost" disabled={!write} onClick={() => setChoice("")}>
+      {current ? "Change speaker" : "Choose speaker"}
+    </Button></div>
+  );
+  // set-beat-line trims the text and limits its length. A speaker repair must never change a word.
+  const exact = block.text.trim() === block.text && block.text.length <= 16_000;
+  const speaker = choice !== block.speaker && characters.has(choice) ? choice : "";
+  return (
+    <div>
+      {exact ? <>
+        <Select label="Choose a speaker for this line" value={speaker} disabled={!write}
+          onChange={event => setChoice(event.currentTarget.value)}>
+          <option value="">Choose a speaker…</option>
+          {[...characters].map(([id, name]) => (
+            <option key={id} value={id} disabled={id === block.speaker}>{name} · @{id}</option>
+          ))}
+        </Select>
+        <Button size="sm" variant="outline" disabled={!write || !speaker}
+          onClick={() => speaker && write?.({ kind: "set-beat-line", shotId, blockId: block.id, text: block.text, speaker })}>
+          Save speaker
+        </Button>
+      </> : <p>Check the line length and surrounding spaces in the script before changing the speaker.</p>}
+      <Button size="sm" variant="ghost" disabled={!write} onClick={() => setChoice(null)}>Cancel</Button>
+    </div>
+  );
+}
+
 export function SceneScoreRead({
   world,
   production,
@@ -136,6 +178,10 @@ export function SceneScoreRead({
   const [showCoverage, setShowCoverage] = useState(false);
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
+  const dialogue = useMemo(() => new Map(coverage ? scene.script?.blocks.filter(block => block.kind === "dialogue")
+    .map(block => [block.id, block]) : []), [coverage, scene]);
+  const characters = useMemo(() => new Map(coverage ? pickableSheets(world.sheets, production.meta.id)
+    .filter(sheet => sheet.type === "character" && !sheet.retired).map(sheet => [sheet.id, sheet.name]) : []), [coverage, world.sheets, production.meta.id]);
   const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
   const narration = useMemo(() => coverage ? narrationFindings(production, scene, { coverage }) : [], [coverage, production, scene]);
   const turns = useMemo(() => new Map(coverage
@@ -169,6 +215,7 @@ export function SceneScoreRead({
   };
   const line = (entry: ScoreLine) => {
     const links = entry.blockId && coverage?.get(entry.blockId);
+    const block = entry.blockId && dialogue.get(entry.blockId);
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
@@ -189,6 +236,10 @@ export function SceneScoreRead({
             {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
               <div key={shot.id}>
                 <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+                {entry.kind === "dialogue" && status === "fresh" && <span>
+                  {!entry.speaker || !labels.has(entry.speaker) ? "Check speaker"
+                    : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
+                </span>}
                 {status === "ambiguous" ? <span>Ambiguous link</span> : null}
                 {confirm ? <>
                   <span>Text changed</span>
@@ -198,6 +249,9 @@ export function SceneScoreRead({
                 </> : null}
               </div>
             ))}
+            {block && links[0] && links.every(link => link.status !== "ambiguous") ? (
+              <LineSpeaker key={`${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
+            ) : null}
             {entry.kind === "action" && entry.blockId ? (
               <LinkAction key={`${scene.id}:${scene.version}`} scene={scene} blockId={entry.blockId} write={write} />
             ) : null}

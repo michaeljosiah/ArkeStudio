@@ -546,7 +546,7 @@ export const TopviewRouteSchema = z.object({
   qualification: z.literal("preview"), pricing: z.literal("live-credits"), exactVoicePlayback: z.literal(false),
   durationSeconds: z.tuple([z.literal(2), z.literal(45)]),
   resolutions: z.tuple([z.literal(480), z.literal(720), z.literal(1080)]),
-  maxImages: z.literal(50), maxAudio: z.literal(10), maxAudioSeconds: z.literal(45), maxVideo: z.literal(0),
+  maxImages: z.literal(50), maxAudio: z.literal(10), maxAudioSeconds: z.literal(45), maxVideo: z.union([z.literal(0), z.literal(1)]),
 }).strict();
 
 export const ModelManifestSchema = z

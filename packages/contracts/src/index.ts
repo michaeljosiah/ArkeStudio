@@ -209,6 +209,7 @@ export * from "./rehearsal.js";
 export * from "./performance-bible.js";
 
 export * from "./dialogue-timing.js";
+export * from "./scene-dialogue-assembly.js";
 
 export * from "./prompt-review.js";
 

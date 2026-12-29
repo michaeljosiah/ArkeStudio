@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, latestAnimatic, newId, ProductionCutExportModelActionSchema,
+  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   storyTimelineFingerprint, TimelineClipIdSchema, type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -221,6 +221,10 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     [change.checked.sourcePath, .5, .5, 2.5], [change.checked.sourcePath, 3.5, 3.5, 5.5],
   ]);
   const { plan } = captured.range;
+  const final = finalSceneForReview(production(), store.getBundle().artifacts, captured.range);
+  if (!final.ok) throw new Error(final.reason);
+  assert.deepEqual(final.plan.audio.map(item => item.path), [change.checked.sourcePath, change.checked.sourcePath],
+    "final viewing plays the two checked lines even though a new Score keeps the original guides");
   const incomplete = { ...production(), takeChecks: {} };
   assert.match(filmDeliveryRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
   assert.equal(returnVoiceChange(incomplete, store.getBundle().artifacts, pass.id)?.sound, "master");

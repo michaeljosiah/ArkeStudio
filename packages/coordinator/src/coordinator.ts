@@ -113,6 +113,7 @@ import { applyReturnConform } from "./productions/return-conform.js";
 import { returnMediaRefusal } from "./productions/return-delivery.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
+import { reviewFinalScene } from "./productions/final-scene.js";
 import { reviewReturnFinding } from "./productions/return-finding.js";
 import { reviewReturnSync } from "./productions/return-sync.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
@@ -4235,7 +4236,11 @@ export class Coordinator {
   /** SPEC-009: the dispatch engine. Null without an app root, clients and a ledger. */
   // Not readonly, as genesis: tests substitute it (issue 2795).
   private jobQueue: JobQueue | null;
+  private readonly topviewCamera = () => this.opts.manifest?.takeRoutes?.some(route =>
+    route.id === "topview-happywan" && route.maxVideo === 1) ?? false;
+
   private readonly topviewTakes = new TopviewTakes({
+    supportsCamera: this.topviewCamera,
     store: () => this.opts.provider.openStore?.(),
     key: async () => this.credentials?.get("topview") ?? null,
     pricing: () => this.opts.manifest?.takeRoutes?.some(route => route.id === "topview-happywan")
@@ -8560,7 +8565,7 @@ export class Coordinator {
     }
     if (msg.kind === "inspect-take-score") {
       const { worldId, requestId, productionId } = msg;
-      const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);
+      const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg, this.topviewCamera());
       this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
       return;
     }
@@ -8623,6 +8628,21 @@ export class Coordinator {
           status: "saved", reason: msg.decision.kind === "allow" ? "Exception recorded." : "Finding reopened." });
       } catch (error) {
         this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
+      return;
+    }
+    if (msg.kind === "review-final-scene") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the scene’s world before reviewing.");
+        await reviewFinalScene(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "final-scene.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "saved", reason: "Final scene review saved." });
+      } catch (error) {
+        this.emit({ type: "final-scene.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });
       }
       return;

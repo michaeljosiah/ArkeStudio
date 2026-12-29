@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TakeInput, TakeRequest } from "@arke-studio/contracts";
+import { takeMediaInputs, type TakeInput, type TakeRequest } from "@arke-studio/contracts";
 import { verifiedReviewBlob } from "../lib/review-media.js";
 
 type Preview = { url: string; ready: boolean } | "failed";
@@ -22,7 +22,7 @@ export function useTakePreviews(score: TakeRequest | null, urlFor: (path: string
     const controller = new AbortController();
     const urls: string[] = [];
     const load = async () => {
-      for (const input of [...score.inputImages, ...score.inputAudios]) {
+      for (const input of takeMediaInputs(score)) {
         if (controller.signal.aborted) return;
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
         const blob = await readInput(urlFor(input.bindings[0]!.path), input, signal).catch(() => null);
@@ -51,9 +51,11 @@ export function useTakePreviews(score: TakeRequest | null, urlFor: (path: string
       if (!current || current === "failed" || current.url !== file.url || (ok && current.ready)) return previous;
       return new Map(previous).set(input, ok ? { ...file, ready: true } : "failed");
     });
+    if (input.bindings[0]?.role === "camera") return <video controls muted playsInline preload="auto" src={file.url}
+      aria-label="Stage camera reference" style={{ maxWidth: "100%" }} onCanPlay={() => mark(true)} onError={() => mark(false)} />;
     return input.durationSec
       ? <audio controls preload="auto" src={file.url} onCanPlay={() => mark(true)} onError={() => mark(false)} />
       : <img src={file.url} alt={input.name} onLoad={() => mark(true)} onError={() => mark(false)} />;
   }
-  return { media, ready: !!score && score.inputImages.every(ready) && score.inputAudios.every(ready) };
+  return { media, ready: !!score && takeMediaInputs(score).every(ready) };
 }

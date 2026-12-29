@@ -114,7 +114,19 @@ function proposing(state: ClientState): { state: ClientState; actionId: string }
   };
 }
 
+const props = (element: HTMLElement) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!]!;
+
 describe("a shot's Direction", () => {
+  it("keeps a mentioned speaker off screen when the confirmed shot shows only the lamps (#3818)", async () => {
+    const state = scored();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    scene.shots[0]!.description = "The lamps as @maren-kest speaks.";
+    scene.shots[0]!.visualFacts = { composition: "other", onScreenCharacters: [], confirmedAt: "2026-01-01T00:00:00.000Z" };
+    const m = await mount(state);
+    const source = q(m, ".fy-direction__source") as HTMLTextAreaElement;
+    assert.match(props(source).value as string, /### MAREN · off screen/);
+  });
+
   it("is a film's shot's tab between Shot and Stage", async () => {
     const m = await mount(scored(), SHOT_PATH);
     assert.deepEqual(all(m, ".fy-sw__tab").map((tab) => tab.textContent), ["Shot", "Direction", "Stage"]);
@@ -152,7 +164,6 @@ describe("a shot's Direction", () => {
     __setBridgeForTest(capture(sent));
     const m = await mount(scored());
     const source = q(m, ".fy-direction__source") as HTMLTextAreaElement;
-    const props = (element: HTMLElement) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!]!;
     const value = props(source).value as string;
     assert.match(value, /### MAREN · /, "the line's heading names its speaker");
     assert.match(value, /- \*\*Playing\*\* to deny it/);
@@ -242,7 +253,6 @@ describe("a shot's Direction", () => {
   it("starts a retake from a note, which stands at the top while Arke's card waits", async () => {
     const m = await mount(scored());
     const form = q(m, ".fy-direction__retake")!;
-    const props = (element: HTMLElement) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!]!;
     const input = form.querySelector("input") as unknown as HTMLInputElement;
     input.value = "the glance comes too late";
     Object.assign(globalThis, { FormData: class { constructor(private readonly target: HTMLElement) {} get(name: string) { return (this.target.querySelector(`[name="${name}"]`) as HTMLInputElement | null)?.value ?? null; } } });

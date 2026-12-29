@@ -1322,6 +1322,8 @@ export function assembleSceneCommands(input: {
   artifacts: ReadonlyArray<{ id: string; kind: string; file: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio: boolean; durationSec?: number } }>;
   language?: string;
   again?: boolean;
+  /** SPEC-069 R-17. A proposed first layout can hold a picture for the whole selected read. */
+  minimumFrames?: ReadonlyMap<string, number>;
   place?: "between" | "end";
 }): SceneAssembly | { refused: string } {
   const { production, sceneId, artifacts } = input;
@@ -1365,7 +1367,9 @@ export function assembleSceneCommands(input: {
   const own = sceneStretches(production, timeline).get(sceneId);
   const at = input.place === "end" ? endOfBase(timeline) : againAt !== null ? { frame: againAt, ripple: true }
     : own !== undefined ? { frame: own.endFrame, ripple: true } : sceneInsertionFrame(production, timeline, sceneId);
-  const length = fresh.reduce((sum, shot) => sum + shotDurationFrames(shot.durationSec, frameRate), 0);
+  const durationOf = (shot: typeof fresh[number]) =>
+    Math.max(shotDurationFrames(shot.durationSec, frameRate), input.minimumFrames?.get(shot.id) ?? 0);
+  const length = fresh.reduce((sum, shot) => sum + durationOf(shot), 0);
   let moved = false;
   if (at.ripple && anythingFrom(timeline, at.frame)) {
     const refused = step({ kind: "ripple", atFrame: at.frame, deltaFrames: length });
@@ -1393,7 +1397,7 @@ export function assembleSceneCommands(input: {
       .map((entry) => shotKey(entry.shot.id, entry.sceneNumber, entry.shot.number)),
   );
   for (const shot of fresh) {
-    const durationFrames = shotDurationFrames(shot.durationSec, frameRate);
+    const durationFrames = durationOf(shot);
     let id: TimelineClipId = `cl_${shot.id.replace("_", "-")}`;
     for (let n = 2; existingIds.has(id); n += 1) id = `cl_${shot.id.replace("_", "-")}-${n}`;
     existingIds.add(id);

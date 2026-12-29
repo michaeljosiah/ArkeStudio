@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { JobStorageWaitNotice } from "../components/job-storage-wait.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -27,6 +28,8 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
   const [submitted, setSubmitted] = useState<string>();
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
+  const storageWait = useStoreSelector(store => result?.kind === "queued" ? store.state?.app.jobs.find(job =>
+    job.id === result.jobId && job.worldId === worldId && job.productionId === productionId && job.provider === "topview")?.storageWait : undefined);
   // One quote is consumed by one approval. A queue snapshot can arrive
   // without the socket response, or before it. Never send it again.
   const landed = useStoreSelector(store => submitted && store.state?.app.jobs.find(job =>
@@ -54,6 +57,8 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     show({ kind: "refused", reason: "The price check was interrupted. Reconnect and check the live price again." });
   }, [connected, quote, submitted, setBusy, resetRemake, result?.kind]);
   const audio = score.inputAudios.length;
+  const camera = score.inputVideos?.[0]?.bindings[0];
+  const cameraClipId = camera && score.pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
   const pauses = score.inputAudios.filter(item => item.boundarySilence).map(item => item.name);
   const matches = castCompositionMatches(score);
   const published = happyWanPublishedMicros(score);
@@ -109,6 +114,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
       microUsdPerCredit: rateMicros, allowUploadAndSpend: true, acceptsUnreservedPrice: true,
     } : {
       ...base, kind: "quote-topview", sceneId, approvalId, resolution, sound: score.sound, clipIds: score.pieces.map(piece => piece.clipId),
+      ...(cameraClipId ? { cameraClipId } : {}),
       ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
     })) return;
     pending.current = null;
@@ -122,9 +128,12 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
       Studio will not send this approval again.</p>
     <Button size="sm" variant="outline" onClick={() => openActivityPanel("inbox")}>Check Activity</Button>
   </div>;
-  if (result?.kind === "queued") return <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>;
+  if (result?.kind === "queued") return <>
+    <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>
+    {storageWait && <JobStorageWaitNotice wait={storageWait} connected={connected} />}
+  </>;
   return <section aria-label="Topview approval">
-    <p>Topview · HappyWan · Preview integration. Camera clips are unavailable. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
+    <p>Topview · HappyWan · Preview integration. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
     {!!audio && <label>Permission for all voice guides
       <select value={basis} disabled={locked} onChange={event => { setBasis(event.target.value as Basis | ""); reviewRights(false); }}>
         <option value="">Choose the basis for cloud use</option>
@@ -145,7 +154,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     </>}
     <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
-      I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
+      I have permission to send the prompt, {score.inputImages.length} images{camera && ", the silent Stage movie for " + camera.subject}, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
       {score.sound === "checked-return-or-master" && <> This includes generating spoken dialogue from these voices.</>}
       {pauses.length > 0 && <> I want to keep the silence in {pauses.join(", ")}.</>}
     </label>
