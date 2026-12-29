@@ -838,6 +838,10 @@ saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
 For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
 the full measured reads as minimum picture lengths in the same planner.
+Within a shot, order selected reads by screenplay block. Each whole-frame
+clip starts after the last sample of the previous one. Its lead-in is the
+same frame offset from the picture start. `dialogue-timing.ts` ignores
+rounding differences up to one nanosecond when checking boundaries.
 New voice clips use a Dialogue lane that is neither muted nor temporary.
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current

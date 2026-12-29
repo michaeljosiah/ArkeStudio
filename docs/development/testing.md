@@ -569,6 +569,13 @@ At 390 px, open **Details** on an empty Cut with Animatic on. Check the
 scene name in the review, cancel and reopen. Apply once and check that the
 phone still edits the whole film. Without Animatic the action stays hidden.
 
+For a shared shot, select the reply first and reverse the coverage list.
+Check screenplay order, the frame after a partial final sample, the
+later scene’s new start and Cancel. Contracts `dialogue-timing` compares
+an exact fit with a one-sample collision. Coordinator `topview-dialogue`
+reopens the layout, approves the scene and inspects two separate cues
+that share one guide. This test makes no provider call.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in

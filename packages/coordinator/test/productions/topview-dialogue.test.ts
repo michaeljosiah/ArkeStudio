@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
-  MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
+  assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
@@ -385,6 +385,39 @@ it("moves just one line on a shared shot and refuses an unapproved collision wit
   await move(.25);
   assert.equal(clip(0)?.startFrame, timeline().timeline.frameRate * .25);
   assert.deepEqual(clip(1), second);
+});
+
+it("carries two selected lines on one shot from a reviewed layout through reopen to the Take Score (#3822)", async t => {
+  const fixture = await dialogue(t, { sameShot: true });
+  const { production, productionId, sceneId, base, recordings } = fixture;
+  const timeline = () => {
+    const state = production().timeline;
+    assert.ok(state?.status === "ready");
+    return state.timeline;
+  };
+  // Undo the fixture's two manual placements and its picture layout. Both reads stay selected.
+  for (let i = 0; i < 3; i++) await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  const before = timeline();
+  const plan = assembleSceneWithReads({ production: production(), timeline: before, sceneId, artifacts: fixture.store.getBundle().artifacts });
+  if ("refused" in plan) assert.fail(plan.refused);
+  await assembleTimelineScene(fixture.store, productionId, sceneId, { baseRevision: before.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()) }, false, sceneAssemblyDigest(production(), before, sceneId, plan));
+  await fixture.reopen();
+  assert.equal(timeline().revision, before.revision + 1);
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) assert.fail(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  assert.ok(decision.ok, JSON.stringify(decision.ok ? [] : decision.issues));
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspected = await inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score", requestId: ulid(),
+    sceneId, approvalId, resolution: 720, clipIds: [cut.range.slots[0]!.clipId] });
+  if (!inspected.ok) assert.fail(inspected.reason);
+  const { request } = inspected;
+  assert.deepEqual(request.dialogueCues?.map(cue => [cue.performanceId, cue.startFrame, cue.endFrame]),
+    recordings.map(({ id }, i) => [id, 2 * i * request.frameRate, 2 * (i + 1) * request.frameRate]));
+  assert.equal(request.inputAudios.length, 1, "identical bytes still have two distinct cues");
 });
 
 it("keeps two spoken blocks on one shot and checks both files even when one guide is sent (#3820, #3824)", async t => {
