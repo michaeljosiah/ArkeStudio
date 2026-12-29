@@ -159,6 +159,18 @@ export function carriesClipLoop(raw: string): boolean {
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }
 
+/** SPEC-069 R-20, R-61. A cleared mark can survive in track history or a pending request. */
+export function carriesTemporaryTrack(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    if ("temporary" in row && (row.kind === "set-track" || ("order" in row && "muted" in row))) return true;
+    return Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
 /**
  * SPEC-043 R-27: a sound's anchor to its picture, on a clip, in Undo or Redo, or in a command. It is
  * a strict clip field an older Cut refuses to read, and one that read past it would leave every
