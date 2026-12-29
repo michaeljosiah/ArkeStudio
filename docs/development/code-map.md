@@ -779,6 +779,9 @@ for a shared boundary. It checks the resulting pictures, sound and other tracks.
 The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
+`takeGuideIssue` counts complete readings by output hash for suggestions and
+manual selections. Both use the manifest limits in `take-request.ts`.
+Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.

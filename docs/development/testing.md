@@ -522,6 +522,11 @@ Storyboard. No action should move a clip, create an approval or start a job.
 Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
+In **Suggested takes**, try short excerpts from two distinct readings lasting
+24 and 22 seconds. Expect separate takes and a warning if you select both.
+Repeat with 24 and 21 seconds, then with two excerpts of the same 24-second
+recording. Both combinations fit. Check that a single 46-second guide leaves
+its shot available with a warning. These checks require no upload.
 
 In the same fixtures, measure a matched WAV and seek to its spoken frames.
 Trim only the room before and after speech, then trim one spoken sample
