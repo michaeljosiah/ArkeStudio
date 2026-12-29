@@ -500,6 +500,10 @@ level, joined voice region or disabled ducking must keep its own timing.
 The native check feeds a test tone through the export mixer. It compares
 the level before, during and after the line within 0.1 dB.
 Restore the master and check the original speech regions and clips.
+For a confirmed pause change, reopen the timeline and compare the
+first word in Take Score timing and Chat. Jump to its new Cut frame.
+Check that Undo removes the change and that a stale word measurement
+cannot stand in for confirmation after Redo.
 
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat

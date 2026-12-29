@@ -9,6 +9,7 @@ import {
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { pauseComparison } from "../components/return-conform-preview.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
 import { send, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -89,6 +90,17 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       </Button>)}
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
+    {range && current?.pauses.map(({ clipId, approvedFrame, workingFrame, changes }) =>
+      <div key={clipId} role="group" aria-label="Confirmed pause change">
+        <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
+        <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
+        {changes.map(({ side, master, words }) => <p key={side}>
+          {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
+        </p>)}
+        <Button size="sm" variant="ghost" onClick={() => onSeek(workingFrame / range.plan.frameRate)}>
+          Go to Cut frame {workingFrame}
+        </Button>
+      </div>)}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
@@ -149,6 +161,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       urlFor={urlFor} active={active} listen={listen} hold={hold} />
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
+      {!!current?.pauses.length && <p>These measurements describe the approved readings. The Cut plays the confirmed changes above.</p>}
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
       {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
         {label}

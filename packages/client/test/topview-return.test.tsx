@@ -408,6 +408,32 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
   }
 });
 
+it("locates the confirmed word on the working Cut and keeps the approved frame for comparison (#3823, #3827)", async () => {
+  const pass = returnedPass(false);
+  const { production, world } = pass;
+  const range = approveSilentScene(pass);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const times: number[] = [];
+  const current = { range, replacements: new Map<string, string>(), speech: null,
+    pauses: [{ clipId: range.slots[0]!.clipId, approvedFrame: 438, workingFrame: 444,
+      changes: [{ side: "after" as const, master: 36, words: 30 }] }] };
+  try {
+    await act(async () => root.render(<MemoryRouter><AnimaticReview production={production} sceneId={range.sceneId}
+      worldId={world.meta.worldId} range={range} current={current} decision={animaticDecision(production, range)}
+      disabled={false} sceneFrame={0} onSeek={time => times.push(time)} urlFor={() => null} /></MemoryRouter>));
+    const summary = container.querySelector('[aria-label="Confirmed pause change"]')!;
+    assert.match(summary.textContent!, /Shot 12.*from Cut frame 438 to 444/);
+    assert.match(summary.textContent!, /After the line · Master pause 36 frames · Return pause 30 frames · 6 frames shorter/);
+    await act(async () => summary.querySelector("button")!.click());
+    assert.deepEqual(times, [444 / 24]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("shows both pauses before a director confirms, cancels or reopens a changed comparison (#3827)", async () => {
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });

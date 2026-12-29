@@ -1059,6 +1059,13 @@ the Cut alone. **Confirm timing and use take dialogue** keeps the picture
 and plays the returned line once in place of its recording. Other lines stay
 on their approved frames.
 
+To find that decision later, open **Take Score timing** on the Cut.
+Under **Confirmed pause change**, compare the original and current
+first word frames and read how much each pause grew or shrank.
+Choose **Go to Cut frame** to hear the new entrance. **Measure dialogue
+pauses** still describes the approved recordings. Restoring the master
+removes the change from this list.
+
 With **Speech first** on, a steady room or music track can quieten
 under the returned words. **Review pause change** shows the source
 frames for those words. Listen for the level to fall just before the

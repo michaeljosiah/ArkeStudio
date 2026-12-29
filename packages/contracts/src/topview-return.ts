@@ -5,7 +5,7 @@ import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { returnDialogue } from "./return-dialogue.js";
-import { masterComparison } from "./return-voices.js";
+import { masterComparison, type PauseRevision } from "./return-voices.js";
 import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import type { Take } from "./take.js";
@@ -120,19 +120,21 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
   approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)):
-  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null } | null {
+  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null; pauses: PauseRevision[] } | null {
+  let pauses: PauseRevision[] = [];
   if (!decision.ok) {
     const original = masterComparison(production, artifacts, range);
     if (!original) return null;
-    const captured = captureAnimaticRange(original, artifacts, range.sceneId);
+    const captured = captureAnimaticRange(original.production, artifacts, range.sceneId);
     if (!captured.ok) return null;
-    production = original;
+    production = original.production;
+    pauses = original.pauses;
     range = captured.range;
-    decision = animaticDecision(original, range);
+    decision = animaticDecision(production, range);
     if (!decision.ok) return null;
   }
   const replacements = new Map<string, string>();
-  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision) };
+  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision), pauses };
   // Only a drawing or a Stage movie can supply a reference. Leave footage
   // already approved in the rebuilt scene for the full snapshot check below.
   let references: Map<string, AnimaticRange["slots"][number]>;
@@ -180,7 +182,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
   if (!capture.ok || canonicalJson(capture.range.plan.audio) !== canonicalJson(range.plan.audio)) return null;
   const original = animaticDecision(production, capture.range);
   return original.ok && matchesAnimatic(approved, original.snapshot)
-    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original) } : null;
+    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original), pauses } : null;
 }
 
 /** Source time stays continuous across a jump to a non-adjacent scene slot.

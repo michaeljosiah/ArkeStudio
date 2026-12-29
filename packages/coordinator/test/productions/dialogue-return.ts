@@ -6,7 +6,7 @@ import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ReturnPictureSchema, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
-  audioGainDbAt, buildCanonicalAudioGraph, sha256Hex, takeRequestMaterial, type RenderPlan,
+  audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -223,6 +223,8 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   const pinned = picture().source;
   assert.ok(pinned.kind === "shot");
   if (withPin) pinned.animaticBlockoutId = "ar_" + ulid();
+  // Start history at the simulated one-shot edit.
+  state.timeline.history = { undo: [], redo: [] };
   const before = structuredClone(state.timeline.tracks);
   const change = choice();
   assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
@@ -330,12 +332,22 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(late.checked.pause.changes, [{ side: "after", master: 36, words: 30 }]);
   assert.deepEqual(state.timeline.tracks, before);
   state.timeline = applyTimelineCommands(state.timeline, late.commands);
+  state.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(state.timeline)));
   assert.equal(picture().sourceInFrames, 0);
+  const revisions = () => animaticRows({ ...store.getBundle(), productions: [production] }, productionId, sceneId)
+    .filter(row => row.key.startsWith("pause:")).map(row => row.value);
+  assert.deepEqual(revisions(), [{ kind: "pause-revision", clipId: piece.clipId,
+    approvedFrame: picture().startFrame + 18, workingFrame: picture().startFrame + 24,
+    changes: [{ side: "after", master: 36, words: 30 }] }]);
   const played = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(played.ok);
   assert.equal(filmDeliveryRefusal(production, { ...played.range.plan, preset: "master" }, artifacts), null);
+  speech.words[0]!.startSec -= 1 / 24;
+  assert.deepEqual(revisions(), [], "a different measurement cannot claim the saved confirmation");
+  speech.words[0]!.startSec += 1 / 24;
   state.timeline = undoTimelineHistory(state.timeline);
   assert.deepEqual(state.timeline.tracks, before);
+  assert.deepEqual(revisions(), [], "Undo restores the approved pauses");
   for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
   assert.equal(choice(), null, "the dialogue clip would lose the last spoken frame");
 

@@ -1258,7 +1258,10 @@ the same source frame bounds. `audioFromTimeline` resolves those frames
 into the shared preview and export speech regions. The editor keeps
 the background clips and mix settings intact. Without a confirmed dip
 the original dialogue window still controls ducking.
-`verifiedVoiceClips` checks only the substitutions heard in the plan.
+`verifiedVoices` checks only the substitutions heard in the plan.
+It supplies clip bindings to `verifiedVoiceClips` and confirmed pause
+changes to `approvedTakeRange`. The Cut and Chat show both first-word
+frames in Cut time. The original approval keeps its measured readings.
 They stand in for master sync review only at the expected sample offsets.
 `animatic-read.ts` reports the same checks as Take Score timing. If
 the movie voices fail the original reading check, only a verified
