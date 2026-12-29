@@ -711,6 +711,16 @@ of the whole film missed the reply in both edits during rehearsal. Review
 differences against the audio. The separate waveform check covers silence,
 level and the click. Neither check establishes visible speech sync.
 
+### Source frames at a fractional rate
+
+Run `node --import tsx --test packages/coordinator/test/media/export-frame-exact-native.test.ts`
+with FFmpeg on PATH or `ARKE_FFMPEG` set to its executable. Check that
+the tests ran without skips. The fractional case samples 30000/1001 fps
+footage on a 24 fps Cut. Source frame 3253 starts exactly 0.1 ms after
+Cut frame 2605 and must appear there. The plain export checks the same
+boundary after seeking into the file. Both paths decode the numbers in
+the pictures, so a correct duration alone cannot pass.
+
 ### Cut picture stacking
 
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run

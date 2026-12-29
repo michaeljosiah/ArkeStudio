@@ -1,4 +1,5 @@
 import { containedPictureRect, EFFECT_SLATE_STYLE, PICTURE_SAMPLE_TOLERANCE_SEC, pictureSourceWindow, type PictureMotionPosition, type PictureReframe } from "@arke-studio/contracts";
+import { pictureSeekSec } from "./cut-playback.js";
 
 /** Browser decoding only. Effect simulation, fitting and blending never use a second clock. */
 export interface PreviewMediaSource {
@@ -110,12 +111,8 @@ export class PreviewMediaPool {
       if (video.readyState < 2) return null;
       intrinsicWidth = video.videoWidth; intrinsicHeight = video.videoHeight;
       const end = Math.min(source.sourceOutSec ?? Infinity, Number.isFinite(video.duration) ? video.duration : Infinity);
-      // Chromium quantizes currentTime to microseconds. Seeking exactly to e.g. 10/24 can
-      // land just before frame 10; sample inside it. At a physical end use the last source
-      // sample, not one output-frame interval earlier (source and production rates may differ).
-      const lastSample = end === Infinity ? Infinity : Math.max(0, end - 0.0001);
-      const target = Math.max(0, Math.min(source.sourceSec + PICTURE_SAMPLE_TOLERANCE_SEC, lastSample));
-      const hold = source.sourceSec >= lastSample;
+      const target = pictureSeekSec(source.sourceSec, end);
+      const hold = source.sourceSec >= end - PICTURE_SAMPLE_TOLERANCE_SEC;
       // Left to run, the element keeps the clip's own speed, so it drifts no faster than a clip at 1.
       const rate = source.speed ?? 1;
       if (video.playbackRate !== rate) video.playbackRate = rate;
