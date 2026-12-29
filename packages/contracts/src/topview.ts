@@ -90,7 +90,7 @@ export function topviewLedgerCost(micros: number, microUsdPerCredit: number): nu
 
 // 720p returned 0.40 credits/s even immediately before billing 0.50. Keep
 // the raw estimate for change detection even when the published rate is higher.
-export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration">, terms: Pick<TopviewTerms, "payableMicros">) {
+export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration" | "inputVideos">, terms: Pick<TopviewTerms, "payableMicros">) {
   return Math.max(happyWanPublishedMicros(request), terms.payableMicros);
 }
 

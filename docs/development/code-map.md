@@ -946,7 +946,11 @@ The coordinator still checks files independently at quote and dispatch.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
-before upload. The client checks the wallet and then the estimate before upload and
+before upload. `takeMediaInputs` orders pictures, the optional camera reference
+and voice guides. The provider accepts one MP4 as `Video1` in `auto` mode.
+It checks the shot binding and sets `hasReferenceVideo` on the price request.
+The shipped route still advertises zero video inputs until the director can
+inspect and approve the substitution. The client checks the wallet and then the estimate before upload and
 again before the task POST. After receiving each upload URL and after the last price
 check, it calls the coordinator's local `revalidate` again. A refusal here stops
 the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
