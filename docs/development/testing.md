@@ -588,7 +588,11 @@ For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
-picture for a video request.
+picture for a video request. In `topview-dialogue.test.ts`, remove the
+face image after inspection. Pricing must stop and identify the shot,
+role and person without exposing a local path. Restoring the same bytes
+must recover the same request. In `animatic-approval.test.ts`, check that
+losing the retained drawing still blocks planning with the original on disk.
 
 For continuity at a picture cut, run contracts `delivery-scopes` and
 `before-shot` and client `cut-scenes`. Reverse two shots and compare the

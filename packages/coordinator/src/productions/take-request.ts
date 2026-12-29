@@ -58,8 +58,12 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         }
         let digest = hashes.get(path);
         if (!digest) {
-          const bytes = await readFile(await containedWorldFilePath(store.dir, path));
-          if (!bytes.length) throw new Error("Replace the empty " + binding.role + " reference.");
+          const bytes = await containedWorldFilePath(store.dir, path).then(file => readFile(file)).catch(() => null);
+          if (!bytes?.length) {
+            if (pinned) throw new Error(`Restore the approved ${binding.role} for ${binding.subject} before planning.`);
+            const shot = range.slots.find(slot => slot.shotId === binding.shotId);
+            throw new Error(`${shot ? "Shot " + shot.number : "This take"} needs a readable ${binding.role} image for ${binding.subject}. Restore it or choose another image and rebuild the Take Score.`);
+          }
           digest = sha256(bytes);
           hashes.set(path, digest);
         }

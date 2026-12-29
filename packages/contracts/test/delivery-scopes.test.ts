@@ -1046,8 +1046,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const manual = inspect([ids[1]!]).direction;
     assert.match(manual, /Frame the coat buttons\./);
     assert.doesNotMatch(manual, /body only|foreground|over-the-shoulder/);
-    page.shots[1]!.view!.viewId = "gone";
-    assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
+    const opening = inspect([ids[0]!]);
+    reverse.looks![0]!.lookId = "gone";
+    assert.throws(() => inspect(), /Shot 2 needs a supported wardrobe image for Ade/);
+    assert.deepEqual(inspect([ids[0]!]), opening);
+    reverse.looks![0]!.lookId = "shirt";
+    reverse.view!.viewId = "gone";
+    assert.throws(() => inspect(), /shot 2 names a view Gate no longer has.*choose its view again/);
+    assert.deepEqual(inspect([ids[0]!]), opening);
   });
 
   it("keeps authored video directions per shot, warns about newer sheets and leaves still prompts alone (#3824)", () => {
@@ -1130,7 +1136,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     shot.view = { location: "kitchen", viewId: "hob" };
     assert.deepEqual(rooms(), ["references/kitchen/hob.png"]);
     kit.locationViews![0]!.status = "superseded";
-    assert.throws(rooms, /unavailable camera view/);
+    assert.throws(rooms, /shot 1's view "hob" of Kitchen was replaced.*choose its view again/);
     shot.view = { location: "gate", viewId: "outside" };
     assert.deepEqual(rooms(), ["references/kitchen/night.png"], "a shot no longer at the gate keeps its current plate");
     delete kit.looks;

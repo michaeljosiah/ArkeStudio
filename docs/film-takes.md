@@ -694,8 +694,15 @@ leaves your framing and source files alone.
 Check which side of the room each shot shows. A shot’s chosen view takes
 priority over the scene plate. With neither selected, Studio uses the
 establishing view or the location’s main photo. You can use an accepted
-view without building a location sheet. If a chosen angle has been
-replaced, choose the view again on the shot and rebuild the Take Score.
+view without building a location sheet. If a chosen view was replaced
+or removed, open the named shot, choose its angle again and rebuild
+the Take Score. You can still build a take with the other shots.
+
+If Studio can’t read a face, build or costume image, check the named
+person’s references. Restore the file or choose another image and
+rebuild the score. If an approved drawing or recording is missing,
+restore the original from your backup. To use different material,
+review and approve the changed scene first.
 
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
