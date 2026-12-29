@@ -554,6 +554,10 @@ the control appears only for an existing portrait with no accepted main photo. T
 
 ### Import a finished character look
 
+The character gallery, production cards, cast and shot editors share captions from
+`lib/look-tile-label.ts`. Import this helper directly to keep the gallery and
+generation dialog out of the startup bundle.
+
 Finished character looks enter through client `components/character-look-import.tsx`, using the
 shared PageSheet, bounded browser-media reader and correlated `character-look.imported` event.
 `screens/character-pages.css` keeps its phone sheet and bounds the larger dialog; the shared
