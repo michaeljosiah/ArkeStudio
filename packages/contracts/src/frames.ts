@@ -3453,7 +3453,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
        * (SPEC-037 R-13), which is how a music-timed production opens on the timeline before any
        * edit. Against a saved record an empty batch changes nothing and is refused.
        */
-      commands: z.array(TimelineCommandSchema).max(50),
+      commands: z.array(valueSchema(TimelineCommandSchema)).max(50),
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: TimelineSourceFingerprintSchema,
       /** What the history entry calls this action; derived from the commands when absent. */

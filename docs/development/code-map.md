@@ -915,6 +915,11 @@ For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
 then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage
+picture explicitly. The current animatic validates the Stage pin. `directTake`
+requires a silent movie. Inspection verifies both the live file and the
+retained copy, then uses the copy. `TopviewTakes` repeats the route and file
+checks when rebuilding the request for pricing, approval and upload.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.

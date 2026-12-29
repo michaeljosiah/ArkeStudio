@@ -422,6 +422,10 @@ WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
 Watching a Stage blockout grants no permission to send the movie. Check
 the ordered references before approving a price. A camera reference can
 change the cost even when the length of the take stays the same.
+Keep the original Stage export and the approved copy available. If either
+changes, restore it or watch and approve a fresh blockout. Muting a movie
+on the Cut still leaves its audio in the file. Only a silent Stage export
+can serve as a camera reference.
 If an input is unsupported, replace it or choose a different route. Studio
 leaves your framing and source files alone.
 

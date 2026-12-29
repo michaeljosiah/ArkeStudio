@@ -259,6 +259,14 @@ estimate must still block a four-credit balance. Refuse a second clip, a
 duplicate composition picture, changed bytes, lost permission or edit mode.
 The provider double checks the exact order and task body without uploading.
 
+In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
+the reopened scene with and without an explicit camera choice. Disable the
+route before pricing, replace the original with same-size bytes between
+quote and approval, then change the retained copy before upload. Each
+change must stop the next step. The fake queue admits one current decision.
+`delivery-scopes.test.ts` covers a stale movie falling back to its drawing
+and a movie carrying sound, which can play muted but cannot be sent.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
