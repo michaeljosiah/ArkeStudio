@@ -796,6 +796,12 @@ got there. A figure that fades in beside a closed car door can trigger
 shot. It cannot identify people or tell whether a door opened. Check the
 footage even if the strip is clear.
 
+**Picture check unavailable** means Studio could not check the frames
+of a new Topview return. The clip and its charge stay in your records.
+Keep your current picture or choose another checked take. If the clip
+appears in an insert, **Review cut** warns you and the master waits
+until you replace or remove it. Checking the return never orders a retry.
+
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the

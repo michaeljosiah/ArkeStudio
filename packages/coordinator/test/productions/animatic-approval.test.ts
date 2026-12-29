@@ -719,6 +719,32 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(calls, 3);
     await queue.resolveHeld(uncertain.jobId, "discard");
 
+    await sub.test("files a paid return but keeps it out of the Cut if frame decoding failed (#3827)", async () => {
+      const folder = "productions/saltlight/incoming/unreadable";
+      await mkdir(join(dir, folder), { recursive: true });
+      const job = { ...terminals[0]!, id: "jb_" + ulid(), landedFiles: [folder + "/take.mp4"] };
+      await writeFile(join(dir, job.landedFiles[0]!), "unreadable picture");
+      const [filed] = await recordTakesFromJob(store, job, 102500, {
+        mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: false }) },
+        boardCuts: async () => ({ durationSec: 4, cuts: [] }),
+        pictureTools: { ...pictureStrip(), grayFrames: async () => { throw new Error("Decode failed"); } },
+      });
+      assert.ok(filed);
+      await store.close();
+      store = await WorldStore.open(dir);
+      const before = production();
+      const take = before.takes.find(item => item.id === filed.id)!;
+      assert.equal(take.cost.actualMicroUsd, 102500);
+      assert.ok(take.mediaHash);
+      if (before.timeline?.status !== "ready") throw new Error("Missing saved Cut");
+      const target = { shotId: "sh_12", takeId: take.id };
+      await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: before.timeline.timeline.revision,
+        sourceFingerprint: storyTimelineFingerprint(before), commands: [{ kind: "switch-take", ...target }] }), /picture check.*unavailable/i);
+      await assert.rejects(acceptTake(store, before, { ...target, by: "user" }), /picture check.*unavailable/i);
+      assert.deepEqual(production().selections, before.selections);
+      assert.deepEqual(production().timeline, before.timeline);
+    });
+
     await sub.test("keeps the approved drawing for the next request after an exact return replaces it (#3823)", async () => {
       const job = structuredClone(terminals[0]!);
       job.id = "jb_" + ulid();

@@ -333,6 +333,12 @@ the original quote, then refresh and compare with the first live check.
 The saved quote cannot enable generation. Change the saved prompt without
 updating its digest and reopen. The panel must withhold the comparison.
 
+In `animatic-approval`, let the duration probe and cut scan succeed but
+fail frame decoding. Reopen the paid candidate. Its cost and media must
+remain available while Use and Accept leave the previous selection alone.
+In `topview-return`, check that an affected insert blocks a master and
+warns on a review copy. Check an unrelated range and an older take too.
+
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.

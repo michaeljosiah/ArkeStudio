@@ -187,6 +187,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       const strip = request?.productionId === production.meta.id && measuredReturnPicture(production, pass, request);
       const start = Math.round(picture.startSec * plan.frameRate);
       const origin = Math.round(plan.range.startSec * plan.frameRate);
+      if (pass.params.topviewPicture === null) return "Picture check unavailable at Cut frame " + (origin + start) + ". Choose a checked take or a review cut.";
       if (!strip) return "The picture check changed at Cut frame " + (origin + start) + ". Review the source file or choose a review cut.";
       const open = strip.samples.filter(item => item.finding && !item.excepted);
       if (open.length) {

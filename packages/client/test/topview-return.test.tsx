@@ -129,6 +129,14 @@ it("checks only flagged frames used in the export, including a reversed insert (
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(held(33)!, /picture check changed/);
   assert.equal(held(40), null, "another range needs no review of this insert");
+  const source = production.takes.find(item => item.id === first.segment!.passTakeId)!;
+  source.params.topviewPicture = null;
+  assert.match(held(33)!, /picture check.*unavailable.*Cut frame 33/i);
+  assert.equal(held(40), null);
+  assert.match(filmReturnWarning(production, review)!, /picture check.*unavailable/i);
+  assert.equal(filmDeliveryRefusal(production, review), null);
+  delete source.params.topviewPicture;
+  assert.equal(held(33), null, "earlier footage predating the picture check keeps its treatment");
 });
 
 it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
