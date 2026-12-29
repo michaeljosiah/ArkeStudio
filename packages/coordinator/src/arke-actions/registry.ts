@@ -854,7 +854,7 @@ const CLIENT_COMMAND_METADATA = {
   "approve-animatic": humanOnly("The director approves the scene they watched."),
   "review-final-scene": humanOnly("Only the director can confirm watching the finished scene."),
   "check-performance-words": humanOnly("The director checks the recording and explains any exception."),
-  "review-return-finding": humanOnly("Only a reviewer can allow or reopen a watched picture exception."),
+  "review-return-finding": humanOnly("Only a reviewer can flag a picture problem, allow an exception or reopen a finding."),
   "review-return-sync": humanOnly("Only a reviewer can judge a watched passage against the approved voice."),
   "restore-topview-return": humanOnly("The director restores the previous picture from Take diagnostics."),
   "apply-return-conform": humanOnly("The director chooses muted picture, checked dialogue or the original recordings."),

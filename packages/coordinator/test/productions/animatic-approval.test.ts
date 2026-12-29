@@ -658,6 +658,25 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await assert.rejects(reviewReturnFinding(store, stale), /Another decision/);
       assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor })).ok, false);
       assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "refused");
+      // A person can appear beside a closed car without tripping the light scan.
+      const quiet = returned.picture!.samples.find(sample => !sample.finding && sample.at > 1)!;
+      const interval = findingWindow(quiet.at, 4);
+      const flag = { ...allow, requestId: ulid(), at: quiet.at, finding: "change",
+        decision: { kind: "flag", issue: "entrance", ...interval } } as const;
+      await assert.rejects(reviewReturnFinding(store, { ...flag, at }), /measured strip/);
+      await assert.rejects(reviewReturnFinding(store, { ...flag, decision: { ...flag.decision, endSec: quiet.at } }), /Watch/);
+      await reviewReturnFinding(store, flag);
+      await reviewReturnFinding(store, flag);
+      await assert.rejects(reviewReturnFinding(store, { ...flag, requestId: ulid() }), /measured strip/);
+      await assert.rejects(acceptTake(store, production(), { shotId: "sh_12", takeId: retakeFor, by: "user" }),
+        new RegExp("picture at frame " + quiet.frame));
+      const entrance = await inspectTakeScore(store, { ...inspection, retakeFor });
+      assert.ok(entrance.ok && entrance.digest !== retake.digest);
+      assert.match(entrance.request.prompt, /without a possible entrance/);
+      assert.doesNotMatch(entrance.request.prompt, /Lightning|Avoid sudden flashes/);
+      await reviewReturnFinding(store, { ...flag, requestId: ulid(), previousId: flag.requestId,
+        decision: { kind: "allow", reason: "A reflection on the window.", ...interval } });
+      assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor })).ok, false);
       await reviewReturnFinding(store, { ...stale, previousId: allow.requestId });
       await reviewReturnFinding(store, allow);
       assert.equal(current().excepted, false);
@@ -766,7 +785,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.deepEqual(production().timeline, before.timeline);
       assert.deepEqual(production().selections, before.selections);
       assert.deepEqual(production().reviews, before.reviews);
-      const [allowed, reopened] = before.findingReviews!;
+      const [allowed, reopened] = before.findingReviews!.filter(row => row.finding === "flash");
       const { format: _format, by: _by, ts: _ts, ...fields } = allowed!;
       const allow = { ...fields, kind: "review-return-finding", worldId: store.worldId,
         requestId: ulid(), previousId: reopened!.requestId } as const;
@@ -885,7 +904,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   });
   await store.close();
   store = await WorldStore.open(dir);
-  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen", "allow", "reopen"]);
+  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "flag", "allow", "reopen", "allow", "reopen"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);

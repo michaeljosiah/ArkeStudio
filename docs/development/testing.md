@@ -331,6 +331,12 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+On the same strip, watch an unmarked sample and flag an impossible entrance
+or exit. Check the label, selection hold and retake exclusion. The report
+must leave the measured strip, earlier decisions, selections and job count
+alone. Reject a duplicate report and a partial viewing interval. Allow a
+watched exception with a reason and check the history after reopening.
+
 In client `test/topview-return.test.tsx`, build the retake with a different
 picture, prompt and resolution. Check the first inspection against Sent.
 Use the provider double to compare the first live price and balance with
