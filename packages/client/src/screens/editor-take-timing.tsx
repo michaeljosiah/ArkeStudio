@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
-  planPictureCut, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
+  planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { takesForShot } from "../lib/selectors.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
+import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 
 type Props = {
@@ -32,11 +33,23 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
   const current = useMemo(() => approval && capture?.ok && decision
     ? approvedTakeRange(production, artifacts, capture.range, approval, decision) : null,
     [approval, artifacts, capture, decision, production]);
+  const gap = useMemo(() => approval && capture?.ok ? sceneFootageIssue(production, capture.range) : null,
+    [approval, capture, production]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
       {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
         decision={decision} current={current} />}
+      {approval && capture?.ok && <div aria-label="Scene footage" role="group">
+        {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
+          <Button size="sm" variant="ghost" onClick={() => onSeek(gap.frame / capture.range.plan.frameRate)}>
+            Go to Cut frame {gap.frame}
+          </Button>{" "}
+          <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
+        </p> : <p>Footage covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}. Final review still needed.</p>}
+        {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
+          source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}
+      </div>}
       {capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
         <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
           artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
