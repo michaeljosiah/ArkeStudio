@@ -1102,7 +1102,16 @@ it("saves only the reviewed voice and frames and requires another watch after re
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
-  const { world, production, review, take, first } = returnedPass(false);
+  const { world, production, review, take, first, decision } = returnedPass(false);
+  const image = decision.request.inputImages[0]!;
+  image.bindings.push(
+    { role: "face", subject: "Ade", path: image.bindings[0]!.path, shotId: "sh_12" },
+    { role: "body", subject: "Ife", path: image.bindings[0]!.path, shotId: "sh_13" },
+    { role: "wardrobe", subject: "Ife", path: image.bindings[0]!.path, shotId: "sh_13" },
+  );
+  decision.request.inputAudios.push({ name: "Audio1", digest: image.digest, durationSec: 1, bindings: [
+    { role: "guide", subject: "Niko", shotId: "sh_12", playsIn: ["sh_13"], path: "voice.wav" },
+  ] });
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.querySelector("main")!;
@@ -1121,6 +1130,9 @@ it("requires continuous playback and a reason, including for silent footage, and
     await render();
     const video = container.querySelector("video")!;
     let paused = true, start = .5;
+    let present: VideoFrameRequestCallback;
+    video.requestVideoFrameCallback = callback => { present = callback; return 1; };
+    video.cancelVideoFrameCallback = () => {};
     Object.defineProperties(video, {
       readyState: { value: 1 }, paused: { get: () => paused },
       played: { get: () => ({ length: 1, start: () => start, end: () => video.currentTime }) },
@@ -1129,6 +1141,26 @@ it("requires continuous playback and a reason, including for silent footage, and
     video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
     const end = () => act(async () => { video.currentTime = 1.25; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.equal(button("Listen to return"), undefined);
+    const strip = container.querySelector('[aria-label="Picture continuity"]')!;
+    assert.match(strip.textContent!, /First · 0.*Planned scene frame 0 · Cast references · Ade/);
+    assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
+    await click("Frame · 54");
+    assert.equal(video.currentTime, 2.25);
+    assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
+    assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
+    await click("Watch around frame 54");
+    assert.equal(video.currentTime, 1.25);
+    assert.equal(video.muted, true);
+    const frame = (mediaTime: number) => act(async () => {
+      video.currentTime = mediaTime;
+      present(0, { mediaTime } as VideoFrameCallbackMetadata);
+    });
+    await frame(3.2);
+    assert.equal(paused, false);
+    await frame(3.25);
+    assert.equal(paused, true, "stop on the last frame without waiting for a coarser timeupdate");
+    assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
+    assert.equal(sent.length, 0);
     await click("Possible flash · frame 3");
     assert.equal(button("Allow exception"), undefined);
     await click("Watch change");

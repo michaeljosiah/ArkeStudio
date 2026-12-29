@@ -426,6 +426,18 @@ cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
 
+In **Take diagnostics → Picture continuity**, compare **First** and
+**Last**. Select any picture on the strip to see its planned scene frame.
+**Cast references** lists the people whose pictures went into that shot.
+A voice alone doesn’t put someone in the frame. Extra footage beyond the
+plan has no assigned cast.
+
+For a picture without a flag, choose **Watch around frame** to play up to
+a second on either side, muted. Check how each person got there. If
+someone appears beside a parked car, for example, did a door open?
+Studio can flag sudden picture changes. You still need to check the
+people and the action yourself.
+
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
