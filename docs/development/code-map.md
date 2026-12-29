@@ -1251,6 +1251,9 @@ to Redo. A combined mix and clip edit prevents this shortcut.
 Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
+At the first or last frame it checks two quiet steps on the available side
+of a local change. A flash or flare lasts until the measured fall in light.
+When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.
