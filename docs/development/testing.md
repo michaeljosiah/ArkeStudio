@@ -702,6 +702,13 @@ with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
 
+For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
+the coordinator’s `takes/export-range`. Open the second placed scene in the
+Cut. Check frames 420–1607 in the layout fixture and an exclusive end of 1608
+on the request. Compare the first and last frames and crossing sound with
+**Watch scene**. Check a temporary track inside and outside the range,
+an approved slate, the size limit and the separate whole-film action.
+
 To compare exact scene and episode seeks, run
 `node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`
 from the repository root. The fixture starts well into a 24 fps series. It checks

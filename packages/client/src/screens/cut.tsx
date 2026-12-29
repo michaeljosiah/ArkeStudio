@@ -2360,6 +2360,7 @@ function CutEditorScreen() {
             siblings or the browser confines them to the timeline instead of the viewport. */}
         <ExportSheet
           open={exportOpen}
+          openScene={openScene}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}
           {...(edited.error || editableTimeline?.tracks.some(track => track.clips.length > 0) ? {} : {

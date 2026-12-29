@@ -1271,7 +1271,10 @@ frames), so readiness and Arke's measures never take a stretch for the whole fil
 its strict shape. Arke's `production-cut-export` asks for one with scope `range`, its frames read
 from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
 cut is refused on the card in the export's words, and a card holding one raises the world to schema
-166 (`CUT_RANGE_SCHEMA_VERSION`). The Cut has no marked stretch for the export sheet to offer. Start
+166 (`CUT_RANGE_SCHEMA_VERSION`). `cut.tsx` passes the open scene to `editor-export.tsx`.
+Its saved Picture stretch supplies the same frames as Watch scene. The sheet
+checks that window with the episode controls and sends just the two frame
+bounds through `store/takes.ts`. No in or out markers are needed. Start
 with contracts `test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, coordinator
 `test/takes/export-range.test.ts` and `test/world-chat/actions.test.ts`.
 
