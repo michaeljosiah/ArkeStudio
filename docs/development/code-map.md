@@ -822,6 +822,8 @@ explicit choice. A missing or stale movie still exposes the Stage link.
 `editor-timeline.tsx`
 uses the same base pictures by clip ID for drawing and blockout thumbnails. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
+`delivery-scopes.test.ts` checks a reopened mixed animatic against the whole
+film at every frame of a scene, episode and selected range (SPEC-069 R-19).
 `frameEdge` in `render-plan.ts` keeps exact frame seeks aligned with the playback
 spans from `pictureWindows` when a scene or episode starts late in the film.
 It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
