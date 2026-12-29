@@ -652,7 +652,7 @@ function CutEditorScreen() {
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
   /** Where play stops: a scene open in the Cut plays to its own last frame (design turn 293c). */
-  const sceneStop = useRef<number | null>(null);
+  const sceneStop = useRef<ReturnType<typeof useSceneRange>>(null);
   /** What the last rippled edit in a scene moved (293d): the scenes after it and by how much, said once it lands. */
   const [rippleNote, setRippleNote] = useState<{ revision: number | null; deltaFrames: number; scenes: number[] } | null>(null);
   const transport = useCutTransport(filmSec, sceneStop);
@@ -768,7 +768,7 @@ function CutEditorScreen() {
   /** The stretch of the film the Cut is open on: a scene's or an episode's; null for the whole film. */
   const openWindow = openScene !== null ? openStretch : openEpisode?.stretch ?? null;
   const sceneRange = useSceneRange(openScene ?? openEpisode, frameRate);
-  sceneStop.current = sceneRange?.endSec ?? null;
+  sceneStop.current = sceneRange;
   const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); params.delete("episode"); return params; });
   const openEpisodeById = (episodeId: string) => setSearchParams((params) => { params.set("episode", episodeId); params.delete("scene"); return params; });
   const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); params.delete("episode"); return params; });
@@ -2462,6 +2462,7 @@ function CutEditorScreen() {
               artifacts={world?.artifacts ?? []}
               selection={activeSelection}
               selectedClip={shownSelected?.clip ?? null}
+              animaticAudio={animatic && !draft}
               animaticChoice={rehearsalPictures && previewResult?.ok && shownSelected && !draft
                 ? previewResult.choices?.get(shownSelected.clip.id) : undefined}
               selectedRead={selectedRead}

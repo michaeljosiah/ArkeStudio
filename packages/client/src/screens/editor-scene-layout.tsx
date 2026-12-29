@@ -20,7 +20,8 @@ function preview(production: ProductionBundle, timeline: ProductionTimeline, sce
     const planned = new Map(!again && scene ? orderedShots(scene).map(shot =>
       [shot.id, storyShotFrames(shot.durationSec, timeline.frameRate)] as const) : []);
     return { entry, planned, digest: sceneAssemblyDigest(production, timeline, sceneId, assembly),
-      tracks: new Map([...timeline.tracks, ...next.tracks].map(track => [track.id, track.name])) };
+      tracks: new Map([...timeline.tracks, ...next.tracks].map(track =>
+        [track.id, track.temporary ? `${track.name} · temporary` : track.name])) };
   } catch (error) {
     return { refused: error instanceof Error ? error.message : "Check this scene on the Cut." };
   }
