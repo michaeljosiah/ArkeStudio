@@ -987,7 +987,10 @@ it("compares another recording with the script before choosing it (#3819)", asyn
       provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number];
     const speaker = state.world!.sheets.find(item => item.id === target.speakerSheetId)!;
     speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
-    production.performances.push(recording, { ...recording, id: selected },
+    const current = structuredClone(recording);
+    current.id = selected;
+    current.provenance.outputTechnical.durationSec = 100000 / 48000;
+    production.performances.push(recording, current,
       { ...recording, id: "pf_" + ulid(), kind: "generated-tts",
         voiceAssignment: { ...speaker.voice, assignedAtVersion: 3 } } as typeof recording,
       { ...recording, id: "pf_" + ulid(), target: { ...target, authoredTextHash: hash } });
@@ -1000,6 +1003,14 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   const list = others.parentElement!;
   list.setAttribute("open", "");
   assert.match(list.textContent!, /Listen, Bray.*Check words locally/);
+  assert.match(list.textContent!, /Whole recording · 2\.000 s · 48 frames/);
+  assert.match(list.textContent!, /Selected recording · 2\.083 s · 50 frames/);
+  assert.deepEqual(sent, []);
+  const unknown = structuredClone(mounted!);
+  unknown.world!.productions[0]!.performances.find(read => read.id === selected)!.provenance.outputTechnical.durationSec = null;
+  await act(async () => __setStateForTest(unknown));
+  assert.match(list.textContent!, /Selected recording · Length unknown/);
+  assert.doesNotMatch(list.textContent!, /50 frames|NaN|0\.000 s/);
   await click(list.querySelector("button")!);
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && check.performanceId === id && check.alternateFor === selected);
@@ -1037,6 +1048,7 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   delete selections["sc_04/sh_12/legacy"];
   await act(async () => __setStateForTest(angles));
   assert.match(list.textContent!, /Shot 12 already has a reading/);
+  assert.doesNotMatch(list.textContent!, /Selected recording ·/);
   await click(button("Hear reading"));
   const reverse = await hearRecording("Alternate reading");
   await reverse("onPlay");
@@ -1521,16 +1533,19 @@ function rehearsalPictures(state: ClientState) {
   production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
   const scene = production.scenes.find(item => item.id === "sc_04")!;
   if (!("shots" in scene)) throw new Error("Expected shot fixture");
-  const shot = scene.shots.find(item => item.id === "sh_13")!;
-  const movie = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "rail.mp4", kind: "video" as const,
-    origin: { by: "system" as const, producedBy: "stage:" + shot.id },
-    mediaInfo: { durationSec: 6, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
-  world.artifacts.push(movie);
-  shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
-  shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 6, aspect: "16:9",
-    evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
-  production.selections.sh_13 = { trimInSec: 0 };
-  return { board, movie };
+  const stage = (number: number, id: string, file: string, durationSec: number) => {
+    const shot = scene.shots.find(item => item.number === number)!;
+    const movie = { ...board, id, file, kind: "video" as const,
+      origin: { by: "system" as const, producedBy: "stage:" + shot.id },
+      mediaInfo: { durationSec, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+    world.artifacts.push(movie);
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec, aspect: "16:9",
+      evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+    production.selections[shot.id] = { trimInSec: 0 };
+  };
+  stage(13, "ar_01J8G0000000000000000000ZX", "rail.mp4", 6);
+  return { board, stage, scene };
 }
 
 it("names the working pictures in Take Score timing and opens the matching Stage (#3822)", async () => {
@@ -1551,6 +1566,22 @@ it("names the working pictures in Take Score timing and opens the matching Stage
   assert.deepEqual(all(group + " a").map(link => link.getAttribute("aria-label")),
     ["Edit Stage for shot 13", "Watch in Takes for shot 14", "Watch in Takes for shot 15"]);
   assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
+  assert.deepEqual(sent, []);
+});
+
+it("separates Stage shots in Suggested takes and leaves manual grouping available (#3824)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const { stage, scene } = rehearsalPictures(state);
+    scene.shots = scene.shots.filter(shot => [12, 13].includes(shot.number));
+    stage(12, "ar_01J8G0000000000000000000ZW", "pan.mp4", 4);
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const choices = () => all('[aria-label="Suggested takes"] option').map(item => item.textContent);
+  assert.deepEqual(choices(), ["1 · Shot 12 · 4 s", "2 · Shot 13 · 6 s"]);
+  await act(async () => { all('[aria-label="Shots in this take"] input')[1]!.click(); });
+  assert.equal(choices()[0], "Custom selection");
   assert.deepEqual(sent, []);
 });
 

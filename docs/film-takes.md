@@ -400,7 +400,12 @@ speech recognition and leaves the screenplay and the edit alone.
 
 To check another recording before choosing it, open **Take Score timing**
 and expand **Other readings**. On a narrow screen, open **Details** first.
-Find the line and recording, then choose **Check words locally** if needed.
+Compare the recordings in seconds and frames before you switch. At 24 fps,
+a two-second recording uses 48 frames. A 50-frame alternate needs two
+more frames at the same start. These lengths cover the whole recordings.
+Check trims and room before the next cue in **Review placement**.
+If Studio shows **Length unknown**, check the recording first.
+Choose **Check words locally** if needed.
 Compare the transcript and any missing or extra words.
 Even a match leaves the selected reading and the Cut unchanged.
 
@@ -507,6 +512,14 @@ On a phone, turn on **Animatic**, move the playhead into the scene and
 clear any clip selection. Tap **Details** to pause and open that scene’s
 **Take Score timing**. The timeline still shows the whole film.
 
+In Production Chat, try “What still needs a picture in this scene?”
+or “Which shots could I request together?” Chat can read the saved Cut,
+point to missing frames and suggest groups. After a return replaces a
+drawing or a Stage movie, Chat can name the approved reference for each
+shot. Chat keeps two approved Stage movies in separate suggestions even
+if returned footage now plays on the Cut. Open **Take Score timing**
+to check the files, review the exact request and decide whether to spend.
+
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
 provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
 selected footage, including the exact segment of a longer return. Watch
@@ -516,6 +529,11 @@ it before delivery. Choosing a take does not record a viewing.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
+
+Each suggestion includes at most one Stage movie. If a line crosses between
+two blockouts, listen to both parts. You can approve a drawing for one shot
+to keep them together. A retake still uses the approved references, even
+when the Cut plays the returned footage.
 
 HappyWan receives each **complete voice guide** once, even if you use only
 a few words or repeat the same recording. Suggested takes allow up to ten
@@ -539,6 +557,12 @@ If a shot has a saved description of who is on screen and how they face
 the camera, check that angle in the prompt. A profile in one shot can
 become the back of a head in the reverse. A handwritten video prompt
 keeps your own direction for that shot.
+
+When two people in the take share a name, Studio adds their `@names` to
+the picture and voice labels in the Take Score and prompt. For example,
+`Ade (@ade)` can speak off screen while `Ade (@ade-young)` listens in
+profile. Check the face, clothing and voice against those labels before
+pricing. The labels don’t change the spoken words.
 
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,

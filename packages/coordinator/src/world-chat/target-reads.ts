@@ -76,6 +76,7 @@ import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSamp
 import { effectReadRows } from "./effect-proposal-reads.js";
 import { placePlanReadRows, placePlanTargetId } from "./place-plan-read.js";
 import { sceneSoundRows, sceneSoundTargetId } from "./scene-sound-read.js";
+import { animaticRows, animaticTargetId } from "./animatic-read.js";
 export { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { sha256 } from "../world/text-files.js";
 import { productionTakeImageSources } from "./production-take-images.js";
@@ -1691,6 +1692,15 @@ export class WorldChatTargetReads {
             ]
           : [];
         revisionOrDigest = sceneFence(productionOf(bundle, productionId), sceneId);
+        break;
+      }
+      case "get_scene_animatic": {
+        assertArgs(args, ["productionId", "sceneId"]);
+        const productionId = requireString(args, "productionId");
+        const sceneId = requireString(args, "sceneId");
+        readTarget = target("scenes", animaticTargetId(productionId, sceneId));
+        rows = animaticRows(bundle, productionId, sceneId);
+        revisionOrDigest = productionReadFence(rows);
         break;
       }
       case "get_scene_sound": {

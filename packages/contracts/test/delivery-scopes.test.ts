@@ -772,6 +772,24 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(groups.flatMap(group => group.slots), slots);
   });
 
+  it("allows one Stage camera per suggested take, even across a reading (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
+    const value = production({ scenes: [page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const slots = range.slots.map(slot => ({ ...slot }));
+    const groups = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.map(slot => slot.number));
+    Object.assign(slots[0]!, { path: "artifacts/rail.mp4", still: false });
+    Object.assign(slots[1]!, { path: "productions/film/footage.mp4", still: false });
+    assert.deepEqual(groups(), [[1, 2, 3]], "footage and a drawing can share the group with one blockout");
+    slots[1]!.path = "artifacts/dolly.mp4";
+    range.plan.audio.push({ path: "guide.wav", startSec: .8, endSec: 1.2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
+    assert.deepEqual(groups(), [[1], [2, 3]]);
+    Object.assign(slots[2]!, { path: "artifacts/pan.mp4", still: false });
+    assert.deepEqual(groups(), [[1], [2], [3]]);
+  });
+
   it("counts whole distinct guides when suggesting neighbours, even for brief excerpts (#3824)", () => {
     const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
     const value = production({ scenes: [page], selections: {} });
@@ -1450,8 +1468,27 @@ describe("one timeline, three delivery scopes (#682)", () => {
     page.shots[1]!.description = "A pause as @ade speaks from outside.";
     page.shots[1]!.visualFacts = { composition: "other", confirmedAt: AT, onScreenCharacters: [] };
     const castWorld = { ...world, sheets: [{ id: "ade", type: "character", name: "Ade" }] } as WorldBundle;
-    assert.deepEqual(directTake(castWorld, value, range, [range.slots[1]!.clipId], 720).bindings.map(item => item.role),
-      ["composition", "guide"]);
+    const inspect = () => directTake(castWorld, value, range, [range.slots[1]!.clipId], 720);
+    const alone = inspect();
+    assert.deepEqual(alone.bindings.map(item => item.role), ["composition", "guide"]);
+    // Another Ade can appear in the reaction without becoming the person speaking off screen.
+    castWorld.sheets.push({ ...castWorld.sheets[0]!, id: "ade-young", name: "ADE" });
+    castWorld.referenceKits.push({ sheetId: "ade-young", compilations: [], tiles: [], mainPhoto: { file: "face.jpg" },
+      bodyReference: "build", looks: ["coat", "build"].map(id => ({ id, kind: "costume", file: id + ".png" })) } as unknown as WorldBundle["referenceKits"][number]);
+    assert.deepEqual(inspect(), alone, "a namesake outside the take changes nothing");
+    const listener = page.shots[1]!;
+    listener.visualFacts!.onScreenCharacters.push({ characterId: "ade-young", presentation: "face-profile", depth: "midground" });
+    listener.looks = [{ sheetId: "ade-young", lookId: "coat" }];
+    const together = inspect();
+    assert.deepEqual(together.bindings.slice(1).map(item => [item.role, item.subject]), [
+      ["face", "ADE (@ade-young)"], ["body", "ADE (@ade-young)"], ["wardrobe", "ADE (@ade-young)"], ["guide", "Ade (@ade)"],
+    ]);
+    assert.match(together.direction, /ADE \(@ade-young\) in the midground, face in profile/);
+    assert.match(together.direction, /Ade \(@ade\) speaks off screen/);
+    assert.deepEqual(together.dialogueCues, [{ ...alone.dialogueCues![0], speaker: "Ade (@ade)" }]);
+    castWorld.sheets.reverse();
+    assert.deepEqual(inspect(), together, "sheet order must not change a quote");
+    delete listener.looks;
     delete page.shots[1]!.visualFacts;
     assert.throws(() => directTake(castWorld, value, range, [range.slots[1]!.clipId], 720), /face image.*body image.*wardrobe image/);
     value.performanceReview.selections = {};
