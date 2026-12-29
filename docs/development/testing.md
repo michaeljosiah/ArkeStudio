@@ -492,6 +492,15 @@ voice switch or stale confirmation must fail. Check the exact subtitle
 boundary, a clipped word, Undo, altered timing at delivery and restoring
 the master after a new measurement.
 
+In the same coordinator test, add room tone throughout the shot and enable
+**Speech first**. Compare the audition and working plan. Returned words
+at frames 24–59 should lower the bed at the existing look ahead, then
+release it before the next line. Check music too. An isolated spot, held
+level, joined voice region or disabled ducking must keep its own timing.
+The native check feeds a test tone through the export mixer. It compares
+the level before, during and after the line within 0.1 dB.
+Restore the master and check the original speech regions and clips.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.

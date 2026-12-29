@@ -1,5 +1,5 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
-import { windowPlan, type RenderPlan } from "./render-plan.js";
+import { isDuckable, windowPlan, type RenderAudioItem, type RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnSoundRange, returnTiming } from "./return-mapping.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
@@ -11,6 +11,21 @@ export interface ApprovedSound {
   sourceEnd: number;
   /** Only for an audition. Never evidence for watching with the master. */
   returnPath?: string;
+  dip?: { startFrame: number; endFrame: number };
+}
+
+// R-32. Only a continuous bed with automatic ducking follows the line.
+// A spot, level ride, fade or joined speech region needs a wider review.
+function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFrame: number; lastWordEnd: number }, fps: number) {
+  if (!plan.mix.speechFirst || !plan.mix.duckingDb) return null;
+  const background = plan.audio.filter(item => item !== voice && item.startSec < voice.endSec && item.endSec > voice.startSec);
+  if (!background.length || background.some(item => !isDuckable(item.role) || item.ducks === false ||
+    item.startSec > 0 || item.endSec < plan.totalSec || item.gate || item.fadeIn || item.fadeOut || item.rides?.length)) return null;
+  const region = plan.speech.find(item => item.startSec === voice.startSec && item.endSec === voice.endSec);
+  if (!region) return null;
+  const dip = { startFrame: line.firstWordFrame, endFrame: line.lastWordEnd };
+  const speech = plan.speech.map(item => item === region ? { startSec: dip.startFrame / fps, endSec: dip.endFrame / fps } : item);
+  return { dip, speech };
 }
 
 export function approvedReturnSound(record: AnimaticApproval | undefined, fps: number,
@@ -67,5 +82,9 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + slip / fps } : item);
-  return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath, mix: { ...sound.mix, audio } };
+  const first = timing.lines[0]!;
+  const linked = !slip && shift && first.master && first.lastWordEnd === first.master.lastWordEnd + shift &&
+    slots.length === 1 && voices.length === 1 ? speechDip(sound.mix, voices[0]!, first, fps) : null;
+  return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
+    ...(linked && { dip: linked.dip }), mix: { ...sound.mix, audio, speech: linked?.speech ?? sound.mix.speech } };
 }

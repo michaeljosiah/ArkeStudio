@@ -1059,11 +1059,19 @@ the Cut alone. **Confirm timing and use take dialogue** keeps the picture
 and plays the returned line once in place of its recording. Other lines stay
 on their approved frames.
 
+With **Speech first** on, a steady room or music track can quieten
+under the returned words. **Review pause change** shows the source
+frames for those words. Listen for the level to fall just before the
+line and come back up after it. Studio uses the existing look ahead,
+release and level settings. The background keeps playing from the same
+place. **Restore master dialogue** restores the previous dip too.
+
 This choice needs the whole line to fit inside its Dialogue clip, with
 the first and last words shifted by the same number of frames. Keep the
 master if the change would cut off speech, overlap another voice, affect
-a sound cue, effect or subtitle, or change a second take’s timing in the
-same scene. If the measurements change, review the line again.
+a short sound cue, manual level change, effect or subtitle, or change a
+second take’s timing in the same scene. If the measurements change,
+review the line again.
 
 **Undo** reverses the switch for the whole take. To keep later edits,
 choose **Restore master dialogue** in Take diagnostics. Restore the master

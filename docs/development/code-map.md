@@ -1251,6 +1251,13 @@ binds the decision to the measured edges, pauses, take and approval.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.
+`return-sound.ts` checks a steady ambience or music bed for automatic
+ducking under a single shifted line. `returnDialogueAudition` previews
+the measured speech region. After confirmation `takeSound.dip` holds
+the same source frame bounds. `audioFromTimeline` resolves those frames
+into the shared preview and export speech regions. The editor keeps
+the background clips and mix settings intact. Without a confirmed dip
+the original dialogue window still controls ducking.
 `verifiedVoiceClips` checks only the substitutions heard in the plan.
 They stand in for master sync review only at the expected sample offsets.
 `animatic-read.ts` reports the same checks as Take Score timing. If

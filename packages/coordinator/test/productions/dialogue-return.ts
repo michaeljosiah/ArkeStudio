@@ -6,6 +6,7 @@ import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ReturnPictureSchema, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
+  audioGainDbAt, buildCanonicalAudioGraph, sha256Hex, takeRequestMaterial, type RenderPlan,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -172,6 +173,21 @@ export function deliveryProbe(store: WorldStore, encode = false) {
   return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
 }
 
+/** Feed just the bed through the export mixer so the speech cannot mask its level. */
+function checkRoomDip(plan: RenderPlan) {
+  const audio = plan.audio.filter(item => item.clipId === "cl_room");
+  const graph = buildCanonicalAudioGraph({ ...plan, audio }, ["room.wav"]);
+  const mixed = spawnSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i",
+    "sine=frequency=440:sample_rate=48000:duration=6", "-filter_complex", graph.filters.join(";"),
+    "-map", "[aout]", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"], { windowsHide: true, timeout: 15000 });
+  assert.equal(mixed.status, 0, String(mixed.stderr));
+  const pcm = new Float32Array(Uint8Array.from(mixed.stdout).buffer);
+  const power = (at: number) => pcm.subarray(at * 16000, (at + .1) * 16000).reduce((sum, x) => sum + x * x, 0);
+  const changeDb = (at: number) => 10 * Math.log10(power(at) / power(.65));
+  assert.ok(Math.abs(changeDb(1.25) - plan.mix.duckingDb) < .1);
+  assert.ok(Math.abs(changeDb(3)) < .1);
+}
+
 /** Simulate a longer single-shot return on a copy. The filmmaker can
  * spend the spare second at the head without moving either reading. */
 async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin: boolean) {
@@ -322,6 +338,70 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(state.timeline.tracks, before);
   for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
   assert.equal(choice(), null, "the dialogue clip would lose the last spoken frame");
+
+  // On a copy, give the same scene a steady room bed and the normal
+  // speech-first mix. Rebuild the pinned range and the single-shot order.
+  if (withPin) return;
+  for (const word of speech.words) { word.startSec -= 1 / 24; word.endSec -= 1 / 24; }
+  const room = { ...artifacts[0]!, id: "ar_" + ulid(), file: "room.wav", kind: "audio" as const,
+    hash: "sha256:" + sha256Hex("room"), mediaInfo: { hasAudio: true, durationSec: 6 } };
+  const media = [...artifacts, room];
+  delete production.selections[piece.shotId]!.acceptedTakeId;
+  state.timeline.tracks.push({ id: "tr_room", name: "Room", kind: "ambience", muted: false, order: 8, clips: [
+    { id: "cl_room", startFrame: picture().startFrame, sourceInFrames: 0, durationFrames: 144,
+      source: { kind: "artifact", artifactId: room.id, label: "Room" } },
+  ] });
+  const mixed = captureAnimaticRange(production, media, sceneId);
+  assert.ok(mixed.ok);
+  const pinnedMix = animaticDecision(production, mixed.range);
+  assert.ok(pinnedMix.ok);
+  const approval = latestAnimatic(production, sceneId)!;
+  approval.snapshot = pinnedMix.snapshot;
+  approval.media.push({ path: "artifacts/room.wav", hash: room.hash, file: sha256Hex("room") + ".wav" });
+  approval.digest = decision.request.approvalDigest = "sha256:" + sha256Hex(approval.snapshot);
+  decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+  production.selections[piece.shotId]!.acceptedTakeId = source.id;
+  const mixReview = topviewReturnReview(production, source, piece.shotId, media)!;
+  const heardMix = returnDialogueAudition(mixReview);
+  assert.ok(heardMix);
+  assert.deepEqual(heardMix.mix.speech, [{ startSec: 1, endSec: 2.5 }]);
+  for (const edit of ["music", "held level", "short spot", "joined speech", "no ducking"]) {
+    const copy = structuredClone(mixReview);
+    const snapshot = JSON.parse(copy.remake!.record.snapshot);
+    const background = snapshot.plan.audio.find((item: { clipId: string }) => item.clipId === "cl_room");
+    if (edit === "music") background.role = "music";
+    if (edit === "held level") background.ducks = false;
+    if (edit === "short spot") background.startSec = .5;
+    if (edit === "joined speech") snapshot.plan.speech[0].endSec = 2.75;
+    if (edit === "no ducking") snapshot.plan.mix.speechFirst = false;
+    copy.remake!.record.snapshot = JSON.stringify(snapshot);
+    assert.equal(returnDialogueAudition(copy)?.dip?.startFrame, edit === "music" ? 24 : undefined, edit);
+  }
+  const use = returnVoiceChange(production, media, source.id);
+  assert.ok(use?.checked?.pause);
+  assert.deepEqual(use.checked.pause.dip, { startFrame: 24, endFrame: 60 });
+  const tracks = structuredClone(state.timeline.tracks);
+  state.timeline = applyTimelineCommands(state.timeline, use.commands);
+  const result = captureAnimaticRange(production, media, sceneId);
+  assert.ok(result.ok);
+  const plan = result.range.plan;
+  const bed = plan.audio.find(item => item.clipId === "cl_room")!;
+  assert.deepEqual(bed, mixed.range.plan.audio.find(item => item.clipId === "cl_room"));
+  assert.deepEqual(plan.speech, [{ startSec: 1, endSec: 2.5 }, { startSec: 3.5, endSec: 5.5 }]);
+  assert.equal(audioGainDbAt(plan, bed, .65), bed.gainDb);
+  assert.equal(audioGainDbAt(plan, bed, .95), bed.gainDb + plan.mix.duckingDb, "look-ahead follows the new start");
+  assert.equal(audioGainDbAt(plan, bed, 1.25), bed.gainDb + plan.mix.duckingDb);
+  assert.equal(audioGainDbAt(plan, bed, 3), bed.gainDb, "release before the next line");
+  checkRoomDip(plan);
+  assert.equal(filmDeliveryRefusal(production, { ...plan, preset: "master" }, media), null);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, tracks);
+  const restoreMix = returnVoiceChange(production, media, source.id);
+  assert.equal(restoreMix?.sound, "master");
+  state.timeline = applyTimelineCommands(state.timeline, restoreMix!.commands);
+  assert.deepEqual(state.timeline.tracks, tracks);
+  const restoredMix = captureAnimaticRange(production, media, sceneId);
+  assert.ok(restoredMix.ok);
+  assert.deepEqual(restoredMix.range.plan.speech, mixed.range.plan.speech);
 }
 
 async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
