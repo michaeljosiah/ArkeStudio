@@ -790,6 +790,10 @@ got there. A figure that fades in beside a closed car door can trigger
 shot. It cannot identify people or tell whether a door opened. Check the
 footage even if the strip is clear.
 
+Check **First** and **Last** for a figure visible for just one frame.
+An abrupt change there can trigger a flag when the rest of the shot
+near that edge is still. A short flash or flare can cover several frames.
+
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
@@ -818,7 +822,8 @@ frame or use another take. An export outside that footage stays available.
 If the shot holds on a flagged last frame, shortening the source to
 exclude that frame also clears the hold. Use the source time in seconds
 when the recording and the Cut have different frame rates. For a short fade,
-trim past the whole change. A clip starting midway through it still needs review.
+flash or flare, trim past the whole change. A clip starting midway through
+it still needs review.
 
 If a take arrives after you approve a new version of the scene, you can
 still compare it with the version it was made for. It cannot replace the

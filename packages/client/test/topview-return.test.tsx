@@ -165,13 +165,16 @@ it("checks the held frame of a short segment and a native 25 fps flash on a 24 f
   assert.equal(returnPictureHold(production, first), null);
   first.segment!.inSec = 0;
   assert.equal(held(3), null, "a shorter native frame has already ended");
-  Object.assign(strip.samples[1]!, { finding: "change", at: .2, endSec: .32 });
-  assert.match(held(6)!, /Cut frame 6.*source frame 4/, "a local fade spans the quarter-second strip sample");
-  assert.equal(held(8), null);
-  first.segment!.inSec = .28;
-  assert.match(returnPictureHold(production, first)!, /frame 4/);
-  first.segment!.inSec = .32;
-  assert.equal(returnPictureHold(production, first), null);
+  for (const finding of ["change", "flash", "flare"]) {
+    first.segment!.inSec = 0;
+    Object.assign(strip.samples[1]!, { finding, at: .2, endSec: .32 });
+    assert.match(held(6)!, /Cut frame 6.*source frame 4/, finding + " spans the quarter-second strip sample");
+    assert.equal(held(8), null);
+    first.segment!.inSec = .28;
+    assert.match(returnPictureHold(production, first)!, /frame 4/);
+    first.segment!.inSec = .32;
+    assert.equal(returnPictureHold(production, first), null);
+  }
 });
 
 function approveSilentScene({ production, world }: ReturnType<typeof returnedPass>) {
