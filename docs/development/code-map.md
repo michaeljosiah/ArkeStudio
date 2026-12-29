@@ -1225,8 +1225,10 @@ shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library. For a replacement it
 checks the exact line, prior placement and new words and shows both frame
 ranges. Preserve the earlier lead-in. Leave edited clips and overlaps alone.
-The review and placement share `performanceClipFrames` in `dialogue-timing.ts`.
-It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
+First layout, Library review and placement share `performanceClipFrames`
+in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
+floating-point noise at an exact boundary (#3820).
+The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole

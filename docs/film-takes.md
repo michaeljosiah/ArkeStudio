@@ -322,6 +322,12 @@ leaves more silence before the reply. **Replace reading on Cut** changes
 just this clip. Listen across the cut before approving again. **Undo**
 restores the old clip and leaves your new choice available in the Library.
 
+The last number in the range is the last frame used. A reading shown
+as **6–55** fits before a sound that starts at frame **56** on the same
+lane. If even one sample needs frame 56, Studio keeps that sample and
+asks you to review the overlap. You can keep the current reading or
+make room on the Cut.
+
 Studio offers this shortcut for a whole, checked reading. If you trimmed
 the old recording, mixed it separately or arranged an overlap, review
 that edit on the timeline first. **Cancel** leaves the edit alone.
