@@ -158,7 +158,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   // Name each distinct recording in binding order, before sorting by cue
   // time. Inspection verifies these names against the retained file bytes.
   const guideNames = new Map<string, string>();
-  for (const item of timing.audio.filter(cue => cue.role === "dialogue")) {
+  const speech = timing.audio.filter(cue => cue.role === "dialogue");
+  for (const item of speech) {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
     const { blockId, shotId, speakerSheetId } = read.target;
@@ -199,6 +200,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   }
   if (problems.size) throw new Error([...problems].join(" "));
   dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
+  // Compare the actual mix because frame rounding can hide a short overlap.
+  // Keep guide order in the manifest and prompt independent of this check.
+  const dialogueOverlap = speech.sort((a, b) => a.startSec - b.startSec)
+    .some((line, i, ordered) => i > 0 && line.startSec < ordered[i - 1]!.endSec - 1e-6);
+  if (sound === "checked-return-or-master" && dialogueOverlap) {
+    throw new Error("The voices overlap. Keep the master sound or choose a take with separate lines.");
+  }
   if (sound === "checked-return-or-master" && !canRequestDialogue({ pieces, dialogueCues })) {
     throw new Error("Choose consecutive shots with complete, separate readings or keep the master sound.");
   }
@@ -213,7 +221,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
-  return { bindings, durations, direction, sound, pieces, ...price, durationFrames: timing.durationFrames,
+  return { bindings, durations, direction, dialogueOverlap, sound, pieces, ...price, durationFrames: timing.durationFrames,
     ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }

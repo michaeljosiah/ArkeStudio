@@ -244,8 +244,10 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
       <ScorePlan score={score} />
-      {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
-        <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
+      {!remake && score.sound === "mute-return-keep-master" && (result?.ok && result.dialogueOverlap
+        ? <p>The voices overlap. Keep the master sound or choose a take with separate lines.</p>
+        : canRequestDialogue(score) && <Button size="sm" variant="outline" disabled={inspectionBlocked}
+            onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>)}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>

@@ -32,7 +32,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
         if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
-      const { bindings, durations, direction, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
+      const { bindings, durations, direction, dialogueOverlap, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
       // An earlier edit can move the whole scene. Seal its pieces on the
       // approved film clock while the player follows the live Cut slots.
       const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
@@ -142,7 +142,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
         resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt });
       checkHappyWanReferences(request);
-      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
+      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)), ...(dialogueOverlap ? { dialogueOverlap: true as const } : {}) };
     });
   } catch (error) {
     const reason = error instanceof Error && !("code" in error) && error.name === "Error"
