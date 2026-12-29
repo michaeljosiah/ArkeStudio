@@ -274,6 +274,12 @@ sample before scene frame 84. An exclusive end of 83 omits it and 84 must
 refuse. Episode 2 and the whole film must refuse before encoding. Restore
 the original bytes and check that the complete scene can export again.
 
+In the native two-shot test, change one byte of the returned movie after
+reopen. Check one frame of detached audio and the last frame of muted
+picture. Both must stop before FFmpeg. Check the same refusal in Production
+Chat, export the unaffected next shot and retry after restoring the file.
+Client `exports.test.tsx` also covers upper inserts and zero opacity.
+
 In that fixture the second shot has a two-line video prompt. Check the
 line break, off-screen words and guide in the sealed request. The mock
 provider body must keep that prompt and omit the local sheet notices.

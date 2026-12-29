@@ -130,6 +130,20 @@ function pictureWindows(plan: RenderPlan) {
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
 }
 
+/** SPEC-069 R-36. Segments, inserts and detached audio all read the
+ * original file. Verify each used Take Score return once per export. */
+export function filmReturnSources(production: ProductionBundle, plan: RenderPlan) {
+  const passes = production.takes.filter(take => !take.segment && take.provider === "topview" &&
+    take.params.topviewDecision !== undefined && take.media);
+  if (!passes.length) return [];
+  const used = new Set(plan.audio.map(item => item.path));
+  for (const picture of pictureWindows(plan)) used.add(picture.path);
+  return passes.flatMap(take => {
+    const path = `productions/${production.meta.id}/takes/${take.id}/${take.media}`;
+    return used.has(path) ? [{ path, id: take.id, hash: take.mediaHash }] : [];
+  });
+}
+
 const approvedSound = z.object({
   startFrame: z.number().int(),
   slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
