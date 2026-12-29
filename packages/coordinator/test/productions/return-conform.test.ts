@@ -138,7 +138,49 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.deepEqual(placed.slots.map(s => s.startFrame - placed.startFrame), [0, actualCut]);
   assert.equal(placed.endFrame, original.endFrame);
   assert.ok(returnRestoration(production(), segments[1]!.id, "sh_13"), "restore the muted pair");
-  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: change.baseRevision + 1, requestId: ulid() });
+  const timeline = () => {
+    const state = production().timeline;
+    assert.ok(state?.status === "ready");
+    return state.timeline;
+  };
+  await t.test("restores the picture across later mix edits and keeps them through reopen and Redo (#3827)", async () => {
+    const revision = timeline().revision;
+    const switchEntry = timeline().history.undo.at(-1);
+    const shotId = "sh_13", takeId = segments[1]!.id;
+    const stale = returnRestoration(production(), takeId, shotId)!;
+    for (const mix of [{ duckingDb: -12 }, { speechFirst: false }]) {
+      await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+        requestId: ulid(), sourceFingerprint: "", commands: [{ kind: "set-mix", mix }] });
+    }
+    const mixed = timeline().mix;
+    const later = timeline().history.undo.slice(-2);
+    await store.close();
+    store = await WorldStore.open(dir);
+    const plan = returnRestoration(production(), takeId, shotId);
+    assert.ok(plan);
+    assert.equal(plan.laterMixEdits, 2);
+    const restore = (timelineHash: string) => applyHumanTimelineCommand(store, productionId, {
+      kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(), restoreReturn: { takeId, shotId, timelineHash },
+    });
+    await assert.rejects(restore(stale.timelineHash), /changed/);
+    await restore(plan.timelineHash);
+    await store.close();
+    store = await WorldStore.open(dir);
+    assert.deepEqual(capture().slots, original.slots);
+    assert.deepEqual(production().selections, before.selections);
+    assert.deepEqual(timeline().mix, mixed);
+    assert.deepEqual(timeline().history.undo.slice(-2), later);
+    assert.deepEqual(timeline().history.redo.at(-1), switchEntry);
+    await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+    assert.deepEqual(capture().slots, placed.slots);
+    assert.deepEqual(timeline().mix, mixed);
+    assert.equal(timeline().revision, revision + 4);
+  });
+  // Ordinary Undo still targets the most recent edit. Remove the placement, then each mix change.
+  for (let i = 0; i < 3; i++) {
+    await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision, requestId: ulid() });
+    if (i === 0) assert.deepEqual(capture().slots, original.slots);
+  }
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(production().selections, before.selections);
   assert.deepEqual(production().animaticApprovals, before.animaticApprovals);

@@ -774,9 +774,7 @@ Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
-put and the mix plays once. **Undo** restores the picture and timing. You
-can also choose **Review restoration** on the take while this is the
-latest edit.
+put and the mix plays once. **Undo** restores the picture and timing.
 
 A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
@@ -798,6 +796,18 @@ If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
+
+### Restore a previous picture after adjusting the mix
+
+If you changed the mix after placing a return, open **Take diagnostics**
+on the selected take and choose **Review restoration**. Check every shot
+and frame range listed. **Restore previous picture** reverses the placement
+and its timing together. The take, its charge and your later mix settings
+stay in place. **Redo** puts the return back.
+
+This works for one shot or a group when the only later edits changed mix
+settings such as speech ducking or master loudness. If you trimmed a clip,
+switched a take or changed a track, review those edits on the Cut first.
 
 ## Plan the next take after placing footage
 

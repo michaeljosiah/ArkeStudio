@@ -1099,7 +1099,10 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-The same entry is available to Redo. Rejection feedback remains separate.
+For **Restore previous picture** only, later changes confined to master
+mix settings can stay on Undo in their original order. The placement moves
+to Redo. A combined mix and clip edit prevents this shortcut.
+Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 It compares settled frames on both sides of a local fade lasting up to
