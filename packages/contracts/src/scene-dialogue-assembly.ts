@@ -73,7 +73,7 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
       return { refused: "Check the existing dialogue before placing another reading." };
     }
   }
-  const lane = picture.tracks.find(track => track.kind === "dialogue" && !track.muted);
+  const lane = picture.tracks.find(track => track.kind === "dialogue" && !track.muted && !track.temporary);
   const added = newAudioTrack(picture);
   if (!lane) plan.commands.push({ ...added, trackKind: "dialogue", name: "Dialogue" });
   for (const { shotId, startFrame } of placed) {

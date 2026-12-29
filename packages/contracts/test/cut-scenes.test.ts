@@ -103,6 +103,18 @@ it("fits a full measured reading in the first layout without shortening holds, d
   assert.equal(sceneStretches(value, held).get("sc_three")!.startFrame, 200);
   const voiceTrack = held.tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
   assert.equal(voiceTrack.clips[0]!.durationFrames, 50);
+  const withGuide = applyTimelineCommands(base, [
+    { kind: "add-track", trackId: "tr_guide", trackKind: "dialogue", name: "Guide" },
+    { kind: "set-track", trackId: "tr_guide", temporary: true },
+  ]);
+  const selected = propose(withGuide);
+  if ("refused" in selected) assert.fail(selected.refused);
+  const placed = applyTimelineCommands(withGuide, selected.commands);
+  const guide = placed.tracks.find(track => track.id === "tr_guide")!;
+  assert.ok(guide.temporary);
+  assert.equal(guide.clips.length, 0, "a selected recording must not inherit a different track’s temporary mark");
+  assert.ok(placed.tracks.some(track => !track.temporary && track.clips.some(clip => clip.source.kind === "performance")));
+  assert.deepEqual(undoTimelineHistory(placed).tracks, withGuide.tracks);
   const clash = applyTimelineCommands(base, [
     { kind: "add-track", trackId: "tr_speech", trackKind: "dialogue", name: "Other speech" },
     { kind: "place", trackId: "tr_speech", clip: { id: "cl_tail", startFrame: 97, durationFrames: 9, sourceInFrames: 0,
