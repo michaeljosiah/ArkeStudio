@@ -316,8 +316,11 @@ Turn on **Animatic**, select a sound clip and check **Temporary track**
 beside the track settings. The mark applies to every clip on that track.
 Give a temporary music bed its own track if other sounds are final.
 
-Open **Temporary sound** in **Take Score timing** to jump to each place
-you hear it. You can approve the scene and export a review copy with
+Open **Temporary sound** in **Take Score timing**. Each button shows the
+first and last Cut frames where that clip plays in this scene. Choose
+one to jump to the start. In Production Chat, ask “Where does temporary
+sound play in this scene?” Muted clips and clips outside the scene stay
+off the list. You can approve the scene and export a review copy with
 the track playing. **Export film** shows the first affected Cut frame.
 
 Before delivering those frames, mute the track or replace the music

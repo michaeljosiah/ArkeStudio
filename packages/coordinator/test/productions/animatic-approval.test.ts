@@ -391,6 +391,20 @@ it("requires the exact separated effects and room heard in the scene, then retai
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
   if (!cut.ok) throw new Error(cut.reason);
   assert.deepEqual(cut.range.sources.flatMap(source => source.separated ?? []).sort(), ["effects", "room"]);
+  const bundle = structuredClone(store.getBundle());
+  const edited = bundle.productions.find(item => item.meta.id === "saltlight")!;
+  assert.ok(edited.timeline?.status === "ready");
+  const fence = () => animaticFence(bundle, "saltlight", "sc_04");
+  const original = fence();
+  const { tracks } = edited.timeline.timeline;
+  const mark = (name: string) => { tracks.find(track => track.id === "tr_" + name)!.temporary = true; };
+  mark("muted");
+  mark("earlier");
+  assert.equal(fence(), original);
+  mark("room");
+  const temporary = animaticRows(bundle, "saltlight", "sc_04").filter(row => row.key.startsWith("temporary:"));
+  assert.deepEqual(temporary.map(row => row.value), [{ kind: "temporary-sound", clipId: "cl_room", startFrame: start, endFrame: start + 1 }]);
+  assert.notEqual(fence(), original);
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
@@ -454,6 +468,7 @@ it("reviews a deliberate still through reopen and Undo with no video request (#3
   await approveAnimatic(store, { kind: "approve-animatic", ...scene, requestId: ulid(), expectedDigest: await animaticDigest(decision.snapshot) });
   const rows = () => animaticRows(store.getBundle(), "saltlight", "sc_04");
   assert.deepEqual(rows().map(row => row.key), ["scene", "still:" + clipId]);
+  assert.match(JSON.stringify(rows()[0]?.value), /"finalReview":"needed"/);
   const review = () => finalSceneForReview(production(), store.getBundle().artifacts, capture());
   const first = review();
   assert.ok(first.ok && !first.reviewed);
@@ -466,6 +481,7 @@ it("reviews a deliberate still through reopen and Undo with no video request (#3
   store = await WorldStore.open(dir);
   const saved = review();
   assert.ok(saved.ok && saved.reviewed);
+  assert.match(JSON.stringify(rows()[0]?.value), /"finalReview":"reviewed"/);
   await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: timeline.revision + 1 });
   assert.equal(review().ok, false);
   assert.deepEqual(rows().map(row => row.key), ["scene", "group:0"]);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
-import { filmDialogueOverlaps } from "./film-delivery.js";
+import { filmDialogueOverlaps, soundFrames } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { performanceWords, wordDifferences } from "./performance-words.js";
@@ -47,13 +47,6 @@ export interface AnimaticIssue {
   endFrame: number;
   shotId?: string;
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
-}
-
-// The range plan is scene-local. Include partial frames on either edge,
-// without adding a frame for a rounding error at an exact boundary.
-function soundFrames(cue: { startSec: number; endSec: number }, fps: number) {
-  const start = Math.floor(cue.startSec * fps + 1e-7);
-  return { start, end: Math.max(start + 1, Math.ceil(cue.endSec * fps - 1e-7)) };
 }
 
 interface SpokenInterval {

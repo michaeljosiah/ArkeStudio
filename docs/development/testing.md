@@ -254,6 +254,11 @@ For temporary sound run contracts `timeline-audio.test.ts`, client
 `cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
 `topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
 and a range touching either edge. The animatic must play the same mix.
+Check both appearances of the latch in the Cut. Add the scene start to
+scene frames 66–77 and 90–101 to get the inclusive Cut ranges shown
+in the inspector. In `animatic-approval.test.ts`,
+check the one-frame room cue in `get_scene_animatic`. Its exclusive end
+is one frame after its start. Muted and earlier cues leave the read unchanged.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
