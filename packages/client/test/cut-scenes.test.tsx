@@ -671,6 +671,28 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(!find(".fy-taketiming").textContent!.includes(job.id));
   await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [job] } }));
   assert.ok(find(".fy-taketiming").textContent!.includes(job.id));
+  const wait = { phase: "submission", reason: "space", observedAt: new Date().toISOString(),
+    detail: { code: "space", roles: ["generated-media"], deficitBytes: 1024 ** 3 } } satisfies NonNullable<typeof job.storageWait>;
+  const report = (jobs: typeof job[]) => act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs } }));
+  const status = () => find(".fy-taketiming").textContent!;
+  await report([{ ...job, id: "jb_" + ulid(), storageWait: wait }, job]);
+  assert.doesNotMatch(status(), /Not submitted/);
+  await report([{ ...job, storageWait: wait }]);
+  assert.match(status(), /Not submitted.*Additional space needed: 1 GiB/);
+  assert.ok(find('.fy-taketiming a[href="/settings/diagnostics"]'));
+  await act(async () => __connectionStatusForTest("closed"));
+  assert.match(status(), /Last reported storage hold/);
+  await act(async () => __connectionStatusForTest("open"));
+  await report([{ ...job, status: "running", storageWait: { ...wait, advisory: true, reason: "unavailable",
+    detail: { code: "capacity-stale", roles: ["generated-media"] } } }]);
+  assert.match(status(), /Submitted without a storage check/);
+  assert.doesNotMatch(status(), /Not submitted/);
+  await report([{ ...job, storageWait: { ...wait, phase: "result" } }]);
+  assert.match(status(), /Result awaiting saving/);
+  assert.doesNotMatch(status(), /has not reached the provider/);
+  await report([job]);
+  assert.doesNotMatch(status(), /Result awaiting saving|Not submitted|Open Diagnostics/);
+  assert.ok(status().includes(job.id));
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   await click(button("Refresh Take Score"));
   const refreshedScore = ClientMessageSchema.parse(sent.at(-1));

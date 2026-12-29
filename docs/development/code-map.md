@@ -940,6 +940,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+For the acknowledged job, `editor-topview.tsx` shows its `storageWait`
+through the same `JobStorageWaitNotice` as Activity. A general low-space
+warning or a hold on another job cannot establish this take’s status.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.
