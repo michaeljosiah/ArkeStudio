@@ -18,7 +18,12 @@ export interface ApprovedSound {
 // A spot, level ride, fade or joined speech region needs a wider review.
 function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFrame: number; lastWordEnd: number }, fps: number) {
   if (!plan.mix.speechFirst || !plan.mix.duckingDb) return null;
-  const background = plan.audio.filter(item => item !== voice && item.startSec < voice.endSec && item.endSec > voice.startSec);
+  // The returned words fit inside the approved clip, so its envelope
+  // covers both dips. A cue just outside the audition is unverified.
+  const from = voice.startSec - plan.mix.lookAheadMs / 1000;
+  const to = voice.endSec + plan.mix.releaseMs / 1000;
+  if (from < 0 || to > plan.totalSec) return null;
+  const background = plan.audio.filter(item => item !== voice && item.startSec < to && item.endSec > from);
   if (!background.length || background.some(item => !isDuckable(item.role) || item.ducks === false ||
     item.startSec > 0 || item.endSec < plan.totalSec || item.gate || item.fadeIn || item.fadeOut || item.rides?.length)) return null;
   const region = plan.speech.find(item => item.startSec === voice.startSec && item.endSec === voice.endSec);

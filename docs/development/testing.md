@@ -497,6 +497,9 @@ In the same coordinator test, add room tone throughout the shot and enable
 at frames 24–59 should lower the bed at the existing look ahead, then
 release it before the next line. Check music too. An isolated spot, held
 level, joined voice region or disabled ducking must keep its own timing.
+Check a short cue immediately before and after the line, both inside
+and outside the look ahead and release. Only the latter pair can stay
+clear of the change. Test the preview boundaries at both ends too.
 The native check feeds a test tone through the export mixer. It compares
 the level before, during and after the line within 0.1 dB.
 Restore the master and check the original speech regions and clips.

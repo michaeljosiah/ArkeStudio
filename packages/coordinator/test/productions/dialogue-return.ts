@@ -365,7 +365,21 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   const heardMix = returnDialogueAudition(mixReview);
   assert.ok(heardMix);
   assert.deepEqual(heardMix.mix.speech, [{ startSec: 1, endSec: 2.5 }]);
-  for (const edit of ["music", "held level", "short spot", "joined speech", "no ducking"]) {
+  // The original line spans .5–2.5 s. A spot may miss the dialogue clip
+  // and still change level when the background follows the new words.
+  for (const [startSec, endSec, follows] of [
+    [.46, .50, false], [2.75, 2.85, false], [0, .40, true], [2.91, 3, true],
+  ] as const) {
+    const copy = structuredClone(mixReview);
+    const snapshot = JSON.parse(copy.remake!.record.snapshot);
+    const bed = snapshot.plan.audio.find((item: { clipId: string }) => item.clipId === "cl_room");
+    snapshot.plan.audio.push({ ...bed, clipId: "cl_spot", startSec, endSec });
+    copy.remake!.record.snapshot = JSON.stringify(snapshot);
+    const audition = returnDialogueAudition(copy);
+    assert.ok(audition);
+    assert.equal(!!audition.dip, follows, `spot from ${startSec} to ${endSec}`);
+  }
+  for (const edit of ["music", "held level", "short spot", "joined speech", "no ducking", "early dip", "long release"]) {
     const copy = structuredClone(mixReview);
     const snapshot = JSON.parse(copy.remake!.record.snapshot);
     const background = snapshot.plan.audio.find((item: { clipId: string }) => item.clipId === "cl_room");
@@ -374,6 +388,8 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     if (edit === "short spot") background.startSec = .5;
     if (edit === "joined speech") snapshot.plan.speech[0].endSec = 2.75;
     if (edit === "no ducking") snapshot.plan.mix.speechFirst = false;
+    if (edit === "early dip") snapshot.plan.mix.lookAheadMs = 600;
+    if (edit === "long release") snapshot.plan.mix.releaseMs = 600;
     copy.remake!.record.snapshot = JSON.stringify(snapshot);
     assert.equal(returnDialogueAudition(copy)?.dip?.startFrame, edit === "music" ? 24 : undefined, edit);
   }
