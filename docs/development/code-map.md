@@ -1181,8 +1181,11 @@ them to a new request digest, price check and explicit approval. In
 through `hashContainedProductionMedia` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
-and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
-digest and quote can authorize a job.
+and `topviewQuoteChanges`. A retake starts each comparison with the filed
+decision from `return-picture-strip.tsx` if `matchesSentTake` verifies it.
+The first fresh inspection and live check become the next comparison points.
+These comparisons stay in memory. Only the current digest and quote can
+authorize a job.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker, take frames
 and source interval in the local Take Score. Inspection checks the named input
 against the recording hash. The timed prompt names that input and the portion

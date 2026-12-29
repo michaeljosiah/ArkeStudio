@@ -674,8 +674,15 @@ footage even if the strip is clear.
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
-exclusions in the new Take Score. Pricing and approval are separate for
-this job.
+exclusions in the new Take Score. **Since the sent Take Score** lists
+what changed from the original order. Open **Previous generation prompt**
+to compare the wording. If Studio can’t verify that order, check every
+input in the new request.
+
+Confirm permission and check the live price. **Since the sent quote**
+shows changes to the original terms. Refreshing compares the latest two
+checks. Review the current budget and balance before approving another
+paid job.
 
 An unresolved picture change stops you from using that part of the take.
 The Cut shows the frame to check. If the return covers several shots, you

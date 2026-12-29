@@ -1426,8 +1426,12 @@ it("requires one chosen playable Stage camera input and carries the same shot th
     assert.equal(container.querySelector("video"), null);
     assert.ok(button("Build Take Score").disabled);
     assert.equal(sent.length, 1);
+    const original = structuredClone(decision);
+    original.quote.digest = original.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(original.request));
     await act(() => root.render(<TakeRequestPanel key="retake" {...props} clipIds={["one", "two"]} disabled={false}
-      retake={{ sourceId: "tk_" + ulid(), resolution: 720, sound: "checked-return-or-master" }} />));
+      retake={{ sourceId: "tk_" + ulid(), resolution: 720, sound: "checked-return-or-master", sent: original }} />));
+    assert.ok(!container.querySelector<HTMLInputElement>('[name="cameraReference"]')!.checked);
+    assert.equal(sent.length, 1, "the sent camera choice cannot start a retake");
     assert.ok(button("Build Take Score").disabled);
     assert.ok(button("Rebuild with master only").disabled);
     await toggle(true);
@@ -1436,6 +1440,19 @@ it("requires one chosen playable Stage camera input and carries the same shot th
     const retake = sent[1];
     assert.ok(retake?.kind === "inspect-take-score" && retake.retakeFor && retake.cameraClipId === "one");
     assert.equal(retake.sound, "mute-return-keep-master");
+    const revised = { ...request, retakeFor: retake.retakeFor, prompt: "Keep the camera move. Avoid sudden flashes." };
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
+      productionId: production.meta.id, requestId: retake.requestId, result: { ok: true,
+        digest: "sha256:" + sha256Hex(takeRequestMaterial(revised)), request: revised } }));
+    await previewLoaded(container, "img");
+    await previewLoaded(container, "video");
+    assert.match(container.textContent!, /Since the sent Take Score/);
+    assert.ok(!container.querySelector<HTMLInputElement>('[name="referenceRights"]')!.checked);
+    assert.doesNotMatch(container.textContent!, /Approve and generate|API balance [0-9]/);
+    await toggle(false);
+    assert.equal(container.querySelector("video"), null);
+    assert.ok(button("Build Take Score").disabled);
+    assert.deepEqual(sent.map(message => message.kind), ["inspect-take-score", "inspect-take-score"]);
     await act(() => root.render(<MakeFinal {...props} request={request} />));
     await act(() => button("Make final").click());
     assert.ok(button("Build Take Score").disabled);
@@ -1612,6 +1629,8 @@ it("offers a retake for checked word differences without copying the transcript 
 
 it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async t => {
   const { world, production, review, take, decision } = returnedPass();
+  decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+  const original = structuredClone(decision);
   const image = { ...decision.request.inputImages[0]!, digest: "sha256:" + sha256Hex("retake") };
   t.mock.method(globalThis, "fetch", async () => new Response("retake"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -1640,15 +1659,64 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
     assert.equal(inspection.retakeFor, take.id);
     assert.deepEqual(inspection.clipIds, ["one", "two"]);
     assert.equal(inspection.resolution, 1080);
+    const request = { ...decision.request, inputImages: [image], retakeFor: take.id, resolution: 1080 as const,
+      ...happyWanEstimate(133, 24, 1080), prompt: "They walk on. Avoid sudden flashes." };
+    const digest = "sha256:" + sha256Hex(takeRequestMaterial(request));
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
       worldId: inspection.worldId, productionId: inspection.productionId, requestId: inspection.requestId,
-      result: { ok: true, digest: decision.quote.digest, request: { ...decision.request, inputImages: [image], retakeFor: take.id, resolution: 1080 } } }));
+      result: { ok: true, digest, request } }));
     await previewLoaded(container, "img");
+    assert.match(container.textContent!, /Since the sent Take Score/);
+    assert.match(container.textContent!, /Resolution · 720p → 1080p/);
+    assert.match(container.textContent!, /Image1 media changed/);
+    assert.match(container.textContent!, /Previous generation promptThey walk on\./);
+    assert.doesNotMatch(container.textContent!, /Approve and generate|API balance [0-9]|Refresh price|Budget ·/);
     assert.equal(sent.length, 1);
     await confirmTopviewRights(container);
     await click("Check live price and balance");
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "quote-topview"]);
     assert.ok(sent[1]?.kind === "quote-topview" && sent[1].retakeFor === take.id);
+    const quote = { ...decision.quote, id: ulid(), digest, payableMicros: 3200000, listMicros: 3200000,
+      balanceMicros: 9000000, expiresAt: new Date(Date.now() + 60000).toISOString() };
+    const respond = async (requestId: string, price: number) => act(async () => emitEvent({ type: "topview.result",
+      requestId, at: new Date().toISOString(), worldId: inspection.worldId, productionId: inspection.productionId,
+      result: { kind: "quote", quote: { ...quote, id: ulid(), payableMicros: price } } }));
+    await respond(sent[1].requestId, 3200000);
+    assert.match(container.textContent!, /Since the sent quote/);
+    assert.match(container.textContent!, /Topview estimate · 2.40 credits → 3.20 credits/);
+    assert.match(container.textContent!, /API balance · 7.00 credits → 9.00 credits/);
+    assert.ok(Array.from(container.querySelectorAll("button")).find(b => b.textContent?.startsWith("Approve and generate"))?.hasAttribute("disabled"));
+    await click("Refresh price and balance");
+    assert.ok(sent[2]?.kind === "quote-topview");
+    await respond(sent[2].requestId, 3100000);
+    assert.match(container.textContent!, /Since the previous live check/);
+    assert.match(container.textContent!, /Topview estimate · 3.20 credits → 3.10 credits/);
+    assert.doesNotMatch(container.textContent!, /Since the sent quote/);
+    assert.equal(sent.length, 3);
+    assert.deepEqual(decision, original);
+    await click("Close retake");
+    const changed = structuredClone(current);
+    changed.decision.request.prompt = "Unverified prompt";
+    await act(async () => root.render(<ReturnPictureStrip review={changed} worldId={world.meta.worldId}
+      slug={world.meta.slug} seek={() => {}} />));
+    await click("Prepare retake");
+    await click("Build Take Score");
+    const reopened = sent.at(-1)!;
+    assert.ok(reopened.kind === "inspect-take-score");
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(),
+      worldId: reopened.worldId, productionId: reopened.productionId, requestId: reopened.requestId,
+      result: { ok: true, digest, request } }));
+    assert.match(container.textContent!, /Sent comparison unavailable/);
+    assert.doesNotMatch(container.textContent!, /Unverified prompt|Since the sent|Previous generation prompt|Approve and generate/);
+    assert.equal(sent.length, 4);
+
+    // An inspection can also start with just the source ID and resolution.
+    await act(async () => root.render(<TakeRequestPanel record={record} worldId={world.meta.worldId} clipIds={["one", "two"]}
+      urlFor={() => null} disabled={false} retake={{ sourceId: take.id, resolution: 720 }} />));
+    await click("Build Take Score");
+    const fresh = sent.at(-1);
+    assert.ok(fresh?.kind === "inspect-take-score" && fresh.retakeFor === take.id && fresh.resolution === 720);
+    assert.equal(sent.length, 5);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
