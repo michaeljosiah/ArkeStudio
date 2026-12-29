@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -175,11 +175,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
     const placement = { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
     const boundary = `[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}.`;
-    // SPEC-012 R-14–16. The override owns the creative body. Keep the
-    // reference bindings, shot boundaries and timed voice guides outside it.
+    // SPEC-012 R-14–16. As in the shot planner, exclusions follow the
+    // creative body, even when the director wrote it. Scope each to its shot.
+    const exclusion = shotExclusion(shot);
     if (shot.promptOverride && authored.has(shotId)) {
       promptOverrides.push({ clipId, staleSheets: overrideStaleAgainst(shot, world.sheets) });
       directions.push(boundary, shot.promptOverride.text);
+      if (exclusion) directions.push(exclusion);
       return placement;
     }
     const setup = scene.score?.setUps?.find(entry => entry.letter === piece.setUp);
@@ -193,7 +195,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
-        ...(actions.get(clipId) ?? [])].filter((line): line is string => !!line));
+        ...(actions.get(clipId) ?? []), exclusion].filter((line): line is string => !!line));
     return placement;
   });
   const dialogueCues: TakeDialogueCue[] = [];

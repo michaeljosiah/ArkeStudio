@@ -831,6 +831,12 @@ describe("one timeline, three delivery scopes (#682)", () => {
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
     const gate = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
     gate.shots.forEach((shot, i) => { shot.camera = i % 2 === 0 ? "Wide at gate" : "Inside the house"; });
+    gate.shots[0]!.description = "First night. A key turns.";
+    gate.shots[1]!.continuity = { keepOut: "Paper lanterns" };
+    gate.shots[2]!.description = "Second night. A hand knocks.";
+    gate.shots[2]!.continuity = { keepOut: "Rain,   puddles" };
+    gate.shots[2]!.whereabouts = { jump: true, opens: "Private opening", ends: "Private ending" };
+    gate.shots[4]!.description = "Third night. The latch lifts.";
     const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), gate], selections: {} });
     for (const shot of gate.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
     const timeline = seedStoryPictureTimeline(value);
@@ -843,6 +849,17 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(take.pieces.map(piece => [piece.startFrame, piece.sceneStart, piece.takeStart]), [[50, 0, 0], [100, 50, 25], [150, 100, 50]]);
     assert.deepEqual(take.audio.map(item => [item.sourceInSec, item.startSec, item.endSec, item.sourceSample]),
       [[1, 0, 1, null], [3, 1, 2, null], [5, 2, 3, null]]);
+    const world = { sheets: [], referenceKits: [], props: [] } as unknown as WorldBundle;
+    const inspect = (ids: string[]) => directTake(world, value, range, ids, 720);
+    const ids = take.pieces.map(piece => piece.clipId);
+    const draft = inspect(ids);
+    assert.match(draft.direction, /First night[\s\S]*Second night[\s\S]*Do not show: Rain, puddles\.[\s\S]*Third night/);
+    assert.doesNotMatch(JSON.stringify(draft), /Paper lanterns|Private/);
+    const single = inspect(ids.slice(0, 1));
+    assert.doesNotMatch(single.direction, /Rain|puddles|Second night|Third night/);
+    gate.shots[2]!.continuity = { keepOut: "Never show the road" };
+    assert.deepEqual(inspect(ids.slice(0, 1)), single);
+    assert.match(inspect(ids).direction, /Never show the road\./);
     timeline.tracks[0]!.clips.at(-1)!.startFrame++;
     assert.equal(captureAnimaticRange(value, [board, sound], gate.id).ok, false);
   });

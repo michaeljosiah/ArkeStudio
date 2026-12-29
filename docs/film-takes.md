@@ -496,6 +496,12 @@ Take Score still supplies timing, references, continuity constraints
 and the approved dialogue guides. A storyboard-only prompt stays with
 the picture.
 
+To keep something out of one shot, choose **Edit shot** and fill in
+**Keep out**. For example, enter “Rain, puddles” for the second night at
+the gate. Check for “Do not show: Rain, puddles.” just after that shot’s
+direction, even if you wrote the prompt yourself. If you change the list,
+review the new prompt and price for each take that uses that shot.
+
 If a cited sheet changed, compare its versions and check the wording
 before pricing. Use **Edit shot** to revise the prompt or return to
 the generated direction. Rebuild the Take Score and review the changes.
