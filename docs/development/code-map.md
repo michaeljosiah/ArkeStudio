@@ -1242,7 +1242,7 @@ and source interval in the local Take Score. Inspection checks the named input
 against the recording hash. The timed prompt names that input and the portion
 to use. When rounding would erase an excerpt, keep the frames it touches.
 `takeCueTimes` shows sub-millisecond intervals to six decimal places in
-both the prompt and the guide review. A known empty sample range stops
+the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment

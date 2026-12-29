@@ -469,6 +469,9 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
+   Under **Sound in this take**, a sound shorter than a millisecond
+   shows six decimal places. The first interval is on the take clock.
+   **From** tells you where to start in the original recording.
    If you see **Less than one frame**, use **Go to cue** to see which
    picture contains the sound. A single sample can fall just before the
    picture changes. If the excerpt is too short to hear, try including
