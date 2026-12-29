@@ -3,13 +3,13 @@ import { animaticDecision, latestAnimatic, sceneMaterial } from "./animatic-appr
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
 import { retimedSourceFrames } from "./editor-clip-speed.js";
-import { filmDeliveryRefusal } from "./film-delivery.js";
+import { draftSlateFrame, filmDeliveryRefusal, type FilmDeliveryReview } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
-import { buildRenderPlan } from "./render-plan.js";
+import { buildRenderPlan, type RenderPlan } from "./render-plan.js";
 import { sha256Hex } from "./sha256.js";
 import { animaticLayers, captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
+import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches } from "./timeline.js";
 import { approvedTakeRange } from "./topview-return.js";
-import { sceneStretches } from "./timeline.js";
 
 export const FinalSceneReviewSchema = z.object({
   format: z.literal(1), requestId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
@@ -140,4 +140,41 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   const previous = production.finalSceneReviews?.findLast(item => item.sceneId === sceneId);
   return { ok: true as const, plan, digest, media, approvalId: approval.requestId, previousId: previous?.requestId ?? null,
     reviewed: previous?.approvalId === approval.requestId && previous.digest === digest };
+}
+
+type Evidence = Pick<FilmDeliveryReview, "draftSlateFrame" | "draftReviewFrame" | "finalReviewIds">;
+
+/** SPEC-069 R-36, R-47. A one-frame excerpt uses the same decision as
+ * the scene. Unfinished shots in another episode cannot hold it up. */
+export function filmReviewEvidence(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan): Evidence {
+  if (!production.animaticApprovals?.length || production.timeline?.status !== "ready") return {};
+  const slate = draftSlateFrame(production, plan);
+  if (slate !== null) return { draftSlateFrame: slate };
+  const { timeline } = production.timeline;
+  const base = basePictureTrack(timeline);
+  if (!base) return {};
+  const owners = clipSceneIds(production, timeline);
+  const start = Math.round(plan.range.startSec * plan.frameRate);
+  const end = Math.round(plan.range.endSec * plan.frameRate);
+  const approved = new Set(production.animaticApprovals.map(item => item.sceneId));
+  const ids: string[] = [];
+  for (const clip of orderedTrackClips(base)) {
+    if (clip.startFrame >= end) break;
+    if (clip.startFrame + clip.durationFrames <= start) continue;
+    const sceneId = owners.get(clip.id);
+    if (!sceneId || !approved.delete(sceneId)) continue;
+    const draftReviewFrame = Math.max(start, clip.startFrame);
+    if (!production.finalSceneReviews?.some(item => item.sceneId === sceneId)) return { draftReviewFrame };
+    const capture = captureAnimaticRange(production, artifacts, sceneId);
+    const current = capture.ok && finalSceneForReview(production, artifacts, capture.range);
+    if (!current || !current.ok || !current.reviewed || !current.previousId) return { draftReviewFrame };
+    ids.push(current.previousId);
+  }
+  return ids.length ? { finalReviewIds: ids } : {};
+}
+
+export function filmDraftReason(review: Evidence) {
+  if (review.draftSlateFrame !== undefined) return `The approved scene has a slate at Cut frame ${review.draftSlateFrame}. Place footage or a still on Picture for final delivery.`;
+  if (review.draftReviewFrame !== undefined) return `The scene at Cut frame ${review.draftReviewFrame} needs final review. Open the scene in Animatic → Take Score timing.`;
+  return null;
 }

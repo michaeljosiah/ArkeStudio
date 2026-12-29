@@ -41,7 +41,7 @@ import {
   CanonEntrySchema,
   deriveArtDirectionDescription,
   buildRenderPlan,
-  draftSlateFrame,
+  filmDraftReason, filmReviewEvidence,
   filmDeliveryRefusal,
   clockTime,
   legacyArtifactScopeRefusal,
@@ -4489,7 +4489,7 @@ async function sharedResourceProjection(
           });
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
       if (projected?.ok) approvalBlockedReason ??= filmDeliveryRefusal(production, projected.plan) ?? undefined;
-      const draft = projected?.ok ? draftSlateFrame(production, projected.plan) : null;
+      const draft = projected?.ok ? filmDraftReason(filmReviewEvidence(production, bundle.artifacts, projected.plan)) : null;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
       // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-77): from
@@ -4520,7 +4520,7 @@ async function sharedResourceProjection(
         ripples: [
           `Scope: ${scope}.`,
           `Preset: ${payload.action.preset}.`,
-          ...(draft === null ? [] : [`Draft only. The approved scene has a slate at Cut frame ${draft}. Place footage or a still on Picture for final delivery.`]),
+          ...(draft === null ? [] : ["Draft only. " + draft]),
           ...(fitsInMb === undefined ? [] : [`Size: a copy that fits ${fitsInMb} MB, at most 720p, encoded in two passes.`]),
           `Outputs: MP4${sidecar ? ` and ${sidecar.toUpperCase()} subtitle sidecar` : ""}.`,
           "Overwrite/destructive effects: none; each attempt receives a new export identity.",

@@ -61,6 +61,9 @@ it("keeps an exported draft visible without counting it as a finished film (#382
   receipt.filmDelivery = { timelineRevision: 1, options: filmDeliveryOptions("master"), draftSlateFrame: 0 };
   assert.equal(check().status, "missing");
   assert.match(check().detail, /Draft.*Cut frame 0/);
+  receipt.filmDelivery = { timelineRevision: 1, options: filmDeliveryOptions("master"), draftReviewFrame: 0 };
+  assert.equal(check().status, "missing");
+  assert.match(check().detail, /Draft awaiting final review at Cut frame 0/);
   assert.equal(result().lastExport?.output, receipt.output);
 });
 

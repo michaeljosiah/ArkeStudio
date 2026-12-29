@@ -914,8 +914,13 @@ master resolution, the filename and export record identify it as a draft.
 Check the Cut frame named in **Export film** or the Production Chat card.
 Place footage or a still you want in the finished film on the base Picture
 track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Export again to update readiness. You can still export a finished episode
-while another has slates.
+Once the footage is in place, **Export draft** stays available until
+you [review the finished scene](#review-the-finished-scene). Check the
+frame named in the warning. Even a one-frame excerpt uses the review
+for that scene. Export again after confirmation to get a new file with
+the review on its record. The earlier draft keeps its label.
+
+You can export a reviewed episode while another still has slates.
 
 The check applies to scenes with an approved animatic. Other scenes keep
 the existing **Export with gaps** option.

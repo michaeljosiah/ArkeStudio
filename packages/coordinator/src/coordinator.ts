@@ -770,7 +770,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { draftSlateFrame, filmDeliveryOptions, filmDeliveryRefusal, productionExportFingerprint, type FilmDeliveryReview } from "@arke-studio/contracts";
+import { filmDraftReason, filmReviewEvidence, filmDeliveryOptions, filmDeliveryRefusal, productionExportFingerprint, type FilmDeliveryReview } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -11681,8 +11681,8 @@ export class Coordinator {
             if (unverified) { emitProgress(attemptId, "failed", 0, null, unverified); return; }
             const refusal = filmDeliveryRefusal(production, plan);
             if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
-            const draft = draftSlateFrame(production, plan);
-            if (draft !== null) filmDelivery.draftSlateFrame = draft;
+            Object.assign(filmDelivery, filmReviewEvidence(production, store.getBundle().artifacts, plan));
+            const draft = filmDraftReason(filmDelivery);
             if (plan.items.length === 0) {
               emitProgress(attemptId, "failed", 0, null, "nothing to export: the timeline holds no picture in this range");
               return;
