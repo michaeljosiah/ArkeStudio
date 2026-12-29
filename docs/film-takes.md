@@ -256,10 +256,15 @@ starts with its shot. A longer recording holds the picture for the extra
 frames shown. A shorter reading leaves the rest of the shot in place.
 The screenplay and source files stay as they were.
 
-Check the Dialogue track and where later scenes will start. Studio leaves
-muted and temporary tracks alone when choosing a lane for new readings.
-If necessary it adds a Dialogue track. Each spoken
-shot needs one picture slot. Its own sound stays muted even if you accept
+Check the track named in the review and where later scenes will start.
+Studio can reuse a Dialogue track or an audio track you set to Dialogue.
+The track must be audible, permanent and at 0 dB, with no other clip or
+volume change during the new readings. If none fits, Studio adds a Dialogue
+track. When laying out any scene, Studio looks for a free Ambience track
+for linked room tone, then an unassigned Audio track. It leaves tracks set
+to Dialogue or Music for those sounds.
+
+Each spoken shot needs one picture slot. Its own sound stays muted even if you accept
 footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.

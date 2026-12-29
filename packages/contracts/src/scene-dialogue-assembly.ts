@@ -2,7 +2,7 @@ import { DialogueTimingIntentSchema } from "./cut.js";
 import { dialogueSlots, performanceClipFrames } from "./dialogue-timing.js";
 import { performanceLineKey, resolvePerformanceLine, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
-import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, newAudioTrack, sceneStretches,
+import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, freeSceneSoundTracks, newAudioTrack, sceneStretches,
   type SceneAssembly } from "./timeline.js";
 
 /** SPEC-069 R-12, R-17. Only a fresh scene can be timed this way. Keep the
@@ -72,7 +72,8 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
       return { refused: "Check the existing dialogue before placing another reading." };
     }
   }
-  const lane = picture.tracks.find(track => track.kind === "dialogue" && !track.muted && !track.temporary);
+  const spans = placed.map(({ shotId, startFrame }) => ({ startFrame, durationFrames: minimumFrames.get(shotId)! }));
+  const lane = freeSceneSoundTracks(picture, spans).find(track => (track.defaultRole ?? track.kind) === "dialogue");
   const added = newAudioTrack(picture);
   if (!lane) plan.commands.push({ ...added, trackKind: "dialogue", name: "Dialogue" });
   for (const { shotId, startFrame } of placed) {

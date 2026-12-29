@@ -838,7 +838,13 @@ saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
 For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
 the full measured reads as minimum picture lengths in the same planner.
-New voice clips use a Dialogue lane that is neither muted nor temporary.
+After the ripple, `freeSceneSoundTracks` in `timeline.ts` finds tracks
+for the new sounds. Scene beds prefer Ambience, then unassigned Audio.
+Place the reads together on a track set to Dialogue by default or a
+legacy Dialogue track. Skip muted and temporary tracks,
+nonzero levels, and clips or rides crossing a proposed reading. See
+`contracts/test/cut-scenes.test.ts` for the later voice, music, effects
+and one-step Undo checks.
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.

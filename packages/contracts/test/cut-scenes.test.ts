@@ -62,7 +62,7 @@ function production(): ProductionBundle {
   };
 }
 
-it("fits a full measured reading in the first layout without shortening holds, doubling sound or editing the script (#3822)", () => {
+function measuredScene() {
   const value = production();
   const page = value.scenes[1]!;
   if (!("shots" in page)) assert.fail("Expected a filmed scene.");
@@ -77,6 +77,11 @@ it("fits a full measured reading in the first layout without shortening holds, d
   value.performanceReview.reviews = [{ performanceId: id, decision: "accept" }] as never;
   const base = assemble(value, assemble(value, seedEmptyPictureTimeline(value), "sc_one"), "sc_three");
   const propose = (timeline = base) => assembleSceneWithReads({ production: value, timeline, sceneId: page.id, artifacts: [] });
+  return { value, page, read, base, propose };
+}
+
+it("fits a full measured reading in the first layout without shortening holds, doubling sound or editing the script (#3822)", () => {
+  const { value, page, read, base, propose } = measuredScene();
   const result = propose();
   if ("refused" in result) assert.fail(result.refused);
   const after = applyTimelineCommands(base, result.commands);
@@ -127,6 +132,61 @@ it("fits a full measured reading in the first layout without shortening holds, d
     "different scene numbers distinguish pictures, but cannot disambiguate dialogue");
   page.shots[0]!.audio!.line = "Go.";
   assert.match((propose() as { refused: string }).refused, /changed/);
+});
+
+it("fits the measured scene into the existing sound edit without inheriting a mix or duplicating lanes (#3822)", () => {
+  const { base, propose, value } = measuredScene();
+  const take = "tk_01J8E0000000000000000000T1";
+  value.takes.push({ id: take, jobId: "jb_01J8E0000000000000000000J1", coversShots: ["sh_3"], kind: "clip",
+    provider: "fal", model: "seedance-2.0", provenance: { canonRevision: 1, sheets: {} }, prompt: "Wait.",
+    references: [], params: {}, cost: { estimatedMicroUsd: 1000, actualMicroUsd: null }, dispatchedAt: AT, media: "clip.mp4" });
+  value.selections.sh_3 = { acceptedTakeId: take, trimInSec: 0 };
+  value.takeMediaInfo[take] = { sourceHash: "sha256:" + "a".repeat(64), mediaInfo: { durationSec: 9, hasAudio: true }, probedAt: AT };
+  const before = applyTimelineCommands(base, [
+    { kind: "add-track", trackId: "tr_quiet", trackKind: "dialogue", name: "Distant speech" },
+    { kind: "set-track", trackId: "tr_quiet", levelDb: -60 },
+    { kind: "add-track", trackId: "tr_ride", trackKind: "dialogue", name: "Radio" },
+    { kind: "sound-ride", trackId: "tr_ride", rideId: "rd_radio",
+      ride: { startFrame: 90, durationFrames: 60, db: -24, inFrames: 4, outFrames: 4 } },
+    { kind: "add-track", trackId: "tr_voice", trackKind: "audio", name: "Mira", defaultRole: "dialogue" },
+    { kind: "place", trackId: "tr_voice", clip: { ...clip("cl_later", 110, 25), role: "dialogue" } },
+    { kind: "sound-ride", trackId: "tr_voice", rideId: "rd_later",
+      ride: { startFrame: 100, durationFrames: 25, db: -3, inFrames: 4, outFrames: 4 } },
+    { kind: "add-track", trackId: "tr_music", trackKind: "music", name: "Music" },
+    { kind: "place", trackId: "tr_music", clip: { ...clip("cl_music", 80, 180, 9), gainDb: -14 } },
+    { kind: "add-track", trackId: "tr_fx", trackKind: "audio", name: "Effects" },
+    { kind: "place", trackId: "tr_fx", clip: { ...clip("cl_knock", 105, 8, 3), gainDb: -4 } },
+    { kind: "add-track", trackId: "tr_room", trackKind: "audio", name: "Room tone", defaultRole: "ambience" },
+  ], { effectAuthority: "human" });
+  const selections = structuredClone(value.performanceReview.selections);
+  const result = assembleSceneWithReads({ production: value, timeline: before, sceneId: "sc_two",
+    artifacts: [{ id: "ar_01J8E0000000000000000000R2", kind: "audio", file: "room.wav", links: ["sc_two"] }] });
+  if ("refused" in result) assert.fail(result.refused);
+  const after = applyTimelineCommands(before, result.commands);
+  assert.deepEqual(after.tracks.map(track => track.id), before.tracks.map(track => track.id));
+  const track = (id: string) => after.tracks.find(item => item.id === id)!;
+  const shot = track("tr_picture").clips.find(item => item.startFrame === 100)!;
+  assert.deepEqual([shot.durationFrames, shot.audio], [101, "mute"], "nine seconds of footage cannot extend the approved reading");
+  assert.deepEqual(orderedTrackClips(track("tr_voice")).map(item => [item.source.kind, item.startFrame, item.durationFrames]),
+    [["performance", 100, 101], ["artifact", 211, 25]]);
+  assert.equal(track("tr_voice").rides?.[0]?.startFrame, 201);
+  assert.deepEqual(track("tr_room").clips.map(item => [item.source.label, item.startFrame, item.durationFrames]),
+    [["room.wav", 100, 101]]);
+  for (const id of ["tr_music", "tr_quiet", "tr_ride"]) assert.deepEqual(track(id), before.tracks.find(item => item.id === id));
+  const knock = before.tracks.find(item => item.id === "tr_fx")!.clips[0]!;
+  assert.deepEqual(track("tr_fx").clips, [{ ...knock, startFrame: 206 }]);
+  assert.ok("refused" in propose(after));
+  assert.deepEqual(undoTimelineHistory(after).tracks, before.tracks);
+  assert.deepEqual(value.performanceReview.selections, selections);
+
+  const busy = applyTimelineCommands(before, [{ kind: "place", trackId: "tr_voice",
+    clip: { ...clip("cl_tail", 95, 12), role: "ambience" } }]);
+  const separate = propose(busy);
+  if ("refused" in separate) assert.fail(separate.refused);
+  const alternate = applyTimelineCommands(busy, separate.commands);
+  const added = alternate.tracks.filter(item => !busy.tracks.some(existing => existing.id === item.id));
+  assert.deepEqual(added.map(item => [item.kind, item.clips[0]?.source.kind]), [["dialogue", "performance"]]);
+  assert.deepEqual(undoTimelineHistory(alternate).tracks, busy.tracks);
 });
 
 const assemble = (bundle: ProductionBundle, timeline: ProductionTimeline, sceneId: string, again = false): ProductionTimeline => {
