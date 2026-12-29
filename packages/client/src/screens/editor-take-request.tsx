@@ -140,7 +140,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 /** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
-  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent: TopviewDecision };
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
   remake?: TakeRequest;
   cut?: Cut;
 }) {
@@ -151,7 +151,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
-  const sent = retake && matchesSentTake(retake.sent) ? retake.sent : undefined;
+  const sent = retake?.sent && matchesSentTake(retake.sent) ? retake.sent : undefined;
   const [inspected, remember] = useState<TakeRequest>();
   const previous = inspected ?? sent?.request;
   const lastQuote = useRef<TopviewQuote | null>(null);
@@ -213,7 +213,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
-      {retake && !sent && <p role="status">The saved request, approval or quote changed. Sent comparison unavailable.</p>}
+      {retake && !sent && <p role="status">Studio can’t verify the original order. Sent comparison unavailable.</p>}
       {previous && changes.length > 0 && <div role="status">
         <strong>{inspected ? "Since the previous Take Score" : "Since the sent Take Score"}</strong>
         <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>

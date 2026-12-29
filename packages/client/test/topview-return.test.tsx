@@ -1459,6 +1459,14 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
     assert.match(container.textContent!, /Sent comparison unavailable/);
     assert.doesNotMatch(container.textContent!, /Unverified prompt|Since the sent|Previous generation prompt|Approve and generate/);
     assert.equal(sent.length, 4);
+
+    // An inspection can also start with just the source ID and resolution.
+    await act(async () => root.render(<TakeRequestPanel record={record} worldId={world.meta.worldId} clipIds={["one", "two"]}
+      urlFor={() => null} disabled={false} retake={{ sourceId: take.id, resolution: 720 }} />));
+    await click("Build Take Score");
+    const fresh = sent.at(-1);
+    assert.ok(fresh?.kind === "inspect-take-score" && fresh.retakeFor === take.id && fresh.resolution === 720);
+    assert.equal(sent.length, 5);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
