@@ -1,4 +1,13 @@
 /* Scene workspace · design turn 138. After fidelity.css; shell and other views keep their rules. */
+.fy-swpreview__notes { display: flex; align-items: center; gap: 8px; }
+.fy-swpreview__notes .fy-swpreview__script { flex: 1; min-width: 0; }
+.fy-swpreview__notes button { flex: none; min-height: 40px; }
+.fy-saved-scene { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px; font: var(--type-meta); }
+.fy-saved-scene .fy-cutviewer { height: min(48dvh, 430px); }
+.fy-saved-scene input { width: 100%; margin: 0; }
+.fy-saved-scene > div:not(.fy-cutviewer) { display: flex; flex-wrap: wrap; gap: 6px; }
+.fy-saved-scene .ui-btn { min-height: 40px; }
+.fy-saved-scene .ui-btn[aria-pressed="true"] { outline: 2px solid var(--ring); }
 .fy-sw:where([data-screen="scene-detail"]) { grid-template-columns: minmax(0, 1fr) clamp(300px, 23vw, 364px); }
 :where([data-screen="scene-detail"]) .fy-sw__centre { padding-inline: 32px 24px; }
 :where([data-screen="scene-detail"]) .fy-sw__head { padding: 18px 0 12px; animation: none; }

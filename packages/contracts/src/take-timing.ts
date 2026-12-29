@@ -1,5 +1,6 @@
 import { sceneSetUps } from "./arke-score.js";
 import type { ArtifactSidecar } from "./artifact.js";
+import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
@@ -8,7 +9,8 @@ import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { basePictureTrack, orderedTrackClips, sceneStretches, type TimelineClip } from "./timeline.js";
+import { applyTimelineCommands, basePictureTrack, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
+  TimelineOperationRefused, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 import { productionFrameRate } from "./world.js";
 import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
 
@@ -33,6 +35,7 @@ interface Source {
   path: string;
   hash: string | null;
   sampleRateHz: number | null;
+  separated?: "effects" | "room";
 }
 
 /** A detached reading of the saved edit, never an approval or authority to send media. */
@@ -148,6 +151,12 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     if (!clip) continue;
     const source = resolve(item.path, clip.source.kind === "artifact" ? clip.source.artifactId : undefined);
     cues[clip.id] = { label: clip.source.label, sourceId: source?.id };
+    // Only the selected artifact in the audible range needs a speech check.
+    // Repeated clips and loops share one audition of the complete source.
+    if (source?.kind === "artifact") {
+      const generation = artifacts.find(artifact => artifact.id === source.id)?.generation;
+      if (generation?.source === "stem" && generation.kept !== "dialogue") source.separated = generation.kept;
+    }
   }
   const pictures = new Map(preview.basePictures?.map(layer => [layer.clipId, layer]));
   const slots: Slot[] = [];
@@ -204,6 +213,55 @@ export function takeGuideIssue(performances: ProductionBundle["performances"], s
     files.set(outputHash, seconds);
   }
   return happyWanGuideIssue([...files.values()]);
+}
+
+/** SPEC-069 R-14. Move one boundary, keeping both outer frames and the mix.
+ * Shorten before extending so the two neighbours never overlap. */
+export function planPictureCut(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
+  rightId: string, sceneFrame: number) {
+  const index = range.slots.findIndex(slot => slot.clipId === rightId);
+  const left = range.slots[index - 1], right = range.slots[index];
+  if (!left || !right || production.timeline?.status !== "ready") return refuse("Choose two neighbouring shots.");
+  const timeline = production.timeline.timeline;
+  const base = basePictureTrack(timeline);
+  const outgoing = base?.clips.find(clip => clip.id === left.clipId);
+  const incoming = base?.clips.find(clip => clip.id === rightId);
+  if (!base || !outgoing || !incoming || incoming.startFrame !== right.startFrame ||
+    outgoing.startFrame + outgoing.durationFrames !== incoming.startFrame) return refuse("Review the changed Cut.");
+  const at = sceneFrame + range.startFrame;
+  if (!Number.isSafeInteger(at) || at <= left.startFrame || at >= right.endFrame) return refuse("Keep at least one frame in each shot.");
+  const delta = at - right.startFrame;
+  if (!delta) return refuse("Choose a different starting frame.");
+  if (!right.still && !incoming.reverse && incoming.sourceInFrames + delta < 0) {
+    return refuse("Shot " + right.number + " has " + incoming.sourceInFrames + " spare frames at the start. Choose a later cut.");
+  }
+  const end: TimelineClipCommand = { kind: "trim", clipId: outgoing.id, edge: "end", deltaFrames: delta };
+  const start: TimelineClipCommand = { kind: "trim", clipId: incoming.id, edge: "start", deltaFrames: delta };
+  let commands: TimelineClipCommand[] = delta < 0 ? [end, start] : [start, end];
+  if (right.still && incoming.sourceInFrames === 0) {
+    // A drawing has no earlier source frames. Keep its in-point at zero.
+    const move: TimelineClipCommand = { kind: "move-to-frame", clipId: incoming.id, startFrame: at };
+    const resize: TimelineClipCommand = { kind: "trim", clipId: incoming.id, edge: "end", deltaFrames: -delta };
+    commands = delta < 0 ? [end, move, resize] : [resize, move, end];
+  }
+  try {
+    const next = applyTimelineCommands(timeline, commands, { effectAuthority: "human",
+      sources: { production, artifacts }, sourceLength: sourceLengthFramesFor(production, artifacts) });
+    const after = captureAnimaticRange({ ...production, timeline: { status: "ready", timeline: next } }, artifacts, range.sceneId);
+    if (!after.ok) return refuse(after.reason);
+    if (after.range.slots.some((slot, i) => slot.path !== range.slots[i]?.path)) {
+      return refuse("This changes the working picture. Check the drawing or Stage blockout first.");
+    }
+    if (canonicalJson(after.range.plan.audio) !== canonicalJson(range.plan.audio) ||
+      canonicalJson(after.range.plan.unmeasuredAudio ?? []) !== canonicalJson(range.plan.unmeasuredAudio ?? []) ||
+      canonicalJson(next.tracks.filter(track => track.id !== base.id)) !== canonicalJson(timeline.tracks.filter(track => track.id !== base.id))) {
+      return refuse("This would change sound or another track. Check the linked clips first.");
+    }
+    return { ok: true as const, commands, delta };
+  } catch (error) {
+    if (error instanceof TimelineOperationRefused) return refuse(error.message);
+    throw error;
+  }
 }
 
 /** SPEC-069 R-22. Suggest a partition, never a booking. At each cut compare
