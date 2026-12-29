@@ -693,9 +693,14 @@ still tell the versions apart. Use **Compare a previous approval…** to
 watch the retained version. **Play approval** pauses the working Cut.
 Playing the Cut pauses the approval, so you hear one mix at a time.
 Pause the Cut and choose **Match Cut frame** to compare the same moment
-in the scene. If the saved sound is unavailable, you can still compare
-frames. Restore the missing audio from the project backup and reopen
-the comparison before listening.
+in the scene. If today’s picture is missing, choose **Go to shot** in
+the missing pictures list, then **Match Cut frame**. The saved version
+shows that point in the scene even if an earlier scene changed length.
+The gap stays on the Cut until you repair it.
+
+If the saved sound is unavailable, you can still compare frames. Restore
+the missing audio from the project backup and reopen the comparison
+before listening.
 
 Open **Sound changes since approval** to compare recordings, trims, levels
 and timing. A latch moved six frames earlier should start at scene frame
