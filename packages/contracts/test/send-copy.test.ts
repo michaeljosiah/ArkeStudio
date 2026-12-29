@@ -141,7 +141,16 @@ describe("the two passes' arguments", () => {
     assert.ok(graphOf(args).includes("scale=1280:720,setsar=1[copy]"));
     assert.ok(graphOf(args).includes("[hd]scale=1280:720,setsar=1[copy]"));
     assert.equal(args.filter((arg) => arg === "-pix_fmt").length, 1);
-    assert.equal(after(args, "-frames:v"), "96");
+    assert.ok(!args.includes("-frames:v"), "an output frame cap can stop the last packet of sound");
+    assert.match(graphOf(args), /trim=end_frame=96,scale=out_color_matrix=bt709/);
+    assert.ok(!graphOf(args).includes("[delivered]"), "a silent film needs no audio clock");
+    const withSound = { ...composited, audio: plan("master", true).audio };
+    for (const copy of [undefined, pass(1), pass(2)]) {
+      const movie = buildFfmpegArgs(withSound, "/world", "/world/out.mp4", font, [], copy);
+      assert.ok(!movie.includes("-frames:v"));
+      assert.ok(graphOf(movie).endsWith("[aout]asetpts=N/SR/TB[delivered]"));
+      assert.equal(movie[movie.lastIndexOf("-map") + 1], "[delivered]");
+    }
   });
 
   it("does the same for a production cut to its song, which always has sound and ends with it", () => {

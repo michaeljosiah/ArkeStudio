@@ -120,7 +120,7 @@ test("one 12-frame crossfade needs two full-film additions even among 400 clips"
     const args = buildFfmpegArgs({ preset: "review-cut", frameRate: 24, items: [], audio: [], overlays: [], totalSec: position / 24,
       effectRender: { rendererVersion: "software-rgba-v2", width: 32, height: 18, frameRate: 24, startFrame: 0, endFrame: position,
         pictureLayers: layers, effectLayers: [], issues: [] } }, "/world", "/film.mp4", "font.ttf", []);
-    assert.equal(args[args.indexOf("-frames:v") + 1], "892");
+    assert.match(args[args.indexOf("-filter_complex") + 1]!, /trim=end_frame=892,scale=out_color_matrix=bt709/);
     return args[args.indexOf("-filter_complex") + 1]!;
   };
   const shortCuts = [1, 3, ...Array<number>(197).fill(2)];

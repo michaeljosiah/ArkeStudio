@@ -838,6 +838,10 @@ saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
 For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
 the full measured reads as minimum picture lengths in the same planner.
+Within a shot, order selected reads by screenplay block. Each whole-frame
+clip starts after the last sample of the previous one. Its lead-in is the
+same frame offset from the picture start. `dialogue-timing.ts` ignores
+rounding differences up to one nanosecond when checking boundaries.
 New voice clips use a Dialogue lane that is neither muted nor temporary.
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
@@ -1393,6 +1397,13 @@ analysis. Older manifests remain readable and the decoder identity changes with 
 Revision 5 decodes up to 250 ms before a non-looping MP4, M4V, MOV or M4A
 audio trim. Trim by timestamp before resetting the clock to avoid clipping
 the start of an AAC cue or counting a late stream's missing lead twice.
+
+For a composited movie, `effectPictureGraph` in `cut.ts` limits the
+picture with `trim=end_frame` before the HD colour conversion. An output
+`-frames:v` can end the encode while the last AAC packet is still waiting.
+The audio graph keeps its own bounds for masters and both copy passes.
+The export counts samples again after the limiter to keep the audio
+timestamps continuous. The mixed samples and analysis stay the same.
 
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
