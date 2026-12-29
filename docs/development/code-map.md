@@ -737,6 +737,12 @@ shot must be fresh and within that beat. Animatic restricts the check to
 shots in the current range. Suggestions stay out of the approval snapshot
 and generation checks.
 
+In the character dialog, `scene-workspace/line-doors.tsx` uses contracts
+`rehearsal.ts` to find unrecorded lines for Record and Generate. Check the
+scene and block across angles, falling back to shot identity for legacy lines.
+The picker keeps the director’s line order and clears the quote and pending
+upload prompt when another line is chosen.
+
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both

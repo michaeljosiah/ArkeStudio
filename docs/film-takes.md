@@ -164,6 +164,17 @@ before ordering a take.
 
 ## Check the dialogue
 
+In a film or series, open a speaking character in the scene and choose
+**Record a line** or **Generate a line**. With several lines to choose from,
+**Next unrecorded line** moves to the next one without a saved reading.
+It wraps to the start. A reading on another angle counts for the same
+script block. Two blocks with identical words stay separate.
+
+Use the line list for a retake or to revisit earlier wording. The shortcut
+skips lines with an existing performance or selection, even if you still
+need to review it. Changing lines leaves the Cut untouched. For generation,
+choose **Quote** again and check the new line and price before confirming.
+
 On **Dialogue**, find a reading by the speaker and the opening words.
 Select it to see the recording ID in **Inspector → Source**. For a generated
 reading the label follows the words used to make it. If you rewrite the
