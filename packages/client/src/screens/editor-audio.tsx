@@ -593,7 +593,8 @@ export function TypedTrackRows({
 }
 
 /** A role describes the clip, without changing its identity, track or source references. */
-export function AudioClipSettings({ clip, track, disabled, onCommands, timeline, frameRate, playheadFrame = 0 }: {
+export function AudioClipSettings({ clip, track, disabled, onCommands, timeline, frameRate, playheadFrame = 0, showTemporary }: {
+  showTemporary?: boolean;
   clip: TimelineClip; track: TimelineTrack; disabled: boolean;
   onCommands: (commands: TimelineClipCommand[], label?: string) => void;
   /** For the track's rides and its loudness: the frame clock, where a new ride goes, and what the last press left. */
@@ -611,6 +612,15 @@ export function AudioClipSettings({ clip, track, disabled, onCommands, timeline,
       <input key={track.id + track.name} aria-label="Track name" defaultValue={track.name} disabled={disabled}
         onBlur={event => { const name = event.target.value.trim(); if (name && name !== track.name) onCommands([{ kind: "set-track", trackId: track.id, name }], "Rename audio track"); }} />
     </label>
+    {showTemporary && <>
+      <label className="fy-cutinspect__row">Temporary track
+        <input type="checkbox" aria-label="Temporary track" checked={!!track.temporary} disabled={disabled} onChange={event => {
+          const temporary = event.target.checked;
+          onCommands([{ kind: "set-track", trackId: track.id, temporary }], temporary ? "Mark temporary track" : "Clear temporary track");
+        }} />
+      </label>
+      <p className="fy-cutinspect__note">All clips on a temporary track play in rehearsal and review copies. Resolve the track before delivery.</p>
+    </>}
     <label className="fy-cutinspect__row">Default for new clips
       <select aria-label="Default role for new clips" value={placementAudioRole(track)} disabled={disabled}
         onChange={event => onCommands([{ kind: "set-track", trackId: track.id, defaultRole: event.target.value as AudioRole }], "Change track default role")}>

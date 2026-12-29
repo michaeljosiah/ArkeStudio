@@ -46,7 +46,7 @@ export function* filmDialogueOverlaps(production: ProductionBundle, plan: Render
     const saved = TopviewDecisionSchema.safeParse(take.params.topviewDecision);
     if (!saved.success) continue;
     const { request } = saved.data;
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     if (!request.inputAudios.length) continue;
     const guides = new Set(request.inputAudios.map(item => item.digest));
     const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
@@ -69,6 +69,26 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
   const frame = Math.floor((plan.range.startSec + first.startSec) * plan.frameRate + 1e-6);
   return "Take audio and its approved recording overlap at Cut frame " + frame +
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
+}
+
+// R-20, R-36. Follow the actual mix after mute, solo and range trimming.
+// A track label is editorial metadata. It does not alter the approved sound.
+export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
+  if (production.timeline?.status !== "ready") return [];
+  const tracks = new Map<string, string>();
+  for (const track of production.timeline.timeline.tracks) {
+    if (track.temporary) for (const clip of track.clips) tracks.set(clip.id, track.name);
+  }
+  if (!tracks.size) return [];
+  return plan.audio.flatMap(cue => {
+    const name = cue.clipId && tracks.get(cue.clipId);
+    return name ? [{ name, startFrame: Math.floor((plan.range.startSec + cue.startSec) * plan.frameRate + 1e-6) }] : [];
+  }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
+export function temporarySoundWarning(production: ProductionBundle, plan: RenderPlan) {
+  const first = temporaryAudio(production, plan)[0];
+  return first ? `Temporary track “${first.name}” plays at Cut frame ${first.startFrame}. Replace or mute it, or clear Temporary track in the sound clip’s settings.` : null;
 }
 
 // Splitting a line is harmless if both sides still play the same samples.
@@ -108,6 +128,20 @@ function pictureWindows(plan: RenderPlan) {
     // Plain overlays pass through at EOF. Only the base and compositor hold the last picture.
     ({ ...item, sourceAt: source(item.startSec, item.sourceInSec), sourceOutSec: Infinity }));
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
+}
+
+/** SPEC-069 R-36. Segments, inserts and detached audio all read the
+ * original file. Verify each used Take Score return once per export. */
+export function filmReturnSources(production: ProductionBundle, plan: RenderPlan) {
+  const passes = production.takes.filter(take => !take.segment && take.provider === "topview" &&
+    take.params.topviewDecision !== undefined && take.media);
+  if (!passes.length) return [];
+  const used = new Set(plan.audio.map(item => item.path));
+  for (const picture of pictureWindows(plan)) used.add(picture.path);
+  return passes.flatMap(take => {
+    const path = `productions/${production.meta.id}/takes/${take.id}/${take.media}`;
+    return used.has(path) ? [{ path, id: take.id, hash: take.mediaHash }] : [];
+  });
 }
 
 const approvedSound = z.object({
@@ -158,7 +192,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     }
     if (!request) continue;
     const scene = scenes.get(request.sceneId);
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
@@ -232,5 +266,5 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
 }
 
 export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan) {
-  return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan);
+  return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan) ?? temporarySoundWarning(production, plan);
 }
