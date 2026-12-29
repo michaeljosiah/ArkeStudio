@@ -108,6 +108,25 @@ describe("media element sync, ported", () => {
     resetMediaElement(el);
   });
 
+  for (const playing of [true, false]) it(`aligns a new file on the same layer while ${playing ? "playing" : "paused"} (#3822)`, () => {
+    const el = fakeElement();
+    const first = { src: "http://x/a.mp4", targetSec: 1, playing, nowMs: 1000, discontinuity: 0 };
+    syncMediaElement(el, first);
+    // Loading another file resets its media clock, not the transport's seek counter.
+    Object.assign(el, { paused: true, readyState: 0, currentTime: 0 });
+    el.__seeks.length = 0;
+    const second = { ...first, src: "http://x/b.mp4", nowMs: 1100, targetSec: playing ? 0 : .1 };
+    syncMediaElement(el, second);
+    assert.deepEqual(el.__seeks, []);
+    el.__fireReady();
+    syncMediaElement(el, { ...second, nowMs: 1200, targetSec: .1 });
+    assert.deepEqual(el.__seeks, [.1], "start on the current frame even inside the usual activation tolerance");
+    syncMediaElement(el, { ...second, nowMs: 1240, targetSec: playing ? .14 : .1 });
+    assert.deepEqual(el.__seeks, [.1], "seek only once on activation");
+    assert.equal(el.__plays, playing ? 2 : 0);
+    resetMediaElement(el);
+  });
+
   it("does not fight the element while it runs — the whole reason playback is smooth", () => {
     const el = fakeElement();
     syncMediaElement(el, { src: "http://x/a.mp4", targetSec: 0, playing: true, nowMs: 0 });
