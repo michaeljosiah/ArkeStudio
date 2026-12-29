@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, turnFindings,
+  performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
@@ -302,6 +303,12 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
+function recordingLength(seconds: number | null | undefined, rate: FrameRate) {
+  if (!seconds || seconds <= 0) return "Length unknown";
+  const frames = performanceClipFrames(seconds, rate);
+  return `${seconds.toFixed(3)} s · ${frames} ${frames === 1 ? "frame" : "frames"}`;
+}
+
 const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId, disabled, urlFor, active, listen, hold }:
   Listening & Pick<ReviewProps, "production" | "sceneId" | "worldId" | "disabled" | "urlFor">) {
   const sheets = useStoreSelector(store => store.state?.world?.sheets);
@@ -335,6 +342,8 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     setBusy(false);
     setNotice("Reconnect to Studio to choose this reading.");
   }
+  const rate = production.timeline?.status === "ready" ? production.timeline.timeline.frameRate : productionFrameRate(production.meta);
+  const recordings = new Map(production.performances.map(read => [read.id, read]));
   const items = production.performances.flatMap(read => {
     const target = read.target;
     if (target.productionId !== production.meta.id || target.sceneId !== sceneId) return [];
@@ -355,6 +364,9 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     return [<li key={read.id}>
       Shot {shot.number}{lines.length > 1 && ` · Line ${lines.findIndex(block => block.id === target.blockId) + 1}`} · {speaker} · “{line.text}”
       <p>{source} · {new Date(read.createdAt).toLocaleString()} · {read.id.slice(-6)}</p>
+      <p>Whole recording · {recordingLength(read.provenance.outputTechnical.durationSec, rate)}
+        {selected && <><br />Selected recording · {recordingLength(recordings.get(selected)?.provenance.outputTechnical.durationSec, rate)}</>}
+      </p>
       {words.status === "unchecked" && <WordCheck worldId={worldId} productionId={production.meta.id}
         disabled={disabled} alternateFor={selected} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
           expectedTextHash: target.authoredTextHash }} />}

@@ -879,7 +879,10 @@ it("compares another recording with the script before choosing it (#3819)", asyn
       provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number];
     const speaker = state.world!.sheets.find(item => item.id === target.speakerSheetId)!;
     speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
-    production.performances.push(recording, { ...recording, id: selected },
+    const current = structuredClone(recording);
+    current.id = selected;
+    current.provenance.outputTechnical.durationSec = 100000 / 48000;
+    production.performances.push(recording, current,
       { ...recording, id: "pf_" + ulid(), kind: "generated-tts",
         voiceAssignment: { ...speaker.voice, assignedAtVersion: 3 } } as typeof recording,
       { ...recording, id: "pf_" + ulid(), target: { ...target, authoredTextHash: hash } });
@@ -892,6 +895,14 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   const list = others.parentElement!;
   list.setAttribute("open", "");
   assert.match(list.textContent!, /Listen, Bray.*Check words locally/);
+  assert.match(list.textContent!, /Whole recording · 2\.000 s · 48 frames/);
+  assert.match(list.textContent!, /Selected recording · 2\.083 s · 50 frames/);
+  assert.deepEqual(sent, []);
+  const unknown = structuredClone(mounted!);
+  unknown.world!.productions[0]!.performances.find(read => read.id === selected)!.provenance.outputTechnical.durationSec = null;
+  await act(async () => __setStateForTest(unknown));
+  assert.match(list.textContent!, /Selected recording · Length unknown/);
+  assert.doesNotMatch(list.textContent!, /50 frames|NaN|0\.000 s/);
   await click(list.querySelector("button")!);
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && check.performanceId === id && check.alternateFor === selected);
@@ -929,6 +940,7 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   delete selections["sc_04/sh_12/legacy"];
   await act(async () => __setStateForTest(angles));
   assert.match(list.textContent!, /Shot 12 already has a reading/);
+  assert.doesNotMatch(list.textContent!, /Selected recording ·/);
   await click(button("Hear reading"));
   const reverse = await hearRecording("Alternate reading");
   await reverse("onPlay");
