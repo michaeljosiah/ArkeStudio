@@ -177,6 +177,12 @@ the edit. This check leaves the recording, Cut and approval alone.
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 
+Studio checks each preview against the exact file in the Take Score.
+If a picture or voice guide changes or won’t play, live pricing and
+approval stay unavailable. Check the named file, then choose **Refresh
+Take Score**. Compare the updated references and listen to the guides
+before confirming permission again.
+
 ### Check a prompt you wrote
 
 Look for **Manual video prompt** beside a shot’s frame numbers. Read
