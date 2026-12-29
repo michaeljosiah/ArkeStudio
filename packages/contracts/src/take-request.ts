@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { PropStateProvenanceSchema } from "./prop.js";
 import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -17,6 +18,8 @@ export const InspectTakeSchema = z.object({
 const binding = z.object({
   role: z.enum(["composition", "camera", "room", "face", "body", "wardrobe", "prop", "guide"]),
   subject: z.string(), shotId: z.string(), path: z.string(),
+  /** Local choice behind this shot's prop. Older orders recorded only the label and file. */
+  propState: PropStateProvenanceSchema.optional(),
   /** A guide's shotId identifies its recording for permissions. When the
    * picture changes, also name the shots over which the guide plays. */
   playsIn: z.array(z.string().min(1)).min(1).max(512).optional(),

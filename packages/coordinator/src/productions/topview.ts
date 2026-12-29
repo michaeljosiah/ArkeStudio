@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   takeMediaInputs, type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
-  type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
+  type PropStateProvenance, type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { WorldStore } from "../world/store.js";
@@ -137,7 +137,9 @@ export class TopviewTakes {
     // Feedback cites the sheet version at dispatch. One image can be
     // both a drawing and a cast reference, so inspect every binding.
     const referenced = new Set<string>();
-    for (const image of request.inputImages) for (const { role, path } of image.bindings) {
+    const states = new Map<string, PropStateProvenance>();
+    for (const image of request.inputImages) for (const { role, path, propState } of image.bindings) {
+      if (role === "prop" && propState) states.set(propState.propId + ":" + propState.stateId, propState);
       if (role !== "room" && role !== "face" && role !== "body" && role !== "wardrobe") continue;
       const sheetId = /^references\/([^/]+)\//.exec(path)?.[1];
       if (sheetId) referenced.add(sheetId);
@@ -152,7 +154,8 @@ export class TopviewTakes {
       estimatedMicroUsd: topviewLedgerCost(budget, approval.microUsdPerCredit),
       params: { topviewDecision: decision, prompt: request.prompt, durationSec: request.duration, resolution: request.resolution,
         generationQuoteProduction: true,
-        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets },
+        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets,
+          ...(states.size && { propStates: [...states.values()] }) },
         shotPlan: request.pieces.map(piece => ({ shotId: piece.shotId, number: shots.find(shot => shot.id === piece.shotId)!.number,
           startSec: piece.takeStart / request.frameRate, endSec: piece.takeEnd / request.frameRate })) },
     };

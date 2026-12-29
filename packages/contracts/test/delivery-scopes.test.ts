@@ -1000,6 +1000,34 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => take(reverse), /ambiguous.*shot 2/i);
   });
 
+  it("keeps prop choices distinct when their labels and pictures match and refuses a conflicting shot (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const propId = "prop_" + ulid();
+    const states = ["one", "two"].map(id => ({ id: "pst_" + ulid(), name: "Sealed",
+      reference: { id, file: "seal.png", acceptedAt: AT } }));
+    const world = { sheets: [], referenceKits: [], props: [{ id: propId, name: "Letter", states }] } as unknown as WorldBundle;
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const [i, shot] of page.shots.entries()) {
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.propStates = [{ propId, stateId: states[i]!.id }];
+    }
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(item => item.clipId);
+    const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
+    const first = inspect([ids[0]!]);
+    const bindings = inspect().bindings.filter(item => item.role === "prop");
+    const inputs = takeInputs(bindings.map(binding => ({ binding, digest: board.hash })));
+    assert.equal(inputs.inputImages.length, 1);
+    assert.deepEqual(inputs.inputImages[0]!.bindings.map(item => [item.shotId, item.propState?.stateId, item.propState?.referenceId]),
+      states.map((state, i) => [page.shots[i]!.id, state.id, state.reference.id]));
+    states[1]!.reference.id = "later";
+    assert.notDeepEqual(inspect().bindings.filter(item => item.role === "prop"), bindings);
+    page.shots[1]!.propStates!.push({ propId, stateId: states[0]!.id });
+    assert.throws(() => inspect(), /shot 2.*one state.*Letter/i);
+    assert.deepEqual(inspect([ids[0]!]), first);
+  });
+
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
     page.inherits = { location: "gate" };

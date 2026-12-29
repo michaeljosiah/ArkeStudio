@@ -76,6 +76,13 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
     scene.script = { blocks: [action, ...blocks] };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
+    const propId = "prop_" + ulid(), folder = join(dir, "references", propId);
+    const states = ["Closed", "Open"].map(name => ({ id: "pst_" + ulid(), name,
+      reference: { id: "ref-" + name, file: "lamp.png", acceptedAt: "2026-08-01T00:00:00Z" } }));
+    await mkdir(folder);
+    await writeFile(join(folder, "lamp.png"), encodePng(solidImage(64, 36, [220, 150, 50, 255])));
+    await writeFile(join(folder, "prop.json"), JSON.stringify({ id: propId, name: "Lamp", states }));
+    for (const [i, state] of states.entries()) scene.shots[i].propStates = [{ propId, stateId: state.id }];
   }
   if (series) {
     scene.shots[0].visualFacts = { composition: "single", confirmedAt: "2026-08-01T00:00:00Z", onScreenCharacters: [
@@ -717,6 +724,12 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio2>>>/);
   assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
     [["composition", "sh_13"], ["face", "sh_12"]]);
+  const lamp = store.getBundle().props.find(item => item.name === "Lamp")!;
+  const propStates = lamp.states.map(state => ({ propId: lamp.id, stateId: state.id, referenceId: state.reference!.id,
+    resolutionSource: "shot", overrideSource: null }));
+  const images = request.inputImages.filter(image => image.bindings.some(binding => binding.role === "prop"));
+  assert.equal(images.length, 1);
+  assert.deepEqual(images[0]!.bindings.map(b => [b.shotId, b.propState]), [["sh_12", propStates[0]], ["sh_13", propStates[1]]]);
   assert.match(request.prompt, /speaks off screen/);
 
   await t.test("measures only the matching masters without changing the approved Score (#3827)", async () => {
@@ -783,6 +796,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
         for (const recording of recordings) assert.deepEqual(permit.bytes.get(sha256(recording.bytes)), recording.bytes);
         const body = happyWanBody(request, hash => "handle-" + hash);
         assert.ok(!("allowCastAsComposition" in body));
+        assert.ok(!JSON.stringify(body).includes(lamp.id), "prop identities stay local");
         assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
         if (withdraw) {
           const id = "performance-reference/" + permit.decision.quote.id + "/1";
@@ -834,6 +848,24 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), acceptsGuideSilence: true })).kind, "refused");
+  await t.test("a new prop reference with the same image and label needs a new decision (#3824, #3826)", async () => {
+    const old = await approve(), quoted = prices;
+    const path = "references/" + lamp.id + "/prop.json";
+    const raw = await readFile(join(dir, path), "utf8");
+    const next = structuredClone(lamp);
+    next.states[0]!.reference!.id = "new-choice";
+    const changed = JSON.stringify(next);
+    const replace = (prior: string, content: string) => store.commit({ kind: "kit-edit", source: "form",
+      files: [{ path, action: "replace", baseHash: sha256(prior), content }] });
+    await replace(raw, changed);
+    const stale = await service.run(old);
+    assert.ok(stale.kind === "refused" && /references changed/.test(stale.reason));
+    assert.equal(prices, quoted);
+    assert.equal(submissions, 0);
+    assert.deepEqual(await readAudioRights(store), before);
+    await replace(changed, raw);
+    assert.equal((await service.run(old)).kind, "refused", "a stale approval cannot be replayed");
+  });
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
   assert.equal(submissions, 0);
@@ -845,6 +877,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version };
   assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).sheets, cited,
     "the shared image still carries the face reference, but the off-screen voice is not an appearance reference");
+  assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).propStates, propStates);
   assert.equal(submissions, 1);
   const grants = (await readAudioRights(store)).slice(before.length);
   assert.deepEqual(grants.map(row => row.audioHash), request.inputAudios.map(input => input.digest));
@@ -876,6 +909,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.deepEqual(current.selections, previous.selections);
       const saved = current.takes.filter(item => filed.some(take => take.id === item.id));
       assert.deepEqual(saved.map(item => item.provenance.sheets), [cited, cited, cited]);
+      for (const take of saved) assert.deepEqual(take.provenance.propStates, propStates);
       const citation = { sheet: "maren-kest", field: "appearance", note: "Coat changed at the window" };
       await rejectTake(reopened, current, { takeId: filed[1]!.id, shotId: "sh_12", by: "user", citation });
       const reviewed = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;
