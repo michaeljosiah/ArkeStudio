@@ -1215,6 +1215,15 @@ For a late single shot, only the complete slip in `returnDialogueAudition`
 can move the picture in point. `takeSound.slip` records the affected clip
 and frame count. The comparison removes that change only while the same
 shot still uses that source frame. A later manual trim needs review.
+For one early line inside the original Dialogue interval, `earlyPause`
+checks the measured neighbours, clip edges and overlapping mix, effects
+and subtitles. `ReturnPauseDecision` shows the changes before it can send
+the `dialogue-pause` group through the human-only conform command. The
+ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
+binds the decision to the measured edges, pauses, take and approval.
+The movie plays at normal speed on its original clock. The picture and
+the Dialogue window do not move. A second changed take in the same
+scene needs a wider comparison.
 `verifiedVoiceClips` checks only the substitutions heard in the plan.
 They stand in for master sync review only at the expected sample offsets.
 `animatic-read.ts` reports the same checks as Take Score timing. If

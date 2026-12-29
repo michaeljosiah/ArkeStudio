@@ -13,7 +13,7 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
-import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
+import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
@@ -402,6 +402,41 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
+  }
+});
+
+it("shows both pauses before a director confirms, cancels or reopens a changed comparison (#3827)", async () => {
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const confirmed: number[] = [];
+  const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
+    pause={{ speaker: "Ife", shift: -frames, changes: [
+      { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
+    ] }} confirm={() => confirmed.push(frames)} />));
+  const click = (name: string) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button")).find(item => item.textContent === name);
+    assert.ok(button, name);
+    button.click();
+  });
+  try {
+    await draw(24);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 24 frames early/);
+    assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 67 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 78 frames · 24 frames longer/);
+    await click("Cancel");
+    await click("Review pause change");
+    await draw(1);
+    assert.doesNotMatch(container.textContent!, /Confirm timing/);
+    assert.deepEqual(confirmed, []);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 1 frame early/);
+    await click("Confirm timing and use take dialogue");
+    assert.deepEqual(confirmed, [1]);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

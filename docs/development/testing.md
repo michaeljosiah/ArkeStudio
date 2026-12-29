@@ -458,6 +458,14 @@ order just the first shot. Starting at frame zero would cut off the last
 six frames of speech. Starting at frame 12 leaves a 24-frame pause before
 the unrequested reply. Starting at frame 24 restores all 36 frames.
 
+Then try a single early line with no earlier footage. In
+`topview-return.test.tsx`, cancel, review a different measurement and
+confirm only the displayed change. In `topview-dialogue`, the line comes
+six frames early. The following pause grows from 36 to 42. A normal
+voice switch or stale confirmation must fail. Check the exact subtitle
+boundary, a clipped word, Undo, altered timing at delivery and restoring
+the master after a new measurement.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
