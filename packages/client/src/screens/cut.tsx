@@ -1744,11 +1744,16 @@ function CutEditorScreen() {
   // under the playhead without changing the scope of trims or playback.
   const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
     stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
+  // Missing pictures can prevent an animatic capture. The Cut still
+  // knows the scene's current position, even after an earlier edit.
+  const stretch = timingScene?.stretch;
+  const sceneFrame = stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame
+    ? playheadFrame - stretch.startFrame : null;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     playing={transport.playing}
     onCommands={sendCommands}
-    sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
+    sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} sceneFrame={sceneFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
   const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}

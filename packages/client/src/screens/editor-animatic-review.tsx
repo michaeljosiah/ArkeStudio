@@ -27,14 +27,14 @@ type ReviewProps = {
   sceneId: string;
   worldId: string;
   disabled: boolean;
-  playheadFrame: number;
+  sceneFrame: number | null;
   playing?: boolean;
   pauseCut?: () => void;
   onSeek: (seconds: number) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, playing, pauseCut, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const temporary = range && temporaryAudio(production, range.plan);
@@ -174,7 +174,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       {history.map((item, index) => <option key={item.requestId} value={item.requestId}>Version {index + 1} · {new Date(item.approvedAt).toLocaleString()}</option>)}
     </select>}
     {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} cutPlaying={!!playing} pauseCut={pauseCut}
-      sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
+      sceneFrame={sceneFrame} />}
   </section>;
 }
 
@@ -458,7 +458,7 @@ function WordCheck({ words, worldId, productionId, disabled, measureTiming, alte
 /** Resolve only the retained copies. Replacing or removing an original cannot silently
  * change a previous comparison. The full mix runs through the Cut's audio monitor. */
 function Baseline({ record, urlFor, sceneFrame, cutPlaying, pauseCut }: {
-  record: AnimaticApproval; urlFor: ReviewProps["urlFor"]; sceneFrame: number;
+  record: AnimaticApproval; urlFor: ReviewProps["urlFor"]; sceneFrame: number | null;
   cutPlaying: boolean; pauseCut: ReviewProps["pauseCut"];
 }) {
   const plan = useMemo(() => (JSON.parse(record.snapshot) as { plan: RenderPlan }).plan, [record]);
@@ -508,7 +508,7 @@ function Baseline({ record, urlFor, sceneFrame, cutPlaying, pauseCut }: {
       if (!playing && transport.time >= last) transport.seek(0);
       setPlaying(!playing);
     }}>{playing ? "Pause approval" : "Play approval"}</Button>
-    <Button size="sm" variant="ghost" disabled={sceneFrame / plan.frameRate > last + 1e-6}
-      onClick={() => { transport.setPlaying(false); transport.seek(sceneFrame / plan.frameRate); }}>Match Cut frame</Button>
+    <Button size="sm" variant="ghost" disabled={sceneFrame === null || sceneFrame / plan.frameRate > last + 1e-6}
+      onClick={() => { if (sceneFrame !== null) { transport.setPlaying(false); transport.seek(sceneFrame / plan.frameRate); } }}>Match Cut frame</Button>
   </>;
 }

@@ -559,6 +559,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(b.audio.some(item => item.role === "dialogue"), false);
     assert.equal(render(master, sources.slice(1)).ok, false);
     assert.equal(render(takeSound, sources.slice(1)).ok, true, "the unused master stays muted");
+    const missingEffect = sources.filter(source => source.file !== "hit.wav");
+    for (const [timeline, expected] of [[master, a], [takeSound, b]] as const) {
+      assert.equal(render(timeline, missingEffect).ok, false, "both mixes need the insert effect");
+      assert.deepEqual(ok(render(timeline)).plan.audio, expected.audio, "restoring the source keeps its placement");
+    }
     assert.deepEqual(ok(render(applyTimelineCommands(takeSound, sound(false)))).plan.audio, a.audio);
     if (process.env.ARKE_TEST_FFMPEG) checkFilmMix(process.env.ARKE_TEST_FFMPEG, a, b);
   });
@@ -883,6 +888,12 @@ describe("one timeline, three delivery scopes (#682)", () => {
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
     const gate = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
     gate.shots.forEach((shot, i) => { shot.camera = i % 2 === 0 ? "Wide at gate" : "Inside the house"; });
+    gate.shots[0]!.description = "First night. A key turns.";
+    gate.shots[1]!.continuity = { keepOut: "Paper lanterns" };
+    gate.shots[2]!.description = "Second night. A hand knocks.";
+    gate.shots[2]!.continuity = { keepOut: "Rain,   puddles" };
+    gate.shots[2]!.whereabouts = { jump: true, opens: "Private opening", ends: "Private ending" };
+    gate.shots[4]!.description = "Third night. The latch lifts.";
     const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), gate], selections: {} });
     for (const shot of gate.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
     const timeline = seedStoryPictureTimeline(value);
@@ -895,6 +906,17 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(take.pieces.map(piece => [piece.startFrame, piece.sceneStart, piece.takeStart]), [[50, 0, 0], [100, 50, 25], [150, 100, 50]]);
     assert.deepEqual(take.audio.map(item => [item.sourceInSec, item.startSec, item.endSec, item.sourceSample]),
       [[1, 0, 1, null], [3, 1, 2, null], [5, 2, 3, null]]);
+    const world = { sheets: [], referenceKits: [], props: [] } as unknown as WorldBundle;
+    const inspect = (ids: string[]) => directTake(world, value, range, ids, 720);
+    const ids = take.pieces.map(piece => piece.clipId);
+    const draft = inspect(ids);
+    assert.match(draft.direction, /First night[\s\S]*Second night[\s\S]*Do not show: Rain, puddles\.[\s\S]*Third night/);
+    assert.doesNotMatch(JSON.stringify(draft), /Paper lanterns|Private/);
+    const single = inspect(ids.slice(0, 1));
+    assert.doesNotMatch(single.direction, /Rain|puddles|Second night|Third night/);
+    gate.shots[2]!.continuity = { keepOut: "Never show the road" };
+    assert.deepEqual(inspect(ids.slice(0, 1)), single);
+    assert.match(inspect(ids).direction, /Never show the road\./);
     timeline.tracks[0]!.clips.at(-1)!.startFrame++;
     assert.equal(captureAnimaticRange(value, [board, sound], gate.id).ok, false);
   });
@@ -1059,6 +1081,31 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(reset.direction, /Whip pan.*Discarded/);
     assert.deepEqual(reset.bindings, draft.bindings);
     assert.deepEqual(reset.pieces, draft.pieces);
+  });
+
+  it("keeps a repeated camera at one location while allowing a longer take through both rooms (#3824)", () => {
+    const page = scene("sc_a", 1, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    page.inherits = { location: "hall" };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const shot of page.shots) {
+      shot.camera = "Wide from the door";
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    }
+    page.shots[2]!.description = "The lights come on in the @kitchen.";
+    page.shots[4]!.description = "From the @hall we see the @kitchen.";
+    const world = { sheets: ["hall", "kitchen"].map(id => ({ id, name: id, type: "location" })),
+      referenceKits: ["hall", "kitchen"].map(sheetId => ({ sheetId, tiles: [], compilations: [], establishingViewId: "door",
+        locationViews: [{ id: "door", file: "door.png", status: "active", acceptedAt: AT }] })), props: [] } as unknown as WorldBundle;
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(slot => slot.clipId);
+    const inspect = (clips: string[]) => directTake(world, value, range, clips, 720);
+    assert.deepEqual(inspect(ids).pieces.map(piece => piece.takeStart), [0, 25, 50, 75, 100]);
+    const repeat = inspect([ids[0]!, ids[4]!]);
+    assert.deepEqual(repeat.pieces.map(piece => [piece.sceneStart, piece.takeStart]), [[0, 0], [100, 25]]);
+    assert.deepEqual(repeat.bindings.filter(item => item.role === "room").map(item => item.shotId), ["sh_1", "sh_5", "sh_5"]);
+    assert.throws(() => inspect([ids[0]!, ids[2]!]), /different locations/);
+    assert.deepEqual(inspect(ids.slice(2, 3)).pieces.map(piece => [piece.sceneStart, piece.takeStart]), [[50, 0]]);
   });
 
   it("uses the chosen wall, scene plate or establishing picture and never a labelled room sheet (#3824)", () => {
@@ -1502,6 +1549,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
+    // The same recording crosses the cut by one sample on either side.
+    const edge = (shot: number, startSec: number, endSec: number) => directTake(world, value,
+      { ...range, plan: { ...range.plan, audio: [{ ...range.plan.audio[0]!, startSec, endSec }] } },
+      [range.slots[shot]!.clipId], 720);
+    const before = edge(0, 3 - 1 / 48000, 4.5);
+    assert.match(before.direction, /\[2\.999979–3\.000000s\].*from 0\.000000s to 0\.000021s \(start sample 0\)/);
+    const after = edge(1, .5, 3 + 1 / 48000);
+    assert.match(after.direction, /\[0\.000000–0\.000021s\].*from 2\.500000s to 2\.500021s \(start sample 120000\)/);
+    assert.deepEqual([before, after].map(take => {
+      const cue = take.dialogueCues![0]!;
+      return [cue.startFrame, cue.endFrame, cue.guide!.startSample, cue.guide!.endSample, cue.wholeReading];
+    }), [[71, 72, 0, 1, false], [0, 1, 120000, 120001, false]]);
+    assert.throws(() => edge(0, 3 - .25 / 48000, 4.5), /shorter than one sample.*neighbouring shot/);
     page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
     page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
     page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };
@@ -1576,6 +1636,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(capture()).range.slots.length, 2);
     assert.equal(before.totalSec, 5);
     assert.equal(audioAtSec(before, 2)[0]?.clipId, "cl_room");
+    assert.deepEqual(preview().audio, before.audio);
+
+    // A legacy scene can reuse the ID even when its own shot isn't on the Cut (#718).
+    value.scenes.push(scene("sc_b", 2, [{ id: "sh_1" }]));
+    const shared = capture();
+    assert.ok(!shared.ok);
+    assert.deepEqual(shared.pictureGaps?.map(gap => gap.shotId), ["sh_1"]);
+    assert.match(shared.pictureGaps![0]!.repair, /share.*ID/i);
     assert.deepEqual(preview().audio, before.audio);
   });
 

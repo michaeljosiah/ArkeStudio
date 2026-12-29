@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -174,7 +174,7 @@ export function deliveryProbe(store: WorldStore, encode = false) {
 
 /** Simulate a longer single-shot return on a copy. The filmmaker can
  * spend the spare second at the head without moving either reading. */
-async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
+async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin: boolean) {
   const { productions, artifacts } = store.getBundle();
   const productionId = "saltlight";
   const production = structuredClone(productions.find(p => p.meta.id === productionId)!);
@@ -202,10 +202,27 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   const picture = () => state.timeline.tracks.flatMap(track => track.clips).find(item => item.id === piece.clipId)!;
   picture().audio = "mute";
   const choice = () => returnVoiceChange(production, artifacts, source.id);
+  // The prior Stage choice belongs to this clip even while the selected
+  // footage is playing. A dialogue switch cannot issue a new pin.
+  const pinned = picture().source;
+  assert.ok(pinned.kind === "shot");
+  if (withPin) pinned.animaticBlockoutId = "ar_" + ulid();
   const before = structuredClone(state.timeline.tracks);
   const change = choice();
   assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
   assert.equal(change.shift, 24);
+  if (withPin) assert.ok(!change.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
+  const review = topviewReturnReview(production, source, piece.shotId, artifacts)!;
+  assert.deepEqual(review.sceneSpeech?.map(line => line.start), [18, 90]);
+  assert.equal(review.dialogue.cues[0]!.lastWordEnd, 78);
+  assert.equal(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue), null,
+    "at the original start the last six frames of speech would be missing");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, 12), [
+    { side: "after", master: 36, words: 24 },
+  ], "the other line belongs to the scene even though it was outside this order");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, change.shift), [
+    { side: "after", master: 36, words: 36 },
+  ]);
   scan.cuts = [3];
   assert.equal(choice(), null, "a further cut removes the handle");
   scan.cuts = [];
@@ -216,6 +233,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   state.timeline = applyTimelineCommands(state.timeline, change.commands);
   assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
   assert.equal(picture().sourceInFrames, 24);
+  assert.deepEqual(picture().source, pinned);
   const cut = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(cut.ok);
   assert.deepEqual(cut.range.plan.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 1.5], [3.5, 0]]);
@@ -230,8 +248,52 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   picture().durationFrames++;
   const restore = choice();
   assert.ok(restore?.restorePicture);
+  if (withPin) assert.ok(!restore.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
   state.timeline = applyTimelineCommands(state.timeline, restore.commands);
   assert.deepEqual(state.timeline.tracks, before);
+
+  // An early line with no head handle still fits entirely inside its
+  // Dialogue clip. Only the pause before the next shot would change.
+  for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
+  const early = choice();
+  assert.ok(early?.checked?.pause, "review the new pause before using the voice");
+  assert.deepEqual(early.checked.pause.changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.equal(early.checked.pause.shift, -6);
+  assert.equal(early.groupId, "dialogue-pause");
+  assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
+  const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
+  state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
+  assert.ok(choice()?.checked?.pause, "a caption that ends at the cue can stay in place");
+  caption.endFrame++;
+  assert.equal(choice(), null, "a caption on the affected line needs another review");
+  state.timeline.tracks.pop();
+  const previewStore = Object.create(store, {
+    getBundle: { value: () => ({ ...store.getBundle(), productions: [production] }) },
+  }) as WorldStore;
+  const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: source.id,
+    groupId: early.groupId, sound: early.sound, requestId: ulid(), expectedDigest: early.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(previewStore, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.notEqual(choice()?.expectedDigest, early.expectedDigest);
+  await assert.rejects(applyReturnConform(previewStore, confirm), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec -= 1 / 24; word.endSec -= 1 / 24; }
+  assert.equal(choice()?.expectedDigest, early.expectedDigest);
+  state.timeline = applyTimelineCommands(state.timeline, early.commands);
+  assert.equal(picture().sourceInFrames, 0);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
+  const heard = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(heard.ok);
+  const master = { ...heard.range.plan, preset: "master" as const };
+  assert.deepEqual(master.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, .5], [3.5, 0]]);
+  assert.equal(filmDeliveryRefusal(production, master, artifacts), null);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.match(filmDeliveryRefusal(production, master, artifacts) ?? "", /restore the master/);
+  const original = choice();
+  assert.equal(original?.sound, "master");
+  state.timeline = applyTimelineCommands(state.timeline, original!.commands);
+  assert.deepEqual(state.timeline.tracks, before);
+  for (const word of speech.words) { word.startSec -= 2 / 24; word.endSec -= 2 / 24; }
+  assert.equal(choice(), null, "the dialogue clip would lose the first spoken frame");
 }
 
 async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
@@ -249,7 +311,7 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.equal(choice(), null, "the right words six frames early still need a conform");
   await matchWords();
   await history("undo");
-  await checkTailSlip(store, pass, segments[0]!);
+  for (const withPin of [false, true]) await checkTailSlip(store, pass, segments[0]!, withPin);
   await history("redo");
   const change = choice();
   assert.ok(change?.checked, "both timed lines match the masters");
@@ -550,10 +612,16 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     await reviewReturnSync(saved, again);
     assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
     assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
-    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: again.requestId, decision: { kind: "matched" } });
+    const exception = { ...request, requestId: ulid(), previousId: again.requestId };
+    await reviewReturnSync(saved, exception);
+    assert.equal((await deliver(13, 14))?.status, "done", "a timed exception with a reason clears this passage");
+    const recheck = { ...reopen, requestId: ulid(), previousId: exception.requestId };
+    await reviewReturnSync(saved, recheck);
+    assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
+    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: recheck.requestId, decision: { kind: "matched" } });
     assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
     assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
-    assert.equal(calls(), 3);
+    assert.equal(calls(), 4);
     await coordinator["changeLog"].drain();
     await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
   } finally { await saved.close(); }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, isStagePicture, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -44,11 +44,21 @@ type Cut = {
 /** The sealed request can outlive a change to an earlier scene. Use the
  * current slot for navigation and the request for every displayed cue. */
 function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldId: string; cut?: Cut; sent?: boolean }) {
+  // Whereabouts are a local check against the current shot. They never
+  // belong to a provider request or to the record of an earlier order.
+  const shots = useStoreSelector(store => {
+    const world = store.state?.world;
+    if (sent || world?.meta.worldId !== worldId) return;
+    const scene = world.productions.find(item => item.meta.id === score.productionId)?.scenes.find(item => item.id === score.sceneId);
+    return scene && "shots" in scene ? scene.shots : undefined;
+  });
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
     {score.pieces.map((piece, index) => {
       const slot = slotFor(piece);
+      const notes = shots?.find(shot => shot.id === piece.shotId)?.whereabouts;
+      const opens = notes?.opens?.trim(), ends = notes?.ends?.trim();
       const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
       const previous = score.pieces[index - 1];
       const gapStart = previous && previous.sceneStart + previous.takeEnd - previous.takeStart;
@@ -62,6 +72,12 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         </div> : <strong>{piece.shotId}</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+        {(opens || ends || notes?.jump) && <div className="fy-taketiming__positions">
+          <strong>Continuity · Local only</strong>
+          {notes?.jump && <p>Intentional jump in time or place</p>}
+          {opens && <p>Opens · {opens}</p>}
+          {ends && <p>Ends · {ends}</p>}
+        </div>}
         {override && <p><strong>Manual video prompt</strong>
           {override.staleSheets.map(sheet => <span key={sheet.sheetId}> · {sheet.sheetId} changed from v{sheet.from} to v{sheet.to}</span>)}
           {!sent && override.staleSheets.length > 0 && " · Check the prompt against the newer sheets before pricing."}
@@ -70,17 +86,23 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       </div>;
     })}
     {score.dialogueCues?.map((cue, index) => {
+      // A saved order may predate the fix for a cue rounded to the end of a take.
+      const first = Math.min(cue.startFrame, score.durationFrames - 1);
+      const last = Math.max(first, cue.endFrame - 1);
+      const { guide } = cue;
+      const short = guide && (guide.sourceOutSec - guide.sourceInSec) * score.frameRate < 1 - 1e-9;
       // Non-neighbouring shots can be consecutive on the take clock.
-      const piece = score.pieces.find(item => item.takeStart <= cue.startFrame && cue.startFrame < item.takeEnd);
+      const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
       const slot = piece && slotFor(piece);
       return <div key={index}>
-        <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · Take frames {cue.startFrame}–{Math.max(cue.startFrame, cue.endFrame - 1)}</p>
+        <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · {short && "Less than one frame · "}
+          {first === last ? `Take frame ${first}` : `Take frames ${first}–${last}`}</p>
         <p>“{cue.text}”</p>
-        {cue.guide && <p>{cue.guide.name} · {cue.guide.sourceInSec.toFixed(3)}–{cue.guide.sourceOutSec.toFixed(3)} s
-          {cue.guide.startSample !== null && cue.guide.endSample !== null &&
-            ` · Samples ${cue.guide.startSample}–${cue.guide.endSample - 1}`}</p>}
-        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${cue.startFrame}`}
-          onClick={() => cut.onSeek((slot.startFrame + cue.startFrame - piece.takeStart) / score.frameRate)}>
+        {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
+          {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
+            (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
+        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${first}`}
+          onClick={() => cut.onSeek((slot.startFrame + first - piece.takeStart) / score.frameRate)}>
           Go to cue
         </Button>}
       </div>;

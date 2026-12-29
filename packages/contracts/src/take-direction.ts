@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -8,7 +8,7 @@ import type { ShotVisualFacts } from "./shot-visual-facts.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { isStagePicture, takeTiming, type AnimaticRange } from "./take-timing.js";
-import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
+import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanReference, takeCueTimes, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "camera", "guide"];
 
@@ -106,8 +106,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
     }
     visible.set(piece.clipId, people);
-    return { piece, shot, props, people };
+    return { piece, shot, props, people, places: shotPlaces(scene, shot, world.sheets) };
   });
+  // A camera label can recur in another room. shotPlaces puts the
+  // camera's own location first, then the other places it can see.
+  const apart = timing.pieces.some((piece, i, pieces) => i > 0 && piece.startFrame !== pieces[i - 1]!.endFrame);
+  if (apart && new Set(selected.map(item => item.places[0])).size > 1) {
+    throw new Error("These shots use the same camera label in different locations. Choose one location or build separate takes.");
+  }
   const readings = timing.audio.filter(cue => cue.role === "dialogue").map(item => {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
@@ -126,7 +132,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const name = nameOf(id) ?? id;
     return counts.get(normalizeViewName(name)) === 1 ? name : `${name} (@${id})`;
   };
-  const pieces = selected.map(({ piece, shot, props, people }) => {
+  const pieces = selected.map(({ piece, shot, props, people, places }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
     const add = (role: TakeBinding["role"], subject: string, path?: string | null) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
@@ -146,7 +152,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
     if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
-    for (const id of shotPlaces(scene, shot, world.sheets)) {
+    for (const id of places) {
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
       // A video needs one wall, even before a labelled location sheet is compiled.
@@ -175,11 +181,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
     const placement = { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
     const boundary = `[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}.`;
-    // SPEC-012 R-14–16. The override owns the creative body. Keep the
-    // reference bindings, shot boundaries and timed voice guides outside it.
+    // SPEC-012 R-14–16. As in the shot planner, exclusions follow the
+    // creative body, even when the director wrote it. Scope each to its shot.
+    const exclusion = shotExclusion(shot);
     if (shot.promptOverride && authored.has(shotId)) {
       promptOverrides.push({ clipId, staleSheets: overrideStaleAgainst(shot, world.sheets) });
       directions.push(boundary, shot.promptOverride.text);
+      if (exclusion) directions.push(exclusion);
       return placement;
     }
     const setup = scene.score?.setUps?.find(entry => entry.letter === piece.setUp);
@@ -193,7 +201,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
-        ...(actions.get(clipId) ?? [])].filter((line): line is string => !!line));
+        ...(actions.get(clipId) ?? []), exclusion].filter((line): line is string => !!line));
     return placement;
   });
   const dialogueCues: TakeDialogueCue[] = [];
@@ -215,10 +223,16 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const rate = outputTechnical.sampleRateHz;
     const guide = { name, sourceInSec: item.sourceInSec, sourceOutSec, startSample: item.sourceSample,
       endSample: rate ? Math.round(sourceOutSec * rate) : null };
+    if (guide.startSample !== null && guide.endSample !== null && guide.startSample >= guide.endSample) {
+      throw new Error("The guide excerpt for " + who + " is shorter than one sample. Include the neighbouring shot or review the cut.");
+    }
     // A reaction shot can use only the end of someone else's sentence.
-    // Keep that interval, but never expect the whole sentence inside it.
+    // When rounding erases it, keep the pictures touched by the audio.
+    const start = item.startSec * fps, end = item.endSec * fps;
+    const collapsed = Math.round(start) === Math.round(end);
     dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
-      startFrame: Math.round(item.startSec * fps), endFrame: Math.round(item.endSec * fps),
+      startFrame: collapsed ? Math.floor(start + 1e-9) : Math.round(start),
+      endFrame: collapsed ? Math.ceil(end - 1e-9) : Math.round(end),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
     const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
@@ -227,7 +241,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const playing = line.staves;
     const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
     const automatic = speaking.filter(piece => !authored.has(piece.shotId));
-    directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use ${happyWanReference(guide)} from ${guide.sourceInSec.toFixed(3)}s to ${guide.sourceOutSec.toFixed(3)}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
+    const [from, to] = takeCueTimes(item.startSec, item.endSec);
+    const [guideIn, guideOut] = takeCueTimes(guide.sourceInSec, guide.sourceOutSec);
+    directions.push(`[${from}–${to}s] ${who}, use ${happyWanReference(guide)} from ${guideIn}s to ${guideOut}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
       ...(automatic.length === speaking.length ? performance : []));
     for (const piece of speaking) {
       const number = shots.find(shot => shot.id === piece.shotId)!.number;
