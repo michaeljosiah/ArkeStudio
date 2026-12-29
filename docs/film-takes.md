@@ -729,6 +729,12 @@ work for this scene** in **Take Score timing**. Each job lists its shots
 and where they are now on the Cut. The original order keeps the timing
 you approved. A shot removed from the edit may have no current range.
 
+If the picture, edit or mix has changed since you ordered a take, you
+can still compare the return in **Take diagnostics**. **Use** and
+**Accept** wait for the approved edit. Undo an unwanted edit to check
+the take again. If you keep the change, review the new animatic before
+ordering more footage.
+
 **Approve animatic** never cancels an earlier order. If you see **Check
 outcome and charge**, open **Activity** and check the Topview account
 before ordering again. A cancellation can leave the charge unresolved.

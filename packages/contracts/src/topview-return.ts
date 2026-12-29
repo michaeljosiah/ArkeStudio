@@ -188,8 +188,9 @@ export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "tak
 }
 
 /** SPEC-069 R-33, R-68. Check the original strip even when selecting a
- * manually cut segment. An independent part can still be used. */
-export function returnPictureHold(production: ProductionBundle, take: Take): string | null {
+ * manually cut segment. For a new choice, pass artifacts to check the current
+ * edit. Redo replays an earlier choice and can retain later mix changes. */
+export function returnPictureHold(production: ProductionBundle, take: Take, artifacts?: readonly ArtifactSidecar[]): string | null {
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
   if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
   if (source?.provider !== "topview") return null;
@@ -212,7 +213,12 @@ export function returnPictureHold(production: ProductionBundle, take: Take): str
   const from = take.segment?.inSec ?? 0, end = take.segment?.outSec ?? picture.durationSec;
   const open = picture.samples.find(sample => sample.finding && !sample.excepted && sample.at < end &&
     (sample.endSec === undefined ? sample.at >= from : sample.endSec > from));
-  return open ? `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.` : null;
+  if (open) return `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.`;
+  // A job can arrive between changing the scene and approving the revision.
+  if (artifacts && !currentScene(production, artifacts, request, current)) {
+    return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
+  }
+  return null;
 }
 
 /** SPEC-069 R-29. The filed pass owns the original decision for all its

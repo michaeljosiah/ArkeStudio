@@ -340,6 +340,7 @@ export function CutInspector({
         {selectedClip && clipShotId !== null && !compact && (
           <TakePicker
             production={production}
+            artifacts={artifacts}
             shotId={clipShotId}
             disabled={commandsDisabled}
             onSwitch={(takeId) => onCommands([{ kind: "switch-take", shotId: clipShotId, takeId }], "Switch take")}
@@ -347,7 +348,7 @@ export function CutInspector({
         )}
         {selectedClip && clipShotId && <>
           {compact && <button type="button" className="fy-cut-take-open" onClick={() => setTakesOpen(true)}><Film size={18} /><b>{takeIndex >= 0 ? `Take ${takeIndex + 1}` : "Choose take"}</b><span>{takeIndex >= 0 ? shotTakes[takeIndex]!.model : ""}</span><ChevronRight size={16} /></button>}
-          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet"><TakePicker production={production} shotId={clipShotId} disabled={commandsDisabled}
+          <PageSheet open={takesOpen} onClose={() => setTakesOpen(false)} title="Replace take" className="fy-cut-sheet"><TakePicker production={production} artifacts={artifacts} shotId={clipShotId} disabled={commandsDisabled}
             onSwitch={takeId => { onCommands([{ kind: "switch-take", shotId: clipShotId, takeId }], "Switch take"); setTakesOpen(false); }} /></PageSheet>
         </>}
         <p className="fy-cutinspect__note">

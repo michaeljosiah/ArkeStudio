@@ -82,7 +82,7 @@ function returnedPass(hasAudio = true) {
 
 it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
   const { production, take, first, segment, probe } = returnedPass();
-  const picker = () => renderToStaticMarkup(<TakePicker production={production} shotId="sh_12"
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} artifacts={[]} shotId="sh_12"
     disabled={false} onSwitch={() => {}} />);
   assert.match(returnPictureHold(production, first)!, /picture at frame 3/);
   assert.match(picker(), /picture at frame 3/);
@@ -91,6 +91,7 @@ it("holds only the part containing the unreviewed picture, including after recut
   first.segment!.outSec = segment.segment!.inSec = .125;
   assert.equal(returnPictureHold(production, first), null);
   assert.doesNotMatch(picker(), /picture at frame/);
+  assert.match(picker(), /changed since the approved edit/, "the approved scene cannot be rebuilt from these artifacts");
   assert.match(returnPictureHold(production, segment)!, /picture at frame 3/);
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);

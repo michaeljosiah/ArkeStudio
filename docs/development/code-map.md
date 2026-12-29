@@ -1316,6 +1316,11 @@ the approval stays in the range for the full comparison.
 Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
+Before a new selection, `returnPictureHold` uses the current scene
+comparison from Take diagnostics. The Cut and Takes screens show the
+same reason that `takes/review.ts` enforces for Use and Accept. Redo
+checks the recorded decision and picture findings while preserving later
+mix edits.
 
 The layer renderer reports image and video load errors in the affected viewer.
 Changing files or decoding the source clears that layer’s warning without moving the

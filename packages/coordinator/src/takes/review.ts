@@ -14,6 +14,7 @@ import {
   trimCeilingSec,
   ulid,
   type AudioDesign,
+  type ArtifactSidecar,
   type ProductionBundle,
   type ReviewDecision,
   hasOwnFrame,
@@ -53,7 +54,7 @@ async function readOr(store: WorldStore, path: string, fallback: string): Promis
 /** The ordinary clip-selection rules, factored so a board can apply every member in one commit. */
 export function applyTakeAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   selections: Selections,
   input: { takeId: string; shotId: string; by: string; at: string; preserveFollowingFrame?: boolean },
 ): { decision: ReviewDecision; selections: Selections } {
@@ -69,7 +70,7 @@ export function applyTakeAcceptance(
   if (take.kind === "frame" || take.kind === "still") {
     throw new Error(`take ${input.takeId} is a still — accept it as this shot's frame, not as footage`);
   }
-  const hold = returnPictureHold(production, take);
+  const hold = returnPictureHold(production, take, artifacts);
   if (hold) throw new Error(hold);
   const decision: ReviewDecision = {
     ts: input.at,
@@ -319,7 +320,7 @@ export async function recutPass(
  */
 export function applyPassAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   before: Selections,
   input: { takeId: string; by: string; at: string },
 ): { decisions: ReviewDecision[]; selections: Selections } {

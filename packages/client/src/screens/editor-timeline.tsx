@@ -794,11 +794,13 @@ function TimingRow({
 /** The immutable candidates for one shot, with their append-only review state (SPEC-039 R-22). */
 export function TakePicker({
   production,
+  artifacts,
   shotId,
   disabled,
   onSwitch,
 }: {
   production: ProductionBundle;
+  artifacts: readonly ArtifactSidecar[];
   shotId: string;
   disabled: boolean;
   onSwitch: (takeId: string) => void;
@@ -822,7 +824,7 @@ export function TakePicker({
       {candidates.length === 0 && <p className="fy-cutinspect__note">No footage covers this shot yet.</p>}
       {candidates.map((take) => {
         const inUse = take.id === current;
-        const hold = returnPictureHold(production, take);
+        const hold = returnPictureHold(production, take, artifacts);
         const decision = decisionFor(take.id);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (

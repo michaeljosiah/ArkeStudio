@@ -239,7 +239,7 @@ export function TakesView({
       ? takes.find((take) => take.id === requestedTake)
       : takes.find((take) => take.id === accepted) ?? takes.at(-1)) ??
     null;
-  const hold = production && picked && returnPictureHold(production, picked);
+  const hold = production && picked && returnPictureHold(production, picked, world?.artifacts);
   const playingTakeVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => () => {
     playingTakeVideo.current?.pause();
