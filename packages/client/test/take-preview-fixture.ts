@@ -4,7 +4,7 @@ import { setTimeout as pause } from "node:timers/promises";
 
 /** Linkedom has no decoder. Check that the media actually came from the
  * verified blob, then deliver the browser's successful load event. */
-export async function previewLoaded(root: ParentNode, selector: "img" | "audio") {
+export async function previewLoaded(root: ParentNode, selector: "img" | "audio" | "video") {
   const locate = () => root.querySelector<HTMLElement>(`[aria-label="Take Score request"] figure ${selector}`);
   for (let i = 0; i < 100 && !locate(); i++) await act(() => pause(10));
   const item = locate();

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { creditText, matchesSentTake, remakeDifference, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { creditText, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -11,8 +11,8 @@ import { useTakePreviews } from "./take-previews.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
-function useRouteSizes() {
-  return useStoreSelector(store => store.state?.app.manifest?.takeRoutes?.[0]?.resolutions);
+function useTakeRoute() {
+  return useStoreSelector(store => store.state?.app.manifest?.takeRoutes?.[0]);
 }
 
 export function MakeFinal({ record, request, worldId, urlFor }: {
@@ -20,7 +20,7 @@ export function MakeFinal({ record, request, worldId, urlFor }: {
 }) {
   const [open, setOpen] = useState(false);
   const connected = useConnection() === "open";
-  const sizes = useRouteSizes();
+  const sizes = useTakeRoute()?.resolutions;
   if (isRemoteSession() || !sizes || !takeSizes(sizes, request.resolution).length) return null;
   return <div className="fy-taketiming">
     <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -107,8 +107,8 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <strong>Generation prompt</strong>
     <pre className="fy-scoresent__prompt">{score.prompt}</pre>
     <ol aria-label="Sent references">
-      {[...score.inputImages, ...score.inputAudios].map(item => <li key={item.name}>
-        <strong>{item.name}</strong>
+      {takeMediaInputs(score).map(item => <li key={item.name}>
+        <strong>{item.name}</strong>{item.durationSec && <> · {item.durationSec.toFixed(3)} s</>}
         {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
         <code>{item.digest}</code>
       </li>)}
@@ -125,8 +125,21 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   remake?: TakeRequest;
   cut?: Cut;
 }) {
-  const route = useRouteSizes();
-  const sizes = takeSizes(route ?? [480, 720, 1080], remake?.resolution);
+  const route = useTakeRoute();
+  const sizes = takeSizes(route?.resolutions ?? [480, 720, 1080], remake?.resolution);
+  // Remakes and retakes may already have footage on the Cut. Only the
+  // original scene approval names the reference for the requested slots.
+  const blockouts = useMemo(() => {
+    try {
+      const { slots } = JSON.parse(record.snapshot) as AnimaticRange;
+      return slots.filter(slot => !slot.still && slot.path.startsWith("artifacts/"));
+    } catch { return []; }
+  }, [record.snapshot]);
+  const cameras = blockouts.filter(slot => clipIds.includes(slot.clipId));
+  const camera = cameras[0];
+  const [chosen, choose] = useState<string>();
+  const cameraClipId = route?.maxVideo === 1 && cameras.length === 1 && camera?.clipId === chosen ? chosen : undefined;
+  const needsCamera = !!camera && !cameraClipId;
   const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
   const [result, show] = useState<Inspection | null>(null);
@@ -155,7 +168,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     show(event.result);
   }), [worldId, record.productionId]);
   const inspect = (size: TakeRequest["resolution"]) => {
-    if (pending.current || locked || !sizes.includes(size)) return;
+    if (pending.current || locked || needsCamera || !sizes.includes(size)) return;
     setResolution(size);
     const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
@@ -163,7 +176,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     setBusy(true);
     discard();
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
-      approvalId: record.requestId, clipIds, resolution: size, ...(retakeFor ? { retakeFor } : {}) })) return;
+      approvalId: record.requestId, clipIds, resolution: size, ...(cameraClipId ? { cameraClipId } : {}),
+      ...(retakeFor ? { retakeFor } : {}) })) return;
     setBusy(false);
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });
@@ -182,9 +196,18 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         {sizes.map(size => <option key={size} value={size}>{size}p</option>)}
       </select>
     </label>
+    {camera && (route?.maxVideo !== 1 ? <p>This route cannot use a Stage movie. Approve a drawing for shot {camera.number} or change route.</p>
+      : cameras.length > 1 ? <p>Split this take or approve a drawing. HappyWan accepts one Stage movie per take.</p>
+      : <>
+        <label><input type="checkbox" name="cameraReference" disabled={locked} checked={!!cameraClipId}
+          onChange={event => { discard(); choose(event.target.checked ? camera.clipId : undefined); }} />
+          Use the Stage camera clip for shot {camera.number}</label>
+        <p>The silent movie guides framing, timing and placement. The published rate is higher with video.
+          To use a drawing, choose it in the Cut and approve the scene again.</p>
+      </>)}
     {!remake && route && sizes.length > 1 &&
-      <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
-    <Button size="sm" disabled={locked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
+      <Button size="sm" variant="outline" disabled={locked || needsCamera} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
+    <Button size="sm" disabled={locked || needsCamera} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
     {result && !result.ok && <p role="status">{result.reason}</p>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
@@ -203,10 +226,10 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <p>Scene {score.sceneId} · {score.frameRate} fps</p>
       <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
-      {[...score.inputImages, ...score.inputAudios].map(item => {
+      {takeMediaInputs(score).map(item => {
         return <figure key={item.name}>
           {previews.media(item)}
-          <figcaption><strong>{item.name}</strong>
+          <figcaption><strong>{item.name}</strong>{item.durationSec && <> · {item.durationSec.toFixed(3)} s</>}
             {item.boundarySilence && <p>
               {item.boundarySilence.leadingSec >= 1 && <>{item.boundarySilence.leadingSec.toFixed(2)} s of silence at the start. </>}
               {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
@@ -222,7 +245,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || needsCamera || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;

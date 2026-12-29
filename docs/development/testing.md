@@ -216,6 +216,14 @@ change must stop the next step. The fake queue admits one current decision.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
+Run client `topview-return.test.tsx` with provider `manifest.test.ts`.
+An image-only route or two blockouts must offer a way to revise the
+group. With one blockout, choose the camera clip before building. The
+movie must play from verified bytes before pricing. Clear the choice,
+then check a retake and **Make final**. Each starts unchecked. Compare
+the clip ID on inspection and quote, then the reference order, duration
+and picture frames in the saved decision. These checks use doubles.
+
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no

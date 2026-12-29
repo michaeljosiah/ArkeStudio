@@ -843,6 +843,11 @@ picture explicitly. The current animatic validates the Stage pin. `directTake`
 requires a silent movie. Inspection verifies both the live file and the
 retained copy, then uses the copy. `TopviewTakes` repeats the route and file
 checks when rebuilding the request for pricing, approval and upload.
+The HappyWan preview allows one such input. `editor-take-request.tsx`
+matches the selected clips to the saved approval, including for retakes
+and remakes. `take-previews.tsx` verifies the silent movie alongside the
+pictures and guides in `takeMediaInputs` order. `editor-topview.tsx`
+includes the camera in the rights check and quotes the same clip.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
