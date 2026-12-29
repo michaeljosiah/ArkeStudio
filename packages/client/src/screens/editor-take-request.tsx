@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
-  type DomainEvent, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
+import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+  type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { TopviewApproval } from "./editor-topview.js";
+import { useTakePreviews } from "./take-previews.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
@@ -82,6 +83,14 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   </>;
 }
 
+function referenceLabel(score: TakeRequest, binding: TakeBinding) {
+  const shot = binding.role === "guide" ? "Recorded for " + binding.shotId : binding.shotId;
+  const playback = binding.playsIn ? " · Plays over " + binding.playsIn.join(", ") : "";
+  const frames = takeReferencePieces(score.pieces, binding).map(piece => piece.takeStart + "–" + (piece.takeEnd - 1));
+  const picture = frames.length ? " · Take picture frames " + frames.join(", ") : "";
+  return `${binding.role} · ${binding.subject} · ${shot}${playback}${picture}`;
+}
+
 function ScoreSound({ score }: { score: TakeRequest }) {
   return <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end.{" "}
     {score.sound === "checked-return-or-master"
@@ -107,7 +116,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <ol aria-label="Sent references">
       {[...score.inputImages, ...score.inputAudios].map(item => <li key={item.name}>
         <strong>{item.name}</strong>
-        {item.bindings.map((binding, i) => <p key={i}>{binding.role} · {binding.subject} · {binding.shotId}</p>)}
+        {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
         <code>{item.digest}</code>
       </li>)}
     </ol>
@@ -170,6 +179,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   };
   const score = result?.ok && result.request;
   const difference = score && remake ? remakeDifference(remake, score) : null;
+  const previews = useTakePreviews(score && !difference ? score : null, urlFor);
   const changes = score && previous ? takeRequestChanges(previous, score) : [];
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
@@ -207,16 +217,15 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {[...score.inputImages, ...score.inputAudios].map(item => {
-        const url = urlFor(item.bindings[0]!.path);
         return <figure key={item.name}>
-          {url ? item.durationSec ? <audio controls preload="none" src={url} /> : <img loading="lazy" src={url} alt={item.name} /> : "Media unavailable"}
+          {previews.media(item)}
           <figcaption><strong>{item.name}</strong>
             {item.boundarySilence && <p>
               {item.boundarySilence.leadingSec >= 1 && <>{item.boundarySilence.leadingSec.toFixed(2)} s of silence at the start. </>}
               {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
               Listen to the full guide before keeping the pause.
             </p>}
-            {item.bindings.map((binding, i) => <p key={i}>{binding.role} · {binding.subject} · {binding.shotId}</p>)}
+            {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
             <details><summary>Source files and digest</summary>
               {item.bindings.map((binding, i) => <p key={i}>{binding.path}</p>)}{item.digest}
             </details>
@@ -226,7 +235,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;

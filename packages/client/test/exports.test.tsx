@@ -347,6 +347,19 @@ describe("export audio status (#908)", () => {
       assert.ok(!mounted.sent.some(item => item.kind === "export-cut"));
     } finally { await unmount(mounted); }
     timeline.tracks[0]!.clips[0]!.audio = "mute";
+    const voice = timeline.tracks.find(track => track.id === "tr_read")!;
+    voice.temporary = true;
+    const rehearsal = await mountSheet(state);
+    try {
+      await chooseResolution(rehearsal, "review");
+      assert.match(warnings(rehearsal).join(" "), /Temporary track.*Dialogue.*Cut frame 12/);
+      assert.equal(primary(rehearsal).disabled, false);
+      await chooseResolution(rehearsal, "master");
+      assert.equal(primary(rehearsal).disabled, true);
+      assert.match(sheet(rehearsal).querySelectorAll(".fy-exsheet__episode")[1]!.textContent!, /Export episode/);
+      assert.ok(!rehearsal.sent.some(item => item.kind === "export-cut"));
+    } finally { await unmount(rehearsal); }
+    delete voice.temporary;
     const muted = await mountSheet(state);
     try {
       await chooseResolution(muted, "master");
