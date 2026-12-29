@@ -1056,8 +1056,8 @@ undoes, reopens and compares the drawings, selections and sound. It saves all fo
 switches and the two trims as Cut edits. Both exports must match the source pictures
 at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
-known local waveforms, including the pause. Selected performance approval, retained
-comparison and live provider verification remain separate checks in #3853 and #3816.
+known local waveforms, including the pause. Live provider verification remains
+separate in #3816.
 
 For a local transcript of each exported line, run
 `node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
@@ -1069,6 +1069,18 @@ The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 of the whole film missed the reply in both edits during rehearsal. Review
 differences against the audio. The separate waveform check covers silence,
 level and the click. Neither check establishes visible speech sync.
+
+For the [approval exercise](../make-your-first-dialogue-scene.md#compare-with-an-approved-drawing),
+run `node --import tsx scripts/film-supper/rehearse.mts --masters` with the same
+local transcription tools. The script selects the two Kokoro performances,
+checks their words and places each once on Dialogue. Only the click stays an
+audio artifact. The wide shot covers the entire first reading. The reaction
+starts at 114 or 108, with the same sound cues as the 72 and 66 cuts.
+In the disposable copy, approve the drawings, use the silent wide take,
+reopen and compare frame 24 against the retained drawing. Undo, reopen and
+check the approval, selected readings and original mix again. Both movies
+also pass through the export and transcript checks above. The profile for
+manual testing has no approval.
 
 ### Source frames at a fractional rate
 

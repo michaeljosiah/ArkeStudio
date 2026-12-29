@@ -57,10 +57,9 @@ Open **1 · Supper → Score**. The screenplay has two lines.
 Choose **Storyboard**. Four drawings show the wide shot, Niko listening,
 the latch and his answer.
 The wide shot and insert share the **Letter box → Open** reference. Check
-the red lid and brass latch in both. The two WAV files are local readings
-on the Cut. You can finish the exercise with these clips. A formal
-animatic approval requires selected master performances, so skip approval
-in this practice project.
+the red lid and brass latch in both. This first exercise uses two WAV
+clips on the Cut. Skip approval here. To practice that decision, try
+[the version with selected readings](#compare-with-an-approved-drawing).
 
 ## Direct the pause
 
@@ -107,6 +106,29 @@ left before changing the angle. Staging is optional.
    `wide.mp4` from the practice folder. Leave this extra copy in the Library.
    All four shots already have silent sample footage to choose from.
 
+## Compare with an approved drawing
+
+For a second exercise, close Studio. With the local English Whisper model
+installed, run `node --import tsx scripts/film-supper/rehearse.mts --masters`.
+Open the **new** practice folder as above. Both readings are selected and
+checked against the script. The wide shot now holds through Mira’s question.
+Compare `supper-114.mp4` and `supper-108.mp4` to hear the same pause with
+two different reaction cuts.
+
+1. In **Animatic**, watch the drawings and listen for both lines and the
+   click. Open **Take Score timing** and choose **Approve animatic** if
+   the scene works. Approval stays local.
+2. Choose **Use** on the wide shot as above. Reopen the scene in the Cut.
+   On a narrow screen, open **Details**. Open **Take Score timing** and
+   choose **Version 1** under **Compare a previous approval…**. With
+   the keyboard, use Down Arrow in the list, then Tab to the controls.
+3. Pause one second into the wide shot and choose **Match Cut frame**.
+   Look for **Approved frame 24**. Compare the moving picture with the
+   saved drawing. Choose **Play approval** to
+   hear the original mix. Check that each line plays once.
+4. Pause and **Undo**. The drawing returns. Reopen the Cut and check that
+   both readings and the approval are still there.
+
 ## Generate only on a project you intend to send
 
 For the practice film, [go straight to Finish](#finish). The silent sample
@@ -134,4 +156,4 @@ Turn off **Animatic**. Play the Cut from the beginning. Watch the box close
 and listen for each line once. If a drawing has turned black, choose footage
 for that shot before exporting. Choose **Export film** and the **1280 × 720 ·
 review** preset. Play the finished file through the final pause and compare
-it with `supper-72.mp4`.
+it with `supper-72.mp4` or, for the selected readings, `supper-114.mp4`.

@@ -807,7 +807,10 @@ The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses t
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
 exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
-temporary copy so the practice profile opens on the drawings.
+temporary copy so the practice profile opens on the drawings. With
+`--masters`, `readings.mts` files, selects, checks and places both local
+performances. Only the temporary copy exercises animatic approval and
+comparison after a take replaces the wide shot.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
