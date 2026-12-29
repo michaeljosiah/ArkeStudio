@@ -8,7 +8,8 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewFinalScene } from "../../src/productions/final-scene.js";
 import { finalSceneForReview, parseFinalSceneReviews } from "@arke-studio/contracts";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
-import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { findingWindow, parseFindingReviews, returnPictureChange, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
 import { acceptTake, setTrim } from "../../src/takes/review.js";
 import { clearShotFrame } from "../../src/takes/boundary.js";
@@ -548,7 +549,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await undo();
       await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: revision() }), /picture at frame 7/);
       assert.deepEqual(production().selections, before.selections);
-      await use(clean.id);
+      const review = topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)!;
+      const single = returnPictureChange(production(), review, review.piece.clipId, 0);
+      assert.ok(single);
+      assert.equal(returnPictureChange(production(), review, review.piece.clipId, 1), null);
+      await applyReturnConform(store, { kind: "apply-return-conform", worldId: store.worldId, productionId: "saltlight",
+        requestId: ulid(), groupId: single.groupId, sourceId: clean.id, sourceInFrame: 0, expectedDigest: single.expectedDigest });
       await store.close();
       store = await WorldStore.open(dir);
       const played = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");

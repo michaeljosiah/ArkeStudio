@@ -23,6 +23,9 @@ import {
   STAGE_CAMERA_EVALUATOR_VERSION,
   stageSourceFingerprintInput,
   matchesAnimatic,
+  animaticPictureChanges,
+  animaticScriptChanges,
+  animaticSoundChanges,
   directTake,
   happyWanEstimate,
   takeSizes,
@@ -1003,6 +1006,27 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(evidence(episode), { draftReviewFrame: range.startFrame + 7 });
   });
 
+  it("pairs identical speeches by block and separates a rewrite from a move or an insertion (#3818, #3823)", () => {
+    const page = scene("sc_a", 1, []);
+    const one = { id: "blk_one", kind: "dialogue" as const, speaker: "mira", text: "Yes." };
+    const two = { ...one, id: "blk_two", speaker: "niko" };
+    const note = { id: "blk_note", kind: "action" as const, text: "A letter falls." };
+    const prior = { productionId: "saltlight", sceneId: page.id, script: { blocks: [one, two] } };
+    const saved = { productionId: prior.productionId, snapshot: JSON.stringify(prior) };
+    const compare = (blocks: NonNullable<Scene["script"]>["blocks"]) =>
+      animaticScriptChanges(saved, { ...page, script: { blocks } })?.map(item => [item.id, item.reasons]);
+    assert.deepEqual(compare([one, two]), []);
+    assert.deepEqual(compare([note, one, { ...two, text: "No." }]), [["blk_note", ["Added"]], ["blk_two", ["Words"]]]);
+    assert.deepEqual(compare([two]), [["blk_one", ["Removed"]]]);
+    assert.deepEqual(compare([two, { ...one, speaker: "niko" }]), [["blk_two", ["Order"]], ["blk_one", ["Speaker", "Order"]]]);
+    assert.deepEqual(animaticScriptChanges(saved, page)?.map(item => item.reasons), [["Removed"], ["Removed"]]);
+    assert.equal(compare([one, one]), undefined, "ambiguous new blocks");
+    for (const value of [{}, { ...prior, sceneId: "sc_b" }, { ...prior, productionId: "other" },
+      { ...prior, script: { blocks: [one, one] } }]) {
+      assert.equal(animaticScriptChanges({ ...saved, snapshot: JSON.stringify(value) }, page), null);
+    }
+  });
+
   it("retains a later scene approval when only the earlier scene changes length (#3823)", () => {
     const value = production({ takes: [], selections: {} });
     value.meta.frameRate = 24;
@@ -1019,12 +1043,75 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const moved = capture();
     assert.equal(moved.startFrame, before.startFrame + 7);
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), true);
+    assert.deepEqual(animaticPictureChanges(record, moved), [], "an earlier edit changes no picture inside this scene");
+    assert.deepEqual(animaticSoundChanges(record, moved), { cues: [], mix: [] });
     moved.plan.mix.speechFirst = !moved.plan.mix.speechFirst;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, moved)).snapshot), false);
+    assert.deepEqual(animaticPictureChanges(record, moved), [], "a mix change is not a picture change");
+    assert.deepEqual(animaticSoundChanges(record, moved)?.mix.map(change => change.key), ["speechFirst"]);
     clips[2]!.durationFrames++;
     clips[3]!.startFrame++;
     clips[3]!.durationFrames--;
     assert.equal(matchesAnimatic(record, ok(animaticDecision(value, capture())).snapshot), false);
+    const changes = animaticPictureChanges(record, capture())!;
+    assert.deepEqual(changes.map(change => change.reasons), [["Timing"], ["Timing"]]);
+    assert.equal(changes[0]!.after!.end, changes[0]!.before!.end + 1);
+    assert.equal(changes[1]!.after!.start, changes[1]!.before!.start + 1);
+    assert.equal(changes[1]!.after!.end, changes[1]!.before!.end);
+  });
+
+  it("compares only changed sound against the saved scene, including partial frames and changed bytes (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    value.meta.frameRate = 24;
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const scene = ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const source = { id: "pf_ade", path: "ade.wav", hash: board.hash, sampleRateHz: 48000, kind: "performance" as const };
+    const voice = { clipId: "cl_line", path: source.path, role: "dialogue" as const, startSec: 1, endSec: 2, sourceInSec: 0, gainDb: 0 };
+    const approved = { ...scene, sources: [...scene.sources, source], cues: { cl_line: { sourceId: source.id, label: "Ade" } },
+      plan: { ...scene.plan, audio: [voice] } };
+    const record = { snapshot: JSON.stringify(approved) };
+    const now = structuredClone(approved);
+    now.startFrame += 7;
+    now.plan.audio[0]!.startSec += 1e-12;
+    assert.deepEqual(animaticSoundChanges(record, now), { cues: [], mix: [] });
+    now.sources[now.sources.length - 1] = { ...source, hash: "sha256:" + "4".repeat(64) };
+    assert.deepEqual(animaticSoundChanges(record, now)?.cues[0]?.reasons, ["Recording"]);
+    Object.assign(now.plan.audio[0]!, { startSec: 18 / 24, endSec: 2 + 1 / 48000, sourceInSec: .25, gainDb: -3, fadeIn: { startSec: .75, durationSec: .1 } });
+    const change = animaticSoundChanges(record, now)!.cues[0]!;
+    assert.deepEqual(change.reasons, ["Timing", "Recording", "Trim", "Level", "Fade in"]);
+    assert.deepEqual([change.before?.start, change.before?.end, change.after?.start, change.after?.end], [24, 48, 18, 49]);
+    assert.deepEqual(animaticSoundChanges(record, scene)?.cues[0]?.reasons, ["Removed"]);
+    assert.deepEqual(animaticSoundChanges({ snapshot: JSON.stringify(scene) }, now)?.cues[0]?.reasons, ["Added"]);
+    assert.equal(animaticSoundChanges(record, { ...now, sceneId: "sc_a" }), null);
+    assert.equal(animaticSoundChanges({ snapshot: "{}" }, now), null);
+    assert.equal(animaticSoundChanges(record, { ...now, cues: {} }), null);
+    now.plan.audio.push(voice);
+    assert.equal(animaticSoundChanges(record, now), null, "uncertain pairing");
+    assert.equal(record.snapshot, JSON.stringify(approved));
+  });
+
+  it("compares drawing bytes, source trims and split clips without mutating the approval (#3823)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const record = ok(animaticDecision(value, range));
+    const before = record.snapshot;
+    const replaced = { ...range, sources: range.sources.map(source => ({ ...source, hash: "sha256:" + "a".repeat(64) })) };
+    assert.deepEqual(animaticPictureChanges(record, replaced)?.map(change => change.reasons), [["Picture"], ["Picture"]]);
+    const original = range.slots[0]!;
+    const movie = { ...range, slots: [{ ...original, still: false }, range.slots[1]!] };
+    const movieRecord = { snapshot: JSON.stringify(movie) };
+    const trim = { ...movie, slots: [{ ...movie.slots[0]!, sourceInSec: 1 / range.plan.frameRate }, movie.slots[1]!] };
+    assert.deepEqual(animaticPictureChanges(movieRecord, trim)?.map(change => change.reasons), [["Trim"]]);
+    const split = { ...range, slots: [{ ...original, endFrame: original.startFrame + 1 },
+      { ...original, clipId: "cl_extra", startFrame: original.startFrame + 1 }, range.slots[1]!] };
+    assert.deepEqual(animaticPictureChanges(record, split)?.map(change => change.reasons), [["Timing"], ["Added"]]);
+    assert.deepEqual(animaticPictureChanges({ snapshot: JSON.stringify(split) }, range)?.map(change => change.reasons), [["Timing"], ["Removed"]]);
+    assert.equal(animaticPictureChanges({ snapshot: "{}" }, range), null);
+    assert.equal(animaticPictureChanges(record, { ...range, sceneId: "sc_a" }), null);
+    assert.equal(record.snapshot, before);
   });
 
   it("preserves the watched edit across a prompt change but still checks the screenplay and stale reads (#3823)", () => {
@@ -1190,6 +1277,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
       startFrame: 12, endFrame: 108, wholeReading: true,
       guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 4, startSample: 0, endSample: 192000 } }]);
     assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
+    assert.equal(draft.bindings[1]!.shotId, "sh_1", "the recording still belongs to the original line");
+    assert.deepEqual(draft.bindings[1]!.playsIn, ["sh_2"]);
+    assert.deepEqual(whole.bindings.find(item => item.role === "guide")!.playsIn, ["sh_1", "sh_2"]);
+    const opening = directTake(world, value, range, [range.slots[0]!.clipId], 720);
+    assert.ok(!("playsIn" in opening.bindings.at(-1)!), "keep a same-shot request unchanged");
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
