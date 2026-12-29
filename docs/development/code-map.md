@@ -1055,6 +1055,9 @@ picture and effect dependencies to the scene, including pictures that cross a
 boundary during a dissolve. Compare fades on scene time. Active procedural
 effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
+`lib/playback-engine.ts` tracks seeks per file. When a layer switches
+movies, the first ready frame follows the current Cut time, even when
+the decoder element and the transport's seek counter are unchanged.
 For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
 checks the filed evidence and timing, then rebuilds the range with its
 original drawings. Footage already in the approval stays in the range

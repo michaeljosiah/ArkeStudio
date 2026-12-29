@@ -3044,6 +3044,11 @@ the audio context on unmount. The client tests also verify source inpoints and t
 gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
 loads on demand, so cache and storage speed can affect seek latency.
 
+Run client `test/playback-engine.test.ts` for the transition between
+movies on the same layer. Let the second file become ready 100 ms into
+its shot. Check the first seek uses the current source offset and the
+next frame runs without a second seek. Repeat with a paused Cut.
+
 For a picture that fails after planning, run client `test/cut-preview.test.tsx`
 and `test/cut-scenes.test.tsx`. On a temporary copy, make one movie unavailable
 while a title covers it. Check for the shot warning and uninterrupted sound.
