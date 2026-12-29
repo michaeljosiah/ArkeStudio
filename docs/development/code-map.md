@@ -1062,7 +1062,10 @@ the interval and the previous decision before saving to the production’s
 leave placement, billing and delivery approval unchanged.
 In Take diagnostics, `components/return-sync-review.tsx` checks the video
 and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
-voices on the picture clock. A seek, interrupted voice or different
+voices on the picture clock. It checks a successful playback start as
+well as display updates so even a one-frame cue can be observed. Both
+paths require a running, unmuted source near its planned position.
+A seek, interrupted voice or different
 decision invalidates the watch. Only a person can judge the mouth movement.
 When the current approval and the edit differ, `topview-return.ts` reports
 the changed scene. Take diagnostics links a speaking passage back to the
