@@ -402,6 +402,11 @@ of the second segment. Only that segment should be held. A finding
 inside the selected segment should still block a new choice. In
 `return-conform`, Redo of a previous choice must preserve later mix edits.
 
+In `topview-return`, choose **Use muted** on the clip in the Take Score.
+Verify one command batch for the picture switch and mute. Repeat on a
+muted clip and expect only the switch. Another clip keeps its own sound
+setting. Run `timeline-editing` for the ordinary **Use** action.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
