@@ -1046,8 +1046,10 @@ It compares settled frames on both sides of a local fade lasting up to
 finding covers the change, including any quarter-second sample inside it.
 Contracts `return-picture.ts` checks its source hash and duration. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
-and possible flashes, flares or abrupt changes. These checks do not establish
-who entered or left. `components/topview-return.tsx` plays the flagged moment
+and possible flashes, flares or abrupt changes. For the endpoints and selected
+sample, `topviewFrame` maps source time to the planned slot. Show only the
+cast picture bindings in the sent request for that shot. A voice guide
+cannot establish presence. `components/topview-return.tsx` plays any sample
 muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,

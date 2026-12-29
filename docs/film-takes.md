@@ -522,11 +522,18 @@ cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
 
-In **Picture continuity**, compare **First** and **Last** and step through
-the strip. Check who enters and leaves and how they got there. A figure
-that fades in beside a closed car door can trigger **Abrupt picture change**.
-Studio looks for short changes in a settled shot. It cannot identify people
-or tell whether a door opened. Check the footage even if the strip is clear.
+In **Take diagnostics → Picture continuity**, compare **First** and
+**Last**. Select any picture on the strip to see its planned scene frame.
+**Cast references** lists the people whose pictures went into that shot.
+A voice alone doesn’t put someone in the frame. Extra footage beyond the
+plan has no assigned cast.
+
+For a picture without a flag, choose **Watch around frame** to play up to
+a second on either side, muted. Check who enters and leaves and how they
+got there. A figure that fades in beside a closed car door can trigger
+**Abrupt picture change**. Studio looks for short changes in a settled
+shot. It cannot identify people or tell whether a door opened. Check the
+footage even if the strip is clear.
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
