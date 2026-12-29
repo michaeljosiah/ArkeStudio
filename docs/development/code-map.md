@@ -728,6 +728,12 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+In client `components/production-card-body.tsx`, scene commands compare
+`scoreCoverage` on the two scenes in the review. Match shots by ID and
+status in shot order. A changed link also shows relevant findings from
+`stageLineCrossings` using the production aspect. The card stays read-only.
+See `test/production-card-body.test.tsx` and contracts `stage-validation.test.ts`.
+
 Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
 `scene-findings.ts`. It compares written headings within an episode or
 in standalone scene order. Read checks the first shot in the flow and

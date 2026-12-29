@@ -32,6 +32,20 @@ Later automatic angles continue it. A manual prompt keeps your own words.
 If you take the reverse alone, it gets the full action. After confirming
 a changed link, review the scene again before rebuilding the take.
 
+### Review a proposed angle
+
+On a scene command card, look under the words in the screenplay. When
+the linked shots change, **Before** and **Proposed** list the views in
+order. Check that the reaction lands on the intended speaker’s line.
+**Text changed** means the shot still cites earlier words. **Check link**
+means Studio can’t tell which link to use. Review those links before
+approving.
+
+When the proposal includes staged views of the same pair, check for a
+180° warning below the screenplay. Stage needs matching positions and
+camera information to compare sides. An empty warning area alone can’t
+confirm screen direction.
+
 ### Check the opening
 
 If the first shot is a close-up, can the audience tell where and when
