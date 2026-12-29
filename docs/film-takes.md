@@ -31,6 +31,13 @@ proposed shots before accepting. If both characters say the same words,
 name the speaker and the occurrence. In **Shot coverage**, the speaker’s
 shot and the reaction should appear under the same line.
 
+For a quieter exchange, try “Keep both people in frame through the
+reply. Is the wide enough?” If the pause works because you can watch
+both faces, keep the wide. Each line still has its own shot and reading.
+With matching views, framing and camera directions, the two shots can
+play as one take. If you already have that coverage, you can finish
+the conversation without adding a shot.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and

@@ -728,6 +728,11 @@ In scene chat, coordinator `world-chat/target-reads.ts` uses contracts
 the resulting script before offering a card. Approval still rechecks the
 scene read and the complete proposed result. Run the #3851 cases in
 `test/world-chat/actions.test.ts` with `--test-name-pattern="#3851"`.
+The held two-shot case follows the scene read through its last page,
+checks the linked shots against `sceneSetUps` and exercises a second
+request with no proposed changes. Contracts `film-direction.ts` describes
+the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
+to check current links first and explain when the existing coverage works.
 
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation

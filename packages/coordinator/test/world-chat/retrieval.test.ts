@@ -1371,7 +1371,9 @@ describe("the served surface", () => {
     const token = h.mint().token;
 
     const leased = await rpc(server.leasedUrl(token)!, "tools/list");
-    const names = (leased.body as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
+    const { tools } = (leased.body as { result: { tools: Array<{ name: string; description: string }> } }).result;
+    const names = tools.map(t => t.name);
+    assert.match(tools.find(t => t.name === "get_scene")!.description, /Check all pages.*existing coverage.*citation.*shot\.covers/);
     assert.deepEqual(listed, [names], "diagnostics report the catalogue actually served even if their sink throws");
     assert.ok(names.includes("search_sheets"));
     assert.ok(names.includes("get_attachment_text"));

@@ -41,6 +41,7 @@ import {
   isGraphScene,
   orderedShots,
   scoreCoverage,
+  sceneSetUps,
   sceneCommandCandidate,
   orderedTrackClips,
   stageShot,
@@ -5234,7 +5235,7 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.equal(orderedShots(scene(w)).find(shot => shot.id === newShot.id)!.promptOverride?.text, "Low angle, looking up at the bell.");
     assert.equal(scene(w).version, before.version + 2);
   });
-  async function planExchange() {
+  async function planExchange(plan: "letter" | "hold" = "letter") {
     const w = await setup(context);
     const production = w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
     const sceneFile = production.sceneFiles[context.sceneId]!;
@@ -5242,24 +5243,40 @@ describe("turn-local scene action sequencing (#1417)", () => {
     const path = join(w.store.dir, relative);
     const raw = await readFile(path, "utf8");
     const record = JSON.parse(raw);
+    const opening = { kind: "action", id: "blk_opening", text: "Maren listens at the rail." };
     record.script = { blocks: [
-      { kind: "action", id: "blk_note", text: "A sealed letter lies between them on the table." },
+      opening,
+      { kind: "action", id: "blk_note", text: plan === "letter" ? "A sealed letter lies between them on the table." : "Neither of them moves." },
       { kind: "dialogue", id: "blk_first", speaker: "maren-kest", text: "You knew." },
       { kind: "dialogue", id: "blk_second", speaker: "tomas", text: "You knew." },
     ] };
+    record.shots[0].covers = [{ blockId: opening.id, textDigest: "sha256:" + createHash("sha256").update(opening.text).digest("hex") }];
+    record.score = { locks: [{ kind: "light", text: "Keep the harbour lamps lit." }],
+      lines: { blk_first: { playing: "Wait for him to turn." } } };
     await w.store.commit({ kind: "dialogue-fixture", source: "test", files: [{ path: relative, action: "replace",
       baseHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`, content: JSON.stringify(record) }] });
     const before = structuredClone(scene(w));
     const leases = new QueryLeaseRegistry(() => w.store.worldId);
-    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
     const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
       attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
-    const { result, receipt } = await retrieval.call(lease.token, "get_scene", { productionId: PRODUCTION, sceneId: context.sceneId });
     type Link = { blockId: string; textDigest: string };
-    const citations = new Map(((result as ArkeTargetReadPage).items as Array<{ citation?: Link }>).flatMap(row =>
+    const read = async () => {
+      const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+      const args = { productionId: PRODUCTION, sceneId: context.sceneId };
+      let page = await retrieval.call(lease.token, "get_scene", args);
+      const rows = [...(page.result as ArkeTargetReadPage).items];
+      while (page.receipt.nextCursor) {
+        page = await retrieval.call(lease.token, "get_scene", { ...args, cursor: page.receipt.nextCursor });
+        rows.push(...(page.result as ArkeTargetReadPage).items);
+      }
+      assert.equal(page.receipt.complete, true);
+      return { items: rows as Array<{ kind?: string; citation?: Link; shot?: unknown }>, receipt: page.receipt };
+    };
+    const { items, receipt } = await read();
+    const citations = new Map(items.flatMap(row =>
       row.citation ? [[row.citation.blockId, row.citation] as const] : []));
     const note = citations.get("blk_note")!, first = citations.get("blk_first")!, second = citations.get("blk_second")!;
-    assert.equal(citations.size, 3);
+    assert.equal(citations.size, 4);
     assert.equal(first.textDigest, second.textDigest);
     assert.notEqual(first.textDigest, note.textDigest);
     const last = orderedShots(before).at(-1)!.id;
@@ -5276,7 +5293,11 @@ describe("turn-local scene action sequencing (#1417)", () => {
     // A valid shorter stored digest still works, as it does in Read.
     assert.equal(prepare(insert("held", last, "Wide", "Let the silence play", { ...first, textDigest: first.textDigest.slice(0, 20) })).prepared.length, 1);
     const reverse = "B · over Maren, eye level";
-    const { input, prepared } = prepare(
+    const wide = "A · hold both at eye level";
+    const { input, prepared } = plan === "hold" ? prepare(
+      insert("hold", last, wide, "Maren waits for an answer", note, first),
+      insert("answer", "ref:hold", wide, "Tomas repeats her words quietly", second),
+    ) : prepare(
       insert("table", last, "A · wide", "Hold both sides of the table", note),
       insert("accusation", "ref:table", "C · over Tomas, eye level", "Maren leans in", first),
       insert("reaction", "ref:accusation", reverse, "Tomas hears her last word", first),
@@ -5287,8 +5308,26 @@ describe("turn-local scene action sequencing (#1417)", () => {
     await appendTurn(w.log, input, prepared);
     await bindAll(w.lifecycle, prepared);
     assert.deepEqual(scene(w), before);
-    return { w, before, path, sceneFile, card: (await loaded(w.log)).actions[0]! };
+    return { w, before, path, sceneFile, read, card: (await loaded(w.log)).actions[0]! };
   }
+  it("keeps a held two-shot without adding an insert or a second card on review (#3851)", async () => {
+    const { w, before, card, read } = await planExchange("hold");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const saved = structuredClone(scene(w));
+    const added = orderedShots(saved).slice(orderedShots(before).length);
+    assert.deepEqual(added.map(shot => shot.title), ["hold", "answer"]);
+    assert.deepEqual(sceneSetUps(added, undefined).setUps.map(setUp => setUp.shotIds), [added.map(shot => shot.id)]);
+
+    // On the next request the scripted responder sees both links on the same camera.
+    const { items, receipt } = await read();
+    assert.deepEqual(items.filter(row => row.kind === "shot").slice(-2).map(row => row.shot), added);
+    assert.deepEqual(added.map(shot => shot.covers?.map(link => link.blockId)), [["blk_note", "blk_first"], ["blk_second"]]);
+    const enough = turn(w.conversationId, context, { receipts: [receipt], actions: [] });
+    assert.deepEqual(prepareWorldChatActions(w.store, w.lifecycle, enough), []);
+    assert.equal((await loaded(w.log)).actions.length, 1);
+    assert.deepEqual(scene(w), saved);
+  });
+
   it("links each dialogue angle to its own occurrence and the reaction to the same reading on one card (#3851)", async () => {
     const { w, before, sceneFile, card } = await planExchange();
     const approve = { kind: "conversation-action-decide" as const, worldId: card.worldId, conversationId: card.conversationId,
@@ -5298,6 +5337,8 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.equal((await w.lifecycle.decide(approve)).deduplicated, true);
     const saved = scene(w);
     assert.deepEqual(saved.script, before.script);
+    assert.deepEqual(saved.score, before.score);
+    assert.equal(scoreCoverage(saved).get("blk_opening")?.[0]?.status, "fresh");
     // Structural edits number the scene from one. Preserve each shot ID and all authored fields.
     assert.deepEqual(orderedShots(saved).slice(0, -5), orderedShots(before).map((shot, i) => ({ ...shot, number: i + 1 })));
     const links = scoreCoverage(saved);
@@ -5312,6 +5353,8 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.deepEqual(current(), saved);
     await restoreScene(reopened, { productionId: PRODUCTION, sceneFile, version: before.version });
     assert.deepEqual(current().script, before.script);
+    assert.deepEqual(current().score, before.score);
+    assert.equal(scoreCoverage(current()).get("blk_opening")?.[0]?.status, "fresh");
     assert.deepEqual(orderedShots(current()), orderedShots(before));
   });
   it("leaves the exchange untouched when the director declines or the script changes before approval (#3851)", async () => {
