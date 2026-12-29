@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  narrationFindings, openingFinding, turnFindings,
+  narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
@@ -83,8 +83,10 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     {range && temporary && temporary.length > 0 && <details>
       <summary>Temporary sound · {temporary.length} {temporary.length === 1 ? "clip" : "clips"}</summary>
       <p>These tracks play in the animatic. Replace or mute them, or clear Temporary track before delivery.</p>
-      {temporary.map(({ name, startFrame }, i) => <Button key={i} size="sm" variant="ghost"
-        onClick={() => onSeek(startFrame / range.plan.frameRate)}>{name} · Go to Cut frame {startFrame}</Button>)}
+      {temporary.map(({ name, startFrame, endFrame }, i) => <Button key={i} size="sm" variant="ghost"
+        onClick={() => onSeek(startFrame / range.plan.frameRate)}>
+        {name} · Go to Cut {endFrame === startFrame + 1 ? `frame ${startFrame}` : `frames ${startFrame}–${endFrame - 1}`}
+      </Button>)}
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
     {decision && !decision.ok && range && (decision.issues.length
@@ -278,26 +280,30 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
 }) {
   const jobs = useStoreSelector(store => store.state?.app.jobs);
   const pending = jobs?.filter(job => {
-    if (job.worldId !== worldId || job.productionId !== productionId || job.provider !== "topview" || job.model !== "topview-happywan") return false;
+    if (job.worldId !== worldId || job.productionId !== productionId || !pendingTopviewTake(job)) return false;
     const source = job.params?.provenance as { sceneId?: unknown } | undefined;
-    return source?.sceneId === sceneId && (job.cancellationUncertain ||
-      ["queued", "submitting", "running", "needs-reconciliation"].includes(job.status) || job.finalization?.status === "pending");
+    return source?.sceneId === sceneId;
   });
   if (!pending?.length) return null;
   return <section aria-label="Pending scene takes">
     <strong>Topview work for this scene</strong>
     <p>A new approval won’t cancel earlier orders. Check their status and charges in Activity before ordering again.</p>
     <ul>{pending.map(job => {
-      const shots = job.target.coversShots ?? [];
+      const orders = job.topviewRanges?.length
+        ? job.topviewRanges.map(ordered => ({ shotId: ordered.shotId, ordered }))
+        : [...new Set(job.target.coversShots)].map(shotId => ({ shotId, ordered: undefined }));
       const status = job.cancellationUncertain || job.status === "needs-reconciliation" ? "Check outcome and charge"
         : job.finalization?.status === "pending" ? "Preparing result" : job.status;
       return <li key={job.id}>
         {status} · <code>{job.id}</code>
-        {shots.map(id => {
-          const clips = range?.slots.filter(slot => slot.shotId === id);
-          return clips?.length ? clips.map(slot => <p key={slot.clipId}>
-            Shot {slot.number} · Current Cut frames {slot.startFrame}–{slot.endFrame - 1}
-          </p>) : <p key={id}>{id} · Current range unavailable</p>;
+        {orders.map(({ shotId, ordered }) => {
+          const matches = range?.slots.filter(slot => slot.shotId === shotId && (!ordered || slot.clipId === ordered.clipId));
+          const clip = matches?.length === 1 ? matches[0] : undefined;
+          return <p key={ordered?.clipId ?? shotId}>
+            {clip ? "Shot " + clip.number : shotId}
+            {ordered && <> · Approved frames {ordered.startFrame}–{ordered.endFrame - 1}</>}
+            {clip ? <> · Current Cut frames {clip.startFrame}–{clip.endFrame - 1}</> : " · Current range unavailable"}
+          </p>;
         })}
       </li>;
     })}</ul>

@@ -291,7 +291,9 @@ describe("the Score's Sound view", () => {
         // A line given to another speaker is held to another voice: checked again (codex on PR 3775).
         const other = world.sheets.filter(sheet => sheet.type === "character").find(sheet => sheet.id !== speaker)?.id ?? "someone-else";
         const regiven = { ...score, beats: score.beats.map(beat => ({ ...beat, lines: beat.lines.map(line => line.key === "l1" ? { ...line, speaker: other } : line) })) } as SceneScore;
-        await act(async () => root!.render(view0({ production: shot, scene: spotted(all), score: regiven, artifacts: [dub, voices, effects], timeline: cut, dubModel, splitModel, onAskArke: () => {} })));
+        const showSheet = (suspended: boolean) => act(async () => root!.render(view0({ production: shot, scene: spotted(all), score: regiven,
+          artifacts: [dub, voices, effects], timeline: cut, dubModel, splitModel, onAskArke: () => {}, suspended })));
+        await showSheet(false);
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
         assert.equal(sent.filter(message => message.kind === "check-dub").length, 3, "asked again for the line's new speaker");
 
@@ -328,6 +330,12 @@ describe("the Score's Sound view", () => {
           productionId: production.meta.id, sceneId: "sc_creek", mode: "dub", file: ".staging/scene-watch/film/sc_creek-dub-0123456789abcdef.mp4" } as never));
         const player = laid.querySelector("video.fy-sound__watch") as HTMLVideoElement;
         assert.match(player.getAttribute("src")!, /\/media\/[^/]+\/\.staging\/scene-watch\/film\/sc_creek-dub-0123456789abcdef\.mp4/);
+        let pauses = 0;
+        player.pause = () => { pauses++; };
+        await showSheet(true);
+        assert.equal(pauses, 1, "Sheet pauses Watch before hiding its controls");
+        await showSheet(false);
+        assert.ok(laid.querySelector("video.fy-sound__watch") === player, "the position is kept on return");
         await fire(listen[1]!, "onClick");
         assert.deepEqual(watches().map(message => message.mode), ["dub", "original"], "Original asked for while watching");
         await act(async () => __applyEventForTest({ type: "scene.watch", at: AT, requestId: watches()[1]!.requestId, worldId: world.meta.worldId,
@@ -336,6 +344,12 @@ describe("the Score's Sound view", () => {
         assert.match(laid.querySelector("p.fy-sound__note")!.textContent!, /not measured yet/);
         await fire(laid.querySelector(".fy-sound__watchpress")!, "onClick");
         assert.equal(laid.querySelector("p.fy-sound__note"), null, "Watch pressed again closes it");
+        await fire(laid.querySelector(".fy-sound__watchpress")!, "onClick");
+        await showSheet(true);
+        await act(async () => __applyEventForTest({ type: "scene.watch", at: AT, requestId: watches()[2]!.requestId, worldId: world.meta.worldId,
+          productionId: production.meta.id, sceneId: "sc_creek", mode: "original", file: ".staging/scene-watch/film/sc_creek-original-0123456789abcdef.mp4" } as never));
+        assert.equal(laid.querySelector("video.fy-sound__watch")!.hasAttribute("autoplay"), false, "a late Watch response cannot start behind Sheet");
+        assert.equal(watches().length, 3);
       } finally {
         __setBridgeForTest(null);
       }

@@ -80,6 +80,13 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
 }
 
+/** Include partial frames on either edge without adding a frame for rounding error.
+ * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
+export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
+  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
+}
+
 // R-20, R-36. Follow the actual mix after mute, solo and range trimming.
 // A track label is editorial metadata. It does not alter the approved sound.
 export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
@@ -90,8 +97,11 @@ export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
   }
   if (!tracks.size) return [];
   return plan.audio.flatMap(cue => {
-    const name = cue.clipId && tracks.get(cue.clipId);
-    return name ? [{ name, startFrame: Math.floor((plan.range.startSec + cue.startSec) * plan.frameRate + 1e-6) }] : [];
+    if (!cue.clipId) return [];
+    const name = tracks.get(cue.clipId);
+    if (!name) return [];
+    const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
+    return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
   }).sort((a, b) => a.startFrame - b.startFrame);
 }
 

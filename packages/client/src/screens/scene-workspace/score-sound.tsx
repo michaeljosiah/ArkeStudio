@@ -72,7 +72,7 @@ const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)
 /** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
 const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel: givenDubModel, splitModel: givenSplitModel, onAskArke }: {
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, suspended = false, proposed, refusalVersion, onScore, dubModel: givenDubModel, splitModel: givenSplitModel, onAskArke }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -80,6 +80,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   artifacts: readonly ArtifactSidecar[];
   timeline: ProductionTimeline;
   locked: boolean;
+  suspended?: boolean;
   /**
    * The cues a card waiting in the dock would leave changed (Arke's Spot scene, design turn 294a): the
    * scene drawn is the scene as the card would leave it, and these are drawn outlined until it is decided.
@@ -176,6 +177,12 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   const [listen, setListen] = useState<"dub" | "original">("dub");
   const [watch, setWatch] = useState<{ mode: "dub" | "original"; requestId: string; file?: string; reason?: string } | null>(null);
   const [watchSec, setWatchSec] = useState<number | null>(null);
+  const watchPlayer = useRef<HTMLVideoElement>(null);
+  // Sheet keeps the editor mounted. Pause a running preview and suppress autoplay
+  // on a late response without losing the position or requesting another render.
+  useEffect(() => {
+    if (suspended) watchPlayer.current?.pause();
+  }, [suspended]);
   useEffect(() => subscribeSceneWatch((event) => {
     setWatch(current => current === null || event.requestId !== current.requestId ? current
       : { ...current, ...(event.file !== undefined ? { file: event.file } : {}), ...(event.reason !== undefined ? { reason: event.reason } : {}) });
@@ -368,7 +375,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
         )}
       </div>
       {watch === null ? null : watch.file !== undefined && slug !== undefined
-        ? <video key={watch.file} className="fy-sound__watch" src={mediaUrl(slug, watch.file)} controls autoPlay playsInline data-mode={watch.mode}
+        ? <video key={watch.file} ref={watchPlayer} className="fy-sound__watch" src={mediaUrl(slug, watch.file)} controls autoPlay={!suspended} playsInline data-mode={watch.mode}
             onTimeUpdate={event => setWatchSec(event.currentTarget.currentTime)} onEnded={() => setWatchSec(null)} />
         : watch.reason !== undefined ? <p className="fy-sound__note" role="status">{watch.reason}</p> : null}
       <div className="fy-sound__board" data-dubbed={check?.levels === undefined ? undefined : "true"}>

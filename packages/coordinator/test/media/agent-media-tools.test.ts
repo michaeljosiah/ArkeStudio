@@ -36,7 +36,8 @@ test("native return strip catches a figure fading in and out beside a closed doo
     };
     for (let y = 12; y < 30; y++) row(y, 8, 24, 95);
     row(17, 24, 5, 160);
-    const level = 40 + 32 * Math.max(0, Math.min(i - 4, 3, 19 - i));
+    // The same silhouette also intrudes for exactly one frame at each edge.
+    const level = i === 0 || i === 24 ? 136 : 40 + 32 * Math.max(0, Math.min(i - 4, 3, 19 - i));
     for (let y = 6; y < 12; y++) row(y, 43, 6, level);
     for (let y = 12; y < 31; y++) row(y, 41, 10, level);
   }
@@ -45,7 +46,9 @@ test("native return strip catches a figure fading in and out beside a closed doo
   const scan = await measureReturnPicture(tools, path, "sha256:" + "a".repeat(64), signal());
   assert.ok(scan);
   assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [
+    { at: 0, endSec: .04, finding: "change" },
     { at: .2, endSec: .32, finding: "change" }, { at: .68, endSec: .8, finding: "change" },
+    { at: .96, endSec: 1, finding: "change" },
   ]);
   assert.ok(scan.evidence.samples.some(item => item.at === .24), "keep the quarter-second sample during the fade");
 });
@@ -54,12 +57,15 @@ test("native return strip locates a one-frame flash at 25 fps and keeps the last
   const rgb = Buffer.alloc(64 * 36 * 3 * 50, 40);
   const frameBytes = 64 * 36 * 3;
   rgb.fill(255, 9 * frameBytes, 10 * frameBytes);
+  for (const i of [17, 18, 19]) rgb.fill(230, i * frameBytes, i * frameBytes + 64 * 3 * 5);
   const raw = join(folder, "flash.rgb"), path = join(folder, "flash.mkv");
   await writeFile(raw, rgb);
   await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
   const scan = await measureReturnPicture(tools, path, "sha256:" + "b".repeat(64), signal());
   assert.ok(scan);
-  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [{ at: .36, endSec: .4, finding: "flash" }]);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [
+    { at: .36, endSec: .4, finding: "flash" }, { at: .68, endSec: .8, finding: "flare" },
+  ]);
   assert.equal(scan.evidence.samples.at(-1)!.at, 1.96);
   // On a 24 fps Cut the first sample showing the flash is .375 s.
   // Hold the segment's last frame, then exclude the flash at the out-point.

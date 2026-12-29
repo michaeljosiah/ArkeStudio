@@ -16,7 +16,7 @@ import { clearShotFrame } from "../../src/takes/boundary.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
-import { JobQueue, type JobQueueOptions } from "../../src/queue/dispatcher.js";
+import { JobQueue, type DispatchClient, type EnqueueInput, type JobQueueOptions } from "../../src/queue/dispatcher.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
 import { decodePng } from "../../src/references/png.js";
@@ -29,10 +29,33 @@ import { checkTopviewRestart } from "./topview-restart.js";
 import { newId, SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
 import { WorldChatTargetReads } from "../../src/world-chat/target-reads.js";
-import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { animaticFence, animaticRows } from "../../src/world-chat/animatic-read.js";
 import { currentWorldObservation } from "../../src/world-chat/actions.js";
 import { assembleScene } from "./assemble.js";
 import { toneWav } from "./music-world.js";
+
+const testKey = async () => "account:test-credential";
+
+function offlineQueue(dir: string, service: TopviewTakes, ledger: LedgerEntry[],
+  costCreditMicros: number, submit: DispatchClient["submit"]): JobQueueOptions {
+  return { journalPath: join(dir, "jobs.jsonl"), getKey: testKey,
+    clients: { topview: {
+      declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
+      submit,
+      async poll() { return { state: "succeeded", costCreditMicros }; },
+      async fetchArtifacts() {
+        const data = Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)]));
+        return [{ name: "take.mp4", contentType: "video/mp4", data }];
+      },
+      async cancel() { throw new Error("Unavailable"); },
+    } },
+    admit: async input => service.admits(input) ? { ok: true } : { ok: false, reason: "No approval" },
+    prepareTopview: job => service.prepare(job), emit: () => {}, onProviderFault: () => {},
+    ledger: { readJobIds: async () => new Set(), has: async () => false, append: async row => { ledger.push(row); } },
+    landInWorld: async (_, action) => { await action(dir); return true; },
+    pollIntervalMs: 5, baseIntervalMs: 1,
+  };
+}
 
 function pictureStrip(flashAt?: number) {
   return {
@@ -99,10 +122,13 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   };
   const draft = await read();
   assert.match(JSON.stringify(draft.items), /"status":"unapproved"/);
+  assert.doesNotMatch(JSON.stringify(draft.items), /finalReview/);
   await approveAnimatic(store, first);
   await assert.rejects(read(draft.nextCursor!), /cursor|changed/i);
   const approvedRead = await read();
   assert.match(JSON.stringify(approvedRead.items), /"status":"approved"/);
+  assert.match(JSON.stringify(approvedRead.items), /"finalReview":"blocked"/);
+  assert.match(JSON.stringify(approvedRead.items), /"footageIssue":\{"shotId":"sh_11","frame":0,"reason":"Replace the Stage blockout with footage\."/);
   assert.match(JSON.stringify((await read(approvedRead.nextCursor!)).items), /"picture":"drawing"/);
   const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.id;
   const choice = (id: string) => ({ kind: "commands", sourceFingerprint: storyTimelineFingerprint(production()),
@@ -127,8 +153,8 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   const saved = latestAnimatic(production(), scene.id)!;
   assert.match(JSON.stringify((await read()).items), /"status":"approved"/);
   assert.deepEqual(await readFile(join(dir, retainedMediaPath(saved, "artifacts/gate.mp4")!)), bytes);
-  const queued: Job[] = [];
-  await t.test("requires a separate camera choice and rechecks the actual Stage movie at each transfer (#3824, #3826)", async () => {
+  const completed: Job[] = [], ledger: LedgerEntry[] = [];
+  await t.test("rechecks the chosen Stage movie and settles one camera request once (#3824, #3826)", async sub => {
     const inspection = { kind: "inspect-take-score", worldId: store.worldId, productionId: "saltlight", sceneId: scene.id,
       approvalId: saved.requestId, requestId: ulid(), resolution: 720, clipIds: [clipId] } satisfies ClientMessage;
     const camera = { ...inspection, cameraClipId: clipId };
@@ -153,14 +179,36 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     assert.match(request.prompt, /<<<Video1>>> camera for shot 12/);
     assert.match(request.prompt, /blocks must not appear/i);
     assert.equal(request.estimate.totalHundredths, 400);
-    let enabled = false, prices = 0;
-    const service = new TopviewTakes({ store: () => store, key: async () => "account:key", supportsCamera: () => enabled,
+    let enabled = false, prices = 0, submissions = 0;
+    const service = new TopviewTakes({ store: () => store, key: testKey, supportsCamera: () => enabled,
       pricing: () => async (_, scored) => {
         prices++;
         assert.deepEqual(scored, request);
         return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 6000000 };
       },
-      enqueue: async input => { const job = { ...input, id: "jb_" + ulid(), createdAt: new Date().toISOString() } as Job; queued.push(job); return job; } });
+      enqueue: (input: EnqueueInput): Promise<Job> => queue.enqueue(input) });
+    const options = offlineQueue(dir, service, ledger, 2400000, async (_, req) => {
+      const permit = req.topview!;
+      assert.deepEqual(permit.decision.request, request);
+      assert.deepEqual(permit.bytes.get(sha256(bytes)), bytes);
+      assert.ok(!permit.bytes.has(sha256(Buffer.from("gate"))));
+      enabled = false;
+      await assert.rejects(permit.revalidate(), /camera|clip/i);
+      enabled = true;
+      await permit.revalidate();
+      await writeFile(join(dir, retained), Buffer.alloc(bytes.length, 66));
+      await assert.rejects(permit.revalidate(), /media changed/i);
+      await writeFile(join(dir, retained), bytes);
+      await permit.revalidate();
+      const body = happyWanBody(permit.decision.request, hash => "handle-" + hash);
+      assert.deepEqual(body.inputVideos, [{ name: "Video1", fileId: "handle-" + sha256(bytes) }]);
+      assert.equal(body.generatingCount, 1);
+      submissions++;
+      return { remoteId: "camera", acceptedAt: new Date().toISOString() };
+    });
+    const queue = new JobQueue({ ...options, onTerminal: async job => { completed.push(job); } });
+    await queue.start();
+    sub.after(() => queue.dispose());
     const check = { ...camera, kind: "quote-topview", digest, reviewedRightsAndLikenesses: true } as const;
     assert.equal((await service.run(check)).kind, "refused");
     assert.equal(prices, 0);
@@ -173,24 +221,19 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     await writeFile(path, Buffer.alloc(bytes.length, 65));
     assert.equal((await approve(approved.quote.id)).kind, "refused");
     assert.equal(prices, 1);
-    assert.equal(queued.length, 0);
+    assert.equal(queue.listJobs().length, 0);
     await writeFile(path, bytes);
     const fresh = await service.run(check);
     if (fresh.kind !== "quote") assert.fail(JSON.stringify(fresh));
     assert.equal((await approve(fresh.quote.id)).kind, "queued");
     assert.equal((await approve(fresh.quote.id)).kind, "refused");
-    assert.equal(queued.length, 1);
-    const permit = await service.prepare(queued[0]!);
-    assert.deepEqual(permit.bytes.get(sha256(bytes)), bytes);
-    assert.ok(!permit.bytes.has(sha256(Buffer.from("gate"))));
-    enabled = false;
-    await assert.rejects(permit.revalidate(), /camera|clip/i);
-    enabled = true;
-    await permit.revalidate();
-    await writeFile(join(dir, retained), Buffer.alloc(bytes.length, 66));
-    await assert.rejects(permit.revalidate(), /media changed/i);
-    await writeFile(join(dir, retained), bytes);
-    await permit.revalidate();
+    assert.equal(queue.listJobs().length, 1);
+    await until(() => completed.length > 0, "Stage camera return");
+    assert.equal(completed[0]!.status, "succeeded", completed[0]!.error ?? "Missing camera return");
+    assert.equal(submissions, 1);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0]!.jobId, completed[0]!.id);
+    assert.equal(ledger[0]!.actualMicroUsd, 120000);
   });
   await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: timeline.revision + 1 });
   assert.equal(review(drawingId).expectedDigest, first.expectedDigest);
@@ -204,11 +247,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   assert.equal(production().selections.sh_12?.startFrameArtifactId, null);
   assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
   await t.test("places a muted return over a chosen Stage movie, then restores that exact choice after reopen (#3827)", async () => {
-    const job = queued[0]!;
-    const folder = job.landing!.dir;
-    await mkdir(join(dir, folder), { recursive: true });
-    await writeFile(join(dir, folder, "take.mp4"), "approved camera return");
-    const [take] = await recordTakesFromJob(store, { ...job, status: "succeeded", landedFiles: [folder + "/take.mp4"] }, 120000, {
+    const [take] = await recordTakesFromJob(store, completed[0]!, ledger[0]!.actualMicroUsd, {
       mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: true }) },
       boardCuts: async () => ({ durationSec: 4, cuts: [] }),
       pictureTools: pictureStrip(),
@@ -257,7 +296,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     assert.doesNotMatch(JSON.stringify(restored.items), /approvedReference/);
     assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
     assert.equal(production().takes.find(item => item.id === take.id)?.cost.actualMicroUsd, 120000);
-    assert.equal(queued.length, 1);
+    assert.equal(ledger.length, 1);
   });
   const replacement = "ar_01J8G0000000000000000000ZW";
   shot.staging!.playblast!.artifactId = replacement;
@@ -388,6 +427,20 @@ it("requires the exact separated effects and room heard in the scene, then retai
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
   if (!cut.ok) throw new Error(cut.reason);
   assert.deepEqual(cut.range.sources.flatMap(source => source.separated ?? []).sort(), ["effects", "room"]);
+  const bundle = structuredClone(store.getBundle());
+  const edited = bundle.productions.find(item => item.meta.id === "saltlight")!;
+  assert.ok(edited.timeline?.status === "ready");
+  const fence = () => animaticFence(bundle, "saltlight", "sc_04");
+  const original = fence();
+  const { tracks } = edited.timeline.timeline;
+  const mark = (name: string) => { tracks.find(track => track.id === "tr_" + name)!.temporary = true; };
+  mark("muted");
+  mark("earlier");
+  assert.equal(fence(), original);
+  mark("room");
+  const temporary = animaticRows(bundle, "saltlight", "sc_04").filter(row => row.key.startsWith("temporary:"));
+  assert.deepEqual(temporary.map(row => row.value), [{ kind: "temporary-sound", clipId: "cl_room", startFrame: start, endFrame: start + 1 }]);
+  assert.notEqual(fence(), original);
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
@@ -409,12 +462,13 @@ it("requires the exact separated effects and room heard in the scene, then retai
   }
 });
 
-it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+async function silentScene(twoShots = false) {
   const dir = await makeTempWorld();
   const root = join(dir, "productions", "saltlight");
   const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
   const scene = JSON.parse(await readFile(sceneFile, "utf8"));
   scene.shots = [{ id: "sh_12", number: 12, title: "The gate", description: "Empty gate", durationSec: 4 }];
+  if (twoShots) scene.shots.push({ ...scene.shots[0], id: "sh_13", number: 13, title: "Another arrival" });
   delete scene.inherits;
   await writeFile(sceneFile, JSON.stringify(scene));
   const file = join(dir, "artifacts", "scene.png");
@@ -423,7 +477,59 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await writeFile(file, drawing);
   await writeFile(file + ".json", JSON.stringify({ id, kind: "image", file: "scene.png", hash: sha256(drawing),
     origin: { by: "user" }, links: [], created: "2026-08-01T00:00:00Z" }));
-  await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: { trimInSec: 0, startFrameArtifactId: id } }));
+  const frame = { trimInSec: 0, startFrameArtifactId: id };
+  await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: frame, ...(twoShots ? { sh_13: frame } : {}) }));
+  return { dir, root, file, id, drawing };
+}
+
+it("keeps a split drawing playable but only prices a shot with one return destination (#3824, #3826)", async t => {
+  const { dir } = await silentScene(true);
+  const store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const base = { worldId: store.worldId, productionId: "saltlight", sceneId: "sc_04" };
+  const production = () => store.getBundle().productions.find(item => item.meta.id === base.productionId)!;
+  const timeline = seedStoryPictureTimeline(production());
+  const clips = timeline.tracks.find(track => track.id === "tr_picture")!.clips;
+  const first = clips.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_12")!;
+  first.durationFrames /= 2;
+  clips.splice(clips.indexOf(first) + 1, 0, { ...first, id: "cl_second", startFrame: first.startFrame + first.durationFrames });
+  await store.commit({ kind: "edit-timeline", source: "user", files: [{ path: "productions/saltlight/timeline.json",
+    content: JSON.stringify(timeline), action: "create", baseHash: null }] });
+  const cut = captureAnimaticRange(production(), store.getBundle().artifacts, base.sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId,
+    previousId: null, expectedDigest: await animaticDigest(decision.snapshot) });
+  const saved = structuredClone(production().timeline);
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => store, key: async () => "test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 1000000, listMicros: 1000000, balanceMicros: 5000000 };
+    }, enqueue: async () => assert.fail("Inspection cannot submit a job") });
+  const ids = cut.range.slots.map(slot => slot.clipId);
+  const inspect = (clipIds: string[]) => inspectTakeScore(store, { ...base, kind: "inspect-take-score",
+    clipIds, approvalId, resolution: 720, requestId: ulid() });
+  const quote = (clipIds: string[], digest: string) => service.run({ ...base, kind: "quote-topview", requestId: ulid(),
+    clipIds, approvalId, resolution: 720, digest, reviewedRightsAndLikenesses: true });
+  const valid = await inspect(ids.slice(2));
+  if (!valid.ok) throw new Error(valid.reason);
+  assert.equal((await quote(ids.slice(2), valid.digest)).kind, "quote");
+  for (const pieces of [ids.slice(0, 2), ids.slice(0, 1), ids.slice(1, 2)]) {
+    const result = await inspect(pieces);
+    const price = await quote(pieces, result.ok ? result.digest : valid.digest);
+    assert.equal(price.kind, "refused");
+    assert.match(result.ok ? "" : result.reason, /Shot 12.*more than once/);
+  }
+  assert.equal(prices, 1);
+  assert.deepEqual(production().timeline, saved);
+  assert.equal(latestAnimatic(production(), base.sceneId)?.requestId, approvalId);
+});
+
+it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+  const { dir, root, file, id, drawing } = await silentScene();
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
@@ -485,48 +591,33 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
     let price = 1600000, balance = 5000000, calls = 0, prices = 0, now = Date.now();
     let issue: Error | undefined;
-    const key = "account:test-credential";
     const ledger: LedgerEntry[] = [], arrived: Take[] = [], terminals: Job[] = [];
     const journalPath = join(dir, "jobs.jsonl");
-    const host = { store: () => store, key: async () => key,
+    const host = { store: () => store, key: testKey,
       pricing: () => async () => {
         prices++;
         return { account: sha256("account"), payableMicros: price, listMicros: price, balanceMicros: balance };
       },
-      enqueue: (input: import("../../src/queue/dispatcher.js").EnqueueInput): Promise<Job> => queue.enqueue(input) };
+      enqueue: (input: EnqueueInput): Promise<Job> => queue.enqueue(input) };
     const service = new TopviewTakes(host, () => now);
     const pictureTools = pictureStrip(7);
-    const options: JobQueueOptions = { journalPath, getKey: host.key,
-      clients: { topview: {
-        declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
-        async submit(_, req) {
-          assert.ok((await readFile(journalPath, "utf8")).includes('"submitting"'));
-          assert.deepEqual(req.topview?.bytes.get(sha256(drawing)), drawing);
-          await req.topview!.revalidate();
-          calls++;
-          if (issue) throw issue;
-          return { remoteId: "task", acceptedAt: new Date().toISOString() };
-        },
-        async poll() { return { state: "succeeded", costCreditMicros: 2050000 }; },
-        async fetchArtifacts() {
-          const data = Uint8Array.from(["ftyp", "moov", "mdat"].flatMap(name => [0, 0, 0, 8, ...Buffer.from(name)]));
-          return [{ name: "take.mp4", contentType: "video/mp4", data }];
-        },
-        async cancel() { throw new Error("Unavailable"); },
-      } },
-      admit: async input => service.admits(input) ? { ok: true } : { ok: false, reason: "No approval" },
-      prepareTopview: job => service.prepare(job), emit: () => {}, onProviderFault: () => {},
-      ledger: { readJobIds: async () => new Set(), has: async () => false, append: async row => { ledger.push(row); } },
-      landInWorld: async (_, action) => { await action(dir); return true; },
+    const options = offlineQueue(dir, service, ledger, 2050000, async (_, req) => {
+      assert.ok((await readFile(journalPath, "utf8")).includes('"submitting"'));
+      assert.deepEqual(req.topview?.bytes.get(sha256(drawing)), drawing);
+      await req.topview!.revalidate();
+      calls++;
+      if (issue) throw issue;
+      return { remoteId: "task", acceptedAt: new Date().toISOString() };
+    });
+    const queue = new JobQueue({ ...options,
       onTerminal: async job => {
         terminals.push(job);
         arrived.push(...await recordTakesFromJob(store, job, 102500, {
           pictureTools, mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: false }) },
           boardCuts: async () => ({ durationSec: 4, cuts: [1] }),
         }));
-      }, pollIntervalMs: 5, baseIntervalMs: 1,
-    };
-    const queue = new JobQueue(options);
+      },
+    });
     await queue.start();
     sub.after(() => queue.dispose());
     const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest, reviewedRightsAndLikenesses: true as const };
@@ -784,6 +875,10 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.ok(played.ok && played.range.slots[0]?.sourceId === clean.id);
       const chat = animaticRows(store.getBundle(), "saltlight", "sc_04");
       assert.match(JSON.stringify(chat[0]?.value), /"status":"approved"/);
+      assert.match(JSON.stringify(chat[0]?.value), /"finalReview":"needed"/);
+      assert.doesNotMatch(JSON.stringify(chat), /footageIssue|\.mp4|\.png|artifacts\/|snapshot|prompt/);
+      const chatFence = () => animaticFence(store.getBundle(), "saltlight", "sc_04");
+      const chatScene = () => JSON.stringify(animaticRows(store.getBundle(), "saltlight", "sc_04")[0]?.value);
       assert.match(JSON.stringify(chat), /"picture":"footage","approvedReference":"drawing"/);
       const again = await inspectTakeScore(store, inspection);
       assert.deepEqual(again, plan, "only the pinned drawing can go in the next request");
@@ -823,6 +918,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.equal(production().finalSceneReviews, undefined);
       await writeFile(path, "clean silent return");
       const beforeReview = revision();
+      const pendingFence = chatFence();
       await reviewFinalScene(store, confirm);
       await reviewFinalScene(store, confirm);
       await assert.rejects(reviewFinalScene(store, { ...confirm, expectedDigest: saved.digest }), /already used/);
@@ -838,6 +934,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
       assert.ok(watched.ok && watched.reviewed && watched.digest === initialReview.digest);
+      assert.notEqual(chatFence(), pendingFence, "final review invalidates earlier Chat reads without a timeline edit");
+      assert.match(chatScene(), /"finalReview":"reviewed"/);
       const delivery = deliveryProbe(store);
       const at = played.range.endFrame - 1;
       const finished = await delivery.deliver(at, at + 1);
@@ -848,10 +946,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await delivery.coordinator["changeLog"].drain();
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
+      assert.match(chatScene(), /"finalReview":"blocked"/);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);
       await setTrim(store, production(), { shotId, trimInSec: 0 });
       const restoredReview = final();
       assert.ok(restoredReview.ok && restoredReview.reviewed, "restoring the same range restores the review");
+      assert.match(chatScene(), /"finalReview":"reviewed"/);
       await undo();
       assert.deepEqual(await inspectTakeScore(store, inspection), plan);
       assert.equal(calls, 3);
@@ -862,7 +962,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen", "allow", "reopen"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+  await rename(join(dir, copy), join(dir, copy + ".away"));
+  const absent = await inspectTakeScore(store, inspection);
+  assert.ok(!absent.ok && /Restore the approved composition for shot 12/.test(absent.reason));
+  await rename(join(dir, copy + ".away"), join(dir, copy));
   await writeFile(join(dir, copy), drawing);
+  assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   await t.test("restores the exact previous picture through Cut history and preserves charges and review evidence", async () => {
     const takeId = cleanTakeId;
     const shotId = "sh_12";
