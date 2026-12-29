@@ -51,7 +51,7 @@ export function* filmDialogueOverlaps(production: ProductionBundle, plan: Render
     const saved = TopviewDecisionSchema.safeParse(take.params.topviewDecision);
     if (!saved.success) continue;
     const { request } = saved.data;
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     if (!request.inputAudios.length) continue;
     const guides = new Set(request.inputAudios.map(item => item.digest));
     const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
@@ -197,7 +197,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     }
     if (!request) continue;
     const scene = scenes.get(request.sceneId);
-    if (request.productionId !== production.meta.id || request.sound !== "mute-return-keep-master") continue;
+    if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
     if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;

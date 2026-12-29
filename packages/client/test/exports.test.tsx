@@ -391,6 +391,12 @@ describe("export audio status (#908)", () => {
     assert.ok(rendered.ok);
     const { plan } = rendered;
     const read = plan.audio.find(item => item.clipId === "cl_read")!;
+    const savedScore = TopviewDecisionSchema.parse(take.params.topviewDecision);
+    take.params.topviewDecision = { ...savedScore, request: { ...savedScore.request, sound: "checked-return-or-master" } };
+    const raw = { ...read, path: `productions/${productionId}/takes/${take.id}/${take.media}` };
+    assert.match(filmDeliveryRefusal(p, { ...plan, audio: [raw] })!, /Restore Maren/);
+    assert.match(filmDeliveryRefusal(p, { ...plan, audio: [read, raw] })!, /recording overlap/);
+    take.params.topviewDecision = savedScore;
     const check = (audio: typeof plan.audio) => filmDeliveryRefusal(p, { ...plan, audio });
     assert.equal(check([read]), null);
     const interval = { approvalId, approvalDigest: HASH, sourceId: take.id, sourceHash: HASH, takeId: take.id,

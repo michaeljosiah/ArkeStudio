@@ -1,6 +1,7 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
 import { RoughCutStart } from "./rough-cut-start.js";
+import { SceneLayoutReview } from "./editor-scene-layout.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -432,6 +433,7 @@ function CutEditorScreen() {
   /** Timeline zoom (R-19c): a view scale on the canvas, 1× to 4× in halves; never written. */
   const [zoom, setZoom] = useState(phone ? Math.max(1, 6 * 346 / Math.max(1, (typeof window === "undefined" ? 390 : window.innerWidth) - 44)) : compact ? 2.4 : 1);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [reviewLayout, setReviewLayout] = useState<{ sceneId: string; again: boolean } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
@@ -1113,11 +1115,14 @@ function CutEditorScreen() {
    * Lay out a scene (design turn 293e): Arke's assembly, which puts it between the scenes around
    * it in story order. `again` lays a scene that is on the timeline out afresh in its place.
    */
-  const layOutScene = (sceneId: string, again = false) => {
+  const layOutScene = (sceneId: string, again = false, digest?: string) => {
     if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
+    if (animatic && again && !digest) { setReviewLayout({ sceneId, again }); return; }
+    setReviewLayout(null);
+    if (phone && digest) setRightOpen(false);
     setTimelineCommandError(null);
     setInFlight({ revision: timelineRevision, since: Date.now() });
-    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again);
+    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again, digest);
   };
   /** Materialise the song's anchors as the first assembly (SPEC-037 R-13): an empty batch, fenced by the spine. */
   const openOnTimeline = () => {
@@ -1524,6 +1529,16 @@ function CutEditorScreen() {
     if (!worldId || !prodId || sectionsOffer === null) return;
     sendSpineCommand(worldId, prodId, sectionsOffer.baseRevision, sectionsOffer.command);
   };
+  // Compact layouts hide the scene notice. A phone keeps the whole film
+  // open, so name the target explicitly without changing the trim scope.
+  const readLayouts = useMemo(() => {
+    if (!animatic || !production) return [];
+    const selected = new Set(Object.values(production.performanceReview.selections)
+      .filter(item => item.performanceId).map(item => item.target.sceneId));
+    const candidates = openScene ? [openScene] : compact ? openEpisode?.scenes ?? scenes : [];
+    return candidates.filter(scene => !scene.stretch && scene.shots && selected.has(scene.sceneId));
+  }, [animatic, production, openScene, compact, openEpisode, scenes]);
+  const showReadLayouts = compact && readLayouts.length > 0 && !selectedTimed && !selectedTransition;
   let notice: React.ReactNode = null;
   if (openScene !== null && openScene.stretch === null) {
     // The scene opened is set up but not on the timeline: its shots wait as ghosts below (293e).
@@ -1536,6 +1551,9 @@ function CutEditorScreen() {
           {shots} shot{shots === 1 ? "" : "s"}, {taken === shots ? (shots === 1 ? "its take accepted." : "a take accepted for each.") : `${taken} with a take.`}
         </span>
         <span className="fy-h1row__push" />
+        {!compact && readLayouts.length > 0 &&
+          <Button size="sm" className="fy-cutnotice__reads" variant="secondary" disabled={commandsDisabled || shots === 0}
+            onClick={() => setReviewLayout({ sceneId: openScene.sceneId, again: false })}>Review layout with reads</Button>}
         <Button size="sm" variant="primary" className="fy-cutnotice__act" disabled={commandsDisabled || shots === 0} onClick={() => layOutScene(openScene.sceneId)}>
           Lay out {shots} shot{shots === 1 ? "" : "s"}
         </Button>
@@ -1728,6 +1746,7 @@ function CutEditorScreen() {
     stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
+    playing={transport.playing}
     onCommands={sendCommands}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
@@ -2374,6 +2393,11 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
+          production={production} timeline={editableTimeline} sceneId={reviewLayout.sceneId} artifacts={worldArtifacts} again={reviewLayout.again}
+          disabled={commandsDisabled || !animatic || (reviewLayout.again ? openScene?.sceneId !== reviewLayout.sceneId
+            : !readLayouts.some(scene => scene.sceneId === reviewLayout.sceneId))}
+          onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout.sceneId, reviewLayout.again, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
           {assemblyScene ? <>
             <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>
@@ -2441,6 +2465,12 @@ function CutEditorScreen() {
           className={textSheet ? "fy-cut-trim-sheet fy-cut-trim-sheet--text" : "fy-cut-trim-sheet"} style={textSheet && sheetTop !== null ? { top: sheetTop } : undefined}
           footer={<><span>± one frame · {frameRate} fps</span><Button variant="primary" onClick={() => setRightOpen(false)}>Done</Button></>}>
         <div className="fy-cutside__panel fy-cutside__panel--inspect" id="cut-inspector-panel" role={compact ? undefined : "tabpanel"} aria-labelledby={compact ? undefined : "cut-inspector-tab"} hidden={!compact && detailTab !== "inspector"}>
+            {showReadLayouts && <div className="fy-layout-reads" role="group" aria-label="Scenes with selected readings">
+              {readLayouts.map(scene => <Button key={scene.sceneId} disabled={commandsDisabled} variant="secondary"
+                onClick={() => setReviewLayout({ sceneId: scene.sceneId, again: false })}>
+                Review layout with reads · {scene.number} · {scene.title}
+              </Button>)}
+            </div>}
             {effectReview.active && <button type="button" onClick={backToEffectProposal}>Back to proposal · Version {effectReview.active.version.number}</button>}
             {selectedTransition && shownTimeline ? <TransitionInspector /> : effectAuthoring && effectAnalysisContext ? <EffectPanel key={effectAuthoring.effect.id} {...effectAuthoring}
               plan={effectPreviewPlan} scopeLabel={effectReview.active?.comparison === "suggested" ? `Pending · Version ${effectReview.active.version.number}` : "Current"}
@@ -2550,7 +2580,7 @@ function CutEditorScreen() {
           {(!phone || !selectedTimed) && <button type="button" disabled={commandsDisabled} onClick={addText}><TypeMark size={20} /><span>Text</span></button>}
           <button type="button" disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={20} /><span>Split</span></button>
           {phone && selectedTimed && <button type="button" onClick={() => setRightOpen(true)}><Columns size={20} /><span>{selectedEffect ? "Inspector" : textSelected ? "Edit" : "Trim"}</span></button>}
-          {phone && timing && !selectedTimed && !selectedTransition &&
+          {phone && (timing || showReadLayouts) && !selectedTimed && !selectedTransition &&
             <button type="button" onClick={() => { transport.setPlaying(false); setSelected(null); revealDetails(); setRightOpen(true); }}>
               <Columns size={20} /><span>Details</span>
             </button>}

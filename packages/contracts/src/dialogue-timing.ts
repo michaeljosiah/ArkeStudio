@@ -53,6 +53,11 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
     requiredMinimumSec, slotDurationSec, deltaSec: slotDurationSec-requiredMinimumSec,
     audioOverflowSec: Math.max(0,speechEndSec-slot.endSec), unusedSlotSec: Math.max(0,slot.endSec-speechEndSec), intent } };
 }
+/** Include the last audible sample in both the placement preview and the saved clip. */
+export function performanceClipFrames(spokenSec: number, rate: FrameRate): number {
+  return Math.max(1, Math.ceil(spokenSec / framesToSeconds(1, rate)));
+}
+
 /** Export and readiness must agree when picture or dialogue edits invalidate a placement. */
 export function performanceClipTiming(clip: TimelineClip, performances: readonly PerformanceRecord[], slots: readonly DialogueSlot[], frameRate: FrameRate):
   { ok: true; timing: DialogueTiming; performance: PerformanceRecord } | { ok: false; reason: string } {
