@@ -528,6 +528,13 @@ shot. Chat keeps two approved Stage movies in separate suggestions even
 if returned footage now plays on the Cut. Open **Take Score timing**
 to check the files, review the exact request and decide whether to spend.
 
+After approving the animatic, ask “Does this scene still need final
+review?” Chat checks the saved Cut and can point to the first shot and
+frame where footage is missing or falls short. It can also tell you
+whether your final review still matches the edit. Chat doesn’t check
+the files on disk. In **Take Score timing**, choose **Watch final scene**
+and listen through the end before you **Confirm final review**.
+
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
 provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
 selected footage, including the exact segment of a longer return. Watch
