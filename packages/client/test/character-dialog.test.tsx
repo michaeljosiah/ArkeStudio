@@ -112,6 +112,11 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
   it("labels Gemini generation prices as estimates before quoting and confirming (SPEC-049 R-6)", async () => {
     const state = stateFor();
     state.app.manifest = SHIPPED_MANIFEST;
+    const film = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    film.meta.kind = "film";
+    const scene = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixtures");
+    scene.shots[1]!.audio = { kind: "vo", speaker: "maren-kest", line: LINE };
     state.world!.sheets.find(sheet => sheet.id === "maren-kest")!.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
     const { container, sent } = await mount(state);
     const door = cards(container, "Voice").at(-1)![0]!;
@@ -122,11 +127,15 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     const request = sent.find(message => message.kind === "prepare-performance-generation")!;
     assert.ok(request && request.kind === "prepare-performance-generation");
     const model = SHIPPED_MANIFEST.models.find(model => model.id === request.modelId)!;
-    await act(async () => { __applyEventForTest({ type: "performance.result", at: AT, requestId: request.requestId, worldId: FIXTURE_WORLD_ID, productionId: "saltlight", status: "prepared",
-      quote: { operationId: "00000000-0000-4000-8000-000000000009", target: target(hashOf(LINE)), authoredText: LINE,
-        voiceAssignment: state.world!.sheets.find(sheet => sheet.id === "maren-kest")!.voice!, cadencePlan: request.cadencePlan,
-        cadencePlanHash: HASH1, modelHash: HASH2, local: false, createdAt: AT, audioFormat: "wav", estimatedMicroUsd: 100000,
-        mapping: { ...mapCadence(LINE, hashOf(LINE), request.cadencePlan, model), providerTextHash: hashOf(LINE) } } }); });
+    const price = (order: typeof request, operationId: string, estimatedMicroUsd: number) => act(async () => {
+      __applyEventForTest({ type: "performance.result", at: AT, requestId: order.requestId, worldId: FIXTURE_WORLD_ID,
+        productionId: "saltlight", status: "prepared",
+        quote: { operationId, target: { ...target(hashOf(LINE)), shotId: order.shotId }, authoredText: LINE,
+          voiceAssignment: state.world!.sheets.find(sheet => sheet.id === "maren-kest")!.voice!, cadencePlan: order.cadencePlan,
+          cadencePlanHash: HASH1, modelHash: HASH2, local: false, createdAt: AT, audioFormat: "wav", estimatedMicroUsd,
+          mapping: { ...mapCadence(LINE, hashOf(LINE), order.cadencePlan, model), providerTextHash: hashOf(LINE) } } });
+    });
+    await price(request, "00000000-0000-4000-8000-000000000009", 100000);
     assert.match(container.textContent!, /Generate · ~\$0\.10/);
     // Sent as (design turn 181): the style beside the words, exactly as the reader gets them.
     const sentAs = container.querySelector('[data-testid="sent-as"]')!.textContent!;
@@ -134,6 +143,63 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     assert.doesNotMatch(sentAs, /style /);
     assert.ok(sentAs.includes(`text ${LINE}`), "the words as sent");
     assert.equal(request.cadencePlan.delivery, "measured", "Gemini reads measured, so the door asks for it");
+    const next = [...container.querySelectorAll("button")].find(item => item.textContent === "Next unrecorded line");
+    assert.ok(next);
+    await click([...container.querySelectorAll("button")].find(item => item.textContent?.startsWith("Generate ·"))!);
+    const attempt = sent.at(-1);
+    assert.ok(attempt?.kind === "generate-performance");
+    assert.ok(next.disabled);
+    await act(async () => { __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID,
+      requestId: attempt.requestId, command: "generate-performance", confirmationToken: "vendor:test", destinationLabel: "Test reader" }); });
+    const permission = () => dom.document.querySelector('[data-testid="remote-voice-upload-confirmation"]');
+    assert.ok(permission());
+    await click(next);
+    assert.equal(container.querySelector('[data-testid="sent-as"]'), null, "identical words on another shot need a fresh quote");
+    assert.equal(sent.length, 2, "moving to a line never orders or prices a generation");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    await click([...container.querySelectorAll("button")].find(item => item.textContent === "Quote")!);
+    const second = sent.at(-1)!;
+    assert.ok(second.kind === "prepare-performance-generation" && second.shotId === "sh_13");
+    await price(second, "00000000-0000-4000-8000-000000000010", 200000);
+    assert.equal(permission(), null, "a different operation cannot inherit the pending voice transfer prompt");
+    assert.match(container.textContent!, /Generate · ~\$0\.20/);
+  });
+
+  it("skips a reading saved on another angle and stops at the next occurrence of the same words (#3819)", async () => {
+    const state = stateFor(), film = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    film.meta.kind = "series";
+    const scene = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixtures");
+    const ids = ["blk_a", "blk_b", "blk_c"];
+    scene.script = { blocks: ids.map(id => ({ id, kind: "dialogue" as const, speaker: "maren-kest", text: LINE })) };
+    const covers = ids.map(blockId => ({ blockId, textDigest: hashOf(LINE) }));
+    scene.shots[0]!.covers = covers.slice(0, 2);
+    scene.shots[1]!.covers = covers.slice(1);
+    const prior = film.performances[0]!;
+    prior.target = { ...prior.target, blockId: "blk_b", shotId: "sh_13" };
+    film.performances = [prior];
+    film.performanceReview.selections = {};
+    const { container, sent } = await mount(state);
+    await click(card(container, "Record a line · your microphone"));
+    const move = () => [...container.querySelectorAll("button")].find(item => item.textContent === "Next unrecorded line")!;
+    assert.ok(move());
+    await click(move());
+    const picker = container.querySelector(".fy-linedoor__line select")!;
+    assert.equal(picker.querySelector("option[selected]")?.getAttribute("value"), "sc_04/sh_13/blk_c");
+    assert.equal(picker.querySelectorAll("option").length, 3);
+    assert.deepEqual(sent, []);
+  });
+
+  it("leaves the music video line picker unchanged (#3830)", async () => {
+    const state = stateFor(), film = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    film.meta.kind = "music-video";
+    const scene = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixtures");
+    scene.shots[1]!.audio = { kind: "vo", speaker: "maren-kest", line: "Another line." };
+    const { container } = await mount(state);
+    await click(card(container, "Record a line · your microphone"));
+    assert.equal(container.querySelectorAll(".fy-linedoor__line option").length, 2);
+    assert.doesNotMatch(container.textContent!, /unrecorded/);
   });
   it("shows the facts, the picture in use and the three rows from the record alone (T-3, T-10)", async () => {
     const { container } = await mount(stateFor({ voice: { kind: "performance", performanceId: P1, hash: HASH1 } }));

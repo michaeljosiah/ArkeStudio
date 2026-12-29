@@ -12,6 +12,7 @@ import {
   type Sheet,
   type WorldBundle,
   supportedDeliveries,
+  unrecordedFilmLines,
   voiceDisplayLabel,
 } from "@arke-studio/contracts";
 import { Button } from "../../components/ui.js";
@@ -34,16 +35,24 @@ const captureErrors: Record<string, string> = {
   NotReadableError: "The microphone is busy or cannot be read.", OverconstrainedError: "This microphone cannot meet the capture settings.",
 };
 
-function LineChoice({ lines, value, onChange, disabled }: { lines: SpokenLine[]; value: string; onChange: (id: string) => void; disabled: boolean }) {
+function LineChoice({ production, sceneId, lines, value, onChange, disabled }: {
+  production: ProductionBundle; sceneId: string;
+  lines: SpokenLine[]; value: string; onChange: (id: string) => void; disabled: boolean;
+}) {
   if (lines.length < 2) return null;
-  return (
+  const missing = new Set(unrecordedFilmLines(production, sceneId, lines).map(line => line.id));
+  const index = lines.findIndex(line => line.id === value);
+  const next = lines.find((line, i) => i > index && missing.has(line.id)) ??
+    lines.find((line, i) => i < index && missing.has(line.id));
+  return <>
     <label className="fy-linedoor__line">
       <span>Line</span>
       <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        {lines.map((line) => <option key={line.id} value={line.id}>shot {line.number} · {line.text}</option>)}
+        {lines.map((line) => <option key={line.id} value={line.id}>shot {line.number}{missing.has(line.id) && " · unrecorded"} · {line.text}</option>)}
       </select>
     </label>
-  );
+    {next && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(next.id)}>Next unrecorded line</Button>}
+  </>;
 }
 
 /**
@@ -133,7 +142,8 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Record a line">
       <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
-      <LineChoice lines={lines} value={lineId} disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
+      <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId}
+        disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
       <div className="fy-linedoor__actions">
         <Button size="sm" disabled={busy || !line || blob !== null} onClick={() => { void start(); }}>Start</Button>
@@ -187,7 +197,7 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   // same would otherwise keep a quote whose target names the other shot.
   useEffect(() => {
     let active = true;
-    setHash(""); setQuote(null);
+    setHash(""); setQuote(null); setUploadConfirmation(null); setNotice("");
     if (normalized) void textHash(normalized).then((value) => { if (active) setHash(value); });
     return () => { active = false; };
   }, [lineId, normalized]);
@@ -224,7 +234,7 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Generate a line">
       <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
-      <LineChoice lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
+      <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
       <p className="fy-linedoor__note">{sheet.voice === undefined ? "" : voiceDisplayLabel(sheet.voice, world)} · {model.displayName}</p>
       {quote === null ? (
