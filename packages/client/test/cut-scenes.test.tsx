@@ -843,6 +843,44 @@ it("shows outstanding orders and their current Cut frames before reapproval with
   assert.deepEqual(sent, []);
 });
 
+it("previews a reaction six frames earlier and sends a single non-rippling edit (#3820)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    assert.ok(production.timeline?.status === "ready");
+    const clips = production.timeline.timeline.tracks.flatMap(track => track.clips);
+    clips.find(clip => clip.id === "cl_13")!.sourceInFrames = 6;
+    production.takeMediaInfo["cut-take-13"]!.mediaInfo.durationSec = 6.25;
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  sent = [];
+  const menu = find('[aria-label="Move a picture cut"]');
+  assert.ok(menu);
+  const input = menu.querySelector("input")!;
+  const setFrame = async (value: string) => act(async () => {
+    (props(input) as { onChange(e: unknown): void }).onChange({ target: { value } });
+  });
+  const apply = () => menu.querySelector("button")!;
+  assert.equal(input.value, "96");
+  await setFrame("89");
+  assert.ok(apply().disabled);
+  assert.match(menu.textContent!, /6 spare frames/);
+  await setFrame("90");
+  assert.match(menu.textContent!, /Shot 13.*96 → 90.*6 frames earlier.*Sound stays in place/);
+  assert.deepEqual(sent, []);
+  await click(apply());
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "timeline-command");
+  assert.deepEqual(message.commands, [
+    { kind: "trim", clipId: "cl_12", edge: "end", deltaFrames: -6 },
+    { kind: "trim", clipId: "cl_13", edge: "start", deltaFrames: -6 },
+  ]);
+});
+
 it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -872,7 +910,7 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.match(links[0]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_12&take=cut-take-12$/);
   assert.match(links[1]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_13&take=selected-segment$/);
   assert.match(panel.textContent!, /Topview return/);
-  await act(async () => { find(".fy-taketiming input").click(); });
+  await act(async () => { find('[aria-label="Shots in this take"] input[type="checkbox"]').click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
   const suggestions = find('[aria-label="Suggested takes"]');

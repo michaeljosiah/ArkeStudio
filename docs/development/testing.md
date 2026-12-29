@@ -507,6 +507,16 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+#### Move the picture cut under a line
+
+Open **Animatic → Take Score timing → Move a picture cut** in the practice
+scene. Move the start of shot 2 from scene frame 72 to 66. Listen across
+the edit. The first line should still end at 108, the next shot should
+start at 120 and the scene should end at 228. Undo once to restore both
+shots. Try an earlier start on a movie with no spare frames and verify
+that **Move cut** stays disabled. See `cut-scenes.test.tsx` for a scene
+with a film offset and `delivery-scopes.test.ts` for both edit directions.
+
 #### Choose shots for a take
 
 In the offline supper scene, open **Animatic** and **Take Score timing**.
