@@ -734,6 +734,13 @@ picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
+`scene-workspace/score-words.tsx` edits one covered block in Read.
+`RichMarkdownEditor` reports each change immediately for this short field.
+Longer documents keep the usual delay. The editor checks whether the text
+can round-trip before opening, falling back to source when needed.
+Drafts stay in memory by world, production, scene and block. Explicit save
+uses the original scene version and the same `set-beat-line` command.
+
 Read, shot Direction and the Take Score use `takeShotCast` in contracts
 `take-direction.ts` to identify the planned on-screen cast per angle.
 Read labels only current links. Confirmed visual facts take precedence
