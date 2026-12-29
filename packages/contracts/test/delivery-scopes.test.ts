@@ -13,6 +13,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  planPictureCut,
   sceneFootageIssue,
   finalSceneForReview,
   filmReviewEvidence,
@@ -592,6 +593,18 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
     assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
     const ids = pinned.slots.map(slot => slot.clipId);
+    const other = cut === 72 ? 66 : 72;
+    const change = ok(planPictureCut(value, input.artifacts, pinned, ids[1]!, other));
+    const changed = applyTimelineCommands(timeline, change.commands);
+    const result = ok(captureAnimaticRange({ ...value, timeline: { status: "ready", timeline: changed } }, input.artifacts, "sc_a")).range;
+    assert.deepEqual(result.slots.map(slot => slot.startFrame), [0, other, 120, 156]);
+    assert.equal(result.endFrame, 228);
+    assert.deepEqual(result.plan.audio, pinned.plan.audio);
+    const excerpt = ok(takeTiming(result, ids.slice(1, 2))).audio[0]!;
+    assert.equal(excerpt.sourceSample, other === 66 ? 108000 : 120000);
+    assert.equal(other + Math.round(excerpt.endSec * 24), 108);
+    assert.deepEqual(undoTimelineHistory(changed).tracks, timeline.tracks);
+    for (const frame of [0, cut, 120, 65.5]) assert.equal(planPictureCut(value, input.artifacts, pinned, ids[1]!, frame).ok, false);
     const suggestions = suggestTakeGroups(pinned);
     assert.deepEqual(suggestions.map(group => group.slots.map(slot => slot.clipId)), [ids.slice(0, 2), ids.slice(2)]);
     assert.deepEqual(suggestions.map(group => group.seconds), [5, 5]);
@@ -615,6 +628,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
     assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
+    value.takeMediaInfo[TAKE_A]!.mediaInfo.durationSec = 4;
+    const audible = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
+    const blocked = planPictureCut(value, input.artifacts, audible, ids[1]!, other);
+    assert.ok(!blocked.ok && /change sound/.test(blocked.reason));
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
     // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
@@ -952,6 +969,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     value.timeline = { status: "ready", timeline };
     const clips = basePictureTrack(timeline)!.clips;
     clips[2]!.fade = { inFrames: 12 };
+    clips[2]!.audio = clips[3]!.audio = "mute";
+    value.takeMediaInfo[fourth.id]!.mediaInfo.durationSec = 6.25;
+    clips[3]!.sourceInFrames = 6;
     const capture = () => ok(captureAnimaticRange(value, [], "sc_b")).range;
     const range = capture();
     const review = () => finalSceneForReview(value, [], capture());
@@ -985,6 +1005,16 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(review()).plan.effectRender!.startFrame, range.startFrame + 7);
     assert.deepEqual(evidence(episode), receipt);
     assert.deepEqual(one(range.startFrame), {});
+    const shifted = capture(), reaction = shifted.slots[1]!;
+    const earlier = ok(planPictureCut(value, [], shifted, reaction.clipId, reaction.startFrame - shifted.startFrame - 6));
+    const moved = applyTimelineCommands(timeline, earlier.commands);
+    value.timeline = { status: "ready", timeline: moved };
+    assert.equal(review().ok, false, "changing a shot boundary invalidates the approved viewing");
+    assert.deepEqual(evidence(episode), { draftReviewFrame: shifted.startFrame });
+    value.timeline = { status: "ready", timeline: undoTimelineHistory(moved) };
+    assert.ok(ok(review()).reviewed, "Undo restores the reviewed frames");
+    assert.deepEqual(evidence(episode), receipt, "Undo restores the original review on the receipt");
+    value.timeline = { status: "ready", timeline };
     const effect = defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", seed: 42,
       startFrame: 0, durationFrames: capture().startFrame });
     effect.reaction.enabled = true;

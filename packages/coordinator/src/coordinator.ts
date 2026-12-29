@@ -110,6 +110,7 @@ import { KeyArtPromptReviews, keyArtReviewContext } from "./references/prompt-re
 import { reviewPrompt } from "@arke-studio/contracts";
 import { inspectTakeScore } from "./productions/take-request.js";
 import { applyReturnConform } from "./productions/return-conform.js";
+import { returnMediaRefusal } from "./productions/return-delivery.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
 import { reviewFinalScene } from "./productions/final-scene.js";
@@ -11655,7 +11656,6 @@ export class Coordinator {
            * edited picture rather than replacing it. A refusal is the plan's own words.
            */
           if (timeline?.status === "ready") {
-            await validatePlacedPerformanceBytes(store, production);
             const projected = buildRenderPlan({
               production,
               artifacts: store.getBundle().artifacts,
@@ -11672,6 +11672,9 @@ export class Coordinator {
               return;
             }
             const plan = projected.plan;
+            await validatePlacedPerformanceBytes(store, production, store.closingSignal, plan);
+            const unverified = await returnMediaRefusal(store, production, plan);
+            if (unverified) { emitProgress(attemptId, "failed", 0, null, unverified); return; }
             const refusal = filmDeliveryRefusal(production, plan);
             if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
             Object.assign(filmDelivery, filmReviewEvidence(production, store.getBundle().artifacts, plan));

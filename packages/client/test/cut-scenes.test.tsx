@@ -17,6 +17,7 @@ import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.
 import { rippleLine } from "../src/screens/cut.js";
 import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { previewLoaded } from "./take-preview-fixture.js";
 
 /*
  * The Cut by scene (design turn 293): the title is a scene picker, the scenes are a strip of
@@ -95,6 +96,45 @@ it("lists the whole film and every scene in story order, the scene not laid out 
   await click(rows[2]!);
   assert.equal(dom.document.querySelector(".fy-cutpick__menu"), null, "choosing closes the list");
   assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
+it("watches the saved scene in Preview on the Cut clock and returns to the original strip (#3822)", async () => {
+  await mount("/scenes/sc_04?view=preview", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.meta.aspect = "9:16";
+    if (production.timeline?.status !== "ready") throw new Error("Expected timeline");
+    const picture = production.timeline.timeline.tracks.find(track => track.kind === "picture")!;
+    // A hand edit moves the reaction six frames earlier. Leave the script alone.
+    const first = picture.clips.find(clip => clip.id === "cl_12")!;
+    const next = picture.clips.find(clip => clip.id === "cl_13")!;
+    first.durationFrames -= 6;
+    next.startFrame -= 6;
+    next.durationFrames += 6;
+  });
+  const strip = find('[aria-label="Scene shots"]');
+  assert.ok(strip);
+  const watch = all(".fy-swpreview button").find(item => item.textContent === "Watch saved Cut");
+  assert.ok(watch);
+  sent = [];
+  await click(watch);
+  await act(async () => { await import("../src/screens/scene-workspace/saved-scene-preview.js"); });
+  assert.equal(find(".fy-saved-scene").style.getPropertyValue("--cut-aspect"), "9/16");
+  const button = (label: string) => all('[role="dialog"] button').find(item => item.textContent === label)!;
+  const position = () => find('[aria-label="Frame in saved scene"]');
+  assert.equal(position().getAttribute("max"), "1187");
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(button("Shot 13"));
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 90 · Cut frame 510");
+  await click(button("Loop scene"));
+  assert.equal(button("Loop scene").getAttribute("aria-pressed"), "true");
+  await click(button("Restart"));
+  assert.equal(position().getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(button("Close"));
+  assert.equal(find('[aria-label="Frame in saved scene"]'), null);
+  assert.equal(find('[aria-label="Scene shots"]'), strip);
+  assert.deepEqual([...sent], [], "watching grants no approval and makes no edit");
 });
 
 it("opens a scene as its stretch of the film, between its neighbours, with The cut the way back (293c)", async () => {
@@ -469,7 +509,7 @@ async function mountQuietScene() {
   return { production, capture, decision, digest };
 }
 
-it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async t => {
   const { production, capture, decision, digest } = await mountQuietScene();
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
@@ -530,15 +570,20 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
-      { name: "Image1", digest, guidePortraits: [{ sheetId: "reader", subject: "Reader" }], bindings: [
+      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), guidePortraits: [{ sheetId: "reader", subject: "Reader" }], bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
     ], inputAudios: [
-      { name: "Audio1", digest, bindings: [{ role: "guide", shotId: "sh_11", playsIn: ["sh_12"], path: "guide.wav", subject: "Reader" }], durationSec: 2,
+      { name: "Audio1", digest: "sha256:" + sha256Hex("recording"), bindings: [{ role: "guide", shotId: "sh_11", playsIn: ["sh_12"], path: "guide.wav", subject: "Reader" }], durationSec: 2,
         boundarySilence: { leadingSec: 0, trailingSec: 1.25 } },
     ] });
+  t.mock.method(globalThis, "fetch", async (url: string) => new Response(url.endsWith("guide.wav") ? "recording" : "drawing"));
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  const rightsBox = () => find('input[name="referenceRights"]').hasAttribute("disabled");
+  await previewLoaded(dom.document, "img");
+  assert.ok(rightsBox());
+  await previewLoaded(dom.document, "audio");
   assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
   const legacy = structuredClone(request);
   delete legacy.promptOverrides;
@@ -947,6 +992,44 @@ it("shows outstanding orders and their current Cut frames before reapproval with
   assert.deepEqual(sent, []);
 });
 
+it("previews a reaction six frames earlier and sends a single non-rippling edit (#3820)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    assert.ok(production.timeline?.status === "ready");
+    const clips = production.timeline.timeline.tracks.flatMap(track => track.clips);
+    clips.find(clip => clip.id === "cl_13")!.sourceInFrames = 6;
+    production.takeMediaInfo["cut-take-13"]!.mediaInfo.durationSec = 6.25;
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  sent = [];
+  const menu = find('[aria-label="Move a picture cut"]');
+  assert.ok(menu);
+  const input = menu.querySelector("input")!;
+  const setFrame = async (value: string) => act(async () => {
+    (props(input) as { onChange(e: unknown): void }).onChange({ target: { value } });
+  });
+  const apply = () => menu.querySelector("button")!;
+  assert.equal(input.value, "96");
+  await setFrame("89");
+  assert.ok(apply().disabled);
+  assert.match(menu.textContent!, /6 spare frames/);
+  await setFrame("90");
+  assert.match(menu.textContent!, /Shot 13.*96 → 90.*6 frames earlier.*Sound stays in place/);
+  assert.deepEqual(sent, []);
+  await click(apply());
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "timeline-command");
+  assert.deepEqual(message.commands, [
+    { kind: "trim", clipId: "cl_12", edge: "end", deltaFrames: -6 },
+    { kind: "trim", clipId: "cl_13", edge: "start", deltaFrames: -6 },
+  ]);
+});
+
 it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -976,7 +1059,7 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.match(links[0]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_12&take=cut-take-12$/);
   assert.match(links[1]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_13&take=selected-segment$/);
   assert.match(panel.textContent!, /Topview return/);
-  await act(async () => { find(".fy-taketiming input").click(); });
+  await act(async () => { find('[aria-label="Shots in this take"] input[type="checkbox"]').click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
   const suggestions = find('[aria-label="Suggested takes"]');
