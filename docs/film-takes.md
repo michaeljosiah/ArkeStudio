@@ -55,6 +55,20 @@ for the second beat. Link the reaction shot to the action it shows.
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
 
+## Watch the edited scene from Preview
+
+Once the scene is on the saved Cut, open the scene’s **Preview** tab and
+choose **Watch saved Cut**. This plays the shots in edit order with the
+Cut’s drawings, footage and sound. A hold or a moved reaction can make
+the timing different from the strip in Preview.
+
+Choose a shot or drag the frame slider to hear a line across a cut.
+The first frame of this scene is zero. The Cut frame beside it tells you
+where you are in the film. **Loop scene** repeats only this scene.
+**Close** returns to your strip. Watching here makes no approval.
+If a sound file fails, playback stops. Check the file on the Cut, then
+close and reopen the saved preview to try again.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -133,6 +147,20 @@ Use the same `@name` for each person or prop on both sides of a cut.
 Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
+
+## Move a reaction earlier or later
+
+In **Animatic → Take Score timing**, open **Move a picture cut**. Choose
+the shot you want to start sooner or later. **Scene frame** counts from
+zero at the start of this scene. To see the listener six frames earlier,
+change 72 to 66. Check the direction and distance, then choose **Move cut**.
+
+The first shot ends where the second begins. The scene keeps its length
+and the speaker keeps talking at the same time. Footage needs enough
+spare frames. If the trim would change sound or move a linked clip,
+Studio explains why it stopped. Play across the cut, use **Undo** to
+restore both shots together or review and approve the changed animatic
+before ordering a take.
 
 ## Check the dialogue
 
@@ -636,6 +664,17 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If a recorded performance file changed, restore the original or place a
+new reading. Even a fraction of a frame of that recording can stop the
+export. An episode or range that leaves it out can still export. The
+whole film and effects that react to sound need the full recording check.
+
+Studio checks the original Topview movie when an export uses its picture
+or sound. If the file changed, restore the original in the project or
+choose another take. This also applies to muted footage, inserts and
+sound you placed separately. You can still export a range that leaves
+the return out.
 
 ## When a mouth misses the line
 

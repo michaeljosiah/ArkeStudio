@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
-  sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { takesForShot } from "../lib/selectors.js";
@@ -21,10 +21,11 @@ type Props = {
   artifacts: readonly ArtifactSidecar[];
   readLabels: ReadonlyMap<string, string>;
   onSeek: (seconds: number) => void;
+  onCommands: (commands: TimelineClipCommand[], label: string) => void;
 };
 
-/** Review only. Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, ...review }: Props) {
+/** Avoid building another plan for every transport tick or a closed inspector. */
+export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
@@ -50,6 +51,9 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
         {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
           source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}
       </div>}
+      {capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
+        <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
+          artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
             production={production} worldId={review.worldId}
@@ -68,6 +72,34 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
           </li>)}</ul> : <p role="status">{capture.reason}</p>)}
     </div>
   );
+}
+
+function PictureCut({ range, production, artifacts, disabled, onCommands }:
+  Pick<Props, "production" | "artifacts" | "disabled" | "onCommands"> & { range: AnimaticRange }) {
+  const [index, setIndex] = useState(1);
+  const [frame, setFrame] = useState<string | null>(null);
+  const shot = range.slots[index]!;
+  const start = shot.startFrame - range.startFrame;
+  const edit = useMemo(() => frame && Number(frame) !== start
+    ? planPictureCut(production, artifacts, range, shot.clipId, Number(frame)) : null,
+    [artifacts, frame, production, range, shot.clipId, start]);
+  return <details className="fy-taketiming__boundary" aria-label="Move a picture cut">
+    <summary>Move a picture cut</summary>
+    <label>Start of shot
+      <select value={index} onChange={event => { setIndex(Number(event.target.value)); setFrame(null); }}>
+        {range.slots.slice(1).map((slot, i) => <option key={slot.clipId} value={i + 1}>Shot {slot.number} · {slot.title}</option>)}
+      </select>
+    </label>
+    <label>Scene frame
+      <input type="number" step="1" value={frame ?? start} onChange={event => setFrame(event.target.value)} />
+    </label>
+    {edit && <p role="status">{edit.ok ? <>
+      Shot {shot.number} · {start} → {Number(frame)} · {Math.abs(edit.delta)} {Math.abs(edit.delta) === 1 ? "frame" : "frames"} {edit.delta < 0 ? "earlier" : "later"}.
+      {" "}Sound stays in place. Review the new cut before generating.
+    </> : edit.reason}</p>}
+    <Button size="sm" disabled={disabled || !edit?.ok}
+      onClick={() => { if (edit?.ok) onCommands(edit.commands, "Move cut to shot " + shot.number); }}>Move cut</Button>
+  </details>;
 }
 
 // A saved approval can still contain the drawing after footage replaces it on Picture.
