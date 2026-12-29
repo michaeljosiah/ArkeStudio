@@ -53,6 +53,17 @@ describe("source narration before a line (#3818)", () => {
     assert.equal(narrationFindings(production, { ...page, script: { blocks: [stale, line] } }).length, 1);
   });
 
+  it("checks the first question the audience actually hears after a reorder (#3818)", () => {
+    const reply = { ...line, id: "blk_reply", speaker: "ade", text: "Who sent the invitation?" };
+    const both = { ...page, shots: [...page.shots, picture(3, reply)], script: { blocks: [action, line, reply] } };
+    assert.deepEqual(narrationFindings(production, both), []);
+    const first = narrationFindings(production, both, { order: ["sh_3", "sh_1", "sh_2"] });
+    assert.equal(first[0]?.blockId, reply.id);
+    assert.equal(first[0]?.shotId, "sh_3");
+    const later = { ...both, script: { blocks: [reply, line, action] } };
+    assert.deepEqual(narrationFindings(production, later, { order: ["sh_1", "sh_2", "sh_3"] }), []);
+  });
+
   it("respects the approved Show choice and the exact source, words and block", () => {
     const bare = { ...page, script: { blocks: [line] } };
     assert.equal(narrationFindings(production, bare).length, 1);

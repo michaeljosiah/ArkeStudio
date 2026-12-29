@@ -74,6 +74,12 @@ export function narrationFindings(
     const index = order.findIndex(id => shots?.some(link => link.shot.id === id));
     return { block, text: ` ${words(block.text)} `, index };
   });
+  // Read follows the script. In Animatic use the first visible shot for
+  // each block, preserving script order within a shot and unplaced lines last.
+  if (options.order) {
+    const position = (index: number) => index < 0 ? order.length : index;
+    lines.sort((a, b) => position(a.index) - position(b.index));
+  }
   return [...names].flatMap(([name, label]) => {
     const mentions = lines.filter(line => line.text.includes(` ${name} `));
     const line = mentions.find(item => item.block.kind === "dialogue");
