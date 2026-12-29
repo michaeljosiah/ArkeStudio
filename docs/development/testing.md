@@ -151,11 +151,28 @@ node --import tsx --test packages/coordinator/test/productions/animatic-approval
 node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts
 cd packages/client
 node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
+node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
+
+In the desktop app, build a local Take Score with a drawing and a voice.
+Verify that the drawing loads and the guide plays. In a disposable test
+copy, return different bytes at the same preview path. Refresh and check
+that the named reference fails and the live price check stays disabled.
+Restore the bytes and refresh again. No provider connection is needed.
 
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
+`cut-preview` and `plan-audio`. Start the scene after another scene and move
+a reaction six frames earlier. Check both clocks, seek within a word,
+pause, resume, jump between speakers and loop. Close and check the
+original strip and Play lines controls. Reopen the saved film and repeat.
+Check a landscape insert in a portrait project against the Cut. Fail one
+of two sounds during play. The picture and both sounds should stop until
+you close and reopen the player. Run the bundle budget check after a
+client build to keep this viewer on demand.
 
 For approval comparisons run contracts `delivery-scopes` and client `cut-scenes`.
 Give two speakers the same words. Rewrite one line and insert an action.
@@ -186,6 +203,17 @@ The original and segment should show the same Sent Take Score in Generate
 and Take diagnostics. Check exact line breaks, the approved frames, quote,
 budget and ordered references. Change a word in the saved request, then
 remove the record. Neither case should display a reconstructed prompt.
+
+For temporary sound run contracts `timeline-audio.test.ts`, client
+`cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
+`topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
+and a range touching either edge. The animatic must play the same mix.
+Check a one-frame delivery and a Production Chat export. Both should
+name the first affected frame and leave the encoder idle. A review copy
+and an unaffected episode remain available.
+Run coordinator `world-chat/action-guide.test.ts` when editing command
+descriptions. The combined world and production guide must still fit
+the large context window and switch to compact mode on a small one.
 
 In `providers/test/topview.test.ts`, withdraw permission while the first or
 second upload URL is in flight, then during the last price check. Expect zero,
@@ -249,6 +277,18 @@ elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
+
+For range delivery, `topview-dialogue.test.ts` changes the second recording
+at the same path. Check that Episode 4 still exports. The reply starts one
+sample before scene frame 84. An exclusive end of 83 omits it and 84 must
+refuse. Episode 2 and the whole film must refuse before encoding. Restore
+the original bytes and check that the complete scene can export again.
+
+In the native two-shot test, change one byte of the returned movie after
+reopen. Check one frame of detached audio and the last frame of muted
+picture. Both must stop before FFmpeg. Check the same refusal in Production
+Chat, export the unaffected next shot and retry after restoring the file.
+Client `exports.test.tsx` also covers upper inserts and zero opacity.
 
 In that fixture the second shot has a two-line video prompt. Check the
 line break, off-screen words and guide in the sealed request. The mock
@@ -472,6 +512,16 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+#### Move the picture cut under a line
+
+Open **Animatic → Take Score timing → Move a picture cut** in the practice
+scene. Move the start of shot 2 from scene frame 72 to 66. Listen across
+the edit. The first line should still end at 108, the next shot should
+start at 120 and the scene should end at 228. Undo once to restore both
+shots. Try an earlier start on a movie with no spare frames and verify
+that **Move cut** stays disabled. See `cut-scenes.test.tsx` for a scene
+with a film offset and `delivery-scopes.test.ts` for both edit directions.
+
 #### Choose shots for a take
 
 In the offline supper scene, open **Animatic** and **Take Score timing**.
@@ -515,6 +565,18 @@ higher-resolution request. Start playback at frame 12. Selecting the
 playing take must leave one return player at that position. Check that
 the approved voice advances with the picture and pausing stops both.
 The `topview-return` regression repeats the parent render on Play.
+
+For **Try return dialogue in mix**, check `topview-return` and `plan-audio`.
+A crossing line plays once and room tone keeps its offset. A skipped shot,
+incomplete or repeated words, an uncertain transcript, a duplicate guide
+on another track or a changed guide must withhold the comparison.
+Move the scanned cut and the spoken interval four frames later. The
+preview starts at source frame 4 with scene frame 24. Pausing returns
+to scene frame 28. Remove one required handle frame, change the cut or
+move just the end of a line and check that the slip is no longer offered.
+In the native `topview-dialogue` fixture, decode both dialogue windows
+with FFmpeg and check the two distinct tones and the quiet interval
+between them.
 
 #### Apply a proposed picture cut
 
@@ -3025,6 +3087,12 @@ while a title covers it. Check for the shot warning and uninterrupted sound.
 Play into the next shot, then compare an approval with a missing retained
 picture. The comparison should report that failure even when the current
 file is readable.
+
+For a scene or episode ending before another shot, run client `test/editor-loop.test.tsx`.
+End with a one-frame insert. Let playback finish, replay, pause across a delayed
+frame and seek by hand to the next shot. Check that only the manual seek or
+whole-video loop shows the following shot. The duration label should agree with
+the inspector even for a half-second remainder.
 
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,
