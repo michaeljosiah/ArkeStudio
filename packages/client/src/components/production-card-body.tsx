@@ -1,5 +1,6 @@
 import { ScoreCardSummary, scoreChanged } from "./score-card.js";
 import { useMemo } from "react";
+import { scoreCoverage, stageLineCrossings, type SceneRecord, type ScoreCoverageLink } from "@arke-studio/contracts";
 import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, shotViewChoice, shotViewLabel, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
 import { lookTileLabel } from "../lib/look-tile-label.js";
 import { useWorld } from "../lib/store.js";
@@ -18,6 +19,26 @@ export type ProductionCardContext = Pick<ConversationActionCard, "worldId" | "pr
 const EMPTY = new Set<string>();
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const nothing = () => {};
+
+// Compare the two scenes on the card. Re-numbering alone does not change a line's coverage.
+function coverageChanges(before: SceneRecord | null, after: SceneRecord, aspect?: string) {
+  const old = before && scoreCoverage(before);
+  const rows = new Map<string, { before: string; after: string }>();
+  const involved = new Set<string>();
+  const describe = (links: ScoreCoverageLink[]) => links.map(({ shot, status }) =>
+    `Shot ${shot.number} ${shot.title}${status === "fresh" ? "" : status === "changed" ? " (text changed)" : " (check link)"}`
+  ).join(" · ") || "No linked shot";
+  for (const [id, links] of scoreCoverage(after)) {
+    const prior = old?.get(id) ?? [];
+    if (prior.length === links.length && links.every(({ shot, status }, index) =>
+      prior[index]!.shot.id === shot.id && prior[index]!.status === status)) continue;
+    rows.set(id, { before: describe(prior), after: describe(links) });
+    for (const { shot } of links) involved.add(shot.id);
+  }
+  const crossings = aspect && involved.size ? stageLineCrossings(after, aspect)
+    .filter(finding => finding.shotIds.some(id => involved.has(id))) : [];
+  return { rows, crossings };
+}
 type ShotFacts = { framing: string; cast: readonly string[]; unseen: readonly string[]; view?: string };
 const viewFacts = (view: ReturnType<typeof shotViewChoice>): Pick<ShotFacts, "view"> => (view === undefined ? {} : { view: shotViewLabel(view) });
 
@@ -72,6 +93,10 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
   const home = world?.meta.worldId === action.worldId ? world : undefined;
   const production = home?.productions.find(p => p.meta.id === action.productionId);
   const changes = useMemo(() => preview.kind === "scene" ? shotChanges(preview.before, preview.after) : null, [preview]);
+  const aspect = production ? production.meta.aspect ?? "16:9" : undefined;
+  const coverage = useMemo(() => preview.kind === "scene" && preview.after.script?.blocks.length &&
+    action.actionKind === "world-chat-production-scene-command"
+    ? coverageChanges(preview.before, preview.after, aspect) : null, [preview, action.actionKind, aspect]);
   const marks = useMemo(() => new Map(changes?.shots.map(row => [row.shot.id, [row.inserted ? "Inserted" : "", row.moved ? `Moved ↑ ${row.from} → ${row.shot.number}` : "", row.changed ? "Changed" : ""].filter(Boolean).join(" · ")]) ?? []), [changes]);
   const newShots = useMemo(() => new Set(changes?.shots.filter(row => row.inserted).map(row => row.shot.id) ?? []), [changes]);
   // Each person with the look the shot puts them in (issue 3178), so the card shows the choice it asks to approve.
@@ -129,15 +154,18 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
     {blocks.length + removedBlocks.length > 0 && <section className="fy-production-preview__script" aria-label="Resulting screenplay">
       {blocks.map(block => {
         const old = beforeBlocks.get(block.id);
+        const links = coverage?.rows.get(block.id);
         const changed = !old || old.text !== block.text || old.kind !== block.kind || old.speaker !== block.speaker;
         return <div key={block.id} data-kind={block.kind} data-changed={changed || undefined}>
           {changed && <small>{old ? "Changed" : "Inserted"}</small>}
           {block.speaker && <strong>{world?.sheets.find(sheet => sheet.id === block.speaker)?.name ?? block.speaker}</strong>}
           {old && changed && <del>{old.text}</del>}<p>{block.text}</p>
+          {links && <><small>Before · {links.before}</small><small>Proposed · {links.after}</small></>}
         </div>;
       })}
       {removedBlocks.map(block => <div key={block.id} data-removed><small>Removed</small><del>{block.text}</del></div>)}
     </section>}
+    {coverage?.crossings.map(finding => <p key={finding.message}>{finding.message}</p>)}
     {castChanged && world && <section aria-label="Cast and place" className="fy-production-preview__cast">
       {Object.keys(scene.cast ?? {}).map(id => <figure key={id}><Portrait worldSlug={world.meta.slug} path={characterPortraitPath(world, id)} label={world.sheets.find(s => s.id === id)?.name ?? id} />
         <figcaption>{world.sheets.find(s => s.id === id)?.name ?? id}{!world.referenceKits.some(kit => kit.sheetId === id) && <small>Missing kit</small>}</figcaption></figure>)}

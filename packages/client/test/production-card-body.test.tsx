@@ -3,7 +3,7 @@ import { it, afterEach } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
-import { migrateLegacyScene, orderedShots, stageShot, newId, ulid, type ConversationActionCard } from "@arke-studio/contracts";
+import { migrateLegacyScene, orderedShots, SceneSchema, sha256Hex, stageShot, newId, ulid, type ConversationActionCard } from "@arke-studio/contracts";
 import { StagePlayblastReceipt } from "../src/components/production-stage-card.js";
 import { ProductionCardBody } from "../src/components/production-card-body.js";
 import { __setStateForTest } from "../src/lib/store.js";
@@ -27,6 +27,37 @@ function card(patch: Partial<ConversationActionCard> = {}): ConversationActionCa
       productionPreview: { kind: "scene", before: null, after: scene } }, status: "pending", preparedAt: "2026-10-04T12:00:00Z", availableDecisions: ["approve", "deny"], ...patch };
 }
 afterEach(() => __setStateForTest(FIXTURE_STATE));
+
+it("compares the reaction on its own line and checks camera sides only with staging (#3851)", () => {
+  __setStateForTest(state);
+  const blocks = ["alice", "bob"].map(speaker => ({ id: "blk_" + speaker, speaker, kind: "dialogue", text: "You knew." }));
+  const shot = (number: number, speaker: string, title: string, z = 4) => ({
+    id: "sh_" + number, number, title, description: "The two at the table", durationSec: 4,
+    covers: [{ blockId: "blk_" + speaker, textDigest: "sha256:" + sha256Hex("You knew.") }],
+    staging: { version: 1, keys: [0, 4].map(t => ({ t, p: [0, 1.5, z], l: [0, 1, 0] })) },
+  });
+  const before = SceneSchema.parse({ id: "sc_probe", number: 1, slug: "probe", title: "Probe", status: "draft", version: 1,
+    blocking: { version: 1, cast: [{ sheetId: "alice", x: -1, z: 0 }, { sheetId: "bob", x: 1, z: 0 }], sets: [] },
+    script: { blocks }, shots: [shot(1, "alice", "Wide"), shot(2, "bob", "Reply")] });
+  const after = SceneSchema.parse({ ...before, shots: [before.shots[0],
+    { ...shot(3, "alice", "Reaction", -4), number: 2 }, { ...before.shots[1], number: 3 }] });
+  const draw = () => parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()}
+    preview={{ kind: "scene", before, after }} /></MemoryRouter>)).document;
+  const review = draw();
+  const [first, reply] = review.querySelectorAll('[aria-label="Resulting screenplay"] [data-kind]');
+  assert.match(first!.textContent!, /Before · Shot 1 Wide/);
+  assert.match(first!.textContent!, /Proposed · Shot 1 Wide.*Shot 2 Reaction/);
+  assert.doesNotMatch(reply!.textContent!, /Proposed|Reaction/);
+  assert.match(review.documentElement.textContent!, /180° line.*opposite sides/);
+  delete after.shots[1]!.staging;
+  after.shots[1]!.covers![0]!.textDigest = "sha256:" + sha256Hex("Other.");
+  assert.match(draw().documentElement.textContent!, /Reaction.*text changed/);
+  assert.doesNotMatch(draw().documentElement.textContent!, /180°/);
+  after.shots.splice(1, 1);
+  assert.doesNotMatch(draw().documentElement.textContent!, /Proposed ·/);
+  delete after.shots[0]!.covers;
+  assert.match(draw().documentElement.textContent!, /Proposed · No linked shot/);
+});
 
 it("renders all forty shots as the review's shot list, with frozen script changes and removed ghosts", () => {
   __setStateForTest(state);
