@@ -9,11 +9,11 @@ import { useCoveredAfter, useOverlay } from "../lib/overlays.js";
  * nor does Settings (design turn 150), which is this sheet at 95% of the window with no head of
  * its own, because its rail already says what it is.
  *
- * Always drawn on the body (`BodyLayer`), never where it is opened. A fixed scrim is fixed to the
+ * BodyLayer places the scrim on the body or the native dialog that owns it. It stays fixed to the
  * window only while no ancestor is transformed or contained, and every page head and column here
  * enters with `fy-fade-up`, whose transform Chrome keeps as the containing block after it
  * settles: opened from inside one, the sheet was a clipped box over that row (the audiobook
- * Export, 2026-10-03). The body is the one place that cannot happen, so there is no opt-out.
+ * Export, 2026-10-03). Keep the native dialog host outside its animated panel.
  */
 export function EditorDialog({
   open,

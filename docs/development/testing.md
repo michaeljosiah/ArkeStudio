@@ -164,6 +164,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+`animatic-approval.test.ts` also reopens copies of the Take Score journal
+immediately before and after the remote task ID is recorded. Without the ID,
+expect a hold that survives restart and refuses resubmission. Discarding it
+records an unknown charge. With the ID, expect one poll and one fetch of the
+original task in the fixture. A second restart must leave one ledger entry
+and no new submission. This simulates process termination at saved rows.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
@@ -216,6 +223,18 @@ and a range touching either edge. The animatic must play the same mix.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
+
+In the same native fixture, leave the approved drawings on Picture.
+Try a master from the Cut and Production Chat. Both should identify the
+slate before encoding. Check the draft filename and persisted receipt.
+Place footage, then export the same range and check the draft mark clears.
+Contracts `production-readiness.test.ts` checks that a draft at frame zero
+cannot satisfy the export check even when the source fingerprint matches.
+Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
+slate, an unaffected episode and a placed still. Client `exports.test.tsx`
+also checks that an existing film without an animatic approval can still
+export gaps at all resolutions.
+
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
 the large context window and switch to compact mode on a small one.
@@ -397,6 +416,15 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `character-dialog.test.tsx`, move between identical lines with
+**Next unrecorded line**. Check that a recording on a second angle counts
+once, that moving sends no request and that the old price and pending
+upload prompt stay off the new line. The music video picker stays unchanged.
+Use a simulated voice upload request in **Generate a line**. Check that
+the permission prompt is inside the native character dialog and that
+**Not now** has focus. Tab through both choices and press Escape. Focus
+should return to **Generate** with the price unchanged and no new request.
+
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start
@@ -504,6 +532,13 @@ again. Neither suggestion should prevent approval. Run
 `test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
 and `test/cut-scenes.test.tsx` in the client.
 
+In an adapted scene, mark an inner passage **Show** and use its name
+in a line. Check the suggestion in Read with **Shot coverage** on and
+in Animatic. Link an earlier action naming the passage to an earlier
+shot. Move that shot after the line on the Cut alone. Only Animatic
+should prompt again. A different unit or unapproved verdict should
+give no suggestion. Check that seeking sends no command.
+
 #### Find a held frame after animatic approval
 
 In contracts `test/delivery-scopes.test.ts`, check that a one-frame shortfall
@@ -526,6 +561,11 @@ Storyboard. No action should move a clip, create an approval or start a job.
 Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
+In **Suggested takes**, try short excerpts from two distinct readings lasting
+24 and 22 seconds. Expect separate takes and a warning if you select both.
+Repeat with 24 and 21 seconds, then with two excerpts of the same 24-second
+recording. Both combinations fit. Check that a single 46-second guide leaves
+its shot available with a warning. These checks require no upload.
 
 In the same fixtures, measure a matched WAV and seek to its spoken frames.
 Trim only the room before and after speech, then trim one spoken sample
@@ -585,6 +625,12 @@ another production or quote cannot confirm it.
 
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
+
+At 24 fps, start a one-frame effect a quarter second in. At 30 display
+updates per second, only update 8 falls inside the cue. Check that a
+successful start counts before update 9. Refuse playback, pause, mute,
+seek, delay readiness and move the source out of sync. None of those
+attempts should count.
 
 Open a current measured pass with approved Dialogue in Take diagnostics.
 Use the keyboard to jump to a passage and **Watch with master**. Pause,
@@ -666,6 +712,13 @@ sends nothing. Confirm once and check for one link to the original text,
 with unrelated citations in their previous order.
 
 ### Dialogue across a picture cut
+
+For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
+the coordinator’s `takes/export-range`. Open the second placed scene in the
+Cut. Check frames 420–1607 in the layout fixture and an exclusive end of 1608
+on the request. Compare the first and last frames and crossing sound with
+**Watch scene**. Check a temporary track inside and outside the range,
+an approved slate, the size limit and the separate whole-film action.
 
 To compare exact scene and episode seeks, run
 `node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`
@@ -2505,6 +2558,11 @@ and the authored/staged footer commands. Run alongside art-direction-step, gener
 dispatch-bar and chrome tests. Typecheck after test changes.
 
 ## Scenes, shots and Stage on touch (turn 168)
+
+The small, phone and desktop runs also open the character dialog and Record
+a line. Check the portrait placement, a long word, keyboard navigation to the
+next unrecorded line and focus after Escape. The fixture never starts the
+microphone. Baseline comparisons skip this new interaction.
 
 From the repository root, run `node scripts/smoke-scenes-layout.mjs`. It bundles the actual app and all client styles with `scenes-layout-fixture.ts`, serves local fixture media, and uses headless Chrome at 360, 375, 390, 600, 984 and 1360 CSS pixels. The check renders all eight turn-168 master frames beside the live Scenes, scene, shot, field, action sheet, Arke and Stage views. It checks horizontal overflow, native sheets, omitted phone Flow, and all four Stage gestures through real touch input. The printed temporary directory retains PNGs, layout measurements and the gesture camera poses. Set `ARKE_CHROME` if Chrome is elsewhere.
 

@@ -55,6 +55,21 @@ for the second beat. Link the reaction shot to the action it shows.
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
 
+### Check what the audience knows
+
+In the book, the narrator tells us an invitation arrived. In the script,
+Ife asks “What about the invitation?” Has anyone seen it yet?
+
+For an adapted scene, **Shot coverage** can flag the first line that
+names an inner passage you marked **Show**. If you named it “The invitation”,
+try adding an earlier action such as “Ade unfolds the invitation.” Link that
+action to the shot where it happens. In **Animatic**, check the order on
+the Cut. **Go to shot** opens the linked moment in the player.
+
+Studio checks the words in the name and the links in this scene. It can
+miss a paraphrase or a detail shown without words. If an earlier scene
+already made the point, you can leave the suggestion and approve as usual.
+
 ## Watch the edited scene from Preview
 
 Once the scene is on the saved Cut, open the scene’s **Preview** tab and
@@ -173,6 +188,33 @@ restore both shots together or review and approve the changed animatic
 before ordering a take.
 
 ## Check the dialogue
+
+In a film or series, open a speaking character in the scene and choose
+**Record a line** or **Generate a line**. With several lines to choose from,
+**Next unrecorded line** moves to the next one without a saved reading.
+It wraps to the start. A reading on another angle counts for the same
+script block. Two blocks with identical words stay separate.
+
+Use the line list for a retake or to revisit earlier wording. The shortcut
+skips lines with an existing performance or selection, even if you still
+need to review it. Changing lines leaves the Cut untouched. For generation,
+choose **Quote** again and check the new line and price before confirming.
+
+If the words, reader or source recording change while you’re here, the
+old price and any open recording prompt disappear. Choose **Quote** to
+price the new reading. An edit won’t cancel a request you already sent.
+While Studio waits for its reply, **Cancel** still applies to that earlier
+request. If it was queued, check **Jobs** before ordering another reading.
+
+On a phone the portrait sits above the controls. Scroll below it to read
+the full line. With a keyboard, press Tab from **Close** to reach the line
+list when there’s more than one line. Escape returns to the button that
+opened Record or Generate.
+
+If the reader needs a copy of your voice recording, **Generate** may ask
+before sending it. Check the destination. **Not now** or Escape keeps the
+recording on this machine and returns you to the quoted line. Choose
+**Send recording** only if you want to share it there and start generation.
 
 On **Dialogue**, find a reading by the speaker and the opening words.
 Select it to see the recording ID in **Inspector → Source**. For a generated
@@ -310,6 +352,12 @@ it before delivery. Choosing a take does not record a viewing.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
+
+HappyWan receives each **complete voice guide** once, even if you use only
+a few words or repeat the same recording. Suggested takes allow up to ten
+guides of 2–45 seconds each, with 45 seconds in total. For example, two
+short excerpts from separate 24-second recordings need separate takes.
+If both play in one shot, choose shorter recordings or another route.
 
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
@@ -452,6 +500,12 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+After a restart, Studio can check a running take if it saved the Topview
+task ID. If the order may have gone through and Studio has no ID, it holds
+the job for review. Check the task and charge in your Topview account
+before approving a new order. Discarding the held job in Studio leaves
+any provider charge unresolved.
+
 ## Check what you sent
 
 On a returned Topview take, open **Sent Take Score** in **Take
@@ -547,6 +601,10 @@ Playback continues through adjoining shots. It stops before a skipped part
 of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
+
+Listen for short effects as well as the words. For example, a latch
+can sound for just one frame. Studio checks playback as a sound starts,
+even if it ends before the next screen update.
 
 For a continuous take, choose **Try return dialogue in mix**. During
 each complete line, the movie’s sound replaces the master voice in
@@ -715,6 +773,35 @@ you approve generation.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## Export just the scene
+
+On desktop, open the scene from the Cut title. Turn off **Animatic** and
+choose **Watch scene** to check the footage and sound. Open **Export film**
+and pick a resolution. Under the scene title, check the first and last Cut
+frames and choose **Export scene**. The button at the bottom still exports
+the entire film.
+
+The scene runs from its first Picture clip through its last. Everything
+between them plays, including inserts. The file cuts sound and subtitles
+at those edges. To keep a longer tail, include it in the picture timing
+or export the film. A scene that hasn’t been placed has no range to export.
+
+## When a drawing plays in Animatic but the export shows a slate
+
+Approving the animatic keeps your timing and the pictures you reviewed.
+Where a shot still needs footage, the exported film shows a labelled slate.
+**Export draft** makes a workprint at the resolution you choose. Even at
+master resolution, the filename and export record identify it as a draft.
+
+Check the Cut frame named in **Export film** or the Production Chat card.
+Place footage or a still you want in the finished film on the base Picture
+track. A drawing or blockout shown only in Animatic cannot fill that gap.
+Export again to update readiness. You can still export a finished episode
+while another has slates.
+
+The check applies to scenes with an approved animatic. Other scenes keep
+the existing **Export with gaps** option.
 
 ## When dialogue is missing or plays twice
 

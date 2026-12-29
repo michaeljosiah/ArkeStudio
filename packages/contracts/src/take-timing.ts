@@ -5,7 +5,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
-import { happyWanDuration } from "./take-request.js";
+import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
@@ -200,6 +200,21 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     aspect: productionAspect(production.meta), startFrame, endFrame, slots, sources, cues, plan: preview.plan }) };
 }
 
+/** Count each complete recorded file once, even for a brief reaction shot.
+ * Unlinked dialogue still needs inspection before a request can be built. */
+export function takeGuideIssue(performances: ProductionBundle["performances"], sourceIds: readonly (string | undefined)[]) {
+  const ids = new Set(sourceIds);
+  const files = new Map<string, number>();
+  for (const read of performances) {
+    if (!ids.has(read.id)) continue;
+    const { outputHash, outputTechnical } = read.provenance;
+    const seconds = outputTechnical.durationSec ?? 0;
+    if (files.has(outputHash) && files.get(outputHash) !== seconds) return "Conflicting measurements for one recording.";
+    files.set(outputHash, seconds);
+  }
+  return happyWanGuideIssue([...files.values()]);
+}
+
 /** SPEC-069 R-14. Move one boundary, keeping both outer frames and the mix.
  * Shorten before extending so the two neighbours never overlap. */
 export function planPictureCut(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
@@ -253,17 +268,24 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
  * up to three neighbours plus the best remaining groups. In order, avoid
  * splitting speech, isolated shots, extra paid seconds, breaking a shared
  * set-up, then extra requests. Keep an overlong shot visible for repair. */
-export function suggestTakeGroups({ slots, plan, startFrame }: AnimaticRange) {
+export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRange, performances: ProductionBundle["performances"] = []) {
   const speech = plan.audio.filter(item => item.role === "dialogue");
+  const ids = new Set(Object.values(cues).map(cue => cue.sourceId));
+  const reads = performances.filter(read => ids.has(read.id));
   const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
   best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
   for (let i = slots.length - 1; i >= 0; i--) {
     const choices = [];
+    const from = (slots[i]!.startFrame - startFrame) / plan.frameRate;
     for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
       const last = slots[end - 1]!, rest = best[end]!;
       const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
       if (seconds === null && end > i + 1) break;
       const at = (last.endFrame - startFrame) / plan.frameRate;
+      if (end > i + 1 && reads.length) {
+        const guides = speech.filter(line => Math.min(line.endSec, at) - Math.max(line.startSec, from) >= 1e-6);
+        if (takeGuideIssue(reads, guides.map(line => line.clipId ? cues[line.clipId]?.sourceId : undefined))) break;
+      }
       const split = end < slots.length && speech.some(line => line.startSec < at - 1e-6 && line.endSec > at + 1e-6);
       choices.push({ end, seconds, splits: rest.splits + Number(split), singles: rest.singles + Number(end === i + 1),
         total: rest.total + (seconds ?? 0), breaks: rest.breaks + Number(last.setUp === slots[end]?.setUp), jobs: rest.jobs + 1 });
