@@ -734,6 +734,11 @@ your permission covers generating speech from those voices. To switch back,
 choose **Rebuild with master only**. Either change is local and clears the
 previous price and consent. **Make final** keeps the original sound choice.
 
+When two voices overlap, keep the master mix or select a take with
+separate lines. Studio checks the recordings before rounding to picture
+frames. Even a short overlap can make it impossible to check each voice
+in the returned movie.
+
 Asking for speech does not change the Cut. Check the words and listen to
 the returned dialogue in the approved mix before deciding which sound to
 use. Keep the master if a voice, pause or word is wrong.
