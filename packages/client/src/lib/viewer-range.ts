@@ -11,7 +11,8 @@ export function playFrom(time: number, totalSec: number, range: ViewerRange | nu
   return time >= totalSec ? 0 : null;
 }
 
-/** The Viewer's time and length: the film's, or the scene's from its first frame. */
+/** The scene and episode readouts use the same nearest second as the Cut title and inspector.
+ * Only the labels round. Playback, seeking and the saved range stay on the frame clock. */
 export function viewerClock(time: number, totalSec: number, range: ViewerRange | null | undefined): { at: number; of: number } {
-  return range ? { at: Math.max(0, time - range.startSec), of: range.endSec - range.startSec } : { at: time, of: totalSec };
+  return range ? { at: Math.round(Math.max(0, time - range.startSec)), of: Math.round(range.endSec - range.startSec) } : { at: time, of: totalSec };
 }

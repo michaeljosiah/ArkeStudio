@@ -110,7 +110,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
       ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
       microUsdPerCredit: rateMicros, allowUploadAndSpend: true, acceptsUnreservedPrice: true,
     } : {
-      ...base, kind: "quote-topview", sceneId, approvalId, resolution, clipIds: score.pieces.map(piece => piece.clipId),
+      ...base, kind: "quote-topview", sceneId, approvalId, resolution, sound: score.sound, clipIds: score.pieces.map(piece => piece.clipId),
       ...(cameraClipId ? { cameraClipId } : {}),
       ...(score.retakeFor ? { retakeFor: score.retakeFor } : {}),
     })) return;
@@ -149,6 +149,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
       I have permission to send the prompt, {score.inputImages.length} images{camera && ", the silent Stage movie for " + camera.subject}, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
+      {score.sound === "checked-return-or-master" && <> This includes generating spoken dialogue from these voices.</>}
       {pauses.length > 0 && <> I want to keep the silence in {pauses.join(", ")}.</>}
     </label>
     <Button size="sm" disabled={!canQuote} onClick={() => act(false)}>{quote ? "Refresh price and balance" : "Check live price and balance"}</Button>

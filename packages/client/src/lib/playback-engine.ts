@@ -48,6 +48,9 @@ export const DRIFT_CORRECTION_SEC = 1.5;
 /** A rejected `play()` is retried, but not on every frame. */
 export const PLAY_RETRY_INTERVAL_MS = 500;
 
+/** The out-point belongs to the next shot. Only hold the preceding frame once playback reaches it. */
+export interface PlaybackStop { startSec: number; endSec: number; lastFrameSec: number }
+
 /**
  * Advance `timeRef` in real time while `playing`, and report it at {@link STATE_UPDATE_INTERVAL_MS}.
  *
@@ -68,16 +71,18 @@ export function useTransport(opts: {
    * Where play stops short of the end: a scene open in the Cut plays to its own last frame
    * (design turn 293c). Read as it plays, and only by a run that started before it.
    */
-  stopAtRef?: MutableRefObject<number | null>;
+  stopAtRef?: MutableRefObject<PlaybackStop | null>;
 }): (seconds: number) => void {
   const { playing, timeRef, onTime, onEnded, loop = false, discontinuityRef } = opts;
   const durationSec = Number.isFinite(opts.durationSec) ? Math.max(0, opts.durationSec) : 0;
   const lastReport = useRef(0);
+  const completed = useRef<PlaybackStop | null>(null);
   const wasPlaying = useRef(playing);
   const started = useRef<{ atMs: number; positionSec: number; wraps: number } | null>(null);
   const latest = useRef({ onTime, onEnded });
   latest.current = { onTime, onEnded };
   const setPosition = useCallback((seconds: number) => {
+    completed.current = null;
     const positionSec = Math.min(Math.max(0, seconds), durationSec);
     timeRef.current = positionSec;
     if (discontinuityRef) discontinuityRef.current++;
@@ -87,6 +92,12 @@ export function useTransport(opts: {
     const point = transportClock(origin.positionSec, origin.atMs, nowMs, durationSec, loop);
     if (point.wraps > origin.wraps && discontinuityRef) discontinuityRef.current++;
     origin.wraps = point.wraps;
+    // This also covers a pause between the deadline and a delayed animation frame.
+    const stop = !loop && opts.stopAtRef?.current;
+    if (stop && origin.positionSec < stop.endSec && point.positionSec >= stop.endSec) {
+      completed.current = stop;
+      return stop.lastFrameSec;
+    }
     return point.positionSec;
   };
 
@@ -106,6 +117,14 @@ export function useTransport(opts: {
     if (!playing || typeof requestAnimationFrame !== "function") return;
     let frame = 0;
     lastReport.current = 0;
+    // Play after a natural stop restarts that range. A seek or a change of scope takes precedence.
+    const held = completed.current;
+    completed.current = null;
+    if (held && held === opts.stopAtRef?.current && timeRef.current === held.lastFrameSec) {
+      timeRef.current = held.startSec;
+      if (discontinuityRef) discontinuityRef.current++;
+      latest.current.onTime(held.startSec);
+    }
     started.current = { atMs: Date.now(), positionSec: timeRef.current, wraps: 0 };
 
     const tick = (timestamp: number) => {
@@ -116,18 +135,15 @@ export function useTransport(opts: {
       const next = positionAt(origin, Date.now());
       const wrapped = origin.wraps !== previousWraps;
 
-      const stop = loop ? null : opts.stopAtRef?.current ?? null;
-      const end = stop !== null && origin.positionSec < stop ? Math.min(stop, durationSec) : durationSec;
-      if (next >= end) {
-        timeRef.current = end;
+      timeRef.current = next;
+      if (completed.current || next >= durationSec) {
         // The run is over at its end: the stop that follows must not read the clock past it, or a
         // scene's last frame would give way to the next scene's first (codex on PR 3533).
         started.current = null;
-        latest.current.onTime(end);
+        latest.current.onTime(next);
         latest.current.onEnded?.();
         return;
       }
-      timeRef.current = next;
       if (wrapped || timestamp - lastReport.current >= STATE_UPDATE_INTERVAL_MS) {
         lastReport.current = timestamp;
         latest.current.onTime(next);
@@ -194,6 +210,9 @@ export function syncMediaElement(
   if (state.src !== src) {
     state.src = src;
     state.started = false;
+    // A reused decoder starts a new file at zero. The Cut's seek counter
+    // may be unchanged, but the first ready frame still needs its own seek.
+    delete state.discontinuity;
     el.src = src;
   }
 

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { newId, ProductionTimelineSchema, storyTimelineFingerprint, type TimelineCommand } from "@arke-studio/contracts";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
-import { carriesSoundAnchor } from "../../src/productions/timeline-record.js";
+import { carriesSoundAnchor, carriesTemporaryTrack } from "../../src/productions/timeline-record.js";
 import { EDITOR_SOUND_ANCHOR_SCHEMA_VERSION } from "../../src/world/commit.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -46,6 +46,25 @@ async function placed() {
   const at = async (clipId: string) => (await read()).tracks.flatMap(track => track.clips).find(clip => clip.id === clipId)?.startFrame;
   return { store, rate, raw, read, send, version, at };
 }
+
+test("marking sound temporary protects even an undone or cleared mark from older readers", async () => {
+  const { store, read, send, version } = await placed();
+  assert.ok(await version() < 202);
+  await send([{ kind: "set-track", trackId: "tr_fx", temporary: true }]);
+  assert.equal(await version(), 202);
+  await assert.rejects(readWorldMeta(store.dir, { supports: 201 }), /newer Arke Studio/);
+  await applyHumanTimelineCommand(store, PRODUCTION, { kind: "undo", baseRevision: (await read()).revision });
+  assert.ok((await read()).tracks.every(track => !track.temporary));
+  assert.ok(carriesTemporaryTrack(JSON.stringify((await read()).history.redo)));
+  assert.equal(await version(), 202);
+  await applyHumanTimelineCommand(store, PRODUCTION, { kind: "redo", baseRevision: (await read()).revision });
+  await send([{ kind: "set-track", trackId: "tr_fx", temporary: false }]);
+  assert.ok((await read()).tracks.every(track => !track.temporary));
+  assert.ok(carriesTemporaryTrack(JSON.stringify((await read()).history.undo)));
+  assert.ok(carriesTemporaryTrack(JSON.stringify({ kind: "set-track", trackId: "tr_fx", temporary: false })));
+  assert.equal(carriesTemporaryTrack(JSON.stringify({ settings: { temporary: true } })), false);
+  assert.equal(await version(), 202);
+});
 
 test("the first anchor raises the world in the write that holds it, and a moved picture carries its sound in one revision", async () => {
   const { store, rate, raw, read, send, version, at } = await placed();
