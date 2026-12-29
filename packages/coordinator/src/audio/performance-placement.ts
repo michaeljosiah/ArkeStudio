@@ -1,7 +1,7 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
+import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, performanceClipFrames, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle,
   type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -45,7 +45,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     commands.push(...removals);
     const remaining = removals.length ? applyTimelineCommands(allocation, removals) : allocation;
     const startFrame = secondsToFrames(t.speechStartSec, timeline.frameRate);
-    const durationFrames = Math.max(1, Math.ceil(t.spokenSec / framesToSeconds(1, timeline.frameRate)));
+    const durationFrames = performanceClipFrames(t.spokenSec, timeline.frameRate);
     const free = (track: typeof timeline.tracks[number]) => !track.clips.some(clip =>
       clip.startFrame < startFrame + durationFrames && clip.startFrame + clip.durationFrames > startFrame);
     const previous = remaining.tracks.find(track => track.id === existingTrack?.id);

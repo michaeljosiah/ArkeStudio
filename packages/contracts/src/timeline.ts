@@ -1,4 +1,5 @@
 import type { ArtifactSidecar } from "./artifact.js";
+import { sha256Hex } from "./sha256.js";
 import { EffectClipSchema, EFFECT_CLIP_LIMIT, type EffectClip } from "./editor-effects.js";
 import { effectTimelineCapabilityProblem } from "./editor-effect-catalogue.js";
 import { EffectCommandSchema, isEffectCommand, patchEffect, moveEffect, trimEffect, duplicateEffect, type EffectCommand } from "./editor-effect-commands.js";
@@ -1489,6 +1490,16 @@ export function assembleSceneCommands(input: {
   }
   notes.push(`Added ${library.length} item${library.length === 1 ? "" : "s"} to the Library.`);
   return { commands, notes, placed, gaps };
+}
+
+/** SPEC-069 R-17. Story order alone misses a new subtitle, bed or different
+ * shot selection. Bind what the director would lose as well as the new edit. */
+export function sceneAssemblyDigest(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, assembly: SceneAssembly) {
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const selections = scene && orderedShots(scene).map(shot => [shot.id, production.selections[shot.id] ?? null]);
+  return "sha256:" + sha256Hex(canonical({
+    productionId: production.meta.id, sceneId, selections, timeline: { ...timeline, history: undefined }, assembly,
+  }));
 }
 
 /** Materialize every story shot once. A shot without valid media remains the same timed clip and resolves as a gap. */

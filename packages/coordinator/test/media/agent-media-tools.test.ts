@@ -24,6 +24,31 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native return strip catches a figure fading in and out beside a closed door at 25 fps (#3827)", { skip: !available }, async () => {
+  const folder = await tempDir("arke-return-door-");
+  const raw = join(folder, "door.rgb"), path = join(folder, "door.mkv");
+  const rgb = Buffer.alloc(64 * 36 * 3 * 25, 40);
+  for (let i = 0; i < 25; i++) {
+    // A fixed door and handle. Each step of the fade changes the figure by only 32 levels.
+    const row = (y: number, x: number, width: number, value: number) => {
+      const offset = ((i * 36 + y) * 64 + x) * 3;
+      rgb.fill(value, offset, offset + width * 3);
+    };
+    for (let y = 12; y < 30; y++) row(y, 8, 24, 95);
+    row(17, 24, 5, 160);
+    const level = 40 + 32 * Math.max(0, Math.min(i - 4, 3, 19 - i));
+    for (let y = 6; y < 12; y++) row(y, 43, 6, level);
+    for (let y = 12; y < 31; y++) row(y, 41, 10, level);
+  }
+  await writeFile(raw, rgb);
+  await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "64x36", "-framerate", "25", "-i", raw, "-c:v", "ffv1", path]);
+  const scan = await measureReturnPicture(tools, path, "sha256:" + "a".repeat(64), signal());
+  assert.ok(scan);
+  assert.deepEqual(scan.evidence.samples.filter(item => item.finding), [
+    { at: .2, endSec: .32, finding: "change" }, { at: .68, endSec: .8, finding: "change" },
+  ]);
+  assert.ok(scan.evidence.samples.some(item => item.at === .24), "keep the quarter-second sample during the fade");
+});
 test("native return strip locates a one-frame flash at 25 fps and keeps the last frame (#3827)", { skip: !available }, async () => {
   const folder = await tempDir("arke-return-strip-");
   const rgb = Buffer.alloc(64 * 36 * 3 * 50, 40);

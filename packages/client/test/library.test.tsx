@@ -660,6 +660,61 @@ describe("Library saved performances (#2100)", () => {
     } finally { await close(screen); }
   });
 
+  it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
+    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none"]) {
+      const state = stateWithPerformance(), production = state.world!.productions[0]!;
+      const saved = production.timeline, original = production.performances[0]!;
+      if (saved?.status !== "ready" || original.kind !== "generated-tts") throw new Error("fixture timeline");
+      const lane = saved.timeline.tracks.find(track => track.id === "tr_performance")!;
+      const clip = lane.clips[0]!;
+      if (clip.source.kind !== "performance") throw new Error("fixture dialogue");
+      clip.source.label = "Performance " + original.id;
+      clip.source.leadInSec = .25;
+      clip.startFrame = 6;
+      if (edit === "trim") clip.durationFrames--;
+      if (edit === "gain") clip.gainDb = -3;
+      if (edit === "checked take") clip.source.takeSound = { takeId: "tk_01J8F0000000000000000000B2", sourceHash: original.provenance.outputHash, offsetSec: 0 };
+      if (edit === "overlap") clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_13" };
+      if (edit === "collision") lane.clips.push({ id: "cl_bell", startFrame: 54, durationFrames: 6, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: state.world!.artifacts[0]!.id, label: "Bell" }, role: "ambience" });
+      const hash = "sha256:" + "2".repeat(64);
+      const next = { ...original, id: "pf_01J8E0000000000000000000P2",
+        provenance: { ...original.provenance, outputHash: hash,
+          outputTechnical: { ...original.provenance.outputTechnical, durationSec: edit === "collision" ? 2.125 : 1.5 } },
+        transcript: edit === "unchecked" ? undefined : { status: "compared" as const, audioHash: hash, targetTextHash: original.target.authoredTextHash,
+          observedText: original.authoredText, result: "exact" as const, differences: [], boundaryAlignment: "unavailable" as const,
+          transcriber: { id: "test", version: "1", normalizationVersion: 1 } } };
+      production.performances.push(next);
+      const review = production.performanceReview;
+      review.reviews.push({ ...review.reviews[0]!, performanceId: next.id });
+      review.selections["sc_04/sh_12/legacy"]!.performanceId = next.id;
+      review.selectionHash = "new-selection";
+      saved.hash = "saved-cut";
+      const screen = await mount(state, "?library=audio");
+      try {
+        await settleWording();
+        await act(async () => rowButton(screen, "line:sh_12").click());
+        await act(async () => action(screen, "Review placement")!.click());
+        const sent = () => screen.sent.filter(message => message.kind === "place-selected-performance");
+        assert.deepEqual(sent(), []);
+        if (edit !== "none") {
+          assert.match(lineRow(screen).textContent!, edit === "collision" ? /another clip on this lane/ :
+            edit === "unchecked" ? /Check the selected reading/ : /Review the existing edit/);
+          assert.ok(action(screen, "Replace reading on Cut")!.disabled);
+          assert.equal(lineRow(screen).querySelector('input[type="number"]'), null);
+          continue;
+        }
+        assert.match(lineRow(screen).textContent!, /Cut frames 6–53.*6–41/);
+        await act(async () => action(screen, "Cancel")!.click());
+        assert.deepEqual(sent(), []);
+        await act(async () => action(screen, "Review placement")!.click());
+        await act(async () => action(screen, "Replace reading on Cut")!.click());
+        assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.expectedTimelineHash, m.expectedSelectionHash]),
+          [[next.id, .25, "saved-cut", "new-selection"]]);
+      } finally { await close(screen); }
+    }
+  });
+
   it("reviews a measured read at its Picture slot and sends the selected source once (#3822)", async () => {
     const state = stateWithPerformance(), production = state.world!.productions[0]!;
     const saved = production.timeline;
