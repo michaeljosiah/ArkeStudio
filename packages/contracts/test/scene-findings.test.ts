@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { openingFinding, sceneFindings, turnFindings } from "../src/scene-findings.js";
+import { narrationFindings, openingFinding, sceneFindings, turnFindings } from "../src/scene-findings.js";
 import { sha256Hex } from "../src/sha256.js";
 import type { ProductionBundle } from "../src/client-state.js";
 import type { Scene, Shot } from "../src/scene.js";
@@ -25,6 +25,50 @@ function scene(shots: Shot[], defaults?: Scene["defaults"]): Scene {
     ...(defaults ? { defaults } : {}),
   } as Scene;
 }
+
+describe("source narration before a line (#3818)", () => {
+  const line = { id: "blk_ask", kind: "dialogue" as const, speaker: "ife", text: "What about THE invitation?" };
+  const action = { id: "blk_show", kind: "action" as const, text: "She unfolds the invitation." };
+  const picture = (number: number, block: typeof line | typeof action) => shot({ id: "sh_" + number, number,
+    covers: [{ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) }] });
+  const show = { id: "letter", kind: "inner", verdict: "show", name: "The invitation", reason: "It sets up the question.",
+    chapters: ["supper"], units: ["post"] };
+  const production = { meta: { format: "video", kind: "series" }, adaptation: { plan: {
+    steps: { verdicts: "accepted" }, verdicts: [show, { ...show, id: "second" }],
+  } } } as unknown as ProductionBundle;
+  const page = { ...scene([picture(1, action), picture(2, line)]),
+    source: [{ chapter: "supper", unit: "post", hash: "sha256:" + "f".repeat(64) }],
+    script: { blocks: [action, line] } };
+
+  it("uses current coverage before the first mention and the actual shot order in Animatic", () => {
+    assert.deepEqual(narrationFindings(production, page), []);
+    for (const order of [["sh_2"], ["sh_2", "sh_1"]]) {
+      const notes = narrationFindings(production, page, { order });
+      assert.equal(notes.length, 1);
+      assert.equal(notes[0]!.blockId, line.id);
+      assert.equal(notes[0]!.shotId, "sh_2");
+      assert.match(notes[0]!.message, /The invitation/);
+    }
+    const stale = { ...action, text: "She hides the invitation." };
+    assert.equal(narrationFindings(production, { ...page, script: { blocks: [stale, line] } }).length, 1);
+  });
+
+  it("respects the approved Show choice and the exact source, words and block", () => {
+    const bare = { ...page, script: { blocks: [line] } };
+    assert.equal(narrationFindings(production, bare).length, 1);
+    assert.deepEqual(narrationFindings(production, { ...bare, source: [{ ...page.source[0]!, unit: "tea" }] }), []);
+    assert.deepEqual(narrationFindings(production, { ...bare, script: { blocks: [{ ...line, text: "The invitations?" }] } }), []);
+    assert.deepEqual(narrationFindings(production, { ...bare, script: { blocks: [line, line] } }), []);
+    assert.deepEqual(narrationFindings(production, { ...bare, script: { blocks: [action] } }), []);
+    assert.deepEqual(narrationFindings({ meta: production.meta }, bare), []);
+    const changed = structuredClone(production);
+    changed.adaptation!.plan.steps.verdicts = "review";
+    assert.deepEqual(narrationFindings(changed, bare), []);
+    changed.adaptation!.plan.steps.verdicts = "accepted";
+    for (const item of changed.adaptation!.plan.verdicts!) item.verdict = "cut";
+    assert.deepEqual(narrationFindings(changed, bare), []);
+  });
+});
 
 describe("a declared turn in the Score (#3818)", () => {
   const production = { meta: { format: "video", kind: "series" } as ProductionBundle["meta"] };

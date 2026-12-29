@@ -734,8 +734,11 @@ in standalone scene order. Read checks the first shot in the flow and
 Animatic supplies the opening slot on the Cut. `turnFindings` checks
 explicit Score turns against `scoreCoverage`. Every citation on a dedicated
 shot must be fresh and within that beat. Animatic restricts the check to
-shots in the current range. Suggestions stay out of the approval snapshot
-and generation checks.
+shots in the current range. `narrationFindings` uses accepted **Show**
+verdicts for inner passages in the scene’s cited chapters and units.
+It checks for an earlier action with a current shot link before the
+first line naming the passage. Animatic uses the saved shot order.
+Suggestions stay out of the approval snapshot and generation checks.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.

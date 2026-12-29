@@ -46,6 +46,47 @@ function linearVideo(production: Pick<ProductionBundle, "meta">): boolean {
   return shape.medium === "video" && shape.dispatchCapability === "video" && !shape.isBranching;
 }
 
+/** SPEC-069 R-64, SPEC-052 R-19–20. Only ask about a detail the author
+ * explicitly chose to show. A name in dialogue is a place to check what
+ * viewers already know, not proof that the line depends on that detail. */
+export function narrationFindings(
+  production: Pick<ProductionBundle, "meta" | "adaptation">,
+  scene: SceneRecord,
+  options: { coverage?: ReturnType<typeof scoreCoverage>; order?: readonly string[] } = {},
+): Array<{ blockId: string; text: string; message: string; shotId?: string }> {
+  const plan = production.adaptation?.plan;
+  const blocks = scene.script?.blocks;
+  if (!scene.source?.length || !blocks?.length || plan?.steps.verdicts !== "accepted" ||
+    !linearVideo(production) || linearizeSceneFlow(scene).kind === "invalid") return [];
+  const words = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const names = new Map<string, string>();
+  for (const row of plan.verdicts ?? []) {
+    if (row.kind !== "inner" || row.verdict !== "show" || !scene.source.some(ref =>
+      row.chapters.includes(ref.chapter) && (!row.units?.length || (ref.unit && row.units.includes(ref.unit))))) continue;
+    const name = words(row.name);
+    if (name) names.set(name, row.name);
+  }
+  if (!names.size || new Set(blocks.map(block => block.id)).size !== blocks.length) return [];
+  const coverage = options.coverage ?? scoreCoverage(scene);
+  const order = options.order ?? orderedShots(scene).map(shot => shot.id);
+  const lines = blocks.map(block => {
+    const shots = coverage.get(block.id)?.filter(link => link.status === "fresh");
+    const index = order.findIndex(id => shots?.some(link => link.shot.id === id));
+    return { block, text: ` ${words(block.text)} `, index };
+  });
+  return [...names].flatMap(([name, label]) => {
+    const mentions = lines.filter(line => line.text.includes(` ${name} `));
+    const line = mentions.find(item => item.block.kind === "dialogue");
+    if (!line) return [];
+    for (const earlier of mentions) {
+      if (earlier === line) break;
+      if (earlier.index >= 0 && (line.index < 0 || earlier.index <= line.index)) return [];
+    }
+    return [{ blockId: line.block.id, text: line.block.text, shotId: order[line.index],
+      message: `Have viewers seen or heard about “${label}” yet? Try showing it in an earlier shot or mentioning it sooner.` }];
+  });
+}
+
 /** SPEC-069 R-64. Only the director names a turn. Coverage can show whether
  * a shot belongs to it alone. How long to hold that shot is a creative call. */
 export function turnFindings(
