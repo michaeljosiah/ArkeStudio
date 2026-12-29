@@ -696,7 +696,18 @@ it("approves only a watched scene revision and inspects an approved group withou
     (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value } });
   });
   await compare(requestId);
+  const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.requestAnimationFrame = oldRequest;
+    globalThis.cancelAnimationFrame = oldCancel;
+  });
+  const cut = () => find('[aria-label="Playback"] button[aria-label="Play"], [aria-label="Playback"] button[aria-label="Pause"], .fy-cut-clock__play');
+  await click(cut());
+  assert.equal(cut().getAttribute("aria-label"), "Pause");
   await click(button("Play approval"));
+  assert.equal(cut().getAttribute("aria-label"), "Play", "the current mix must stop before the approved mix starts");
   const baseline = find(".fy-taketiming__baseline video") as HTMLVideoElement;
   assert.match(baseline.src, /animatics/);
   assert.ok(baseline.muted);
@@ -710,8 +721,15 @@ it("approves only a watched scene revision and inspects an approved group withou
   baseline.dispatchEvent(new dom.window.Event("loadeddata"));
   assert.equal(find(".fy-taketiming__baseline [role=status]"), null);
   assert.equal(plays, 1, "retained video plays natively while the approved mix runs");
-  await click(button("Pause approval"));
+  await click(cut());
+  assert.ok(button("Play approval"), "playing today's Cut pauses the retained picture and sound");
   assert.ok(pauses > 0);
+  await click(cut());
+  assert.ok(button("Play approval"), "stopping the Cut does not restart the comparison");
+  await click(button("Play approval"));
+  await click(button("Pause approval"));
+  await click(button("Match Cut frame"));
+  assert.equal(cut().getAttribute("aria-label"), "Play");
   await compare("");
   await click(button("Build Take Score"));
   assert.deepEqual(sent.map(item => item.kind), ["approve-animatic", "inspect-take-score"]);
@@ -1239,6 +1257,25 @@ async function mountApprovedScene() {
     digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({ path: slot.path, hash: digest, file: digest.slice(7) + ".mp4" })) }];
   return { next, capture, production };
 }
+
+it("reports an absent approved sound instead of playing the comparison silently (#3823)", async () => {
+  const { next, production } = await mountApprovedScene();
+  const saved = production.animaticApprovals![0]!;
+  const snapshot = JSON.parse(saved.snapshot);
+  snapshot.plan.audio.push({ clipId: "cl_room", path: "artifacts/room.wav", startSec: 0, endSec: 1,
+    gainDb: 0, role: "ambience", sourceInSec: 0 });
+  saved.snapshot = JSON.stringify(snapshot);
+  saved.digest = await animaticDigest(saved.snapshot);
+  await act(async () => { __setStateForTest(next); });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const compare = props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void };
+  await act(async () => compare.onChange({ target: { value: saved.requestId } }));
+  const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
+  assert.match(find(".fy-taketiming__review").textContent!, /Approved sound unavailable/);
+  assert.equal(button("Play approval").hasAttribute("disabled"), true);
+  assert.equal(button("Match Cut frame").hasAttribute("disabled"), false);
+});
 
 it("locates an adaptation suggestion on the linked shot without adding an approval issue (#3818)", async () => {
   const { next, production } = await mountApprovedScene();

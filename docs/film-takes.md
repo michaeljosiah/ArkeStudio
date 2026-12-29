@@ -685,7 +685,12 @@ the film. A removed clip has only its approved position.
 For a changed picture, check the filename and short file fingerprint.
 If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
-watch the retained version.
+watch the retained version. **Play approval** pauses the working Cut.
+Playing the Cut pauses the approval, so you hear one mix at a time.
+Pause the Cut and choose **Match Cut frame** to compare the same moment
+in the scene. If the saved sound is unavailable, you can still compare
+frames. Restore the missing audio from the project backup and reopen
+the comparison before listening.
 
 Open **Sound changes since approval** to compare recordings, trims, levels
 and timing. A latch moved six frames earlier should start at scene frame

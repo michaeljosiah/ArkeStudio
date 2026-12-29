@@ -29,11 +29,12 @@ type ReviewProps = {
   disabled: boolean;
   playheadFrame: number;
   playing?: boolean;
+  pauseCut?: () => void;
   onSeek: (seconds: number) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, playing, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, playing, pauseCut, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const temporary = range && temporaryAudio(production, range.plan);
@@ -170,7 +171,8 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       <option value="">Compare a previous approval…</option>
       {history.map((item, index) => <option key={item.requestId} value={item.requestId}>Version {index + 1} · {new Date(item.approvedAt).toLocaleString()}</option>)}
     </select>}
-    {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
+    {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} cutPlaying={!!playing} pauseCut={pauseCut}
+      sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
   </section>;
 }
 
@@ -453,18 +455,28 @@ function WordCheck({ words, worldId, productionId, disabled, measureTiming, alte
 
 /** Resolve only the retained copies. Replacing or removing an original cannot silently
  * change a previous comparison. The full mix runs through the Cut's audio monitor. */
-function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; urlFor: ReviewProps["urlFor"]; sceneFrame: number }) {
+function Baseline({ record, urlFor, sceneFrame, cutPlaying, pauseCut }: {
+  record: AnimaticApproval; urlFor: ReviewProps["urlFor"]; sceneFrame: number;
+  cutPlaying: boolean; pauseCut: ReviewProps["pauseCut"];
+}) {
   const plan = useMemo(() => (JSON.parse(record.snapshot) as { plan: RenderPlan }).plan, [record]);
   const transport = useCutTransport(plan.totalSec);
   const retained = useCallback((path: string) => {
     const copy = retainedMediaPath(record, path);
     return copy ? urlFor(copy) : null;
   }, [record, urlFor]);
-  usePlanAudio({ plan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor: retained });
+  // Only one mix should be audible. A return to the Cut leaves the comparison
+  // paused at its own frame, even when the Cut stops again.
+  const { setPlaying, timeRef, discontinuityRef } = transport;
+  const [failed, setFailed] = useState(false);
+  const missing = useMemo(() => plan.audio.some(item => !retained(item.path)), [plan, retained]);
+  const unavailable = failed || missing;
+  const playing = transport.playing && !cutPlaying && !unavailable;
+  useEffect(() => { if (cutPlaying || unavailable) setPlaying(false); }, [cutPlaying, unavailable, setPlaying]);
+  usePlanAudio({ plan, playing, timeRef, discontinuityRef, urlFor: retained, onMediaError: () => setFailed(true) });
   const last = Math.max(0, plan.totalSec - 1 / plan.frameRate);
   const host = useRef<HTMLSpanElement>(null);
   const spans = useMemo(() => planSpans(plan), [plan]);
-  const { playing, timeRef, discontinuityRef } = transport;
   const pausedAt = playing ? null : transport.time;
   useEffect(() => {
     if (!host.current) return;
@@ -487,11 +499,13 @@ function Baseline({ record, urlFor, sceneFrame }: { record: AnimaticApproval; ur
   return <>
     <span ref={host} className="fy-taketiming__baseline" role="group" aria-label="Approved picture" />
     {(!source || !retained(source)) && <p>Picture unavailable</p>}
+    {unavailable && <p role="alert">Approved sound unavailable. Check the saved audio files and reopen this comparison.</p>}
     <span>Approved frame {Math.round(Math.min(last, transport.time) * plan.frameRate)}</span>
-    <Button variant="secondary" size="sm" onClick={() => {
-      if (!transport.playing && transport.time >= last) transport.seek(0);
-      transport.setPlaying(!transport.playing);
-    }}>{transport.playing ? "Pause approval" : "Play approval"}</Button>
+    <Button variant="secondary" size="sm" disabled={unavailable} onClick={() => {
+      if (!playing && cutPlaying) pauseCut?.();
+      if (!playing && transport.time >= last) transport.seek(0);
+      setPlaying(!playing);
+    }}>{playing ? "Pause approval" : "Play approval"}</Button>
     <Button size="sm" variant="ghost" disabled={sceneFrame / plan.frameRate > last + 1e-6}
       onClick={() => { transport.setPlaying(false); transport.seek(sceneFrame / plan.frameRate); }}>Match Cut frame</Button>
   </>;
