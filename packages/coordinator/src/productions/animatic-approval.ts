@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { AnimaticApprovalSchema, animaticDecision, approvedTakeRange, captureAnimaticRange, latestAnimatic,
-  type AnimaticApproval, type ClientMessage } from "@arke-studio/contracts";
+  soundFrames, type AnimaticApproval, type AnimaticRange, type ClientMessage } from "@arke-studio/contracts";
 import { currentPerformanceTarget } from "../audio/performances.js";
 import type { WorldStore } from "../world/store.js";
 import type { CommitFileInput } from "../world/commit.js";
@@ -8,6 +8,30 @@ import { containedWorldFilePath } from "../world/contained-file.js";
 import { sha256 } from "../world/text-files.js";
 
 type Request = Extract<ClientMessage, { kind: "approve-animatic" }>;
+
+// A file can disappear after playback. Point back into the saved edit without
+// exposing a filesystem path. Audio is scene-local, picture layers use Cut time.
+function mediaLocation(range: AnimaticRange, path: string) {
+  const { plan, startFrame, endFrame } = range;
+  const at = (label: string, first: number, end: number) =>
+    label + (end === first + 1 ? ` · Cut frame ${first}` : ` · Cut frames ${first}–${end - 1}`);
+  const cue = plan.audio.find(item => item.path === path);
+  if (cue) {
+    const stem = range.sources.find(source => source.path === path)?.separated;
+    const label = stem === "room" ? "Room" : stem === "effects" ? "Effects" : cue.role === "dialogue" ? "Dialogue" : "Sound";
+    const { start, end } = soundFrames(cue, plan.frameRate);
+    return at(label, startFrame + start, startFrame + end);
+  }
+  const layer = plan.effectRender?.pictureLayers.find(item => item.path === path);
+  const slot = range.slots.find(item => layer ? item.clipId === layer.clipId : item.path === path);
+  const picture = layer ?? slot;
+  if (picture) return at(slot ? "Shot " + slot.number : "Picture",
+    Math.max(startFrame, picture.startFrame), Math.min(endFrame, picture.endFrame));
+  const overlay = plan.overlays.find(item => item.path === path);
+  if (!overlay) return at("Picture", startFrame, endFrame);
+  const { start, end } = soundFrames(overlay, plan.frameRate);
+  return at("Picture", startFrame + start, startFrame + end);
+}
 
 async function existing(store: WorldStore, path: string) {
   const file = await containedWorldFilePath(store.dir, path, true);
@@ -66,13 +90,16 @@ export async function approveAnimatic(store: WorldStore, request: Request) {
         Object.values(range.cues).some(cue => cue.sourceId === item.id));
       const expected = selected.length ? selected : candidates;
       if (!expected.length || expected.some(item => !item.hash || !/^sha256:[a-f0-9]{8,64}$/.test(item.hash))) {
-        throw new Error("Measure the source media before approving.");
+        throw new Error(mediaLocation(range, path) + " · Measure the source media before approving.");
       }
-      const bytes = await readFile(await containedWorldFilePath(store.dir, path));
+      const bytes = await containedWorldFilePath(store.dir, path).then(file => readFile(file)).catch(() => null);
+      if (!bytes) throw new Error(mediaLocation(range, path) + " · Cannot read the source. Restore it or choose a replacement and review the scene again.");
       const hash = sha256(bytes);
-      if (!bytes.length || expected.some(item => !hash.startsWith(item.hash!))) throw new Error("Media changed on disk. Reload and review it again.");
+      if (!bytes.length || expected.some(item => !hash.startsWith(item.hash!))) {
+        throw new Error(mediaLocation(range, path) + " · Media changed on disk. Restore the original or choose the replacement and review it again.");
+      }
       if (stems.some(source => source.path === path && heard.get(source.id) !== hash)) {
-        throw new Error("The separated sound changed. Listen again before approving.");
+        throw new Error(mediaLocation(range, path) + " · The separated sound changed. Listen again before approving.");
       }
       const file = hash.slice(7) + "." + path.split(".").at(-1)!.toLowerCase();
       if (!/^[a-f0-9]{64}\.[a-z0-9]+$/.test(file)) throw new Error("Unsupported media filename.");

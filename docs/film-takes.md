@@ -721,6 +721,12 @@ terms before generating. Closing the panel ends this comparison.
 
 ### Before approving an edited scene
 
+If a source changed on disk or can’t be read, check the **Cut frames**
+in the message. A picture from the previous scene can still be visible
+during a fade. Restore the file or choose its replacement, then play
+the affected interval again. Studio keeps the previous approval until
+you can review and approve the new edit.
+
 Open **Screenplay changes since approval** in **Take Score timing**.
 Compare the old and new words, speaker and position of each changed
 action or line. The shot buttons take you to the current pictures linked

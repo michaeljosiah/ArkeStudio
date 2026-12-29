@@ -338,8 +338,18 @@ it("keeps the previous scene's picture only when its crossfade reaches this appr
   const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
     sceneId: "sc_04", expectedDigest: await animaticDigest(decision.snapshot), previousId: null } satisfies ClientMessage;
   const neighbour = join(dir, "artifacts", "sh_07.png");
+  const fade = `Picture · Cut frames ${cut.range.startFrame}–${cut.range.startFrame + 5}`;
+  await rename(neighbour, neighbour + ".offline");
+  await assert.rejects(approveAnimatic(store, request), (error: Error) => {
+    assert.ok(error.message.includes(fade), error.message);
+    assert.match(error.message, /Restore/);
+    assert.doesNotMatch(error.message, /sh_07|artifacts|offline|[\\/]/);
+    return true;
+  });
+  await rename(neighbour + ".offline", neighbour);
   await writeFile(neighbour, "replacement");
-  await assert.rejects(approveAnimatic(store, request), /changed on disk/);
+  await assert.rejects(approveAnimatic(store, request), new RegExp(fade + ".*changed on disk"));
+  assert.equal(latestAnimatic(production(), "sc_04") ?? null, null);
   await writeFile(neighbour, "sh_07");
   await approveAnimatic(store, request);
   await store.close();
@@ -414,7 +424,8 @@ it("requires the exact separated effects and room heard in the scene, then retai
   await assert.rejects(approveAnimatic(store, { ...request, speechFree: [speechFree[0]!, speechFree[0]!] }), /Listen to each/);
   await assert.rejects(approveAnimatic(store, { ...request, speechFree: speechFree.map(item => ({ ...item, hash: sha256("other") })) }), /Listen again/);
   await writeFile(stems[1]!.sound, "other");
-  await assert.rejects(approveAnimatic(store, { ...request, speechFree }), /changed on disk/);
+  await assert.rejects(approveAnimatic(store, { ...request, speechFree }),
+    new RegExp("Room · Cut frame " + start + " · .*changed on disk.*Restore"));
   assert.equal(production().animaticApprovals?.length ?? 0, 0);
   await writeFile(stems[1]!.sound, stems[1]!.bytes);
   await approveAnimatic(store, { ...request, speechFree });
@@ -949,7 +960,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(file, "different bytes");
   assert.deepEqual(await readFile(join(dir, copy)), drawing);
-  await assert.rejects(approveAnimatic(store, second), /changed on disk/);
+  await assert.rejects(approveAnimatic(store, second), /Shot 12 · Cut frames \d+–\d+ · .*changed on disk/);
+  assert.deepEqual(production().animaticApprovals?.map(entry => entry.digest), [first.expectedDigest]);
   await writeFile(file, drawing);
   await approveAnimatic(store, second);
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
