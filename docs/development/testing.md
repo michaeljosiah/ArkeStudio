@@ -433,6 +433,15 @@ scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
 
+For Lay out again in Animatic, check the before and after frames for a
+hand-placed recording and a changed shot. Cancel must send nothing. Keep
+the dialog open across a shot edit and verify Apply disappears. Run client
+`cut-scenes` and coordinator `editor-import` for these cases, stale replay,
+one revision, exact Undo and the ordinary Cut action outside Animatic.
+Also try a project with placements in `cut.json` and no `timeline.json`.
+Apply the reviewed layout once. Undo must restore the original picture
+and keep the migrated audio tracks.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in
