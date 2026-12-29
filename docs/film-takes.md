@@ -218,13 +218,18 @@ the edit. This check leaves the recording, Cut and approval alone.
    resolution and use **Build Take Score**. Neither action uploads files.
 3. Compare the take, scene and Cut frame numbers. **Go to shot** and
    **Go to cue** move the animatic playhead. For a repeated camera set-up,
-   each shot lands at its own place in the film. **Excerpt** means only
-   part of the quoted line plays in this take. Match the guide name, such
+   each shot lands at its own place in the film. If a take jumps from
+   scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
+   **Excerpt** means only part of the quoted line plays in this take.
+   Match the guide name, such
    as **Audio1**, to the player below. The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
    to check where the line continues. Use **Edit shot** to open the source,
    then review any changes before generating.
-4. Check the pictures, voices, prompt, timing and sound plan. **Check live
+4. Check the pictures, voices, prompt, timing and sound plan. HappyWan
+   starts at frame 0 and takes whole seconds. At 24 fps, a 133-frame
+   edit needs a six-second request. Keep frames 0–132 and trim 133–143.
+   Check the actual return before relying on those spare frames. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 

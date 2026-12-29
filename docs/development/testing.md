@@ -204,6 +204,11 @@ and Take diagnostics. Check exact line breaks, the approved frames, quote,
 budget and ordered references. Change a word in the saved request, then
 remove the record. Neither case should display a reconstructed prompt.
 
+With two non-adjacent shots, check the intervening scene frames in both
+views. For 133 frames at 24 fps the planned trim is frames 133–143.
+Also check one spare frame and a whole-second edit with none. Move the
+earlier scene and check that the seek moves while the saved trim stays put.
+
 For temporary sound run contracts `timeline-audio.test.ts`, client
 `cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
 `topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
