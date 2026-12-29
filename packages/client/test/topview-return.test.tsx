@@ -547,6 +547,39 @@ it("keeps a late return visible but out of a newer scene approval (#3827)", () =
   assert.match(returnPictureHold(production, segment)!, /Restore the original pass/);
 });
 
+it("holds the selected frame as local words arrive, but starts another segment at its own mark (#3827)", async () => {
+  const { world, production, segment, first, second } = talkingPass();
+  delete production.takeChecks![segment.id];
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const render = (take: Take) => act(async () => root.render(<MemoryRouter><TopviewReturn world={world}
+    production={production} take={take} shotId={take.coversShots[0]!} /></MemoryRouter>));
+  const player = () => container.querySelector("video")!;
+  try {
+    await render(segment);
+    const initial = player();
+    let stopped = false;
+    initial.pause = () => { stopped = true; };
+    await act(async () => { Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Next frame")!.click(); });
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    production.takeChecks![segment.id] = second;
+    await render(segment);
+    assert.ok(stopped, "the old review stops when its evidence changes");
+    assert.notEqual(player(), initial);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    await act(async () => { player().dispatchEvent(new window.Event("loadedmetadata")); });
+    assert.equal(player().currentTime, 51 / 24);
+    await render(first);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 0\b/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
   const { world, production, segment, scan } = talkingPass();
   scan.cuts.unshift(12 / 24);

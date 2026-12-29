@@ -228,6 +228,10 @@ saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
 
+Step one frame into the second segment before its words arrive. The old
+player must stop. Check the new player shows source frame 51 and seeks to
+51/24 seconds when ready. Opening the first segment starts at frame 0.
+
 For a shared action, `delivery-scopes.test.ts` takes both angles, the reverse
 alone and the angles in a changed order. Check the first selected shot gets
 the full action and further views continue it. A stale or duplicate link on
