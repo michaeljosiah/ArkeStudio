@@ -59,6 +59,7 @@ import "./screens/scene-workspace/shot-page.css";
 import "./screens/scene-workspace/responsive.css";
 import "./screens/scene-workspace/plan.css";
 import "./screens/scene-workspace/score.css";
+import "./screens/scene-workspace/score-sheet.css";
 import "./screens/generate-responsive.css";
 import "./screens/editor-responsive.css";
 import "./screens/editor-media-measurement.css";

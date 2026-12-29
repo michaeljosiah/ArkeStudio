@@ -969,6 +969,18 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Printing scene direction
+
+From `packages/client`, run
+`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+In a film scene, start a note under **Score → Direct**. With the cursor still in
+the field, click **Sheet**. Check the saved note, scene version, selected
+shot and silence. Open **Print report** at desktop and phone widths.
+Preview the pages without the app controls, chat, provider fields or
+unfinished note. Return to Direct and check the draft and selection.
+Finish the edit and confirm the new wording appears on Sheet. Undo and
+check both views. Change the chosen recording and check its length.
+
 ### Dialogue across a picture cut
 
 For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
