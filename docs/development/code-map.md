@@ -926,6 +926,10 @@ current base Picture clips via `clipSceneIds` for scenes with an animatic
 approval. Black under a placed still stays eligible. The export sheet and
 Production Chat card identify the draft. The coordinator repeats the check
 for the encoder, naming the file and recording the frame in `filmDelivery`.
+`filmReviewEvidence` in `final-scene.ts` checks each approved scene used
+by that delivery once. An unreviewed scene sets `draftReviewFrame` on
+the receipt. A reviewed delivery records the matching `finalReviewIds`.
+The Cut and Production Chat use the same evidence before export.
 `deriveProductionReadiness` keeps the receipt visible and the export check
 open until a finished film replaces it.
 
