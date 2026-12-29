@@ -103,6 +103,24 @@ const SCORE: SceneRecord["score"] = {
 };
 
 describe("the Score's Direct view", () => {
+  it("prints each change of intent once, including beats inside one shot and without a shot (#3833)", async () => {
+    const state = scored({ ...SCORE, beats: [
+      ...SCORE!.beats!,
+      { id: "bt_verse", from: "blk_verse", intent: "Let him hear.", sound: "One breath." },
+      { id: "bt_lamps", from: "blk_lamps", intent: "No reply." },
+    ] });
+    const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in scene)) throw new Error("Expected the linear scene");
+    scene.shots = [scene.shots[0]!];
+    const m = await mount(state);
+    await click(byText(m, '[aria-label="Score view"] button', "Sheet"));
+    const report = q(m, 'article[aria-label="Direction sheet"]')!.textContent!;
+    assert.match(report, /grips the rail.*Let him hear\..*One breath\..*The verse, under the water/s);
+    assert.match(report, /Without a shot.*No reply\..*The lamps flare/s);
+    assert.equal(report.split("She hears it and will not say so.").length, 2);
+    assert.equal(report.split("Let him hear.").length, 2);
+  });
+
   it("updates the printed duration with the chosen read and flags a rewrite until undo (#3833)", async () => {
     const state = scored(SCORE);
     const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;

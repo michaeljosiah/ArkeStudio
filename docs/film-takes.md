@@ -6,6 +6,37 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Plan a conversation
+
+Mara and Tomas sit across a table. An unopened letter lies between them.
+Mara says “You knew.” Tomas repeats her words. You want to see his
+reaction before he speaks.
+
+1. In **Score → Read**, open **Shot coverage → Suggest dialogue shots**.
+   Choose the action with the letter as **First block** and Tomas’s reply
+   as **Last block**. Include both speakers. If one is missing, assign the
+   speaker in the script first. The count tells you how much already has
+   a current shot link.
+2. Choose **Draft in scene chat**. Edit the request before sending it.
+   Try “Hold the wide while neither of them will touch the letter.
+   Let Mara’s last word play over Tomas’s reaction.” An existing draft
+   stays put. Finish or clear it before trying again. Sending uses your
+   usual chat permissions and costs.
+3. Review the proposal against the shots you have. If the extra angle
+   spoils the pause, choose **Deny** and ask for a revision. For example,
+   “Drop the insert. The letter stays closed. Return to the same camera
+   when Tomas speaks.” Choose **Approve** only on the version you want.
+4. Close chat and choose **Show passage**. Check both views of Mara’s line
+   under her words. Tomas’s reply has its own link. Open **Storyboard** to
+   see the sequence. The wide holds the silence, a view over Tomas shows
+   Mara, and the reverse over Mara catches his reaction and holds for his
+   answer. If opening the letter reveals a broken seal, an insert can show
+   that change.
+
+Place the people and cameras in Stage for the 180° check. It needs their
+positions to tell whether the shots cross the line between them. Planning
+the shots leaves recording and picture generation for separate decisions.
+
 ## Check which shots cover a line
 
 In a scene with a script, open **Score → Read** and turn on **Shot coverage**.
@@ -54,6 +85,20 @@ the window.
 
 ### Link an action or confirm a changed line
 
+In scene chat, ask Arke to propose a reaction on a specific line. For
+example, “On Mara’s first ‘You knew’, cut to Tomas hearing it. Keep her
+voice over his reaction. Leave the rest of the shots alone.” Check the
+proposed shots before accepting. If both characters say the same words,
+name the speaker and the occurrence. In **Shot coverage**, the speaker’s
+shot and the reaction should appear under the same line.
+
+For a quieter exchange, try “Keep both people in frame through the
+reply. Is the wide enough?” If the pause works because you can watch
+both faces, keep the wide. Each line still has its own shot and reading.
+With matching views, framing and camera directions, the two shots can
+play as one take. If you already have that coverage, you can finish
+the conversation without adding a shot.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
@@ -72,6 +117,20 @@ The first selected angle without a manual prompt describes the action.
 Later automatic angles continue it. A manual prompt keeps your own words.
 If you take the reverse alone, it gets the full action. After confirming
 a changed link, review the scene again before rebuilding the take.
+
+### Review a proposed angle
+
+On a scene command card, look under the words in the screenplay. When
+the linked shots change, **Before** and **Proposed** list the views in
+order. Check that the reaction lands on the intended speaker’s line.
+**Text changed** means the shot still cites earlier words. **Check link**
+means Studio can’t tell which link to use. Review those links before
+approving.
+
+When the proposal includes staged views of the same pair, check for a
+180° warning below the screenplay. Stage needs matching positions and
+camera information to compare sides. An empty warning area alone can’t
+confirm screen direction.
 
 ### Check the opening
 
@@ -123,6 +182,8 @@ on the Cut, times start at the scene’s first frame. A repeated shot lists
 each appearance with its own take and time. **Recording** gives the length
 of the whole selected reading. The voice may continue into another shot.
 **Check coverage** means the link to the script needs review in Read.
+When a beat changes inside a shot, its intent and sound cue appear at
+the line where it starts. Opening Sheet pauses **Sound → Watch**.
 
 Use **Print report** for a copy without controls or chat. Return to
 **Direct** to continue an unfinished note. Sheet leaves that draft in
@@ -326,6 +387,12 @@ leaves more silence before the reply. **Replace reading on Cut** changes
 just this clip. Listen across the cut before approving again. **Undo**
 restores the old clip and leaves your new choice available in the Library.
 
+The last number in the range is the last frame used. A reading shown
+as **6–55** fits before a sound that starts at frame **56** on the same
+lane. If even one sample needs frame 56, Studio keeps that sample and
+asks you to review the overlap. You can keep the current reading or
+make room on the Cut.
+
 Studio offers this shortcut for a whole, checked reading. If you trimmed
 the old recording, mixed it separately or arranged an overlap, review
 that edit on the timeline first. **Cancel** leaves the edit alone.
@@ -472,6 +539,11 @@ identifies the original line’s shot. **Plays over** names the shots using
 that recording when the picture changes. For a take of the reaction alone,
 check the excerpt’s start time and listen to the full guide before pricing.
 The prompt should direct only the reaction shot.
+
+If a shot has a saved description of who is on screen and how they face
+the camera, check that angle in the prompt. A profile in one shot can
+become the back of a head in the reverse. A handwritten video prompt
+keeps your own direction for that shot.
 
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,
@@ -673,8 +745,15 @@ footage even if the strip is clear.
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
 **Allow exception**. For a fault, choose **Prepare retake** and check the
-exclusions in the new Take Score. Pricing and approval are separate for
-this job.
+exclusions in the new Take Score. **Since the sent Take Score** lists
+what changed from the original order. Open **Previous generation prompt**
+to compare the wording. If Studio can’t verify that order, check every
+input in the new request.
+
+Confirm permission and check the live price. **Since the sent quote**
+shows changes to the original terms. Refreshing compares the latest two
+checks. Review the current budget and balance before approving another
+paid job.
 
 An unresolved picture change stops you from using that part of the take.
 The Cut shows the frame to check. If the return covers several shots, you

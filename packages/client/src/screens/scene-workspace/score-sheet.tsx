@@ -54,7 +54,11 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
 
   const showLine = (line: ScoreLine) => {
     const stave = line.staves;
+    // A new beat can begin halfway through one shot, or before there is a picture.
+    const beat = score.beats.find(item => item.lines[0] === line);
     return <div key={line.key} className="fy-direction-sheet__line">
+      {beat?.intent && beat.number > 1 && <p>{beat.intent}</p>}
+      {beat?.sound && <p><b>Sound</b> {beat.sound}</p>}
       {line.kind === "dialogue" ? <>
         <strong>{labels.get(line.speaker ?? "")?.label ?? "Check speaker"} · “{line.text}”</strong>
         <small>{reading(line)}</small>
@@ -91,7 +95,6 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       const poster = take && mediaTakeFor(production, take);
       const picture = poster ? takePicturePath(production, poster.id) : shotPicturePath(production, world.artifacts, shot.id);
       const gap = !capture.ok && capture.pictureGaps?.find(slot => slot.shotId === shot.id);
-      const beat = score.beats.find(item => item.shotIds.includes(shot.id));
       const setup = score.setUps.find(item => item.letter === score.setUpOf.get(shot.id));
       const framing = effectiveFraming(look, shot);
       const camera = [shot.camera || setup?.camera, framingClause(framing)].filter(Boolean).join(" · ");
@@ -113,7 +116,6 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
             {clip.takeId && (takes.get(clip.takeId)?.coversShots.length ?? 0) > 1 && " · Shared clip"}
           </p>) : <p>{label(accepted)} · {board ? "Outside the Cut" : "Planned · " + seconds(shot.durationSec ?? DEFAULT_SHOT_SEC)}</p>}
           {stale && <b>Check coverage</b>}
-          {beat?.intent && beat.number > 1 && beat.shotIds[0] === shot.id && <p>{beat.intent}</p>}
           {shot.intent && <p>{shot.intent}</p>}
           {shot.description && !content.some(line => line.kind === "action") && <p>{shot.description}</p>}
           {content.map(showLine)}
@@ -121,7 +123,6 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
           {shot.audio?.kind === "sfx" && shot.audio.line && <p><b>Sound</b> {shot.audio.line}</p>}
           {shot.performance && <p><b>Performance</b> {shot.performance}</p>}
           <p><b>Camera</b> {camera || "Framing not set"}</p>
-          {beat?.sound && <p><b>Sound</b> {beat.sound}</p>}
           {shot.audio?.ambience && <p><b>Ambience</b> {shot.audio.ambience}</p>}
           {shot.audio?.effects && <p><b>Effects</b> {shot.audio.effects}</p>}
         </div>

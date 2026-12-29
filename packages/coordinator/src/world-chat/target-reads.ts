@@ -3,6 +3,7 @@ import { dramaSoundRows } from "./drama-sound-reads.js";
 import { currentTakeLook, type TakeLookKits, type TakeLookRecord } from "@arke-studio/contracts";
 import {
   placedShotWindows,
+  scriptCoverageDigests,
   isSceneBed,
   currentTakeChecks,
   cutChecks, cutChecksCount, CUT_CHECK_NAMES, type ProductionTimeline,
@@ -1674,13 +1675,18 @@ export class WorldChatTargetReads {
         const sceneId = requireString(args, "sceneId");
         const scene = sceneOf(productionOf(bundle, productionId), sceneId);
         readTarget = target("scenes", sceneTargetId(productionId, sceneId));
+        const coverage = scene && scriptCoverageDigests(scene);
         rows = scene
           ? [
                { key: "metadata", value: Object.fromEntries(Object.entries(scene).filter(([key]) => !["script", "shots", "flow"].includes(key))) },
                ...(isGraphScene(scene)
                  ? [{ key: "structure", value: { kind: "scene-flow", flow: canonicalSceneFlow(scene.flow) } }]
                  : []),
-               ...(scene.script?.blocks ?? []).map((block, index) => ({ key: `script:${padded(index)}:${block.id}`, value: { kind: "script-block", block } })),
+               ...(scene.script?.blocks ?? []).map((block, index) => ({
+                 key: `script:${padded(index)}:${block.id}`,
+                 value: { kind: "script-block", block, citation: !coverage || coverage.ambiguous.has(block.id)
+                   ? null : { blockId: block.id, textDigest: coverage.digests.get(block.id) } },
+               })),
               ...orderedShots(scene).map((shot, index) => ({ key: `shot:${padded(index)}:${shot.id}`, value: { kind: "shot", shot } })),
             ]
           : [];

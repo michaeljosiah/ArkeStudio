@@ -20,6 +20,11 @@ import { showPassage } from "./scene-adaptation-fixture.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+Object.defineProperty(dom.HTMLElement.prototype, "innerText", {
+  get(this: HTMLElement) { return this.textContent ?? ""; },
+  set(this: HTMLElement, value: string) { this.textContent = value; },
+  configurable: true,
+});
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1280, innerHeight: 800 });
 Object.assign(globalThis, {
   window: dom.window,
@@ -97,6 +102,67 @@ function withScript(): ClientState {
 }
 
 describe("the Score tab", () => {
+  it("drafts only the selected exchange in scene chat and preserves unsent words (#3851)", async () => {
+    const state = withScript();
+    const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    state.world!.sheets.push({ ...person, id: "tomas", name: "Tomas" });
+    const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const blocks = scene.script!.blocks;
+    blocks[2]!.speaker = "tomas";
+    blocks[2]!.text = blocks[1]!.text;
+    scene.shots[0]!.covers![1]!.textDigest = `sha256:${sha256Hex(blocks[1]!.text)}`;
+    const before = structuredClone(scene);
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {},
+      send: (json: string) => sent.push(JSON.parse(json) as ClientMessage) } as unknown as ArkeBridge);
+    const m = await mount(state, SCENE_PATH + "?view=score&shot=" + scene.shots[0]!.id);
+    const button = (name: string) => all(m, ".fy-score button").find(el => el.textContent === name) as HTMLButtonElement;
+    assert.equal(button("Suggest dialogue shots"), undefined);
+    await click(button("Shot coverage"));
+    await act(async () => {
+      button("Suggest dialogue shots").click();
+      await import("../src/screens/scene-workspace/dialogue-shots.js");
+    });
+    const notice = () => q(m, ".fy-score__exchange [role=status]")!.textContent!;
+    const select = async (label: string, value: string) => act(async () => {
+      const field = q(m, `.fy-score__exchange select[aria-label="${label}"]`)!;
+      Object.defineProperty(field, "value", { configurable: true, value });
+      field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.match(notice(), /first and last blocks/);
+    assert.ok(button("Draft in scene chat").disabled);
+    await select("First block", "blk_verse");
+    await select("Last block", "blk_rail");
+    assert.match(notice(), /ending after/);
+    await select("Last block", "blk_verse");
+    assert.match(notice(), /two speakers/);
+    await select("Last block", "blk_added-hear");
+    assert.match(notice(), /1 of 2 blocks/);
+    const missing = structuredClone(state);
+    const record = missing.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    delete record.script!.blocks[2]!.speaker;
+    await act(async () => __setStateForTest(missing));
+    assert.match(notice(), /current character/);
+    assert.ok(button("Draft in scene chat").disabled);
+    await act(async () => __setStateForTest(state));
+    await click(button("Draft in scene chat"));
+    assert.match(notice(), /edit the draft/);
+    const editor = document.querySelector<HTMLElement>(".fy-global-chat .fy-cx__editor")!;
+    assert.match(editor.textContent!, /sc_04.*version 2.*blk_verse through blk_added-hear/);
+    assert.match(editor.textContent!, /existing shots are enough/);
+    assert.doesNotMatch(editor.textContent!, /blk_rail|blk_lamps|About shot/);
+    await act(async () => {
+      editor.textContent = "Hold this two-shot until Tomas looks away.";
+      editor.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click(document.querySelector<HTMLElement>('[aria-label="Close Chat"]')!);
+    await click(button("Draft in scene chat"));
+    assert.match(notice(), /already has a draft/);
+    assert.equal(editor.textContent, "Hold this two-shot until Tomas looks away.");
+    assert.deepEqual(scene, before);
+    assert.deepEqual(sent.filter(m => ["scene-command", "world-chat-send", "world-chat-create", "conversation-action-decide"].includes(m.kind)), []);
+  });
+
   it("is a film's first tab, and its scene opens on it", async () => {
     const m = await mount(withScript());
     assert.deepEqual(all(m, ".fy-sw__tab").map((candidate) => candidate.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);

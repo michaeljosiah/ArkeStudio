@@ -722,6 +722,19 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In scene chat, coordinator `world-chat/target-reads.ts` uses contracts
+`scriptCoverageDigests` to return a ready-to-copy `citation` beside each
+`get_scene` script block. Duplicate IDs have no usable citation.
+`world-chat/action-sequencing.ts` checks new `insert-shot` links against
+the resulting script before offering a card. Approval still rechecks the
+scene read and the complete proposed result. Run the #3851 cases in
+`test/world-chat/actions.test.ts` with `--test-name-pattern="#3851"`.
+The held two-shot case follows the scene read through its last page,
+checks the linked shots against `sceneSetUps` and exercises a second
+request with no proposed changes. Contracts `film-direction.ts` describes
+the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
+to check current links first and explain when the existing coverage works.
+
 In a film or episode, `scene-workspace/workspace.tsx` keeps the current
 Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
 uses that same Score, `sceneSoundBoard` for scene times and spots, and
@@ -742,6 +755,13 @@ picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
+`scene-workspace/dialogue-shots.tsx` opens on demand under Shot coverage.
+It selects a contiguous script range by block ID. `stageSceneDraft` in
+`lib/global-chat.ts` preserves a saved draft and uses the scene subject
+even with a shot selected. Only Send asks Arke. Proposal review still uses
+the normal scene command path. Exercise the picker in `scene-score.test.tsx`
+and conversation history in `global-chat.test.ts`.
+
 `scene-workspace/score-words.tsx` edits one covered block in Read.
 `RichMarkdownEditor` reports each change immediately for this short field.
 Longer documents keep the usual delay. The editor checks whether the text
@@ -753,6 +773,12 @@ Read, shot Direction and the Take Score use `takeShotCast` in contracts
 `take-direction.ts` to identify the planned on-screen cast per angle.
 Read labels only current links. Confirmed visual facts take precedence
 over mentioned and staged characters. Speaking alone adds no visible cast.
+
+In client `components/production-card-body.tsx`, scene commands compare
+`scoreCoverage` on the two scenes in the review. Match shots by ID and
+status in shot order. A changed link also shows relevant findings from
+`stageLineCrossings` using the production aspect. The card stays read-only.
+See `test/production-card-body.test.tsx` and contracts `stage-validation.test.ts`.
 
 Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
 `scene-findings.ts`. It compares written headings within an episode or
@@ -940,6 +966,9 @@ Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
 It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
+For automatic shots, `shot.visualFacts` supplies the confirmed composition,
+depth and view of each person. These stay with the picture even when
+another shot supplies the voice. A video override owns its shot’s direction.
 Dialogue timing still comes from the selected recordings on the Cut.
 For a crossing line, the guide binding keeps the performance’s original
 `shotId` for rights checks. Optional `playsIn` lists the distinct shots
@@ -1179,8 +1208,11 @@ them to a new request digest, price check and explicit approval. In
 through `hashContainedProductionMedia` to verify the strip still describes those bytes.
 Within one open group, `editor-take-request.tsx` and `editor-topview.tsx`
 compare successful inspections and prices with contracts `takeRequestChanges`
-and `topviewQuoteChanges`. These comparisons stay in memory. Only the current
-digest and quote can authorize a job.
+and `topviewQuoteChanges`. A retake starts each comparison with the filed
+decision from `return-picture-strip.tsx` if `matchesSentTake` verifies it.
+The first fresh inspection and live check become the next comparison points.
+These comparisons stay in memory. Only the current digest and quote can
+authorize a job.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker, take frames
 and source interval in the local Take Score. Inspection checks the named input
 against the recording hash. The timed prompt names that input and the portion
@@ -1220,8 +1252,10 @@ shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library. For a replacement it
 checks the exact line, prior placement and new words and shows both frame
 ranges. Preserve the earlier lead-in. Leave edited clips and overlaps alone.
-The review and placement share `performanceClipFrames` in `dialogue-timing.ts`.
-It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
+First layout, Library review and placement share `performanceClipFrames`
+in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
+floating-point noise at an exact boundary (#3820).
+The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole

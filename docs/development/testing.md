@@ -286,6 +286,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In client `test/topview-return.test.tsx`, build the retake with a different
+picture, prompt and resolution. Check the first inspection against Sent.
+Use the provider double to compare the first live price and balance with
+the original quote, then refresh and compare with the first live check.
+The saved quote cannot enable generation. Change the saved prompt without
+updating its digest and reopen. The panel must withhold the comparison.
+
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
@@ -436,6 +443,12 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+For a replacement next to a fixed sound, run the whole-reading case in
+`library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
+At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
+before a bell at 56. A 100,001-sample reading still needs frame 56.
+Only the exact fit can replace the original without moving the bell.
+
 Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 2.5 seconds into the recording starts at sample 120,000. The Take Score shows
 the last included sample. Its prompt must name the same audio input as the
@@ -450,6 +463,11 @@ Use a simulated voice upload request in **Generate a line**. Check that
 the permission prompt is inside the native character dialog and that
 **Not now** has focus. Tab through both choices and press Escape. Focus
 should return to **Generate** with the price unchanged and no new request.
+
+In `delivery-scopes.test.ts`, check the profile and reverse separately.
+Keep the same wardrobe and room references when a person turns away.
+In the eight-episode case in `topview-dialogue.test.ts`, check that the
+profile appears once in the reviewed prompt and in the provider body.
 
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
