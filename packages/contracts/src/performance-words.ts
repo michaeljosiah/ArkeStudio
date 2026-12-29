@@ -19,6 +19,11 @@ export const PerformanceWordCheckSchema = z.object({
 }).strict().refine(item => !item.reason || !item.speech);
 export type PerformanceWordCheck = z.infer<typeof PerformanceWordCheckSchema>;
 
+export function wordDifferences(words: { missing: string[]; extra: string[] }): string {
+  return [words.missing.length && `Missing “${words.missing.join(" ")}”.`,
+    words.extra.length && `Extra “${words.extra.join(" ")}”.`].filter(Boolean).join(" ");
+}
+
 /** SPEC-069 R-65. Use the same spelling and in-order matching as returned sound.
  * Never infer word times from a plain transcript. */
 export function performanceWords(read: PerformanceRecord, text: string, history: readonly PerformanceWordCheck[] = []) {

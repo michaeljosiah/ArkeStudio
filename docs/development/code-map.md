@@ -728,6 +728,17 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+In the same view, `LineSpeaker` uses the first unambiguous covering shot
+to address one existing dialogue block with `set-beat-line`. The speaker
+picker uses `pickableSheets` and excludes retired characters. It keeps
+the original mention text and never refreshes a citation. The command
+goes through `useSceneWriter` with the current scene version.
+
+Read, shot Direction and the Take Score use `takeShotCast` in contracts
+`take-direction.ts` to identify the planned on-screen cast per angle.
+Read labels only current links. Confirmed visual facts take precedence
+over mentioned and staged characters. Speaking alone adds no visible cast.
+
 Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
 `scene-findings.ts`. It compares written headings within an episode or
 in standalone scene order. Read checks the first shot in the flow and
@@ -790,6 +801,15 @@ Cut transport on the film clock without changing the open episode.
 entry (SPEC-069 R-17). The optional `timeline-assemble` digest binds the
 saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
+For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
+the full measured reads as minimum picture lengths in the same planner.
+New voice clips use a Dialogue lane that is neither muted nor temporary.
+The layout review labels temporary tracks in the proposed changes.
+The coordinator reuses `audio/performances.ts` to check selection, current
+line and voice, review and recording bytes before writing the batch.
+`cut.tsx` offers the same review from the scene notice or compact
+inspector. On phones, Details lists unplaced scenes with selected readings
+without entering the scene trim mode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
@@ -865,8 +885,17 @@ open until a finished film replaces it.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
-outside the write gate. It rechecks the selected file and line under the gate
+outside the write gate. It rechecks the file, line and selection under the gate
 and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
+For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
+the selected ID or explicit null for a line with no selection. This allows a
+comparison only. Omitting the field still requires the selected recording.
+Alternate readings and separated tracks share the verified `Audition` player
+in `editor-sound-approval.tsx`. The optional `checkedReading` on
+`review-performance` binds the line selection to the audio and script hashes
+and any reviewed exception. Coordinator `audio/performance-review.ts` checks
+these in the existing transaction. Cast selection and Cut placement remain
+separate decisions.
 The animatic snapshot names any exception it used. For a matching WAV,
 `check-performance-words` with `measureTiming` appends the validated first
 and last word bounds and local engine identity to the same journal, keeping
@@ -901,6 +930,16 @@ For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
 then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage
+picture explicitly. The current animatic validates the Stage pin. `directTake`
+requires a silent movie. Inspection verifies both the live file and the
+retained copy, then uses the copy. `TopviewTakes` repeats the route and file
+checks when rebuilding the request for pricing, approval and upload.
+The HappyWan preview allows one such input. `editor-take-request.tsx`
+matches the selected clips to the saved approval, including for retakes
+and remakes. `take-previews.tsx` verifies the silent movie alongside the
+pictures and guides in `takeMediaInputs` order. `editor-topview.tsx`
+includes the camera in the rights check and quotes the same clip.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
@@ -935,6 +974,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+For the acknowledged job, `editor-topview.tsx` shows its `storageWait`
+through the same `JobStorageWaitNotice` as Activity. A general low-space
+warning or a hold on another job cannot establish this take’s status.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.
@@ -946,7 +988,11 @@ The coordinator still checks files independently at quote and dispatch.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
-before upload. The client checks the wallet and then the estimate before upload and
+before upload. `takeMediaInputs` orders pictures, the optional camera reference
+and voice guides. The provider accepts one MP4 as `Video1` in `auto` mode.
+It checks the shot binding and sets `hasReferenceVideo` on the price request.
+The shipped route still advertises zero video inputs until the director can
+inspect and approve the substitution. The client checks the wallet and then the estimate before upload and
 again before the task POST. After receiving each upload URL and after the last price
 check, it calls the coordinator's local `revalidate` again. A refusal here stops
 the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
@@ -974,8 +1020,10 @@ including unmatched cuts and single-shot results. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
 hash-matched measurements. Client `components/topview-return.tsx` in Take diagnostics
 scrubs muted footage against the retained composition at the same source frame,
-mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33). It cannot change
-the Cut. Unknown costs remain unknown on all shot segments.
+mapping non-adjacent shots back to scene frames (SPEC-069 R-31–R-33).
+For an approved camera input, `topviewFrame` also supplies the shot-local
+frame. The muted Stage player follows the return through `syncMediaElement`.
+Review leaves the Cut alone. Unknown costs remain unknown on all shot segments.
 The return monitor keeps the cursor for that source, shot and approval.
 New speech measurements restart playback and clear viewing evidence
 without losing the frame the director selected.
@@ -1013,7 +1061,7 @@ scene edges fixed. It can also compare a shared first-word offset when a
 single-shot slip cannot fit. Client `components/return-conform-preview.tsx`
 shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
-approved drawing at the same scene frame. This comparison cannot apply
+approved picture at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
 Contracts `return-picture-edit.ts` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
@@ -1034,7 +1082,7 @@ For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut
 switch for this pass, its continuity links, muting a return over a drawing
-and any internal picture cuts
+or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
@@ -1046,8 +1094,10 @@ It compares settled frames on both sides of a local fade lasting up to
 finding covers the change, including any quarter-second sample inside it.
 Contracts `return-picture.ts` checks its source hash and duration. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
-and possible flashes, flares or abrupt changes. These checks do not establish
-who entered or left. `components/topview-return.tsx` plays the flagged moment
+and possible flashes, flares or abrupt changes. For the endpoints and selected
+sample, `topviewFrame` maps source time to the planned slot. Show only the
+cast picture bindings in the sent request for that shot. A voice guide
+cannot establish presence. `components/topview-return.tsx` plays any sample
 muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
@@ -1131,8 +1181,9 @@ movies, the first ready frame follows the current Cut time, even when
 the decoder element and the transport's seek counter are unchanged.
 For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
 checks the filed evidence and timing, then rebuilds the range with its
-original drawings. Footage already in the approval stays in the range
-for the full comparison. Only an unchanged approval and audible mix can use
+original drawings or explicitly requested Stage movies. Footage already in
+the approval stays in the range for the full comparison.
+Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
 
@@ -1185,6 +1236,16 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 `editor-export.tsx` retains explicit choices per production, while `publication-export.tsx`
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
+
+Both picture paths in `buildFfmpegArgs` use `PICTURE_CLOCK` in contracts
+`cut.ts` before sampling footage. Three ticks per microsecond represent
+24, 25 and 30 fps and common fractional source rates exactly. Keep the
+same 0.1 ms tolerance as the viewer (SPEC-037 R-40). Client `pictureSeekSec`
+in `cut-playback.ts` rounds up to the browser’s microsecond clock before
+clamping to the end of the span or source. The plain Cut, retained
+animatic and compositor share this seek. The native regression
+in `coordinator/test/media/export-frame-exact-native.test.ts` reads the
+source frame numbers back from both exported movies.
 
 For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
 collects the Take Score files used by the scoped picture and audio.
