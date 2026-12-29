@@ -19,6 +19,7 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 
 async function confirmTopviewRights(container: HTMLElement) {
   const checkbox = container.querySelector('[aria-label="Topview approval"] input[type="checkbox"]')!;
@@ -178,21 +179,40 @@ function approveSilentScene({ production, world }: ReturnType<typeof returnedPas
   return capture.range;
 }
 
-it("keeps existing approved footage when a return replaces one drawing (#3823)", () => {
+for (const stage of [false, true]) it("keeps existing approved footage when a return replaces one " + (stage ? "blockout" : "drawing") + " (#3823)", () => {
   const pass = returnedPass(false);
   const { production, world, take, decision, scan, path } = pass;
   const shotId = "sh_12", digest = decision.request.approvalDigest;
-  const drawing = { ...world.artifacts[0]!, id: "ar_" + ulid(), kind: "image" as const, file: "old.png", hash: digest };
-  world.artifacts.push(drawing);
-  production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: drawing.id };
-  assert.deepEqual(approveSilentScene(pass).slots.map(slot => slot.still), [true, false, false, false]);
+  const scene = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  const shot = scene.shots.find(item => item.id === shotId)!;
+  if (stage) {
+    const movie = { ...world.artifacts[0]!, id: "ar_" + ulid(), file: "rail.mp4", hash: digest,
+      kind: "video" as const, production: production.meta.id, origin: { by: "system" as const, producedBy: "stage:" + shotId },
+      mediaInfo: { durationSec: 4, frameRate: 30, hasAudio: false, width: 1280, height: 720 } };
+    world.artifacts.push(movie);
+    shot.staging = { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] };
+    shot.staging.playblast = { artifactId: movie.id, version: 1, durationSec: 4, aspect: "16:9",
+      evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, sourceFingerprint: sha256Hex(stageSourceFingerprintInput(scene, shot, "16:9")) };
+    production.selections[shotId] = { trimInSec: 0 };
+    const file = digest.slice(7) + ".mp4";
+    production.animaticApprovals![0]!.media = [{ path: "artifacts/rail.mp4", file, hash: digest }];
+    decision.request.inputImages = [];
+    decision.request.inputVideos = [{ name: "Video1", digest, durationSec: 4,
+      bindings: [{ role: "camera", subject: "shot 12", shotId, path: path.replace(".png", ".mp4") }] }];
+  } else {
+    const drawing = { ...world.artifacts[0]!, id: "ar_" + ulid(), kind: "image" as const, file: "old.png", hash: digest };
+    world.artifacts.push(drawing);
+    production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: drawing.id };
+    decision.request.inputImages = [{ name: "Image1", digest, bindings: [{ role: "composition", shotId, path, subject: "shot 12" }] }];
+  }
+  assert.deepEqual(approveSilentScene(pass).slots.map(slot => slot.still), [!stage, false, false, false]);
   take.coversShots = [shotId];
   scan.cuts = [];
   const strip = take.params.topviewPicture as { samples: { finding?: string }[] };
   delete strip.samples[1]!.finding;
   decision.request.pieces = [{ clipId: "cl_12", shotId, startFrame: 420, endFrame: 516, takeStart: 0, takeEnd: 96, sceneStart: 0 }];
-  Object.assign(decision.request, { durationFrames: 96 }, happyWanEstimate(96, 24, 720));
-  decision.request.inputImages = [{ name: "Image1", digest, bindings: [{ role: "composition", shotId, path, subject: "shot 12" }] }];
+  Object.assign(decision.request, { durationFrames: 96 }, happyWanEstimate(96, 24, 720, stage));
   const matching = () => topviewReturnReview(production, take, shotId, world.artifacts)?.remake;
   assert.ok(matching());
   production.selections[shotId]!.acceptedTakeId = take.id;
@@ -206,7 +226,12 @@ it("keeps existing approved footage when a return replaces one drawing (#3823)",
   measured.sourceHash = hash;
   assert.ok(matching());
   production.selections[shotId]!.trimInSec = 1 / 24;
-  assert.equal(matching(), null, "a source trim still changes the drawing replacement");
+  assert.equal(matching(), null, "a source trim changes the replacement");
+  if (stage) {
+    production.selections[shotId]!.trimInSec = 0;
+    shot.staging!.version++;
+    assert.equal(matching(), null, "a revised Stage needs a new approval");
+  }
 });
 
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
@@ -498,6 +523,48 @@ it("scrubs the whole return against pinned pictures, skipping the intervening sc
   assert.ok(html.includes(path));
   assert.match(html, /return.mp4/);
   assert.doesNotMatch(html, /artifacts\/old.png/);
+  production.animaticApprovals![0]!.media[0]!.hash = "sha256:" + "b".repeat(64);
+  assert.equal(review().slots[1]!.picture, null);
+});
+
+it("starts the approved Stage movie at its own shot, follows single frames and clears the tail (#3827)", async () => {
+  const { world, production, review, decision } = returnedPass(false);
+  const digest = decision.request.approvalDigest, file = digest.slice(7) + ".mp4";
+  const path = `productions/${production.meta.id}/animatics/${file}`;
+  production.animaticApprovals![0]!.media = [{ path: "artifacts/gate.mp4", file, hash: digest }];
+  decision.request.inputImages = [];
+  decision.request.inputVideos = [{ name: "Video1", digest, durationSec: 83 / 24,
+    bindings: [{ role: "camera", subject: "shot 13", shotId: "sh_13", path }] }];
+  const { slots } = review();
+  assert.equal(topviewFrame(slots, 49)?.picture, null);
+  assert.deepEqual(topviewFrame(slots, 50), { shotId: "sh_13", sceneFrame: 120, picture: path, cameraFrame: 0 });
+  assert.equal(topviewFrame(slots, 132)?.cameraFrame, 82);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const click = (label: string) => act(async () => {
+    Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor world={world} review={review()} /></MemoryRouter>));
+    const camera = container.querySelector<HTMLVideoElement>('[aria-label="Approved Stage blockout"]')!;
+    const source = container.querySelector<HTMLVideoElement>('[aria-label="Returned picture"]')!;
+    source.pause = camera.pause = () => {};
+    assert.ok(camera.src.endsWith(path));
+    assert.equal(camera.muted, true);
+    Object.defineProperty(camera, "readyState", { value: 2 });
+    await click("Next frame");
+    assert.equal(camera.currentTime, 1 / 24);
+    await click("Previous frame");
+    assert.equal(camera.currentTime, 0);
+    await click("Last · 144");
+    assert.equal(container.querySelector('[aria-label="Approved Stage blockout"]'), null);
+    assert.equal(container.querySelector("video"), source);
+    assert.match(container.textContent!, /Outside the planned edit/);
+  } finally {
+    await act(async () => root.unmount());
+  }
   production.animaticApprovals![0]!.media[0]!.hash = "sha256:" + "b".repeat(64);
   assert.equal(review().slots[1]!.picture, null);
 });

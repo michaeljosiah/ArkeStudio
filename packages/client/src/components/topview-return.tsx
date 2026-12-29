@@ -5,6 +5,7 @@ import {
   returnSyncIntervals, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
+import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
@@ -69,9 +70,24 @@ function ReturnSpeech({ review, frame, guideFrame, seek }: { review: Review; fra
   </section>;
 }
 
-function ApprovedPicture({ src }: { src: string }) {
+function ApprovedPicture({ src, seconds, running }: { src: string; seconds: number | undefined; running: boolean }) {
   const [failed, setFailed] = useState(false);
+  const camera = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const player = camera.current;
+    return () => { player?.pause(); };
+  }, [failed]);
+  useEffect(() => {
+    const player = camera.current;
+    if (!player || seconds === undefined) return;
+    const sync = () => syncMediaElement(player, { src, targetSec: seconds, playing: running,
+      nowMs: performance.now(), discontinuity: running ? -1 : seconds });
+    onMediaReady(player, () => { if (camera.current === player) sync(); });
+    sync();
+  }, [src, seconds, running]);
   return failed ? <p>Approved picture unavailable.</p>
+    : seconds !== undefined ? <video ref={camera} muted playsInline aria-label="Approved Stage blockout"
+      style={{ width: "100%" }} onError={() => setFailed(true)} />
     : <img src={src} alt="Approved composition" style={{ width: "100%" }} onError={() => setFailed(true)} />;
 }
 
@@ -294,7 +310,8 @@ export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | 
   return <section aria-label="Compare approved picture and return">
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
       <div>Approved picture
-        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} />
+        {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} running={running}
+          seconds={planned.cameraFrame === undefined ? undefined : planned.cameraFrame / review.fps} />
           : <p>{planned ? "Approved picture unavailable." : "Outside the planned edit."}</p>}</div>
       <div>Returned picture
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}

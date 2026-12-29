@@ -49,8 +49,10 @@ function currentScene(production: ProductionBundle, artifacts: readonly Artifact
 
 function composition(request: TakeRequest, approved: AnimaticApproval | undefined, shotId: string) {
   if (!approved) return null;
-  for (const input of request.inputImages) {
-    const binding = input.bindings.find(item => item.role === "composition" && item.shotId === shotId);
+  const camera = request.inputVideos?.[0];
+  for (const input of camera ? [camera, ...request.inputImages] : request.inputImages) {
+    const role = input === camera ? "camera" : "composition";
+    const binding = input.bindings.find(item => item.role === role && item.shotId === shotId);
     if (!binding) continue;
     const pinned = approved.media.find(item => item.hash === input.digest && retainedMediaPath(approved, item.path) === binding.path);
     if (pinned) return binding.path;
@@ -106,7 +108,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
 }
 
-/** SPEC-069 R-21. Play the actual Cut, but plan from its approved drawings.
+/** SPEC-069 R-21. Play the actual Cut, but plan from its approved pictures.
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
@@ -114,20 +116,20 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
   if (!decision.ok) return null;
   const replacements = new Map<string, string>();
   if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements };
-  // A film can already contain footage or Stage movies when approved.
-  // Only a drawing can be replaced for this comparison. Leave every other
-  // source in the rebuilt scene for the full snapshot check below.
-  let drawings: Set<string>;
+  // Only a drawing or a Stage movie can supply a reference. Leave footage
+  // already approved in the rebuilt scene for the full snapshot check below.
+  let references: Map<string, AnimaticRange["slots"][number]>;
   try {
     const { slots } = JSON.parse(approved.snapshot) as AnimaticRange;
-    drawings = new Set(slots.filter(slot => slot.still).map(slot => slot.clipId));
+    references = new Map(slots.filter(slot => slot.still || slot.path.startsWith("artifacts/")).map(slot => [slot.clipId, slot]));
   } catch { return null; }
   const selections = { ...production.selections };
   for (const slot of range.slots) {
-    if (slot.still || !drawings.has(slot.clipId)) continue;
+    const original = references.get(slot.clipId);
+    if (slot.still || !original || original.path === slot.path) continue;
     const selection = selections[slot.shotId];
     const take = production.takes.find(item => item.id === selection?.acceptedTakeId);
-    if (!selection?.startFrameArtifactId || selection.trimInSec || !take || take.kind !== "clip" ||
+    if (!selection || selection.trimInSec || !take || take.kind !== "clip" ||
       take.provider !== "topview" || take.coversShots.length !== 1 || take.coversShots[0] !== slot.shotId) return null;
     const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
     if (!source?.mediaHash || source.segment || source.id !== slot.sourceId || source.jobId !== take.jobId ||
@@ -143,8 +145,9 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     const frames = Math.floor(durationSec * request.frameRate + 1e-6);
     const pass = comparePass(production, source, request, approved, frames);
     const piece = pass.slots.find(item => item.clipId === slot.clipId);
-    const drawingFile = artifacts.find(item => item.id === selection.startFrameArtifactId)?.file;
-    if (!drawingFile || !piece?.picture || piece.picture !== retainedMediaPath(approved, "artifacts/" + drawingFile)) return null;
+    if (!piece?.picture || piece.picture !== retainedMediaPath(approved, original.path)) return null;
+    if (original.still ? selection.startFrameArtifactId !== original.sourceId :
+      !request.inputVideos?.[0]?.bindings.some(item => item.role === "camera" && item.shotId === slot.shotId && item.path === piece.picture)) return null;
     if (frames < request.durationFrames || !pass.scan || pass.findings.length || Math.abs(pass.scan.durationSec - durationSec) > .025 ||
       Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6) return null;
     if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
@@ -152,8 +155,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
     if (!strip || strip.samples.some(item => item.finding && !item.excepted)) return null;
     replacements.set(slot.path, source.mediaHash);
-    const { acceptedTakeId: _take, ...drawing } = selection;
-    selections[slot.shotId] = drawing;
+    const { acceptedTakeId: _take, ...previous } = selection;
+    selections[slot.shotId] = previous;
   }
   if (!replacements.size) return null;
   const capture = captureAnimaticRange({ ...production, selections }, artifacts, range.sceneId);
@@ -163,10 +166,14 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
 }
 
 /** Source time stays continuous across a jump to a non-adjacent scene slot.
- * Never loop or extend the approved drawing into the tail. */
+ * A Stage blockout covers exactly its slot, starting at movie time zero.
+ * Never loop or extend the approved picture into the tail. */
 export function topviewFrame(slots: readonly Pick<ReturnSlot, "takeStart" | "takeEnd" | "sceneStart" | "shotId" | "picture">[], frame: number) {
   const slot = slots.find(item => frame >= item.takeStart && frame < item.takeEnd);
-  return slot ? { shotId: slot.shotId, sceneFrame: slot.sceneStart + frame - slot.takeStart, picture: slot.picture } : null;
+  if (!slot) return null;
+  const local = frame - slot.takeStart;
+  return { shotId: slot.shotId, sceneFrame: slot.sceneStart + local, picture: slot.picture,
+    ...(slot.picture?.endsWith(".mp4") ? { cameraFrame: local } : {}) };
 }
 
 /** SPEC-069 R-33, R-68. Check the original strip even when selecting a

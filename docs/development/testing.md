@@ -422,9 +422,13 @@ point to the take. The composition input should still point to the retained
 drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 
 In the client’s `topview-return.test.tsx`, approve three existing clips
-and one drawing. Replace the drawing with its measured return. The same
-Take Score should remain available. Change a neighbouring clip’s hash or
+and one drawing. Repeat with a silent Stage movie. Replace the reference
+with its measured return. The same Take Score should remain available.
+Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
+For joined shots, step from return frame 49 to 50. The second shot starts
+at scene frame 120 and Stage frame zero. Check the next frame, the tail
+and a changed reference hash.
 
 #### Review a turn in the Score
 
