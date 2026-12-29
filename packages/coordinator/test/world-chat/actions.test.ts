@@ -40,6 +40,7 @@ import {
   WorldChatProductionSceneCommandActionSchema,
   isGraphScene,
   orderedShots,
+  scoreCoverage,
   sceneCommandCandidate,
   orderedTrackClips,
   stageShot,
@@ -66,7 +67,7 @@ import { deity, mythology, river } from "../extensions/mythology.js";
 import { sheetLibrary } from "../../src/extensions/sheets.js";
 import { acceptDecided, ProposalManager } from "../../src/gate/proposals.js";
 import { readEditorRequest } from "../../src/productions/editor-requests.js";
-import { createChapter, createEpisode, createProduction, openChapter, reorderScenes, setProductionStyle, updateProductionMetadata } from "../../src/productions/ops.js";
+import { createChapter, createEpisode, createProduction, openChapter, reorderScenes, restoreScene, setProductionStyle, updateProductionMetadata } from "../../src/productions/ops.js";
 import { castLines, readVoices, setVoicePins } from "../../src/productions/voices.js";
 import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, readMusicRecord } from "../../src/productions/music.js";
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
@@ -5232,6 +5233,98 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.equal((await decide(w.lifecycle, w.log, cards[1]!)).status, "completed");
     assert.equal(orderedShots(scene(w)).find(shot => shot.id === newShot.id)!.promptOverride?.text, "Low angle, looking up at the bell.");
     assert.equal(scene(w).version, before.version + 2);
+  });
+  async function planExchange() {
+    const w = await setup(context);
+    const production = w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+    const sceneFile = production.sceneFiles[context.sceneId]!;
+    const relative = `productions/${PRODUCTION}/scenes/${sceneFile}.json`;
+    const path = join(w.store.dir, relative);
+    const raw = await readFile(path, "utf8");
+    const record = JSON.parse(raw);
+    record.script = { blocks: [
+      { kind: "action", id: "blk_note", text: "A sealed letter lies between them on the table." },
+      { kind: "dialogue", id: "blk_first", speaker: "maren-kest", text: "You knew." },
+      { kind: "dialogue", id: "blk_second", speaker: "tomas", text: "You knew." },
+    ] };
+    await w.store.commit({ kind: "dialogue-fixture", source: "test", files: [{ path: relative, action: "replace",
+      baseHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`, content: JSON.stringify(record) }] });
+    const before = structuredClone(scene(w));
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    const { result, receipt } = await retrieval.call(lease.token, "get_scene", { productionId: PRODUCTION, sceneId: context.sceneId });
+    type Link = { blockId: string; textDigest: string };
+    const citations = new Map(((result as ArkeTargetReadPage).items as Array<{ citation?: Link }>).flatMap(row =>
+      row.citation ? [[row.citation.blockId, row.citation] as const] : []));
+    const note = citations.get("blk_note")!, first = citations.get("blk_first")!, second = citations.get("blk_second")!;
+    assert.equal(citations.size, 3);
+    assert.equal(first.textDigest, second.textDigest);
+    assert.notEqual(first.textDigest, note.textDigest);
+    const last = orderedShots(before).at(-1)!.id;
+    const insert = (ref: string, after: string, camera: string, description: string, ...covers: Link[]) =>
+      ModelWorldChatActionSchema.parse({ kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId,
+        ref, command: { kind: "insert-shot", at: { after }, shot: { title: ref, description, camera, covers } }, checkReceiptIds: [receipt.id] });
+    const prepare = (...actions: ModelWorldChatAction[]) => {
+      const input = turn(w.conversationId, context, { receipts: [receipt], actions });
+      return { input, prepared: prepareWorldChatActions(w.store, w.lifecycle, input) };
+    };
+    for (const invalid of [[{ ...first, textDigest: note.textDigest }], [second, second], [{ ...first, blockId: "blk_absent" }]]) {
+      assert.throws(() => prepare(insert("wrong", last, "Wide", "The table", ...invalid)), /current citation/);
+    }
+    // A valid shorter stored digest still works, as it does in Read.
+    assert.equal(prepare(insert("held", last, "Wide", "Let the silence play", { ...first, textDigest: first.textDigest.slice(0, 20) })).prepared.length, 1);
+    const reverse = "B · over Maren, eye level";
+    const { input, prepared } = prepare(
+      insert("table", last, "A · wide", "Hold both sides of the table", note),
+      insert("accusation", "ref:table", "C · over Tomas, eye level", "Maren leans in", first),
+      insert("reaction", "ref:accusation", reverse, "Tomas hears her last word", first),
+      insert("seal", "ref:reaction", "D · insert", "The seal is broken", note),
+      insert("reply", "ref:seal", reverse, "Tomas answers", second),
+    );
+    assert.equal(prepared.length, 1);
+    await appendTurn(w.log, input, prepared);
+    await bindAll(w.lifecycle, prepared);
+    assert.deepEqual(scene(w), before);
+    return { w, before, path, sceneFile, card: (await loaded(w.log)).actions[0]! };
+  }
+  it("links each dialogue angle to its own occurrence and the reaction to the same reading on one card (#3851)", async () => {
+    const { w, before, sceneFile, card } = await planExchange();
+    const approve = { kind: "conversation-action-decide" as const, worldId: card.worldId, conversationId: card.conversationId,
+      actionId: card.actionId, requestId: ulid(), decision: "approve" as const,
+      expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending" as const };
+    assert.equal((await w.lifecycle.decide(approve)).status, "completed");
+    assert.equal((await w.lifecycle.decide(approve)).deduplicated, true);
+    const saved = scene(w);
+    assert.deepEqual(saved.script, before.script);
+    // Structural edits number the scene from one. Preserve each shot ID and all authored fields.
+    assert.deepEqual(orderedShots(saved).slice(0, -5), orderedShots(before).map((shot, i) => ({ ...shot, number: i + 1 })));
+    const links = scoreCoverage(saved);
+    assert.deepEqual(links.get("blk_first")?.map(link => [link.shot.title, link.status]), [["accusation", "fresh"], ["reaction", "fresh"]]);
+    assert.deepEqual(links.get("blk_second")?.map(link => [link.shot.title, link.status]), [["reply", "fresh"]]);
+    assert.equal(links.get("blk_first")![1]!.shot.camera, links.get("blk_second")![0]!.shot.camera);
+    assert.equal(saved.version, before.version + 1);
+    await w.store.close();
+    const reopened = await WorldStore.open(w.store.dir, { clock: NOW });
+    closeOnCleanup(() => reopened.close());
+    const current = () => reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === context.sceneId)!;
+    assert.deepEqual(current(), saved);
+    await restoreScene(reopened, { productionId: PRODUCTION, sceneFile, version: before.version });
+    assert.deepEqual(current().script, before.script);
+    assert.deepEqual(orderedShots(current()), orderedShots(before));
+  });
+  it("leaves the exchange untouched when the director declines or the script changes before approval (#3851)", async () => {
+    const denied = await planExchange();
+    assert.equal((await decide(denied.w.lifecycle, denied.w.log, denied.card, "deny")).status, "denied");
+    assert.deepEqual(scene(denied.w), denied.before);
+    const { w, before, path, card } = await planExchange();
+    const blocks = before.script!.blocks.map(block => block.id === "blk_first" ? { ...block, text: "Did you know?" } : block);
+    // An external edit can change the words without advancing the version.
+    await w.store.ownedWrite(() => writeFile(path, JSON.stringify({ ...before, script: { blocks } })));
+    assert.equal((await decide(w.lifecycle, w.log, card)).reason, "stale");
+    assert.deepEqual(scene(w).script?.blocks, blocks);
+    assert.deepEqual(orderedShots(scene(w)), orderedShots(before));
   });
   it("adds several new shots in order on one card, each placed after the one before it (issue 3084)", async () => {
     const w = await setup(context), before = structuredClone(scene(w));

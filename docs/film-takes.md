@@ -13,6 +13,13 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+In scene chat, ask Arke to propose a reaction on a specific line. For
+example, “On Mara’s first ‘You knew’, cut to Tomas hearing it. Keep her
+voice over his reaction. Leave the rest of the shots alone.” Check the
+proposed shots before accepting. If both characters say the same words,
+name the speaker and the occurrence. In **Shot coverage**, the speaker’s
+shot and the reaction should appear under the same line.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
