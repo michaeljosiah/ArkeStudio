@@ -180,6 +180,11 @@ the full line. With a keyboard, press Tab from **Close** to reach the line
 list when there’s more than one line. Escape returns to the button that
 opened Record or Generate.
 
+If the reader needs a copy of your voice recording, **Generate** may ask
+before sending it. Check the destination. **Not now** or Escape keeps the
+recording on this machine and returns you to the quoted line. Choose
+**Send recording** only if you want to share it there and start generation.
+
 On **Dialogue**, find a reading by the speaker and the opening words.
 Select it to see the recording ID in **Inspector → Source**. For a generated
 reading the label follows the words used to make it. If you rewrite the

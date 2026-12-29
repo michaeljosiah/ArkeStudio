@@ -24,6 +24,7 @@ import { Button, cx } from "../../components/ui.js";
 import { characterPortraitPath } from "../../components/portrait.js";
 import { playClip } from "../../lib/audio.js";
 import { mediaUrl } from "../../lib/media.js";
+import { NativeDialogHost } from "../../components/body-layer.js";
 import { attachCharacterLook, send, subscribePerformanceResults, useStore } from "../../lib/store.js";
 import { lookTileLabel } from "../../lib/look-tile-label.js";
 import { GenerateLineSheet, RecordLineSheet, textHash, type SpokenLine } from "./line-doors.js";
@@ -71,7 +72,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
 }) {
   const navigate = useNavigate();
   const { state } = useStore();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const [door, setDoor] = useState<"record" | "generate" | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const openSheet = (button: HTMLButtonElement, which: "record" | "generate") => {
@@ -87,11 +88,10 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
   // Stable, so the sheets' subscriptions do not churn on every snapshot.
   const closeSheet = useCallback(() => setDoor(null), []);
   useEffect(() => {
-    const node = dialog.current;
-    if (node === null) return;
-    if (node.showModal !== undefined) node.showModal();
-    else node.setAttribute("open", "");
-  }, []);
+    if (!dialog || dialog.open) return;
+    if (dialog.showModal !== undefined) dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, [dialog]);
   const worldId = world.meta.worldId, productionId = production.meta.id;
   const sheet = world.sheets.find((candidate) => candidate.id === sheetId);
   const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId) ?? null;
@@ -213,7 +213,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
       : null;
   return (
     <dialog
-      ref={dialog}
+      ref={setDialog}
       className="fy-chardialog"
       aria-label={`${name} in scene ${scene.number}`}
       onKeyDown={event => {
@@ -325,7 +325,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
             <Button variant="primary" size="sm" onClick={onClose}>Done</Button>
           </div>
         </div>
-        {lineSheet}
+        <NativeDialogHost.Provider value={dialog}>{lineSheet}</NativeDialogHost.Provider>
       </div>
     </dialog>
   );

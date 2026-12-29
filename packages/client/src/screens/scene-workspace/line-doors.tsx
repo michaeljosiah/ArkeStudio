@@ -187,6 +187,7 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   const line = lines.find((candidate) => candidate.id === lineId);
   const [hash, setHash] = useState("");
   const [quote, setQuote] = useState<PerformanceGenerationQuote | null>(null);
+  const generateButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   // A cloned voice through a hosted reader asks the vendor's question on the first Generate
   // (SPEC-046 R-16): answered here, the same press goes again with the token.
@@ -255,12 +256,13 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
             <RemoteVoiceUploadConfirmation
               destinationLabel={uploadConfirmation.destinationLabel}
               destinationNotice={uploadConfirmation.destinationNotice}
+              returnFocus={() => generateButton.current}
               onCancel={() => setUploadConfirmation(null)}
               onConfirm={() => { const token = uploadConfirmation.confirmationToken; setUploadConfirmation(null); generate(token); }}
             />
           )}
           <div className="fy-linedoor__actions">
-            <Button size="sm" variant="primary" disabled={busy || uploadConfirmation !== null} onClick={() => generate()}>Generate · {speechPlanLabel(model) ?? (quote.estimatedMicroUsd === 0 ? "local" : `${model.pricing.kind === "perToken" ? "~" : ""}${formatMicroUsd(quote.estimatedMicroUsd)}`)}</Button>
+            <Button ref={generateButton} size="sm" variant="primary" disabled={busy || uploadConfirmation !== null} onClick={() => generate()}>Generate · {speechPlanLabel(model) ?? (quote.estimatedMicroUsd === 0 ? "local" : `${model.pricing.kind === "perToken" ? "~" : ""}${formatMicroUsd(quote.estimatedMicroUsd)}`)}</Button>
             {busy && <Button size="sm" variant="ghost" onClick={() => send({ kind: "cancel-performance-generation", worldId: world.meta.worldId, operationId: quote.operationId })}>Cancel</Button>}
           </div>
         </div>
