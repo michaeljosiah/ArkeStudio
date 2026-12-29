@@ -125,6 +125,12 @@ export function takeGuideName(index: number) {
   return "Audio" + (index + 1);
 }
 
+/** Keep a short excerpt visible in both the prompt and the guide review. */
+export function takeCueTimes(startSec: number, endSec: number) {
+  const digits = endSec - startSec < .001 ? 6 : 3;
+  return [startSec.toFixed(digits), endSec.toFixed(digits)] as const;
+}
+
 const happyWanAspects = ["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"];
 
 export function checkHappyWanAspect(aspect: string) {

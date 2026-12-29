@@ -8607,7 +8607,9 @@ export class Coordinator {
         await applyReturnConform(store, msg);
         await this.refreshWorldSnapshot(worldId);
         this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
-          status: "applied", reason: "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
+          status: "applied", reason: msg.sound === "take" ? "The Cut now plays the checked dialogue. Undo restores the master recordings."
+            : msg.sound === "master" ? "The Cut now plays the master recordings."
+            : "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
       } catch (error) {
         this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });
@@ -11709,7 +11711,7 @@ export class Coordinator {
             await validatePlacedPerformanceBytes(store, production, store.closingSignal, plan);
             const unverified = await returnMediaRefusal(store, production, plan);
             if (unverified) { emitProgress(attemptId, "failed", 0, null, unverified); return; }
-            const refusal = filmDeliveryRefusal(production, plan);
+            const refusal = filmDeliveryRefusal(production, plan, store.getBundle().artifacts);
             if (refusal) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
             Object.assign(filmDelivery, filmReviewEvidence(production, store.getBundle().artifacts, plan));
             const draft = filmDraftReason(filmDelivery);

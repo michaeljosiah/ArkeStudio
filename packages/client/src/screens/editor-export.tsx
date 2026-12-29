@@ -122,7 +122,7 @@ export function ExportSheet({
   const draft = production && plan?.ok ? filmDraftReason(filmReviewEvidence(production, world?.artifacts ?? [], plan.plan)) : null;
   const deliveryRefusal = (delivery: RenderPlan) => {
     if (!production || !ready) return null;
-    const hold = filmDeliveryRefusal(production, delivery);
+    const hold = filmDeliveryRefusal(production, delivery, world?.artifacts);
     if (hold || !plan?.ok) return hold;
     return effectExportRefusal({ production, timeline: timelineState.timeline,
       artifacts: world?.artifacts ?? [], canonical: plan.plan, delivery, states: effectStates });
@@ -159,7 +159,7 @@ export function ExportSheet({
     chosenSubtitleTrack !== null && subtitleMode !== "none" ? { trackId: chosenSubtitleTrack.id, mode: subtitleMode, sidecar: sidecarFormat } : undefined;
   const speechFirst = ready ? timelineState.timeline.mix.speechFirst : true;
   const audioStatus = production && plan?.ok && blockedBy === null ? exportAudioStatus(production, plan.plan) : null;
-  const reviewWarning = production && plan?.ok && preset === "review-cut" ? filmReturnWarning(production, plan.plan) : null;
+  const reviewWarning = production && plan?.ok && preset === "review-cut" ? filmReturnWarning(production, plan.plan, world?.artifacts) : null;
   const noAudio = plan?.ok === true && plan.plan.audio.length === 0;
   const revision = ready ? timelineState.timeline.revision : null;
   const episodic = production !== null && productionShape(production.meta).isEpisodic;
@@ -174,7 +174,7 @@ export function ExportSheet({
     const copy = copyOf(delivery);
     const refused = deliveryRefusal(delivery) ?? (copy?.ok === false ? copy.reason : null);
     const audio = exportAudioStatus(production, delivery);
-    const warning = preset === "review-cut" ? filmReturnWarning(production, delivery) : null;
+    const warning = preset === "review-cut" ? filmReturnWarning(production, delivery, world?.artifacts) : null;
     const evidence = filmReviewEvidence(production, world?.artifacts ?? [], delivery);
     const episode = scope.kind === "episode";
     const target = episode ? scope.episodeId : { startFrame: scope.startFrame, endFrame: scope.endFrame };

@@ -13,6 +13,7 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
@@ -243,7 +244,7 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   assert.equal(current?.range.slots[0]?.path, stage ? "artifacts/rail.mp4" : "artifacts/old.png");
   const panel = renderToStaticMarkup(<MemoryRouter><AnimaticReview production={production} sceneId={scene.id} worldId={world.meta.worldId}
     range={played.range} current={current} decision={animaticDecision(production, played.range)} disabled={false}
-    playheadFrame={420} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
+    sceneFrame={0} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
   assert.match(panel, /keeps the approved picture references/);
   const neighbour = production.selections.sh_13!;
   const id = neighbour.acceptedTakeId!;
@@ -404,6 +405,43 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
   }
 });
 
+it("lets the director restore a master after losing the movie without sending clips or retrying (#3828)", async () => {
+  const { production, world, take, timeline, hash } = switchedPass();
+  timeline.tracks.push({ kind: "dialogue", id: "tr_test", name: "Voices", muted: false, order: 9,
+    clips: [{ id: "cl_read", startFrame: 300, durationFrames: 48, sourceInFrames: 0, source:
+      { kind: "performance", performanceId: "pf_" + ulid(), shotId: "sh_12", label: "Read", sourceHash: hash, leadInSec: 0,
+        timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } },
+        takeSound: { takeId: take.id, sourceHash: take.mediaHash!, offsetSec: 0 } } }] });
+  delete take.media;
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  const state = { ...cutLayoutFixture(), world };
+  __setStateForTest(state, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  try {
+    await act(async () => root.render(<ReturnVoiceAction world={world} production={production} sourceId={take.id} />));
+    const restore = container.querySelector("button")!;
+    assert.equal(restore.textContent, "Restore master dialogue");
+    await act(async () => { restore.click(); restore.click(); });
+    const cmd = sent[0];
+    assert.ok(cmd?.kind === "apply-return-conform" && cmd.sound === "master" && cmd.sourceId === take.id);
+    assert.equal(cmd.groupId, "dialogue");
+    assert.equal("commands" in cmd, false);
+    await act(async () => __setStateForTest(state, { connection: "closed" }));
+    assert.ok(container.querySelector("button")!.hasAttribute("disabled"));
+    await act(async () => __setStateForTest(state, { connection: "open" }));
+    assert.equal(sent.length, 1);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
 function talkingPass() {
   const pass = returnedPass();
   const { production, take, first, segment, decision } = pass;
@@ -458,6 +496,9 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
   decision.request.inputAudios.push({ name: "Audio1", digest: "sha256:" + sha256Hex("voice"), durationSec: 3,
     bindings: [{ role: "guide", shotId: "sh_12", playsIn: ["sh_12", "sh_13"], path: "guide.wav", subject: "Ife" }] });
+  decision.request.dialogueCues!.push({ performanceId: "tail", speaker: "Ife", text: "Wait.",
+    startFrame: 133, endFrame: 133, wholeReading: false,
+    guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 1 / 48000, startSample: 0, endSample: 1 } });
   decision.request.promptOverrides = [{ clipId: decision.request.pieces[0]!.clipId,
     staleSheets: [{ sheetId: "maren-kest", from: 2, to: 3 }] }];
   decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
@@ -477,6 +518,8 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Keep 133 frames \(5\.542 s\).*No spare frames at the start.*Trim 11 frames from the end \(133–143\)/);
     assert.match(sent.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
+    assert.match(sent.textContent!, /Less than one frame · Take frame 132“Wait\.”/);
+    assert.equal(decision.request.dialogueCues!.at(-1)!.startFrame, 133, "keep the old sealed cue unchanged");
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
@@ -1526,7 +1569,9 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.ok(inspection?.kind === "inspect-take-score" && inspection.resolution === 480);
     const inspected = { ...draft, dialogueCues: [{ speaker: "Mira", text: "Has it arrived?", startFrame: 53, endFrame: 95,
       performanceId: "read", wholeReading: false,
-      guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4.25, startSample: 120000, endSample: 204000 } }] };
+      guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4.25, startSample: 120000, endSample: 204000 } },
+      { speaker: "Ife", text: "Yes.", startFrame: 132, endFrame: 133, performanceId: "answer", wholeReading: false,
+        guide: { name: "Audio2", sourceInSec: 0, sourceOutSec: 1 / 48000, startSample: 0, endSample: 1 } }] };
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request: inspected } }));
     assert.match(container.textContent!, /Take frames 50–132 · Scene frames 120–202/);
@@ -1535,10 +1580,14 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Cut frames 427–509/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
+    assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);
+    assert.ok(Array.from(container.querySelectorAll("p")).some(p => p.textContent === "Audio2 · 0.000000–0.000021 s · Sample 0"));
     assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);
     await click("Go to shot 13");
     await click("Go to cue");
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
+    await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='Go to Ife’s cue at take frame 132']")!.click());
+    assert.equal(seeks.at(-1), 509 / 24, "a final sample lands in the last picture, not the following shot");
     assert.equal(sent.length, 1, "navigation never refreshes a quote or sends media");
     assert.equal(draft.pieces[1]!.startFrame, 420, "the sealed request stays on its original clock");
     const image = await previewLoaded(container, "img");

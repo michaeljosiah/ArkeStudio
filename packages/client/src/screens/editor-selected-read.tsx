@@ -27,7 +27,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
     const line = scene && resolvePerformanceLine(scene, performance.target.shotId, performance.target.blockId);
     const defaultLabel = source.label === "Performance " + source.performanceId ||
       (line?.ok && source.label === `${line.speakerSheetId} · ${line.text}`);
-    if (!prior.ok || source.performanceId === performance.id || !defaultLabel ||
+    if (!prior.ok || source.performanceId === performance.id || source.takeSound || !defaultLabel ||
       clip.startFrame !== secondsToFrames(prior.timing.speechStartSec, timeline.frameRate) ||
       clip.durationFrames !== performanceClipFrames(prior.timing.spokenSec, timeline.frameRate) ||
       clip.sourceInFrames || source.timing.sourceRange || source.timing.overflow.mode === "overlap" ||
