@@ -1266,6 +1266,10 @@ scene. Explicit sequences append in the requested order. See contracts and clien
 In the original Preview strip, `screens/scene-workspace/preview.tsx` uses
 contracts `playbackWindow` for a shot’s trim and `lib/cut-playback.ts` for
 its picture seek. The scene clock continues through a short segment’s hold.
+The plain Cut and retained animatic read the same exclusive segment end
+from `render-plan.ts` through `plan-playback.ts`. Each decoder in
+`preview-picture-layers.ts` follows its own source offset. An overlay
+edge alone leaves continuous footage playing.
 
 For scene and episode playback, `screens/cut-scenes.tsx` derives the start,
 last picture frame and exclusive end from the saved Cut. `lib/playback-engine.ts`

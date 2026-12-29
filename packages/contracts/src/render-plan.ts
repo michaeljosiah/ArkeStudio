@@ -50,7 +50,7 @@ import { projectEffectLayers, type EffectRenderProjection, type RenderPictureLay
 import { effectRenderCapabilityProblem } from "./editor-effect-catalogue.js";
 import { projectPictureTransitions } from "./editor-effect-render-plan.js";
 import { textPictureFrame, textPicturePath } from "./editor-text-pictures.js";
-import { clipRetimed, clipSourceInSec } from "./editor-clip-speed.js";
+import { clipRetimed, clipSourceInSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import type { TextFrame } from "./editor-text.js";
 import { soundFadeAt } from "./editor-sound-fade.js";
 import { loopSourceSec } from "./editor-clip-loop.js";
@@ -1177,6 +1177,8 @@ export interface VisiblePicture {
   still: boolean;
   /** Seconds into the source at this moment, for a clip; 0 otherwise. */
   sourceSec: number;
+  /** Exclusive end of this segment, even if its shot continues into a hold. */
+  sourceOutSec?: number;
   label: string;
   /** 0 is the base sequence; overlays count upward in composition order. */
   layer: number;
@@ -1189,9 +1191,14 @@ export interface VisiblePicture {
 }
 
 function itemPicture(item: ExportItem, offset: number): VisiblePicture {
-  return item.type === "clip"
-    ? { path: item.path, still: false, sourceSec: (item.inSec ?? 0) + offset, label: item.label, layer: 0 }
-    : { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
+  if (item.type !== "clip") return { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
+  const from = item.inSec ?? 0;
+  const picture: VisiblePicture = { path: item.path, still: false, sourceSec: from + offset, label: item.label, layer: 0 };
+  if (item.outSec !== undefined) {
+    picture.sourceOutSec = item.outSec;
+    picture.sourceSec = Math.max(from, Math.min(picture.sourceSec, item.outSec - PICTURE_SAMPLE_TOLERANCE_SEC));
+  }
+  return picture;
 }
 
 function overlayPicture(overlay: ExportOverlay, layer: number, sec: number): VisiblePicture {
