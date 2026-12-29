@@ -45,6 +45,12 @@ export async function approveAnimatic(store: WorldStore, request: Request) {
     if (!decision.ok) throw new Error(decision.reason);
     if (sha256(decision.snapshot) !== request.expectedDigest) throw new Error("The saved edit changed. Watch it again before approving.");
     if (last && approvedTakeRange(production, bundle.artifacts, range, last, decision)) return;
+    const stems = range.sources.filter(source => source.separated);
+    const heard = new Map(request.speechFree?.map(item => [item.artifactId, item.hash]));
+    if (heard.size !== stems.length || heard.size !== (request.speechFree?.length ?? 0) ||
+      stems.some(source => !heard.has(source.id))) {
+      throw new Error("Listen to each separated effect and room recording and check for speech before approving.");
+    }
     for (const id of decision.reads) {
       const read = production.performances.find(item => item.id === id);
       if (!read || !currentPerformanceTarget(store, read.target)) throw new Error("Replace the reading made for an earlier line.");
@@ -65,6 +71,9 @@ export async function approveAnimatic(store: WorldStore, request: Request) {
       const bytes = await readFile(await containedWorldFilePath(store.dir, path));
       const hash = sha256(bytes);
       if (!bytes.length || expected.some(item => !hash.startsWith(item.hash!))) throw new Error("Media changed on disk. Reload and review it again.");
+      if (stems.some(source => source.path === path && heard.get(source.id) !== hash)) {
+        throw new Error("The separated sound changed. Listen again before approving.");
+      }
       const file = hash.slice(7) + "." + path.split(".").at(-1)!.toLowerCase();
       if (!/^[a-f0-9]{64}\.[a-z0-9]+$/.test(file)) throw new Error("Unsupported media filename.");
       media.push({ path, hash, file });

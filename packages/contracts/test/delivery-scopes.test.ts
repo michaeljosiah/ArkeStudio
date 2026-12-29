@@ -1227,6 +1227,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(repeat.issues[2]!.reason, /more than once/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.throws(() => directTake(world, value, range, [range.slots[1]!.clipId], 720, "checked-return-or-master"),
+      /complete, separate readings/);
     assert.deepEqual(draft.dialogueCues, [{ performanceId: id, speaker: "ade", text: "The gate is open.",
       startFrame: 0, endFrame: 36, wholeReading: false,
       guide: { name: "Audio1", sourceInSec: 2.5, sourceOutSec: 4, startSample: 120000, endSample: 192000 } }]);

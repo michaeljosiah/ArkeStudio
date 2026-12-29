@@ -4,11 +4,13 @@ import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const resolution = z.union([z.literal(480), z.literal(720), z.literal(1080)]);
+const sound = z.enum(["mute-return-keep-master", "checked-return-or-master"]);
 export const InspectTakeSchema = z.object({
   kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
   productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
   clipIds: z.array(z.string().min(1).max(200)).min(1).max(512), resolution,
   retakeFor: TakeIdSchema.optional(),
+  sound: sound.optional(),
 }).strict();
 
 const binding = z.object({
@@ -53,7 +55,7 @@ export const TakeRequestSchema = z.object({
   headFrames: z.literal(0), tailFrames: z.number().int().nonnegative(),
   pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
     takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
-  sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  sound, prompt: z.string().min(1).max(20000),
   /** The authored words are in prompt. Keep the review details local. */
   promptOverrides: z.array(z.object({
     clipId: z.string(),
@@ -80,6 +82,13 @@ export function takeMediaInputs({ inputImages, inputVideos, inputAudios }: TakeM
 export function takeReferencePieces(pieces: TakeRequest["pieces"], binding: TakeBinding) {
   const shots = new Set(binding.playsIn ?? [binding.shotId]);
   return pieces.filter(piece => shots.has(piece.shotId));
+}
+
+/** Only ask for speech we can check as a whole, in one continuous pass. */
+export function canRequestDialogue({ pieces, dialogueCues }: Pick<TakeRequest, "pieces" | "dialogueCues">) {
+  return !!dialogueCues?.length && dialogueCues.every((cue, i) =>
+    cue.guide && cue.wholeReading && cue.startFrame >= (dialogueCues[i - 1]?.endFrame ?? 0)) &&
+    pieces.every((piece, i) => !i || piece.startFrame === pieces[i - 1]!.endFrame);
 }
 
 // Topview Omni Reference, HappyWan. Integer hundredths of
@@ -254,6 +263,8 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
   if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
   if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
   if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
+  if (before.sound !== after.sound) changes.push(after.sound === "checked-return-or-master"
+    ? "Request spoken dialogue for review" : "Mute the return and keep the master");
   if (canonicalJson(before.promptOverrides ?? []) !== canonicalJson(after.promptOverrides ?? [])) {
     changes.push("Manual prompts or their cited sheets changed");
   }
