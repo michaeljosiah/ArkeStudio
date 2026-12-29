@@ -3193,6 +3193,12 @@ For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
 
+Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
+`packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A
+knock at sample 0 and one shifted by 256 samples must each stay at or below
+−0.5 dBTP. Check that a quiet passage reaches about −20 LUFS and a louder one
+keeps its original level. A reading from the limiter alone misses AAC overshoot.
+
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,
 `test/editor-effect-analysis-transport.test.ts` and `test/media/editor-effect-audio-native.test.ts`,
