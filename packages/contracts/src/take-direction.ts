@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -145,8 +145,11 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       problems.add(`Shot ${shot.number} uses a Stage blockout. Choose its camera reference or approve a drawing for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
-    if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
     for (const id of shotPlaces(scene, shot, world.sheets)) {
+      if (view?.location.id === id && view.stale) {
+        problems.add(shotViewRefusal({ shotId, number: shot.number, place: view.location.name, view: view.name, problem: view.stale }));
+        continue;
+      }
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
       // A video needs one wall, even before a labelled location sheet is compiled.

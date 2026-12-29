@@ -1011,9 +1011,12 @@ body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
 without repeating the prompt. `ScoreTiming` shows these notices locally.
 `happyWanBody` sends the reviewed text and excludes the notices.
-For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
-then the single view or photo from `sheetReferencePicture`. Coordinator
-`productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
+For a room, `directTake` checks `shotViewChoice`. A replaced or missing
+view stops that group with `shotViewRefusal`. Without a chosen angle it
+checks the plate from `attachmentFor`, then the view or photo from
+`sheetReferencePicture`. Coordinator `productions/take-request.ts` resolves
+the bytes and reports unreadable references by role and subject.
+Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage
 picture explicitly. The current animatic validates the Stage pin. `directTake`

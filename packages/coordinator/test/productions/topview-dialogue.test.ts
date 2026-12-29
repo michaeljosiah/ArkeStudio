@@ -1,6 +1,6 @@
 import { it, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
@@ -741,6 +741,15 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   const check = { ...inspection, kind: "quote-topview", digest,
     reviewedRightsAndLikenesses: true, guideBasis: "authorized", allowCastAsComposition: true } satisfies ClientMessage;
   const before = await readAudioRights(store);
+  const face = join(dir, "references", "maren-kest", "face.png");
+  await rename(face, face + ".away");
+  const lost = await service.run({ ...check, requestId: ulid() });
+  assert.ok(lost.kind === "refused");
+  assert.match(lost.reason, /Shot 12.*face.*Maren.*Restore/i);
+  assert.doesNotMatch(lost.reason, /face\.png|references[/\\]|ENOENT|path-invalid/i);
+  assert.equal(prices, 0);
+  await rename(face + ".away", face);
+  assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   const missing = await service.run({ ...check, allowCastAsComposition: undefined });
   assert.equal((await service.run({ ...check, acceptsGuideSilence: true })).kind, "refused");
   assert.ok(missing.kind === "refused" && /composition/.test(missing.reason));

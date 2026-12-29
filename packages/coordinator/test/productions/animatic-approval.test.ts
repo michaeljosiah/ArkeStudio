@@ -862,7 +862,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen", "allow", "reopen"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
+  await rename(join(dir, copy), join(dir, copy + ".away"));
+  const absent = await inspectTakeScore(store, inspection);
+  assert.ok(!absent.ok && /Restore the approved composition for shot 12/.test(absent.reason));
+  await rename(join(dir, copy + ".away"), join(dir, copy));
   await writeFile(join(dir, copy), drawing);
+  assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   await t.test("restores the exact previous picture through Cut history and preserves charges and review evidence", async () => {
     const takeId = cleanTakeId;
     const shotId = "sh_12";
