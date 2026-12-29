@@ -558,6 +558,12 @@ later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
 route. Choosing shots never submits a job.
 
+For three visits to the same gate, select just the arrivals. Check each
+take range against the scene frames where it lands. Shots apart in the
+scene must repeat one camera set-up at one location. A view from the hall
+into the kitchen still belongs to the hall. For a camera inside the
+kitchen, build a separate take or include the shots between them.
+
 If the speaker starts in shot 12 and the last words play over a reaction
 in shot 13, check the voice guide under **Take Score**. **Recorded for**
 identifies the original line’s shot. **Plays over** names the shots using

@@ -106,8 +106,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
     }
     visible.set(piece.clipId, people);
-    return { piece, shot, props, people };
+    return { piece, shot, props, people, places: shotPlaces(scene, shot, world.sheets) };
   });
+  // A camera label can recur in another room. shotPlaces puts the
+  // camera's own location first, then the other places it can see.
+  const apart = timing.pieces.some((piece, i, pieces) => i > 0 && piece.startFrame !== pieces[i - 1]!.endFrame);
+  if (apart && new Set(selected.map(item => item.places[0])).size > 1) {
+    throw new Error("These shots use the same camera label in different locations. Choose one location or build separate takes.");
+  }
   const readings = timing.audio.filter(cue => cue.role === "dialogue").map(item => {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
@@ -126,7 +132,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const name = nameOf(id) ?? id;
     return counts.get(normalizeViewName(name)) === 1 ? name : `${name} (@${id})`;
   };
-  const pieces = selected.map(({ piece, shot, props, people }) => {
+  const pieces = selected.map(({ piece, shot, props, people, places }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
     const add = (role: TakeBinding["role"], subject: string, path?: string | null) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
@@ -146,7 +152,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
     if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
-    for (const id of shotPlaces(scene, shot, world.sheets)) {
+    for (const id of places) {
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
       // A video needs one wall, even before a labelled location sheet is compiled.

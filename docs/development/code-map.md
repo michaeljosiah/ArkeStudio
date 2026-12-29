@@ -992,7 +992,11 @@ route. Keep the sealed request unchanged when an earlier scene moves.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
-It maps script actions to selected clips in Cut order using `scoreCoverage`.
+For shots apart in the Cut, `takeTiming` checks the shared set-up letter.
+`directTake` checks the camera location while resolving references. In
+`shotPlaces` the first location is the shot’s own. A second visible room
+still needs a reference. Neighbouring shots can change rooms.
+`directTake` maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
 automatically directed angles refer to the same action.
 For automatic shots, `shot.visualFacts` supplies the confirmed composition,
