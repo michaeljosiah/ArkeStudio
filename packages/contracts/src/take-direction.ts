@@ -12,6 +12,17 @@ import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanRefe
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "camera", "guide"];
 
+/** Resolve the same pictures for a cast binding and a local likeness check. */
+export function takeCastPictures(world: WorldBundle, productionId: string, sceneId: string, shot: Shot, id: string) {
+  const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
+  const sheet = world.sheets.find(item => item.id === id && !item.retired);
+  const own = shotLookId(shot, id);
+  const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId, sceneId }, "video");
+  const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
+    look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
+  return { sheet, face: kit && mainPhotoFor(kit)?.file, body: bodyReferenceLook(kit)?.file, wardrobe: costume?.file };
+}
+
 const presentation = {
   "face-front": "face toward camera",
   "face-three-quarter": "three-quarter view of the face",
@@ -163,19 +174,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
     for (const id of people) {
-      const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
-      const sheet = world.sheets.find(item => item.id === id && !item.retired);
+      const pictures = takeCastPictures(world, production.meta.id, scene.id, shot, id);
       const subject = castLabel(id);
-      if (!sheet) problems.add("Check the cast sheet for " + id + ".");
-      const photo = kit && mainPhotoFor(kit);
-      const body = bodyReferenceLook(kit);
-      const own = shotLookId(shot, id);
-      const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
-      const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
-        look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
-      add("face", subject, photo && `references/${id}/${photo.file}`);
-      add("body", subject, body && `references/${id}/${body.file}`);
-      add("wardrobe", subject, costume && `references/${id}/${costume.file}`);
+      if (!pictures.sheet) problems.add("Check the cast sheet for " + id + ".");
+      for (const role of ["face", "body", "wardrobe"] as const) {
+        const file = pictures[role];
+        add(role, subject, file && `references/${id}/${file}`);
+      }
     }
     for (const prop of props) add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile);
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
