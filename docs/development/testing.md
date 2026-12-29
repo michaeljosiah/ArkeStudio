@@ -3850,6 +3850,31 @@ build output frozen while packaging: the afterPack guard compares PDF assets
 against that output as well as checking the managed speech manifest.
 Use a task-owned D-drive TEMP/TMP for full local tests when C-drive space is limited.
 
+## First local world and Windows handoff (#3964, #3971)
+
+Use the [latest stable release](https://github.com/michaeljosiah/ArkeStudio/releases/latest)
+for the public download check. Match the version, x64 installer name, size and publication
+status against GitHub release metadata. The installer location and the library root are
+separate choices. Check signing on the actual binary before making a signing claim.
+
+Record the Windows candidate and observations in #2208. Use a clean isolated profile with
+no credentials, model cache or existing worlds. Keep optional services offline.
+
+1. Record installer bytes, installation path, available space on every destination and
+   peak installation space. Record the Arke folder separately. Check blocked-folder
+   recovery with a disposable directory and confirm switching folders leaves the original intact.
+2. Time from opening Welcome to a confirmed first save, then to a saved authored sentence.
+   Count the two actions plus the name separately. Repeat with keyboard, a narrow window,
+   reduced motion and a screen reader. Verify the three cards and dismiss the prompt.
+3. Quit, restart offline, reopen the same world and verify the sentence. Confirm one world
+   exists after a connection interruption. Check import, publications, sample availability
+   and the full creator, including an existing draft. Check an upgrade with a test library.
+4. Verify that manual creation opens no sign-in, transfer or generation. Exercise optional
+   tool consent and cancellation separately using test doubles. Do not use a paid probe.
+
+Record unmeasured results explicitly. Client fixtures, a production bundle and a source
+checkout do not establish installer behaviour on a clean Windows machine.
+
 ## Manual sketches and setup defaults (#2811)
 
 Run coordinator `test/harness/model-routing.test.ts`, `test/setup/onboarding.test.ts`, `test/setup/onboarding-wire.test.ts`, `test/sheet-inline-decisions.test.ts`, `test/sheets/sheets.test.ts` and `test/door-settles.test.ts`; client `test/sheet-inline-decisions.test.tsx`, `test/agents.test.tsx`, `test/onboarding.test.tsx` and `test/cast-layout.test.tsx`. `node scripts/smoke-manual-sketches.mjs` checks the actual forms and model settings at phone, Fold and desktop widths in both themes, including command intent and reachable creation controls. Fixtures make no provider calls or author-world writes. Captures are in `output/manual-sketches-native/`; compare them to turn 281.
