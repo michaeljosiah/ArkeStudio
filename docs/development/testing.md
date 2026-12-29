@@ -404,6 +404,11 @@ entire inspected request with the first one. The playback path should now
 point to the take. The composition input should still point to the retained
 drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 
+In the client’s `topview-return.test.tsx`, approve three existing clips
+and one drawing. Replace the drawing with its measured return. The same
+Take Score should remain available. Change a neighbouring clip’s hash or
+trim the new footage by one frame. Each change must stop the comparison.
+
 #### Review a turn in the Score
 
 Give two beats a shared shot and record a turn on the second. Open
@@ -414,6 +419,15 @@ Cut. Only the animatic should still suggest a shot. Place it and check
 again. Neither suggestion should prevent approval. Run
 `test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
 and `test/cut-scenes.test.tsx` in the client.
+
+#### Find a held frame after animatic approval
+
+In contracts `test/delivery-scopes.test.ts`, check that a one-frame shortfall
+in the second episode points to the same Cut frame whether the source runs
+out or the filed segment stops early. Play the piece at double speed and
+then in reverse. The hold should move to the start. In client
+`test/cut-scenes.test.tsx`, seek to the first held frame and verify that
+neither seeking nor displaying **Measure media** sends a command.
 
 #### Find dialogue that prevents approval
 

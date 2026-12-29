@@ -793,6 +793,11 @@ readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+Contracts `final-scene.ts` checks footage on the working shot clips.
+`editor-take-timing.tsx` uses the captured Cut range for this check, even
+when the next request still uses the approved drawings. The first missing
+frame is on the film clock. A missing probe uses `SourceMeasurement`.
+
 In animatic review, `animatic-approval.ts` maps the measured first and last
 words through each cue’s source offset onto the Cut. It checks trims before
 rounding to frames. Only complete measurements for every line can establish
@@ -1026,7 +1031,8 @@ effects keep their absolute film clock. The comparison monitor reuses the Cut's
 `PreviewPictureLayers` and resolves media only from that approval's retained copies.
 For a selected Topview return, `approvedTakeRange` in `topview-return.ts`
 checks the filed evidence and timing, then rebuilds the range with its
-original drawings. Only an unchanged approval and audible mix can use
+original drawings. Footage already in the approval stays in the range
+for the full comparison. Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
 

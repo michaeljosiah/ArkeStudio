@@ -507,10 +507,31 @@ return fits the approved shot exactly, the Cut plays the footage and
 silent or muted so the approved mix plays once. Check the composition
 image before requesting a new price.
 
+If you already have footage for some shots, put it on Picture before
+approving the scene. You can then request just the remaining drawing.
+When its return fits, the other clips stay in the approved comparison.
+Changing an earlier clip or trimming the new one still needs review.
+
 If Studio reports a change, compare the Cut with the previous approval.
 Check the source file, shot boundaries, sound and any picture findings.
 A trim or a different reading needs review. You can still play the saved
 version while deciding whether to keep the edit.
+
+## Check for short footage
+
+After approving the animatic, open **Animatic → Take Score timing**.
+Studio checks the footage now on Picture. **Go to Cut frame** takes you
+to the first provisional picture or the first frame the take can’t supply.
+This can be hard to spot in playback because the Cut holds the last frame
+until the next shot. In reverse, the hold comes first.
+
+Use **Measure media** if the source has no measurement. It reads the
+local movie. For a short take, check the trim and speed or **Open shot**
+to choose another take. A segment ends at its own cut even when the
+original movie runs longer.
+
+When footage covers every shot, watch the scene with its sound. The frame
+count alone can’t tell you whether the words and picture agree.
 
 ## When a picture won’t load
 
