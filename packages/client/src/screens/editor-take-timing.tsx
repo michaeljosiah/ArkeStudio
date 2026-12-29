@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
+  animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -76,12 +76,14 @@ function Group({ range, onSeek, request, readLabels, production, worldId }: Pick
   const { slots, plan } = range;
   const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
     [slots, range.sceneId, production]);
-  const groups = useMemo(() => suggestTakeGroups(range), [range]);
+  const groups = useMemo(() => suggestTakeGroups(range, production.performances), [range, production.performances]);
   const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
     [range, selection, slots]);
   const seconds = timing.ok && happyWanDuration(timing.durationFrames, plan.frameRate);
+  const guideIssue = useMemo(() => timing.ok && takeGuideIssue(production.performances,
+    timing.audio.filter(cue => cue.role === "dialogue").map(cue => cue.sourceId)), [timing, production.performances]);
   const tail = timing.ok && seconds ? seconds * plan.frameRate - timing.durationFrames : 0;
   return (
     <>
@@ -119,6 +121,7 @@ function Group({ range, onSeek, request, readLabels, production, worldId }: Pick
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
         {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
           : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, split a long shot or change route.</p>}
+        {guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>

@@ -130,14 +130,21 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
   return { inputImages, inputAudios };
 }
 
+export function happyWanGuideIssue(durations: readonly number[]) {
+  if (durations.some(seconds => !seconds || seconds < 2 || seconds > 45)) {
+    return "Each guide must be 2–45 seconds. Review a different recording or route.";
+  }
+  if (durations.length > 10 || durations.reduce((sum, seconds) => sum + seconds, 0) > 45) {
+    return "Split this group. HappyWan allows 10 guides totalling at most 45 seconds.";
+  }
+  return null;
+}
+
 // Recheck a saved manifest without rebuilding, renaming or reordering its inputs.
 function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[]) {
-  if (inputAudios.some(item => !item.durationSec || item.durationSec < 2 || item.durationSec > 45)) {
-    throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
-  }
-  if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
-    throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
-  }
+  const issue = happyWanGuideIssue(inputAudios.map(item => item.durationSec ?? 0));
+  if (issue) throw new Error(issue);
+  if (inputImages.length > 50) throw new Error("Split this group. HappyWan allows 50 pictures.");
   if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
     item.bindings.some(binding => binding.role === "guide" || binding.playsIn || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
     throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");

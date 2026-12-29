@@ -212,6 +212,12 @@ It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
 
+HappyWan receives each **complete voice guide** once, even if you use only
+a few words or repeat the same recording. Suggested takes allow up to ten
+guides of 2–45 seconds each, with 45 seconds in total. For example, two
+short excerpts from separate 24-second recordings need separate takes.
+If both play in one shot, choose shorter recordings or another route.
+
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another

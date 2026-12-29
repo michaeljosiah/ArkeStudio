@@ -670,6 +670,44 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(groups.flatMap(group => group.slots), slots);
   });
 
+  it("counts whole distinct guides when suggesting neighbours, even for brief excerpts (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
+    const value = production({ scenes: [page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const saved = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const cues: Record<string, { label: string; sourceId: string }> = {};
+    const range = { ...saved, cues };
+    const add = (startSec: number, durationSec: number) => {
+      const id = "pf_" + value.performances.length, clipId = `cl_${id}` as const;
+      cues[clipId] = { label: "Line", sourceId: id };
+      range.plan.audio.push({ clipId, path: id + ".wav", startSec, endSec: startSec + .2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
+      const read = { id, provenance: { outputHash: "sha256:" + sha256Hex(id), outputTechnical: { durationSec } } } as ProductionBundle["performances"][number];
+      value.performances.push(read);
+      return read.provenance;
+    };
+    const groups = () => suggestTakeGroups(range, value.performances).map(group => group.slots.map(slot => slot.number));
+    const a = add(0, 24);
+    const b = add(2, 21);
+    assert.deepEqual(groups(), [[1, 2, 3]], "45 seconds in two full guides fits");
+    b.outputTechnical.durationSec = 22;
+    assert.equal(groups().length, 2, "a three-second picture can exceed the guide limit");
+    const first = range.plan.audio.find(cue => cue.startSec === 0 && cue.role === "dialogue")!;
+    first.endSec = 1;
+    assert.deepEqual(groups(), [[1], [2, 3]], "a guide ending exactly at a cut stays on the left");
+    first.endSec += 1 / 48000;
+    assert.deepEqual(groups(), [[1, 2], [3]], "one sample crossing the cut also counts on the right");
+    b.outputHash = a.outputHash;
+    assert.equal(groups().length, 2, "conflicting measurements cannot share an upload");
+    b.outputTechnical.durationSec = 24;
+    assert.deepEqual(groups(), [[1, 2, 3]], "identical bytes count once");
+    for (let i = 0; i < 9; i++) add(i * .25, 2);
+    assert.equal(groups().length, 1, "ten guides fit");
+    add(2.5, 2);
+    assert.equal(groups().length, 2, "eleven guides require a split");
+    assert.deepEqual(groups().flat(), [1, 2, 3], "no shot is dropped");
+  });
+
   it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
     const gate = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
     gate.shots.forEach((shot, i) => { shot.camera = i % 2 === 0 ? "Wide at gate" : "Inside the house"; });
