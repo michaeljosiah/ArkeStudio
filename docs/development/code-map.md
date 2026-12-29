@@ -728,6 +728,11 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+Read, shot Direction and the Take Score use `takeShotCast` in contracts
+`take-direction.ts` to identify the planned on-screen cast per angle.
+Read labels only current links. Confirmed visual facts take precedence
+over mentioned and staged characters. Speaking alone adds no visible cast.
+
 Read and `editor-animatic-review.tsx` share `openingFinding` in contracts
 `scene-findings.ts`. It compares written headings within an episode or
 in standalone scene order. Read checks the first shot in the flow and
@@ -743,8 +748,19 @@ Suggestions stay out of the approval snapshot and generation checks.
 In the character dialog, `scene-workspace/line-doors.tsx` uses contracts
 `rehearsal.ts` to find unrecorded lines for Record and Generate. Check the
 scene and block across angles, falling back to shot identity for legacy lines.
-The picker keeps the director’s line order and clears the quote and pending
-upload prompt when another line is chosen.
+The picker keeps the director’s line order. `GenerateLineSheet` clears
+the price and transfer prompt when the occurrence, authored text, voice,
+source recording or reader model changes. An unrelated scene revision or
+a permission receipt leaves the price alone. The previous order keeps its
+own cancellation ID until its reply arrives. Test delayed estimates,
+permissions and queue receipts in `test/character-dialog.test.tsx`.
+`character-dialog.tsx` keeps keyboard focus in the open sheet and returns
+it to its launcher on close. The portrait and sheet share a height in the
+compact layout in `fidelity.css`.
+The open line sheet provides the native dialog to `BodyLayer` through
+`NativeDialogHost`. The voice permission prompt must sit inside that
+dialog and outside the animated panel. The browser makes the rest of the
+page inert while a native modal is open.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
@@ -843,6 +859,14 @@ the mix. `temporaryAudio` in `film-delivery.ts` matches clips to the
 scoped render plan after mute, solo and trimming. Animatic shows their
 Cut frames. Review copies warn. The export sheet, Production Chat and
 the coordinator check other presets before encoding.
+`draftSlateFrame` in the same module matches slates in the scoped plan to
+current base Picture clips via `clipSceneIds` for scenes with an animatic
+approval. Black under a placed still stays eligible. The export sheet and
+Production Chat card identify the draft. The coordinator repeats the check
+for the encoder, naming the file and recording the frame in `filmDelivery`.
+`deriveProductionReadiness` keeps the receipt visible and the export check
+open until a finished film replaces it.
+
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
@@ -919,6 +943,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+For the acknowledged job, `editor-topview.tsx` shows its `storageWait`
+through the same `JobStorageWaitNotice` as Activity. A general low-space
+warning or a hold on another job cannot establish this take’s status.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.
@@ -930,7 +957,11 @@ The coordinator still checks files independently at quote and dispatch.
 After the submitting journal entry, `queue/dispatcher.ts`
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
-before upload. The client checks the wallet and then the estimate before upload and
+before upload. `takeMediaInputs` orders pictures, the optional camera reference
+and voice guides. The provider accepts one MP4 as `Video1` in `auto` mode.
+It checks the shot binding and sets `hasReferenceVideo` on the price request.
+The shipped route still advertises zero video inputs until the director can
+inspect and approve the substitution. The client checks the wallet and then the estimate before upload and
 again before the task POST. After receiving each upload URL and after the last price
 check, it calls the coordinator's local `revalidate` again. A refusal here stops
 the next transfer. Earlier uploads cannot be recalled. Contracts `topviewBudget` takes the higher
@@ -1030,8 +1061,10 @@ It compares settled frames on both sides of a local fade lasting up to
 finding covers the change, including any quarter-second sample inside it.
 Contracts `return-picture.ts` checks its source hash and duration. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
-and possible flashes, flares or abrupt changes. These checks do not establish
-who entered or left. `components/topview-return.tsx` plays the flagged moment
+and possible flashes, flares or abrupt changes. For the endpoints and selected
+sample, `topviewFrame` maps source time to the planned slot. Show only the
+cast picture bindings in the sent request for that shot. A voice guide
+cannot establish presence. `components/topview-return.tsx` plays any sample
 muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
@@ -1065,7 +1098,10 @@ the interval and the previous decision before saving to the production’s
 leave placement, billing and delivery approval unchanged.
 In Take diagnostics, `components/return-sync-review.tsx` checks the video
 and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
-voices on the picture clock. A seek, interrupted voice or different
+voices on the picture clock. It checks a successful playback start as
+well as display updates so even a one-frame cue can be observed. Both
+paths require a running, unmuted source near its planned position.
+A seek, interrupted voice or different
 decision invalidates the watch. Only a person can judge the mouth movement.
 When the current approval and the edit differ, `topview-return.ts` reports
 the changed scene. Take diagnostics links a speaking passage back to the
@@ -1256,7 +1292,10 @@ frames), so readiness and Arke's measures never take a stretch for the whole fil
 its strict shape. Arke's `production-cut-export` asks for one with scope `range`, its frames read
 from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
 cut is refused on the card in the export's words, and a card holding one raises the world to schema
-166 (`CUT_RANGE_SCHEMA_VERSION`). The Cut has no marked stretch for the export sheet to offer. Start
+166 (`CUT_RANGE_SCHEMA_VERSION`). `cut.tsx` passes the open scene to `editor-export.tsx`.
+Its saved Picture stretch supplies the same frames as Watch scene. The sheet
+checks that window with the episode controls and sends just the two frame
+bounds through `store/takes.ts`. No in or out markers are needed. Start
 with contracts `test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, coordinator
 `test/takes/export-range.test.ts` and `test/world-chat/actions.test.ts`.
 

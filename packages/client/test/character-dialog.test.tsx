@@ -91,17 +91,18 @@ async function mount(state: ClientState, sent: ClientMessage[] = []) {
   const container = dom.document.createElement("div") as unknown as HTMLElement;
   dom.document.body.append(container);
   const root = createRoot(container);
-  await act(async () => {
+  const render = () => act(async () => {
     root.render(
       <MemoryRouter initialEntries={["/"]}>
         <CharacterDialog world={world} production={production} scene={scene} sheetId="maren-kest" onClose={() => { closes.count += 1; }} onWrite={(command) => { writes.push(command); return true; }} />
       </MemoryRouter>,
     );
   });
+  await render();
   open.push({ container, root });
   // The lines' hashes arrive a tick later; settle them before reading the Lines row.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-  return { container, writes, closes, sent };
+  return { container, writes, closes, sent, render };
 }
 const cards = (container: HTMLElement, row: string) =>
   [...container.querySelector(`[aria-label="${row}"]`)!.querySelectorAll(".fy-chardialog__card")].map((card) => [card.getAttribute("aria-label"), card.getAttribute("aria-pressed")]);
@@ -152,7 +153,8 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     await act(async () => { __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID,
       requestId: attempt.requestId, command: "generate-performance", confirmationToken: "vendor:test", destinationLabel: "Test reader" }); });
     const permission = () => dom.document.querySelector('[data-testid="remote-voice-upload-confirmation"]');
-    assert.ok(permission());
+    assert.ok(permission()?.closest("dialog.fy-chardialog"), "the browser makes content outside a native modal inert");
+    assert.equal(permission()?.closest(".fy-chardialog__panel"), null, "keep the fixed overlay outside the animated panel");
     await click(next);
     assert.equal(container.querySelector('[data-testid="sent-as"]'), null, "identical words on another shot need a fresh quote");
     assert.equal(sent.length, 2, "moving to a line never orders or prices a generation");
@@ -163,6 +165,110 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     await price(second, "00000000-0000-4000-8000-000000000010", 200000);
     assert.equal(permission(), null, "a different operation cannot inherit the pending voice transfer prompt");
     assert.match(container.textContent!, /Generate · ~\$0\.20/);
+    const generate = [...container.querySelectorAll("button")].find(item => item.textContent?.startsWith("Generate ·"))!;
+    await click(generate);
+    const retry = sent.at(-1);
+    assert.ok(retry?.kind === "generate-performance");
+    await act(async () => { __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID,
+      requestId: retry.requestId, command: "generate-performance", confirmationToken: "vendor:second", destinationLabel: "Test reader" }); });
+    const decline = permission()!.querySelector("button")!;
+    assert.equal(decline.textContent, "Not now");
+    let returned = false;
+    generate.focus = () => { returned = true; };
+    await click(decline);
+    assert.equal(permission(), null);
+    assert.equal(sent.at(-1), retry, "declining never retries generation");
+    assert.ok(returned, "declining returns focus to the priced Generate button");
+  });
+
+  it("drops late prices and voice permissions when a reading changes, keeping an outstanding order cancellable (#3819)", async () => {
+    const state = stateFor();
+    state.app.manifest = SHIPPED_MANIFEST;
+    const film = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    film.meta.kind = "film";
+    const scene = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixtures");
+    const sheet = state.world!.sheets.find(item => item.id === "maren-kest")!;
+    const voice = { provider: "google" as const, model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
+    sheet.voice = voice;
+    const { container, sent, render } = await mount(state);
+    await click(card(container, cards(container, "Voice").at(-1)![0]!));
+    const button = (label: string) => [...container.querySelectorAll("button")].find(item => item.textContent?.startsWith(label));
+    const permission = () => dom.document.querySelector('[data-testid="remote-voice-upload-confirmation"]');
+    const ask = async () => {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+      const quote = button("Quote")!;
+      assert.equal(quote.disabled, false);
+      await click(quote);
+      const order = sent.at(-1)!;
+      assert.ok(order.kind === "prepare-performance-generation");
+      const model = SHIPPED_MANIFEST.models.find(model => model.id === order.modelId)!;
+      const voiceAssignment = sheet.voice!;
+      const operationId = "00000000-0000-4000-8000-00000000000" + sent.length;
+      return () => act(async () => {
+        __applyEventForTest({ type: "performance.result", at: AT, requestId: order.requestId, worldId: FIXTURE_WORLD_ID,
+          productionId: "saltlight", status: "prepared", quote: { operationId, target: target(hashOf(LINE)), authoredText: LINE,
+            voiceAssignment, cadencePlan: order.cadencePlan, cadencePlanHash: HASH1, modelHash: HASH2, local: false, createdAt: AT,
+            audioFormat: "wav", estimatedMicroUsd: 100000,
+            mapping: { ...mapCadence(LINE, hashOf(LINE), order.cadencePlan, model), providerTextHash: hashOf(LINE) } } });
+      });
+    };
+    const first = await ask();
+    sheet.voice = { provider: "mistral", model: "voxtral-mini-tts", voiceId: "harbour", assignedAtVersion: 5 };
+    state.world!.clonedVoices = [{ id: "harbour", name: "Harbour", clip: "voices/first.wav",
+      created: AT, description: "", attributes: [], consent: true, language: "en" }];
+    await render();
+    await first();
+    assert.equal(!!button("Generate ·"), false, "the old price must not appear beside the new reader");
+    assert.equal(sent.length, 1);
+    const second = await ask();
+    await second();
+    scene.version++;
+    const recording = state.world!.clonedVoices[0]!;
+    recording.remote = { mistral: { confirmedAt: AT } };
+    await render();
+    assert.ok(button("Generate ·"), "an unrelated scene save or a permission receipt keeps the quote");
+    const order = async () => {
+      await click(button("Generate ·")!);
+      const attempt = sent.at(-1)!;
+      assert.ok(attempt.kind === "generate-performance");
+      return attempt;
+    };
+    const prompt = (requestId: string) => act(async () => {
+      __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID, requestId,
+        command: "generate-performance", confirmationToken: "vendor:test", destinationLabel: "Test reader" });
+    });
+    await prompt((await order()).requestId);
+    assert.ok(permission());
+    recording.clip = "voices/second.wav";
+    await render();
+    assert.equal(!!permission(), false);
+    assert.equal(!!button("Generate ·"), false);
+    const third = await ask();
+    await third();
+    const previous = await order();
+    scene.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: LINE.replace("under", "  under") };
+    await render();
+    assert.equal(!!button("Generate ·"), false, "authored text changed even though its normalized speech is identical");
+    assert.ok(button("Quote")?.disabled);
+    await click(button("Cancel")!);
+    assert.deepEqual(sent.at(-1), { kind: "cancel-performance-generation", worldId: FIXTURE_WORLD_ID, operationId: previous.operationId });
+    await prompt(previous.requestId);
+    assert.equal(!!permission(), false, "a late confirmation cannot be used on the edited line");
+    assert.equal(sent.length, 6, "editing makes no requests");
+    scene.shots[0]!.audio.line = LINE;
+    await render();
+    const last = await ask();
+    await last();
+    const approved = await order();
+    sheet.voice = voice;
+    await render();
+    await act(async () => {
+      __applyEventForTest({ at: AT, type: "queue.enqueue-result", requestId: approved.requestId, command: "generate-performance",
+        disposition: "accepted", requestedCount: 1, acceptedJobIds: [], failures: [] } as never);
+    });
+    assert.match(container.textContent!, /previous reading was queued/);
+    assert.equal(sent.length, 8, "a late acceptance never retries the order");
   });
 
   it("skips a reading saved on another angle and stops at the next occurrence of the same words (#3819)", async () => {

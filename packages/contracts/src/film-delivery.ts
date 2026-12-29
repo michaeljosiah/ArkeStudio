@@ -8,7 +8,7 @@ import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { basePictureTrack, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -17,6 +17,8 @@ const options = z.object({
 export type FilmDeliveryOptions = z.infer<typeof options>;
 export const FilmDeliveryReviewSchema = z.object({
   timelineRevision: z.number().int().nonnegative().nullable(), options,
+  /** A draft at the requested resolution. Never a finished delivery. */
+  draftSlateFrame: z.number().int().nonnegative().optional(),
 }).strict();
 export type FilmDeliveryReview = z.infer<typeof FilmDeliveryReviewSchema>;
 
@@ -267,4 +269,33 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
 
 export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan) {
   return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan) ?? temporarySoundWarning(production, plan);
+}
+
+/** SPEC-069 R-36, R-61. Limit the picture check to scenes the director
+ * opted into by approving an animatic. Ordinary exports with gaps stay available. */
+export function draftSlateFrame(production: ProductionBundle, plan: RenderPlan): number | null {
+  if (!production.animaticApprovals?.length || production.timeline?.status !== "ready") return null;
+
+  // Items are already trimmed to this delivery. A slate is an unresolved
+  // base clip. Black may be intentional or carry a placed still.
+  const slates = new Set<number>();
+  let at = plan.range.startSec;
+  for (const item of plan.items) {
+    if (item.type === "slate") slates.add(Math.round(at * plan.frameRate));
+    at += item.durationSec;
+  }
+  if (!slates.size) return null;
+  const { timeline } = production.timeline;
+  const base = basePictureTrack(timeline);
+  if (!base) return null;
+  const owners = clipSceneIds(production, timeline);
+  const approved = new Set(production.animaticApprovals.map(record => record.sceneId));
+  const start = Math.round(plan.range.startSec * plan.frameRate);
+  for (const clip of orderedTrackClips(base)) {
+    const frame = Math.max(start, clip.startFrame);
+    if (frame >= clip.startFrame + clip.durationFrames || !slates.has(frame)) continue;
+    const owner = owners.get(clip.id);
+    if (owner && approved.has(owner)) return frame;
+  }
+  return null;
 }

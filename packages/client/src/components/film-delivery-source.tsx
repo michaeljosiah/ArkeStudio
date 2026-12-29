@@ -17,6 +17,7 @@ export function FilmDeliverySource({ world, production, options }: { world: Worl
   const settings = !options ? null : !review ? "Delivery settings unrecorded" :
     sameFilmDeliveryOptions(review.options, options) ? "Delivery settings match" : "Delivery settings have changed";
   return <p className="fy-mono" data-testid="film-delivery-source">Last film export
+    {review?.draftSlateFrame !== undefined && ` · Draft with a slate at Cut frame ${review.draftSlateFrame}`}
     {review?.timelineRevision != null && ` · Cut revision ${review.timelineRevision}`}
     {" · "}{recorded === undefined ? "Source revision unavailable" :
       <>{current === undefined ? "Source comparison unavailable" : recorded === current ? "Matches the current production" : "Production has changed"} · source <code>{recorded.split(":").at(-1)?.slice(0, 12)}</code></>}

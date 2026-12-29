@@ -3,7 +3,7 @@ import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
-import { effectiveFraming } from "./scene.js";
+import { effectiveFraming, type Shot } from "./scene.js";
 import type { ShotVisualFacts } from "./shot-visual-facts.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
@@ -29,6 +29,24 @@ function composition(facts: ShotVisualFacts, nameOf: (id: string) => string | un
     return `${nameOf(person.characterId) ?? person.characterId} in the ${person.depth}${view ? ", " + view : ""}.`;
   });
   return [framing, ...cast].filter(Boolean).join(" ");
+}
+
+/** The planned cast in this angle, independent of who speaks (SPEC-069 R-7).
+ * Confirmed composition takes precedence over mentions and Stage placement. */
+export function takeShotCast(shot: Shot, sheets: WorldBundle["sheets"]) {
+  const visible = new Set<string>();
+  const unresolved: string[] = [];
+  for (const id of parseMentions(shot.description)) {
+    const sheet = sheets.find(item => item.id === id);
+    if (!sheet) unresolved.push(id);
+    if (!shot.visualFacts && sheet?.type === "character") visible.add(id);
+  }
+  if (shot.visualFacts) {
+    for (const person of shot.visualFacts.onScreenCharacters) visible.add(person.characterId);
+  } else {
+    for (const figure of shot.staging?.cast ?? []) visible.add(figure.sheetId);
+  }
+  return { visible, unresolved };
 }
 
 /** Build from the existing direction and camera choices. Never estimate speech from word counts. */
@@ -102,16 +120,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
     const props = resolvePropStates(shot, world.props);
-    const people = new Set<string>();
-    for (const id of parseMentions(shot.description)) {
-      const sheet = world.sheets.find(item => item.id === id);
-      if (!shot.visualFacts && sheet?.type === "character") people.add(id);
-      if (!sheet && !props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
-    }
-    if (shot.visualFacts) {
-      for (const person of shot.visualFacts.onScreenCharacters) people.add(person.characterId);
-    } else {
-      for (const figure of shot.staging?.cast ?? []) people.add(figure.sheetId);
+    const { visible: people, unresolved } = takeShotCast(shot, world.sheets);
+    for (const id of unresolved) {
+      if (!props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
     }
     visible.set(clipId, people);
     for (const id of people) {
