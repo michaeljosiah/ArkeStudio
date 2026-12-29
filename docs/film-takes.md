@@ -512,6 +512,14 @@ On a phone, turn on **Animatic**, move the playhead into the scene and
 clear any clip selection. Tap **Details** to pause and open that scene’s
 **Take Score timing**. The timeline still shows the whole film.
 
+In Production Chat, try “What still needs a picture in this scene?”
+or “Which shots could I request together?” Chat can read the saved Cut,
+point to missing frames and suggest groups. After a return replaces a
+drawing or a Stage movie, Chat can name the approved reference for each
+shot. Chat keeps two approved Stage movies in separate suggestions even
+if returned footage now plays on the Cut. Open **Take Score timing**
+to check the files, review the exact request and decide whether to spend.
+
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
 provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
 selected footage, including the exact segment of a longer return. Watch
