@@ -242,13 +242,25 @@ and an unaffected episode remain available.
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
-Place footage, then export the same range and check the draft mark clears.
+Place footage and export again. The slate warning should give way to a
+draft awaiting final review. Watch the scene and confirm final review.
+In `animatic-approval.test.ts`, export the last frame alone. The new
+receipt should name the review ID and the file should lose its draft mark.
+The earlier receipt stays a draft. Change a source and check that the
+next export needs review again.
 Contracts `production-readiness.test.ts` checks that a draft at frame zero
 cannot satisfy the export check even when the source fingerprint matches.
 Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
 slate, an unaffected episode and a placed still. Client `exports.test.tsx`
 also checks that an existing film without an animatic approval can still
 export gaps at all resolutions.
+
+In the same suites, add an unplaced scene to a reviewed episode. Check
+the draft button at all four resolutions and the scene position in the
+receipt. Place an unreviewed scene before the reviewed one and check for
+a draft at frame zero. Moving the unfinished scene to a different episode
+should restore the original review IDs. Check that an excerpt of the
+reviewed scene still delivers independently.
 
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
@@ -312,6 +324,11 @@ Cut and source frame numbers on a reversed insert and the warning on a
 review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
+
+In `return-conform`, place two shots with a changed internal cut, change
+ducking and speech priority, then reopen. Restore the two shots together.
+Check the original timing and both mix entries after reopen and Redo.
+In `topview-return`, a later trim must disable this shortcut.
 
 With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
@@ -524,6 +541,10 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+In the same inspector, check **Next** and **Open scene** on a reordered
+episode with missing and unplaced entries. Neither may assemble or approve
+a scene. In `delivery-scopes`, check the progress row with a drawing,
+missing footage, a watched final scene, an earlier ripple and a changed fade.
 
 For Lay out again in Animatic, check the before and after frames for a
 hand-placed recording and a changed shot. Cancel must send nothing. Keep
