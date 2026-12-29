@@ -1002,6 +1002,12 @@ automatically directed angles refer to the same action.
 For automatic shots, `shot.visualFacts` supplies the confirmed composition,
 depth and view of each person. These stay with the picture even when
 another shot supplies the voice. A video override owns its shot’s direction.
+The planner and `directTake` share `shotExclusion` in `planning.ts`. Each
+selected shot’s `continuity.keepOut` follows its own automatic or handwritten
+direction. Keep `whereabouts` local. The three nights in
+`contracts/test/delivery-scopes.test.ts` cover regrouping. The Episode 2
+fixture in `coordinator/test/productions/topview-dialogue.test.ts` checks
+the outgoing prompt and refusal of an earlier authorization after an edit.
 Dialogue timing still comes from the selected recordings on the Cut.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this

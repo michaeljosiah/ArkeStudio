@@ -1539,8 +1539,9 @@ export function imageConstraintSuffix(
  *
  * An author who already wrote a sentence keeps it. A list becomes one.
  */
-function asExclusion(keepOut: string): string {
-  const trimmed = keepOut.replace(/\s+/g, " ").trim();
+export function shotExclusion(shot: Shot): string | null {
+  const trimmed = shot.continuity?.keepOut?.replace(/\s+/g, " ").trim();
+  if (!trimmed) return null;
   // Already an instruction: "No wristwatch", "Never show the harbour", "Avoid lens flare."
   if (/^(no\b|none\b|never\b|avoid\b|without\b|exclude\b|keep out\b)/i.test(trimmed)) {
     return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
@@ -1589,8 +1590,8 @@ export function derivedNegatives(input: NegativeInput): string | null {
    * rule should be the last word.
    */
   for (const shot of input.shots ?? (input.shot ? [input.shot] : [])) {
-    const keepOut = shot.continuity?.keepOut?.trim();
-    if (keepOut) parts.push(asExclusion(keepOut));
+    const exclusion = shotExclusion(shot);
+    if (exclusion) parts.push(exclusion);
   }
   // Standing failure modes last, after the audio direction: they are the world's accumulated
   // "this keeps going wrong", and a model reading in order should meet the specific request, then
