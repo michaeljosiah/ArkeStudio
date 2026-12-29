@@ -140,7 +140,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 /** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
-  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"] };
+  retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent: TopviewDecision };
   remake?: TakeRequest;
   cut?: Cut;
 }) {
@@ -151,7 +151,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
-  const [previous, remember] = useState<TakeRequest>();
+  const sent = retake && matchesSentTake(retake.sent) ? retake.sent : undefined;
+  const [inspected, remember] = useState<TakeRequest>();
+  const previous = inspected ?? sent?.request;
   const lastQuote = useRef<TopviewQuote | null>(null);
   const discard = () => {
     if (result?.ok) remember(result.request);
@@ -211,8 +213,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}
     {difference && <p role="alert">{difference} Review a new Take Score in the Cut.</p>}
     {score && result?.ok && !difference && <>
+      {retake && !sent && <p role="status">The saved request, approval or quote changed. Sent comparison unavailable.</p>}
       {previous && changes.length > 0 && <div role="status">
-        <strong>Since the previous Take Score</strong>
+        <strong>{inspected ? "Since the previous Take Score" : "Since the sent Take Score"}</strong>
         <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
         {previous.prompt !== score.prompt && <details><summary>Previous generation prompt</summary><pre>{previous.prompt}</pre></details>}
       </div>}
@@ -247,7 +250,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || !previews.ready} lastQuote={lastQuote} sentQuote={sent?.quote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;

@@ -128,7 +128,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
           <p>Retake exclusions</p>
           <ul>{exclusions.map(text => <li key={text}>{text}</li>)}</ul>
           <p>Build a new Take Score for the same shots. Generation requires a fresh price and approval.</p>
-          <TakeRequestPanel key={retake.sourceId + JSON.stringify(exclusions)} retake={retake} record={retake.record} worldId={worldId}
+          <TakeRequestPanel key={retake.sourceId + JSON.stringify(exclusions)} retake={{ ...retake, sent: review.decision }} record={retake.record} worldId={worldId}
             clipIds={review.slots.map(slot => slot.clipId)} urlFor={path => mediaUrl(slug, path)} disabled={!connected} />
         </div>}
       </>}

@@ -8,14 +8,15 @@ import { onEvent } from "../lib/store/events.js";
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
-export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, busy, setBusy, resetRemake }: {
+export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, sentQuote, busy, setBusy, resetRemake }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
   lastQuote: RefObject<TopviewQuote | null>;
+  sentQuote?: TopviewQuote | undefined;
   busy: boolean; setBusy: (value: boolean) => void;
   resetRemake: (() => void) | undefined;
 }) {
   const [result, show] = useState<Result>();
-  const [changes, setChanges] = useState<string[]>([]);
+  const [comparison, compare] = useState<{ sent: boolean; changes: string[] }>();
   const [now, tick] = useState(Date.now);
   const [rate, setRate] = useState("");
   const [basis, setBasis] = useState<Basis | "">("");
@@ -74,11 +75,13 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
         show({ kind: "refused", reason: "This price is for a different Take Score. Check the live price again." });
         return;
       }
-      setChanges(lastQuote.current ? topviewQuoteChanges(lastQuote.current, next, receivedAt) : []);
+      // A retake can compare the old terms. Only the new result can authorize this job.
+      const before = lastQuote.current ?? sentQuote;
+      compare(before && { sent: !lastQuote.current, changes: topviewQuoteChanges(before, next, receivedAt) });
       lastQuote.current = next;
     }
     show(event.result);
-  }), [worldId, productionId, digest, lastQuote, setBusy]);
+  }), [worldId, productionId, digest, lastQuote, sentQuote, setBusy]);
   useEffect(() => {
     if (!quote || blocked) return;
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -153,9 +156,9 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
     {busy && <p role="status">Waiting for confirmation…</p>}
     {result?.kind === "refused" && <p role="alert">{result.reason}</p>}
     {quote && <>
-      {changes.length > 0 && <div role="status">
-        <strong>Since the previous live check</strong>
-        <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
+      {comparison && comparison.changes.length > 0 && <div role="status">
+        <strong>{comparison.sent ? "Since the sent quote" : "Since the previous live check"}</strong>
+        <ul>{comparison.changes.map(change => <li key={change}>{change}</li>)}</ul>
       </div>}
       <p><strong>Budget · {creditText(budgetMicros)} credits</strong> · API balance {quote.balanceMicros === null ? "unavailable" : creditText(quote.balanceMicros) + " credits"}</p>
       <p>Topview estimate · {creditText(quote.payableMicros)} credits · Published API rate · {creditText(published)} credits for {score.duration} s</p>

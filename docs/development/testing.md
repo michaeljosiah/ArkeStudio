@@ -249,6 +249,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In client `test/topview-return.test.tsx`, build the retake with a different
+picture, prompt and resolution. Check the first inspection against Sent.
+Use the provider double to compare the first live price and balance with
+the original quote, then refresh and compare with the first live check.
+The saved quote cannot enable generation. Change the saved prompt without
+updating its digest and reopen. The panel must withhold the comparison.
+
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
