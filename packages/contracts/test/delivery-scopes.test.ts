@@ -13,6 +13,8 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  calculateDialogueTiming,
+  dialogueSlots,
   planPictureCut,
   sceneFootageIssue,
   finalSceneForReview,
@@ -1707,6 +1709,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
       const edge = episodeId === "ep_one" ? endSec - 0.01 : 0;
       assert.ok(audioAtSec(expected, edge).find(item => item.clipId === "cl_music")!.effectiveGainDb < 0);
     }
+  });
+
+  it("offers a pre-lap only across touching pictures in the same scene (#3820)", () => {
+    const value = production();
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const early = (shotId: string) => calculateDialogueTiming(dialogueSlots(value).find(s => s.shotId === shotId)!, 1, -.25);
+    assert.equal(early("sh_1").ok, false);
+    assert.equal(early("sh_2").ok, true);
+    assert.equal(early("sh_3").ok, false, "different episode");
+    const first = basePictureTrack(timeline)!.clips.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_1")!;
+    first.durationFrames--;
+    assert.equal(early("sh_2").ok, false, "one frame without picture");
   });
 
   it("retains mutual dialogue approval across an episode boundary without delivering the partner's excluded sound (#895)", () => {

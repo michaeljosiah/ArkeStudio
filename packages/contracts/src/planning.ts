@@ -3194,7 +3194,9 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   };
   for (const slot of slots) {
     if (byShot.has(slot.shotId)) timingProblems.push(`${shotLabel(slot.shotId)} · placed twice on the Cut · fix the timing first`);
-    byShot.set(slot.shotId,slot);
+    // The previous picture only constrains dialogue placement. Keep existing shot plans identical.
+    const { shotId, startSec, endSec, source } = slot;
+    byShot.set(shotId, { shotId, startSec, endSec, source });
   }
   if (timingProduction?.timeline?.status === "invalid") timingProblems.push("the Cut is invalid · repair it first");
   for (const shot of authored) if (hasClock && !byShot.has(shot.id)) timing.push({ shotId: shot.id, number: shot.number, kind: "unanchored", durationSec: resolvedAuthoredDuration(shot) });

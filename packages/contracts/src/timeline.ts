@@ -92,7 +92,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
       slip: z.object({ clipId: TimelineClipIdSchema, frames: WholeFrameSchema.positive(),
         duration: WholeFrameSchema.positive() }).strict().optional(),
     }).strict().optional(),
-    leadInSec: z.number().finite().nonnegative(), timing: DialogueTimingIntentSchema }).strict(),
+    // SPEC-069 R-12. A negative offset starts the reading over the previous shot.
+    leadInSec: z.number().finite(), timing: DialogueTimingIntentSchema }).strict(),
   z
     .object({
       kind: z.literal("shot"),

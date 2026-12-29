@@ -716,6 +716,37 @@ describe("Library saved performances (#2100)", () => {
     }
   });
 
+  it("previews a reply on the previous picture without moving either picture (#3820)", async () => {
+    const state = stateWithPerformance(), production = state.world!.productions[0]!;
+    const saved = production.timeline;
+    if (saved?.status !== "ready") throw new Error("fixture timeline");
+    saved.timeline = applyTimelineCommands(saved.timeline, [{ kind: "delete", clipId: "cl_performance" }]);
+    const shots = saved.timeline.tracks.flatMap(track => track.clips).filter(clip => clip.source.kind === "shot");
+    const first = shots.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_12")!;
+    const other = shots.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_13")!;
+    [first.source, other.source] = [other.source, first.source];
+    const before = structuredClone(saved.timeline);
+    saved.hash = "saved-cut";
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      await act(async () => rowButton(screen, "line:sh_12").click());
+      await act(async () => action(screen, "Review placement")!.click());
+      const row = lineRow(screen);
+      assert.match(row.textContent!, /negative lead-in/);
+      const lead = row.querySelector<HTMLInputElement>('input[type="number"]')!;
+      await typeInto(lead, "-300");
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      await typeInto(lead, "-0.25");
+      assert.match(row.textContent!, /0.25s before the shot.*after Undo/);
+      assert.ok(row.textContent!.includes("Cut frame " + (other.startFrame - saved.timeline.frameRate / 4)));
+      await act(async () => action(screen, "Place selected read")!.click());
+      const sent = screen.sent.filter(message => message.kind === "place-selected-performance");
+      assert.deepEqual(sent.map(message => [message.performanceId, message.leadInSec]), [[PERFORMANCE, -.25]]);
+      assert.deepEqual(saved.timeline, before);
+    } finally { await close(screen); }
+  });
+
   it("reviews a measured read at its Picture slot and sends the selected source once (#3822)", async () => {
     const state = stateWithPerformance(), production = state.world!.productions[0]!;
     const saved = production.timeline;

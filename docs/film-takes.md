@@ -438,6 +438,17 @@ the time the first speaker needs to finish. Choose **Place selected read**.
 If the voices would overlap, adjust the lead-in or review the overlap in
 the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
 
+To hear a reply while you still see the listener, choose **Review placement**
+on the reply. Enter `-0.25` in **Lead-in** to start a quarter second early.
+At 24 fps, if the shot begins at frame 72, you’ll hear the reply from frame 66.
+Check that frame before choosing **Place selected read**. The recording
+plays through the cut without restarting. This edit is called a **pre-lap**.
+
+The previous shot must touch this one and belong to the same scene.
+If you share the world, update Studio on the other computers first.
+Saving a pre-lap requires a version that understands it, even after
+**Undo**, because **Redo** keeps the edit.
+
 If you chose a different reading, open **Review placement** on that line.
 Compare the old and new Cut frames. The start stays fixed. A shorter line
 leaves more silence before the reply. **Replace reading on Cut** changes

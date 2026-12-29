@@ -1,6 +1,6 @@
 import type { ProductionBundle } from "./client-state.js";
 import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js";
-import { orderedShots } from "./scene-flow.js";
+import { linearizeSceneFlow, orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
 import { basePictureTrack, framesToSeconds, orderedTrackClips, type TimelineClip } from "./timeline.js";
 import { FrameRateSchema, type FrameRate } from "./world.js";
@@ -8,7 +8,11 @@ import type { PerformanceRecord } from "./performance.js";
 
 // Adding measured seconds and a frame offset can straddle the same edge by a fraction of a nanosecond.
 const edgeTolerance = 1e-9;
-export type DialogueSlot = { shotId: string; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip" };
+export type DialogueSlot = {
+  shotId: string; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip";
+  /** Earliest pre-lap over the adjacent picture in this scene, on the saved Cut only. */
+  previousStartSec?: number;
+};
 
 /** Saved editor placement wins. A missing/duplicate picture placement is not an inferred slot. */
 export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
@@ -16,10 +20,23 @@ export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
     const timeline = production.timeline.timeline;
     const track = basePictureTrack(timeline);
     if (!track) return [];
-    return orderedTrackClips(track).flatMap(clip => clip.source.kind === "shot" ? [{
-      shotId: clip.source.shotId, startSec: framesToSeconds(clip.startFrame, timeline.frameRate),
-      endSec: framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate), source: "timeline-clip" as const,
-    }] : []);
+    const owners = new Map<string, string | null>();
+    for (const scene of production.scenes) {
+      const sequence = linearizeSceneFlow(scene);
+      if (sequence.kind === "invalid") continue;
+      for (const { shot } of sequence.shots) owners.set(shot.id, owners.has(shot.id) ? null : scene.id);
+    }
+    return orderedTrackClips(track).flatMap((clip, index, clips) => {
+      if (clip.source.kind !== "shot") return [];
+      const shotId = clip.source.shotId, previous = clips[index - 1];
+      const adjacent = previous?.source.kind === "shot" && previous.startFrame + previous.durationFrames === clip.startFrame &&
+        owners.get(shotId) && owners.get(shotId) === owners.get(previous.source.shotId);
+      return [{
+        shotId, startSec: framesToSeconds(clip.startFrame, timeline.frameRate),
+        endSec: framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate), source: "timeline-clip" as const,
+        ...(adjacent ? { previousStartSec: framesToSeconds(previous.startFrame, timeline.frameRate) } : {}),
+      }];
+    });
   }
   if (production.timeline?.status === "invalid") return [];
   if (production.spine) return Object.entries(production.spine.anchors).map(([shotId, a]) => ({ shotId, ...a, source: "spine-anchor" as const })).sort((a,b) => a.startSec-b.startSec);
@@ -40,7 +57,11 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
   intent: DialogueTimingIntent = DialogueTimingIntentSchema.parse({})):
   { ok: true; timing: DialogueTiming } | { ok: false; reason: string } {
   if (measuredSec === null || !Number.isFinite(measuredSec) || measuredSec <= 0) return { ok: false, reason: "The performance needs a measured duration." };
-  if (!Number.isFinite(leadInSec) || leadInSec < 0) return { ok: false, reason: "Lead-in must be a nonnegative number of seconds." };
+  if (!Number.isFinite(leadInSec)) return { ok: false, reason: "Enter a lead-in in seconds." };
+  if (leadInSec < 0 && (slot.source !== "timeline-clip" || slot.previousStartSec === undefined ||
+    slot.startSec + leadInSec < slot.previousStartSec - edgeTolerance || slot.startSec + leadInSec < 0)) {
+    return { ok: false, reason: "Start the read within the previous shot in this scene or use a lead-in of zero or more." };
+  }
   const parsed = DialogueTimingIntentSchema.safeParse(intent);
   if (!parsed.success) return { ok: false, reason: parsed.error.message };
   intent = parsed.data;

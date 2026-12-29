@@ -562,6 +562,13 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+Check a pre-lap in `library.test.tsx` and `topview-dialogue.test.ts`.
+With two three-second drawings at 24 fps, enter `-0.25` on the reply.
+Check Cut frame 66, Undo, reopen, Redo and approve. The second shot alone
+must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
+one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
+check both a gap and an episode boundary refuse the early start.
+
 For a replacement next to a fixed sound, run the whole-reading case in
 `library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
 At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
