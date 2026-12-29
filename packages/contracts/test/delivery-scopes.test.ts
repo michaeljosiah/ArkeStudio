@@ -1046,8 +1046,14 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const manual = inspect([ids[1]!]).direction;
     assert.match(manual, /Frame the coat buttons\./);
     assert.doesNotMatch(manual, /body only|foreground|over-the-shoulder/);
-    page.shots[1]!.view!.viewId = "gone";
-    assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
+    const opening = inspect([ids[0]!]);
+    reverse.looks![0]!.lookId = "gone";
+    assert.throws(() => inspect(), /Shot 2 needs a supported wardrobe image for Ade/);
+    assert.deepEqual(inspect([ids[0]!]), opening);
+    reverse.looks![0]!.lookId = "shirt";
+    reverse.view!.viewId = "gone";
+    assert.throws(() => inspect(), /shot 2 names a view Gate no longer has.*choose its view again/);
+    assert.deepEqual(inspect([ids[0]!]), opening);
   });
 
   it("keeps authored video directions per shot, warns about newer sheets and leaves still prompts alone (#3824)", () => {
@@ -1130,7 +1136,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     shot.view = { location: "kitchen", viewId: "hob" };
     assert.deepEqual(rooms(), ["references/kitchen/hob.png"]);
     kit.locationViews![0]!.status = "superseded";
-    assert.throws(rooms, /unavailable camera view/);
+    assert.throws(rooms, /shot 1's view "hob" of Kitchen was replaced.*choose its view again/);
     shot.view = { location: "gate", viewId: "outside" };
     assert.deepEqual(rooms(), ["references/kitchen/night.png"], "a shot no longer at the gate keeps its current plate");
     delete kit.looks;
@@ -1564,16 +1570,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => edge(0, 3 - .25 / 48000, 4.5), /shorter than one sample.*neighbouring shot/);
     page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
     page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
-    page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };
+    page.score = { lines: { blk_gate: { playing: "Fight a smile.", listener: "Reach for the latch." } } };
     page.shots[1]!.promptOverride = { capability: "video", text: "Hold the gate.", sheetVersions: {} };
     const overlap = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
-    assert.deepEqual(overlap.dialogueCues, whole.dialogueCues);
+    const direction = { shots: [1], playing: "Fight a smile.", listener: "Reach for the latch." };
+    assert.deepEqual(overlap.dialogueCues, [{ ...whole.dialogueCues![0], direction }]);
     assert.match(overlap.direction, /In shot 1 only · Fight a smile/);
     assert.match(overlap.direction, /Hold the gate/);
     const reaction = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.doesNotMatch(reaction.direction, /Fight a smile/);
     assert.deepEqual(reaction.dialogueCues, draft.dialogueCues);
     delete page.shots[1]!.promptOverride;
+    const directed = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.deepEqual(directed.dialogueCues![0]!.direction, { ...direction, shots: [1, 2] });
     delete page.script;
     delete page.shots[0]!.covers;
     delete page.score;

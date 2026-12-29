@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { ARKE_CLIENT_COMMAND_REGISTRY, findArkeAction, modelActionCatalogue } from "../../src/arke-actions/registry.js";
 
+it("leaves a live Take Score price and spend decision with the director (#3826)", () => {
+  const catalogue = modelActionCatalogue();
+  for (const kind of ["quote-topview", "approve-topview-take"]) {
+    assert.equal(findArkeAction(kind)?.classification, "human-only-control-plane", kind);
+    assert.equal(catalogue.some(entry => entry.kind === kind), false, kind);
+  }
+});
+
 it("gives every pipeline human decision an in-thread control, never a model command (SPEC-051 R-23)", () => {
   const required = {
     "plan-continue": "plan", "plan-reconfirm": "plan", "stage-construct": "stage", "stage-inspection": "stage",

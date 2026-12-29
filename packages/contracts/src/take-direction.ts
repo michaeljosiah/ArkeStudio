@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -56,6 +56,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
   if (!timing.ok) throw new Error(timing.reason);
+  // Selection follows the shot, including any other clip cut from it.
+  // returnPictureEdits cannot switch just one of those destinations.
+  const destinations = new Map(timing.pieces.map(piece => [piece.shotId, piece.clipId]));
+  const repeated = range.slots.find(slot => destinations.has(slot.shotId) && destinations.get(slot.shotId) !== slot.clipId);
+  if (repeated) {
+    throw new Error(`Shot ${repeated.number} appears more than once on Picture. Give each appearance its own shot or keep one clip, then review the animatic again.`);
+  }
   checkHappyWanAspect(range.aspect);
   const fps = range.plan.frameRate;
   if (cameraClipId && !clipIds.includes(cameraClipId)) throw new Error("Choose a camera clip in this take.");
@@ -114,7 +121,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (apart && new Set(selected.map(item => item.places[0])).size > 1) {
     throw new Error("These shots use the same camera label in different locations. Choose one location or build separate takes.");
   }
-  const readings = timing.audio.filter(cue => cue.role === "dialogue").map(item => {
+  const speech = timing.audio.filter(cue => cue.role === "dialogue");
+  const readings = speech.map(item => {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
     return { item, read };
@@ -151,8 +159,11 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       problems.add(`Shot ${shot.number} uses a Stage blockout. Choose its camera reference or approve a drawing for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
-    if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
     for (const id of places) {
+      if (view?.location.id === id && view.stale) {
+        problems.add(shotViewRefusal({ shotId, number: shot.number, place: view.location.name, view: view.name, problem: view.stale }));
+        continue;
+      }
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
       // A video needs one wall, even before a labelled location sheet is compiled.
@@ -230,17 +241,22 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     // When rounding erases it, keep the pictures touched by the audio.
     const start = item.startSec * fps, end = item.endSec * fps;
     const collapsed = Math.round(start) === Math.round(end);
+    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
+    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
+    const { playing, body, eyes, listener } = line.staves ?? {};
+    const notes = { ...(playing && { playing }), ...(body && { body }), ...(eyes && { eyes }), ...(listener && { listener }) };
+    const performance = Object.values(notes);
     dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
+      ...(automatic.length && performance.length && { direction: {
+        shots: automatic.map(piece => shots.find(shot => shot.id === piece.shotId)!.number),
+        ...notes,
+      } }),
       startFrame: collapsed ? Math.floor(start + 1e-9) : Math.round(start),
       endFrame: collapsed ? Math.ceil(end - 1e-9) : Math.round(end),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
-    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
     bindings.push({ role: "guide", subject: who, shotId, path: item.path,
       ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
-    const playing = line.staves;
-    const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
-    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     const [from, to] = takeCueTimes(item.startSec, item.endSec);
     const [guideIn, guideOut] = takeCueTimes(guide.sourceInSec, guide.sourceOutSec);
     directions.push(`[${from}–${to}s] ${who}, use ${happyWanReference(guide)} from ${guideIn}s to ${guideOut}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
@@ -255,6 +271,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   }
   if (problems.size) throw new Error([...problems].join(" "));
   dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
+  // Compare the actual mix because frame rounding can hide a short overlap.
+  // Keep guide order in the manifest and prompt independent of this check.
+  const dialogueOverlap = speech.sort((a, b) => a.startSec - b.startSec)
+    .some((line, i, ordered) => i > 0 && line.startSec < ordered[i - 1]!.endSec - 1e-6);
+  if (sound === "checked-return-or-master" && dialogueOverlap) {
+    throw new Error("The voices overlap. Keep the master sound or choose a take with separate lines.");
+  }
   if (sound === "checked-return-or-master" && !canRequestDialogue({ pieces, dialogueCues })) {
     throw new Error("Choose consecutive shots with complete, separate readings or keep the master sound.");
   }
@@ -269,7 +292,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
-  return { bindings, durations, direction, sound, pieces, ...price, durationFrames: timing.durationFrames,
+  return { bindings, durations, direction, dialogueOverlap, sound, pieces, ...price, durationFrames: timing.durationFrames,
     ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }

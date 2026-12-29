@@ -170,7 +170,9 @@ Paths are relative to each package's `src/` unless stated otherwise.
 The Windows release publisher in `.github/workflows/release.yml` calls `scripts/release-qualification.mjs` to verify the tagged commit’s CI, Engine package and Effects receipts. Its offline tests are in `scripts/release-qualification.test.mjs`.
 
 - **contracts:** `frames.ts` (commands) and `events.ts` (events) define the wire; `job-summary.ts`
-  is the job shape the transport projects onto it. Each domain has its own schema module, such as
+  is the job shape the transport projects onto it. For pending Topview takes it gives
+  `editor-animatic-review.tsx` the ordered clip and shot IDs and approved frame ranges.
+  The sealed request stays in the journal. Each domain has its own schema module, such as
   `world-chat.ts`, `timeline.ts`, `audiobook.ts` and `story-publication.ts`.
 - **coordinator:** `coordinator.ts` is the Coordinator, including `stop()` and the command switch for
   domains not yet moved; `commands/router.ts` routes the moved ones to their modules under
@@ -736,6 +738,13 @@ request with no proposed changes. Contracts `film-direction.ts` describes
 the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
 to check current links first and explain when the existing coverage works.
 
+In a film or episode, `scene-workspace/workspace.tsx` keeps the current
+Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
+uses that same Score, `sceneSoundBoard` for scene times and spots, and
+the Library’s `reviewableTakesForShot` numbering. It shows planned
+lengths without a Cut. Its print styles apply only to the open report.
+Test navigation and draft recovery in `scene-score-direct.test.tsx`.
+
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
@@ -1009,6 +1018,11 @@ Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+`directTake` checks each selected shot against every slot of the approved
+scene before pricing. A split Picture clip retains the same shot ID and
+cannot be switched independently by `returnPictureEdits`. Leave rehearsal
+and other shots available. `checkHappyWanReferences` also rejects saved
+requests with repeated shot IDs before a provider call.
 For shots apart in the Cut, `takeTiming` checks the shared set-up letter.
 `directTake` checks the camera location while resolving references. In
 `shotPlaces` the first location is the shot’s own. A second visible room
@@ -1026,6 +1040,10 @@ direction. Keep `whereabouts` local. The three nights in
 fixture in `coordinator/test/productions/topview-dialogue.test.ts` checks
 the outgoing prompt and refusal of an earlier authorization after an edit.
 Dialogue timing still comes from the selected recordings on the Cut.
+For each cue, `directTake` uses the same Playing, Body, Eyes and Listener
+notes for the prompt and `TakeDialogueCue.direction`. The listed shots
+exclude video overrides. `ScoreTiming` renders these notes from the request
+in both the current and Sent Take Score. Older orders omit the field.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
 set get their `@sheet-id` on picture bindings, camera direction, dialogue
@@ -1045,9 +1063,12 @@ body verbatim. `overrideStaleAgainst` supplies the changed sheet versions.
 `TakeRequest.promptOverrides` binds the review to the affected clips
 without repeating the prompt. `ScoreTiming` shows these notices locally.
 `happyWanBody` sends the reviewed text and excludes the notices.
-For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
-then the single view or photo from `sheetReferencePicture`. Coordinator
-`productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
+For a room, `directTake` checks `shotViewChoice`. A replaced or missing
+view stops that group with `shotViewRefusal`. Without a chosen angle it
+checks the plate from `attachmentFor`, then the view or photo from
+`sheetReferencePicture`. Coordinator `productions/take-request.ts` resolves
+the bytes and reports unreadable references by role and subject.
+Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage
 picture explicitly. The current animatic validates the Stage pin. `directTake`
@@ -1076,7 +1097,11 @@ Contracts `remakeDifference` compares the fresh request with the saved one befor
 showing the quote controls. Only resolution and the local estimate may differ.
 For a spoken pass, `canRequestDialogue` requires full, separate readings
 in consecutive shots. Inspection and pricing pass the sound choice to
-`directTake`. The prompt and that choice share one request digest. Older
+`directTake`. It checks the unrounded dialogue intervals too. A one-sample
+overlap can disappear at picture rate. The local inspection reports it
+to the Cut and the coordinator refuses a spoken request. This finding
+stays outside the sealed request and the provider body.
+The prompt and the sound choice share one request digest. Older
 inspections default to guides only. The provider sees the revised prompt.
 A spoken request alone never satisfies the delivery checks.
 For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts
@@ -1134,6 +1159,11 @@ For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
 and approval. Generate and Take diagnostics share `SentTakeScore` in
 `editor-take-request.tsx`. It reads only the saved decision, with no current
 media lookup or quote. The existing Score view still serves other providers.
+At enqueue, `productions/topview.ts` records the versions of the character
+and location sheets behind the requested images. It checks every binding
+on a shared image. The pass and its segments keep the same dispatch record
+for cited feedback (SPEC-013 R-10). A voice guide alone supplies no
+appearance reference.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
@@ -1165,8 +1195,11 @@ For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
 frames. `components/return-slot-preview.tsx` compares suggested or manual
 source in points with the original scene slot at normal speed. A short shot
-keeps its previous picture. The preview reports the missing frames and leaves
-other scene positions alone. First-word comparisons and gaps between lines
+keeps its previous picture. In `topview-return.ts`, diagnostics and
+`returnPictureHold` count whole frames up to the earlier of the segment
+end and the measured movie end. Only the reviewed conform in coordinator
+`productions/return-conform.ts` can validate new slot lengths in the same
+transaction as a switch. First-word comparisons and gaps between lines
 are timing evidence only. `return-dialogue.ts` resolves the original performance
 ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
@@ -1360,6 +1393,14 @@ the approval stays in the range for the full comparison.
 Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
+Before a new selection, `returnPictureHold` uses the current scene
+comparison from Take diagnostics. The Cut and Takes screens show the
+same reason that `takes/review.ts` enforces for Use and Accept. Redo
+checks the recorded decision and picture findings while preserving later
+mix edits. For a Take Score return on its original clip, the desktop and
+compact inspectors share `TakePicker` in `editor-timeline.tsx`. It submits
+the take switch and any required picture mute in one Cut edit. Dialogue
+replacement remains a separate reviewed choice.
 
 The layer renderer reports image and video load errors in the affected viewer.
 Changing files or decoding the source clears that layer’s warning without moving the
