@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router";
 import { parseHTML } from "linkedom";
-import { NEW_ONBOARDING, type ClientMessage, type OnboardingPlan } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, onboardingComponents, SetupComponentSchema, type ClientMessage, type OnboardingPlan, type SetupComponent } from "@arke-studio/contracts";
 import { OnboardingScreen } from "../src/screens/onboarding.js";
 import { __setBridgeForTest, __setStateForTest, __handleFrameForTest } from "../src/lib/store.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
@@ -38,6 +38,103 @@ async function acknowledge() {
   await act(async () => { __handleFrameForTest({ kind: "event", seq: commands.length, event: { at: "2026-10-28T12:00:00Z", type: "onboarding.changed",
     onboarding: { plan: command.plan, workspace: { path: "C:/Test/Arke", ready: true, detail: null }, localModel: null } } }); await flush(); });
 }
+
+async function supportedComputer(state: typeof FIXTURE_STATE) {
+  const { app } = state;
+  const engine = { state: "missing" as const };
+  app.voiceRuntime = {
+    source: "bundled", configured: true, bundledAvailable: true, executableName: "voxa.exe", version: null,
+    protocolVersion: 1, architecture: "x64", expectedArchitecture: "x64", processState: "stopped", endpointCompatible: true,
+    failureCategory: null, detail: "Available", configurationWarning: null, engines: ["kokoro", "whisper"],
+    engineStatus: { kokoro: engine, whisper: engine, phonemizer: engine },
+  };
+  app.manifest!.models.push({
+    id: "writer", provider: "ollama", capability: "llm", displayName: "Local writer",
+    accepts: { referenceImages: 0, startFrame: false, endFrame: false }, limits: { maxContextTokens: 32000 }, pricing: { kind: "unmetered" },
+  });
+  app.runtime = {
+    probes: { vramMb: 24000, memMb: 64000, diskFreeMb: 100000, accelerators: ["cuda"], platform: "win32" },
+    detectedAt: "2026-12-28T12:00:00Z", recommended: {},
+    models: [
+      { modelId: "writer", provider: "ollama", displayName: "Local writer", capability: "llm", locality: "local", fit: "runs-well" },
+      { modelId: "picture", provider: "comfyui", displayName: "Picture", capability: "image", locality: "local", fit: "runs-well" },
+    ],
+  };
+  const part = (id: string, engine: SetupComponent["engine"], sizeMb: number, patch: Partial<SetupComponent> = {}) =>
+    SetupComponentSchema.parse({ id, engine, displayName: id, purpose: id, sizeMb, installLocation: "D:/Models", state: "available", ...patch });
+  app.setup = { running: false, diskFreeMb: 100000, diskCheckedAt: null, components: [
+    part("ollama-runtime", "ollama", 100), part("model", "ollama", 400, { requires: ["ollama-runtime"], provides: ["writer"] }),
+    part("tts-kokoro-82m", "voxa", 80), part("stt-whisper-base-en", "voxa", 30, { bytesDone: 10 * 1048576 }),
+    part("comfyui-runtime", "comfyui", 300, { installedMb: 700, blockedBy: "disk", state: "blocked", detail: "D: has 600 MB free" }),
+  ] };
+  await act(async () => { __setStateForTest(state); await flush(); });
+}
+function option(element: Element, title: string) {
+  const input = [...element.querySelectorAll("label")].find(l => l.textContent?.includes(title))?.querySelector("input");
+  assert.ok(input, title);
+  return input;
+}
+async function toggle(element: Element, title: string) {
+  const input = option(element, title);
+  await act(async () => { input.checked = !input.checked; input.click(); await flush(); });
+}
+const saves = () => commands.filter(c => c.kind === "save-onboarding");
+
+it("deferring writing on a capable computer starts with zero downloads (#3965)", async () => {
+  const { element, state, unmount } = await mount();
+  try {
+    await supportedComputer(state);
+    await click(element, "Set it up for me"); await acknowledge(); await acknowledge();
+    await click(element, "Set up writing later"); await acknowledge();
+    assert.match(element.textContent!, /No downloads selected/);
+    for (const name of ["Writing help", "Read aloud", "Picture and video"]) assert.equal(option(element, name).checked, false);
+    await click(element, "Start using Arke"); await acknowledge();
+    assert.equal(where, "/worlds");
+    assert.equal(saves().some(c => c.action === "install" || c.plan.voice || c.plan.media || c.plan.writing !== "none"), false);
+  } finally { await unmount(); }
+});
+
+it("recalculates independent tools, retains choices through Back and accepts only the writing dependencies (#3965)", async () => {
+  const { element, state, unmount } = await mount();
+  try {
+    await supportedComputer(state);
+    await click(element, "Set it up for me"); await acknowledge(); await acknowledge();
+    await click(element, "On this computer"); await acknowledge();
+    const total = () => element.querySelector(".ij-facts strong")?.textContent;
+    assert.equal(total(), "500 MB");
+    await toggle(element, "Read aloud"); assert.equal(total(), "600 MB");
+    await toggle(element, "Picture and video"); assert.equal(total(), "900 MB");
+    assert.match(element.textContent!, /Choose a recipe/);
+    assert.match(element.textContent!, /D:\/Models · 700 MB setup space/);
+    assert.match(element.textContent!, /D: has 600 MB free/);
+    await toggle(element, "Writing help"); assert.equal(total(), "400 MB");
+    await click(element, "Back"); await acknowledge();
+    await click(element, "Set up writing later"); await acknowledge();
+    await click(element, "Check again"); assert.equal(total(), "400 MB");
+    await toggle(element, "Read aloud"); assert.equal(total(), "300 MB");
+    await toggle(element, "Picture and video"); assert.equal(total(), "No downloads selected");
+    await toggle(element, "Writing help"); assert.equal(total(), "500 MB");
+    assert.equal(saves().some(c => c.action === "install"), false);
+    await click(element, "Set up and start");
+    const accepted = saves().at(-1)!;
+    assert.equal(accepted.action, "install");
+    assert.deepEqual(onboardingComponents(accepted.plan, state.app.setup!.components).map(c => c.id), ["ollama-runtime", "model"]);
+    await acknowledge(); await acknowledge(); assert.equal(where, "/worlds");
+  } finally { await unmount(); }
+});
+
+it("skipping drops the missing writer and media while retaining installed speech (#3965)", async () => {
+  const { element, state, unmount } = await mount({ ...NEW_ONBOARDING, persona: "guided", step: "review", writing: "local", modelId: "writer", voice: true, media: true });
+  try {
+    await supportedComputer(state);
+    for (const c of state.app.setup!.components) if (c.engine === "voxa") c.state = "present";
+    await act(async () => { __setStateForTest(structuredClone(state)); await flush(); });
+    assert.match(element.textContent!, /Already here/);
+    await click(element, "Skip downloads");
+    assert.deepEqual(saves().map(c => c.action), ["finish"]);
+    assert.deepEqual(saves()[0]!.plan, { ...NEW_ONBOARDING, persona: "guided", step: "done", voice: true });
+  } finally { await unmount(); }
+});
 
 it("Lightweight enters Worlds with no installation command or account requirement", async () => {
   const { element, unmount } = await mount();
@@ -124,6 +221,7 @@ for (const choice of ["Set up and start", "Skip downloads", "refused"] as const)
       await click(element, choice === "refused" ? "Set up and start" : choice);
       const saved = () => commands.filter(c => c.kind === "save-onboarding");
       assert.equal(saved().at(-1)?.action, choice === "Skip downloads" ? "finish" : "install");
+      assert.equal(saved().at(-1)?.verifyLocal, undefined);
       assert.equal(where, "/setup", "wait for the authoritative acknowledgement");
       if (choice === "refused") {
         await act(async () => {
@@ -133,6 +231,11 @@ for (const choice of ["Set up and start", "Skip downloads", "refused"] as const)
         assert.match(element.textContent!, /Not enough space/);
         assert.match(element.textContent!, /Set up and start/);
         assert.equal(saved().some(c => c.action === "finish"), false);
+        await click(element, "Set up and start");
+        assert.deepEqual(saved().map(c => c.action), ["install", "install"]);
+        assert.deepEqual(saved()[1]!.plan, saved()[0]!.plan);
+        await acknowledge(); await acknowledge();
+        assert.equal(where, "/worlds");
       } else {
         await acknowledge();
         if (choice === "Set up and start") {
@@ -155,5 +258,21 @@ it("keeps environment warnings visible on lightweight setup (#2790)", async () =
     assert.match(element.textContent!, /Search is unavailable/);
     await click(element, "Start using Arke"); await acknowledge();
     assert.equal(where, "/worlds", "a search problem does not block manual writing");
+  } finally { await unmount(); }
+});
+
+it("explicitly accepts verification of an already-present local writer without queuing an install (#3966)", async () => {
+  const { element, state, unmount } = await mount({ ...NEW_ONBOARDING, persona: "guided", step: "review", writing: "local", modelId: "writer" });
+  try {
+    state.app.setup = { running: false, diskFreeMb: 100000, diskCheckedAt: null, components: [{
+      id: "model", engine: "ollama", provides: ["writer"], displayName: "Writer", purpose: "Text", sizeMb: 100,
+      installLocation: "models", state: "present", bytesDone: 0, bytesTotal: 0, bytesPerSecond: null, pauseSupported: false,
+    }] };
+    await act(async () => { __setStateForTest(state); await flush(); });
+    await click(element, "Start using Arke");
+    const saves = commands.filter(c => c.kind === "save-onboarding");
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0]?.action, "finish");
+    assert.equal(saves[0]?.verifyLocal, true);
   } finally { await unmount(); }
 });

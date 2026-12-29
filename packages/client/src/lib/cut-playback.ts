@@ -7,6 +7,19 @@ export function pictureSeekSec(sourceSec: number, endSec: number): number {
   return Math.max(0, Math.min(seek, endSec - PICTURE_SAMPLE_TOLERANCE_SEC));
 }
 
+/** A new overlay can divide a continuous movie into several spans. Only a
+ * change in source offset or a hold should interrupt its decoder. */
+export function picturePlayback(span: Pick<PlaybackSpan, "startSec" | "endSec">, at: number, playing: boolean,
+  sourceInSec: number, sourceOutSec?: number) {
+  const end = Math.min(sourceOutSec ?? Infinity, sourceInSec + (span.endSec - span.startSec));
+  const sourceSec = sourceInSec + Math.max(0, at - span.startSec);
+  return {
+    targetSec: pictureSeekSec(sourceSec, end),
+    playing: playing && at < span.endSec && sourceSec < (sourceOutSec ?? Infinity) - PICTURE_SAMPLE_TOLERANCE_SEC,
+    pictureOffsetUs: Math.round((sourceInSec - span.startSec) * 1e6),
+  };
+}
+
 /**
  * What plays at a given second of the cut, on either clock (80a, 81a).
  *

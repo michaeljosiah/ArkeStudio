@@ -68,6 +68,8 @@ export type TimelineWrite =
       baseRevision: number | null;
       sourceFingerprint: string;
       label?: string;
+      /** A checked return is scoped to the approved slots. Keep the next shot's frame source. */
+      preserveFollowingFrame?: true;
       /** The accepted Arke request this batch lands (SPEC-039 R-30); recorded on the entry. */
       requestId?: string;
       /** What the batch did, in plain lines, for the entry that explains it (Arke's assembly). */
@@ -136,6 +138,7 @@ function planTakeSwitches(
   selections: Selections,
   switches: readonly Extract<TimelineCommand, { kind: "switch-take" }>[],
   now: string,
+  preserveFollowingFrame: boolean,
 ): { decisions: ReviewDecision[]; selections: Selections; changes: TimelineSelectionChange[] } {
   const decisions: ReviewDecision[] = [];
   const before = new Map<string, ShotSelection | null>();
@@ -148,6 +151,7 @@ function planTakeSwitches(
         shotId: command.shotId,
         by: "user",
         at: now,
+        preserveFollowingFrame,
       });
     } catch (error) {
       throw new TimelineCommandRefused(error instanceof Error ? error.message : String(error));
@@ -283,12 +287,14 @@ async function writeTimeline(
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
+    let laterMixEdits = 0;
     if (restore) {
       const plan = returnRestoration(production, restore.takeId, restore.shotId);
       if (effectAuthority !== "human" || command.kind !== "undo" || !plan || raw === null ||
         plan.timelineHash !== restore.timelineHash || sha256(raw) !== restore.timelineHash) {
         throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
       }
+      laterMixEdits = plan.laterMixEdits;
     }
     let dropped: string[] = [];
 
@@ -349,6 +355,15 @@ async function writeTimeline(
       dropped = migrated.dropped;
     }
 
+    // Only independent mix settings can follow this placement. Undo the
+    // placement itself, leaving the mix entries in order and Redo intact.
+    if (laterMixEdits) {
+      const undo = current.history.undo;
+      const index = undo.length - 1 - laterMixEdits;
+      current = { ...current, history: { ...current.history,
+        undo: [...undo.slice(0, index), ...undo.slice(index + 1), undo[index]!] } };
+    }
+
     const files: CommitFileInput[] = [];
     let next: ProductionTimeline;
     try {
@@ -386,6 +401,7 @@ async function writeTimeline(
             JSON.parse(selectionsRaw ?? "{}") as Selections,
             switches,
             store.now(),
+            !!checkBatch && command.preserveFollowingFrame === true,
           );
           selectionChanges = planned.changes;
           boundedBy = { ...production, selections: planned.selections };

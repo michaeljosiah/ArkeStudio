@@ -26,7 +26,11 @@ import { sha256 } from "../../src/world/text-files.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { deliveryProbe } from "./dialogue-return.js";
 import { checkTopviewRestart } from "./topview-restart.js";
-import { SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { newId, SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
+import { WorldChatTargetReads } from "../../src/world-chat/target-reads.js";
+import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { currentWorldObservation } from "../../src/world-chat/actions.js";
 import { assembleScene } from "./assemble.js";
 import { toneWav } from "./music-world.js";
 
@@ -50,16 +54,22 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
       staging: { version: 1, cast: [], sets: [], keys: [{ t: 0, p: [0, 1, 4], l: [0, 1, 0] }] } }] });
   delete scene.inherits;
   const shot = scene.shots[0]!;
+  const railId = "ar_01J8G0000000000000000000ZV";
+  const rail = { ...structuredClone(shot), id: "sh_11", number: 11, title: "The rail" };
+  scene.shots.unshift(rail);
   shot.staging!.playblast = { artifactId: blockoutId, evaluatorVersion: STAGE_CAMERA_EVALUATOR_VERSION, version: 1,
     durationSec: 4, aspect: "16:9", sourceFingerprint: sha256(stageSourceFingerprintInput(scene, shot, "16:9")).slice(7) };
+  rail.staging!.playblast = { ...shot.staging!.playblast, artifactId: railId,
+    sourceFingerprint: sha256(stageSourceFingerprintInput(scene, rail, "16:9")).slice(7) };
   await writeFile(sceneFile, JSON.stringify(scene));
   const bytes = Buffer.from("Stage movie for retention");
-  for (const [id, file, data] of [[drawingId, "gate.png", Buffer.from("gate")], [blockoutId, "gate.mp4", bytes]] as const) {
+  for (const [id, file, data, owner] of [[drawingId, "gate.png", Buffer.from("gate"), shot.id],
+    [blockoutId, "gate.mp4", bytes, shot.id], [railId, "rail.mp4", Buffer.from("rail"), rail.id]] as const) {
     const path = join(dir, "artifacts", file);
     await writeFile(path, data);
-    await writeFile(path + ".json", JSON.stringify({ id, file, hash: sha256(data), links: ["saltlight", scene.id, shot.id],
+    await writeFile(path + ".json", JSON.stringify({ id, file, hash: sha256(data), links: ["saltlight", scene.id, owner],
       production: "saltlight", created: "2026-08-01T00:00:00Z", ...(id === drawingId ? { kind: "image", origin: { by: "user" } }
-        : { kind: "video", origin: { by: "system", producedBy: "stage:" + shot.id },
+        : { kind: "video", origin: { by: "system", producedBy: "stage:" + owner },
           mediaInfo: { durationSec: 4, frameRate: 30, width: 1280, height: 720, hasAudio: false } }) }));
   }
   await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: { trimInSec: 0, startFrameArtifactId: drawingId } }));
@@ -70,7 +80,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   const review = (sourceId: string) => {
     const capture = captureAnimaticRange(production(), store.getBundle().artifacts, scene.id);
     if (!capture.ok) throw new Error(capture.reason);
-    assert.equal(capture.range.slots[0]?.sourceId, sourceId);
+    assert.equal(capture.range.slots[1]?.sourceId, sourceId);
     const decision = animaticDecision(production(), capture.range);
     if (!decision.ok) throw new Error(decision.reason);
     return { kind: "approve-animatic", worldId: store.worldId, productionId: "saltlight", sceneId: scene.id,
@@ -78,13 +88,31 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
       expectedDigest: sha256(decision.snapshot) } satisfies ClientMessage;
   };
   const first = review(drawingId);
+  const lease = new QueryLeaseRegistry(() => store.worldId).mint({ worldId: store.worldId, conversationId: newId("cv"), runId: newId("run") });
+  const read = async (cursor?: string) => {
+    const args = { productionId: "saltlight", sceneId: scene.id, limit: 1, ...(cursor ? { cursor } : {}) };
+    const { result } = await new WorldChatTargetReads().call(lease, store.getBundle(), "get_scene_animatic", args);
+    assert.equal(result.target.id, "saltlight:sc_04:animatic");
+    assert.equal(currentWorldObservation(store, "scenes", result.target.id)?.fence, result.observedRevisionOrDigest);
+    assert.doesNotMatch(JSON.stringify(result.items), /gate\.mp4|\.png|snapshot|artifacts\/|transcript|prompt/);
+    return result;
+  };
+  const draft = await read();
+  assert.match(JSON.stringify(draft.items), /"status":"unapproved"/);
   await approveAnimatic(store, first);
-  const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[0]!.id;
+  await assert.rejects(read(draft.nextCursor!), /cursor|changed/i);
+  const approvedRead = await read();
+  assert.match(JSON.stringify(approvedRead.items), /"status":"approved"/);
+  assert.match(JSON.stringify((await read(approvedRead.nextCursor!)).items), /"picture":"drawing"/);
+  const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.id;
   const choice = (id: string) => ({ kind: "commands", sourceFingerprint: storyTimelineFingerprint(production()),
     baseRevision: timeline.revision, commands: [{ kind: "choose-animatic-picture", picture: "blockout", clipId, drawingId, blockoutId: id }] } as const);
   await assert.rejects(applyTimelineCommand(store, "saltlight", choice(blockoutId)), /Animatic inspector/);
   await assert.rejects(applyHumanTimelineCommand(store, "saltlight", choice(drawingId)), /rehearsal pictures changed/);
   await applyHumanTimelineCommand(store, "saltlight", choice(blockoutId));
+  const moved = await read();
+  assert.match(JSON.stringify(moved.items), /"status":"changed"/);
+  assert.match(JSON.stringify((await read(moved.nextCursor!)).items), /"picture":"blockout"/);
   const second = review(blockoutId);
   assert.notEqual(second.expectedDigest, first.expectedDigest);
   const path = join(dir, "artifacts", "gate.mp4");
@@ -97,6 +125,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   store = await WorldStore.open(dir);
   assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
   const saved = latestAnimatic(production(), scene.id)!;
+  assert.match(JSON.stringify((await read()).items), /"status":"approved"/);
   assert.deepEqual(await readFile(join(dir, retainedMediaPath(saved, "artifacts/gate.mp4")!)), bytes);
   const queued: Job[] = [];
   await t.test("requires a separate camera choice and rechecks the actual Stage movie at each transfer (#3824, #3826)", async () => {
@@ -188,7 +217,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     const picture = () => {
       const cut = production().timeline;
       if (cut?.status !== "ready") throw new Error("Missing saved Cut");
-      return cut.timeline.tracks.find(track => track.kind === "picture")!.clips[0]!;
+      return cut.timeline.tracks.find(track => track.kind === "picture")!.clips[1]!;
     };
     const previous = picture();
     const returned = topviewReturnReview(production(), take, shot.id, store.getBundle().artifacts)!;
@@ -206,12 +235,26 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     assert.equal(production().selections.sh_12?.acceptedTakeId, take.id);
     assert.deepEqual(picture(), { ...previous, audio: "mute" });
     assert.ok(topviewReturnReview(production(), take, shot.id, store.getBundle().artifacts)?.remake);
+    const returnedRead = await read();
+    assert.match(JSON.stringify(returnedRead.items), /"status":"approved"/);
+    const firstGroup = await read(returnedRead.nextCursor!);
+    assert.match(JSON.stringify(firstGroup.items), /sh_11/);
+    assert.doesNotMatch(JSON.stringify(firstGroup.items), /sh_12/, "a retake still needs the approved Stage movie");
+    assert.ok(firstGroup.nextCursor);
+    const group = await read(firstGroup.nextCursor);
+    assert.match(JSON.stringify(group.items), /"picture":"footage","approvedReference":"blockout"/);
+    assert.doesNotMatch(JSON.stringify(group.items), /"approvedReference":"drawing"/);
     const plan = returnRestoration(production(), take.id, shot.id);
     assert.ok(plan);
     await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(),
       restoreReturn: { takeId: take.id, shotId: shot.id, timelineHash: plan.timelineHash } });
     assert.deepEqual(picture(), previous);
     assert.equal(production().selections.sh_12?.startFrameArtifactId, null);
+    await assert.rejects(read(returnedRead.nextCursor!), /cursor|changed/i);
+    const railGroup = await read((await read()).nextCursor!);
+    const restored = await read(railGroup.nextCursor!);
+    assert.match(JSON.stringify(restored.items), /"picture":"blockout"/);
+    assert.doesNotMatch(JSON.stringify(restored.items), /approvedReference/);
     assert.equal(review(blockoutId).expectedDigest, second.expectedDigest);
     assert.equal(production().takes.find(item => item.id === take.id)?.cost.actualMicroUsd, 120000);
     assert.equal(queued.length, 1);
@@ -235,6 +278,9 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   const capture = () => captureAnimaticRange(production(), store.getBundle().artifacts, scene.id);
   const gap = capture();
   assert.ok(!gap.ok && gap.pictureGaps?.[0]?.repair.includes("Use new blockout"));
+  const missing = await read();
+  assert.match(JSON.stringify(missing.items), /"status":"unavailable"/);
+  assert.deepEqual((await read(missing.nextCursor!)).items, [{ kind: "picture-gap", ...gap.pictureGaps![0] }]);
   await assert.rejects(applyTimelineCommand(store, "saltlight", replace), /Animatic inspector/);
   await assert.rejects(applyHumanTimelineCommand(store, "saltlight", stale), /rehearsal pictures changed/);
   await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...replace,
@@ -736,6 +782,9 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       store = await WorldStore.open(dir);
       const played = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
       assert.ok(played.ok && played.range.slots[0]?.sourceId === clean.id);
+      const chat = animaticRows(store.getBundle(), "saltlight", "sc_04");
+      assert.match(JSON.stringify(chat[0]?.value), /"status":"approved"/);
+      assert.match(JSON.stringify(chat), /"picture":"footage","approvedReference":"drawing"/);
       const again = await inspectTakeScore(store, inspection);
       assert.deepEqual(again, plan, "only the pinned drawing can go in the next request");
       assert.deepEqual(topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)?.remake?.request, plan.request);
@@ -789,6 +838,14 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
       assert.ok(watched.ok && watched.reviewed && watched.digest === initialReview.digest);
+      const delivery = deliveryProbe(store);
+      const at = played.range.endFrame - 1;
+      const finished = await delivery.deliver(at, at + 1);
+      assert.equal(finished?.status, "done");
+      assert.doesNotMatch(finished.output!, /-draft-/);
+      assert.deepEqual(finished.filmDelivery?.finalReviewIds, [confirm.requestId]);
+      assert.equal(finished.filmDelivery?.draftReviewFrame, undefined);
+      await delivery.coordinator["changeLog"].drain();
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);

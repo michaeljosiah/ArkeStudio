@@ -1,5 +1,5 @@
 import type { VisiblePicture } from "@arke-studio/contracts";
-import { pictureSeekSec, type PlaybackSpan } from "./cut-playback.js";
+import { picturePlayback, type PlaybackSpan } from "./cut-playback.js";
 import { mediaUrl } from "./media.js";
 import { onMediaReady, syncMediaElement } from "./playback-engine.js";
 
@@ -126,9 +126,8 @@ export class PreviewPictureLayers {
         const video = element as HTMLVideoElement;
         if (video.hidden && video.src !== src) video.hidden = false;
         onMediaReady(video, ready);
-        const targetSec = pictureSeekSec(picture.sourceSec + Math.max(0, at - span.startSec),
-          picture.sourceSec + (span.endSec - span.startSec));
-        syncMediaElement(video, { src, targetSec, playing, nowMs, discontinuity });
+        const playback = picturePlayback(span, at, playing, picture.sourceSec, picture.sourceOutSec);
+        syncMediaElement(video, { src, ...playback, nowMs, discontinuity });
       }
     }
     if (changed) this.reportMissing();

@@ -177,6 +177,15 @@ records an unknown charge. With the ID, expect one poll and one fetch of the
 original task in the fixture. A second restart must leave one ledger entry
 and no new submission. This simulates process termination at saved rows.
 
+For the original **Preview** strip run client `scene-workspace-preview`.
+Choose two segments of one movie and trim a frame from each start. The
+first segment should hold at its out-point until the second slot starts.
+Check the second trim, the final hold and Restart.
+In client `cut-preview` and `plan-playback`, cover the end of a short
+segment with a still. Inspect the picture under the insert, then after
+it leaves. The base must stay held in the working and approved players.
+Check a one-frame jump within the same movie and a continuous join.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
@@ -233,13 +242,25 @@ and an unaffected episode remain available.
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
-Place footage, then export the same range and check the draft mark clears.
+Place footage and export again. The slate warning should give way to a
+draft awaiting final review. Watch the scene and confirm final review.
+In `animatic-approval.test.ts`, export the last frame alone. The new
+receipt should name the review ID and the file should lose its draft mark.
+The earlier receipt stays a draft. Change a source and check that the
+next export needs review again.
 Contracts `production-readiness.test.ts` checks that a draft at frame zero
 cannot satisfy the export check even when the source fingerprint matches.
 Run contracts `delivery-scopes.test.ts` for a one-frame range, a moved
 slate, an unaffected episode and a placed still. Client `exports.test.tsx`
 also checks that an existing film without an animatic approval can still
 export gaps at all resolutions.
+
+In the same suites, add an unplaced scene to a reviewed episode. Check
+the draft button at all four resolutions and the scene position in the
+receipt. Place an unreviewed scene before the reviewed one and check for
+a draft at frame zero. Moving the unfinished scene to a different episode
+should restore the original review IDs. Check that an excerpt of the
+reviewed scene still delivers independently.
 
 Run coordinator `world-chat/action-guide.test.ts` when editing command
 descriptions. The combined world and production guide must still fit
@@ -286,6 +307,13 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In client `test/topview-return.test.tsx`, build the retake with a different
+picture, prompt and resolution. Check the first inspection against Sent.
+Use the provider double to compare the first live price and balance with
+the original quote, then refresh and compare with the first live check.
+The saved quote cannot enable generation. Change the saved prompt without
+updating its digest and reopen. The panel must withhold the comparison.
+
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
 flagged segment before and after moving its boundary across the finding.
@@ -296,6 +324,11 @@ Cut and source frame numbers on a reversed insert and the warning on a
 review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
+
+In `return-conform`, place two shots with a changed internal cut, change
+ducking and speech priority, then reopen. Restore the two shots together.
+Check the original timing and both mix entries after reopen and Redo.
+In `topview-return`, a later trim must disable this shortcut.
 
 With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
@@ -436,6 +469,12 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+For a replacement next to a fixed sound, run the whole-reading case in
+`library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
+At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
+before a bell at 56. A 100,001-sample reading still needs frame 56.
+Only the exact fit can replace the original without moving the bell.
+
 Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 2.5 seconds into the recording starts at sample 120,000. The Take Score shows
 the last included sample. Its prompt must name the same audio input as the
@@ -450,6 +489,11 @@ Use a simulated voice upload request in **Generate a line**. Check that
 the permission prompt is inside the native character dialog and that
 **Not now** has focus. Tab through both choices and press Escape. Focus
 should return to **Generate** with the price unchanged and no new request.
+
+In `delivery-scopes.test.ts`, check the profile and reverse separately.
+Keep the same wardrobe and room references when a person turns away.
+In the eight-episode case in `topview-dialogue.test.ts`, check that the
+profile appears once in the reviewed prompt and in the provider body.
 
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
@@ -497,6 +541,10 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+In the same inspector, check **Next** and **Open scene** on a reordered
+episode with missing and unplaced entries. Neither may assemble or approve
+a scene. In `delivery-scopes`, check the progress row with a drawing,
+missing footage, a watched final scene, an earlier ripple and a changed fade.
 
 For Lay out again in Animatic, check the before and after frames for a
 hand-placed recording and a changed shot. Cancel must send nothing. Keep
@@ -763,6 +811,10 @@ between them.
 With FFmpeg and FFprobe available, run
 `node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
 in `packages/coordinator`. The offline return cuts six frames early.
+The following shot uses a Stage movie without a drawing. Both the full
+pass and the single segment must leave that shot’s selection absent.
+Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.
+
 Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,
@@ -3849,6 +3901,31 @@ exits. Its loopback debugging port is enabled only for this explicit test. Keep
 build output frozen while packaging: the afterPack guard compares PDF assets
 against that output as well as checking the managed speech manifest.
 Use a task-owned D-drive TEMP/TMP for full local tests when C-drive space is limited.
+
+## First local world and Windows handoff (#3964, #3971)
+
+Use the [latest stable release](https://github.com/michaeljosiah/ArkeStudio/releases/latest)
+for the public download check. Match the version, x64 installer name, size and publication
+status against GitHub release metadata. The installer location and the library root are
+separate choices. Check signing on the actual binary before making a signing claim.
+
+Record the Windows candidate and observations in #2208. Use a clean isolated profile with
+no credentials, model cache or existing worlds. Keep optional services offline.
+
+1. Record installer bytes, installation path, available space on every destination and
+   peak installation space. Record the Arke folder separately. Check blocked-folder
+   recovery with a disposable directory and confirm switching folders leaves the original intact.
+2. Time from opening Welcome to a confirmed first save, then to a saved authored sentence.
+   Count the two actions plus the name separately. Repeat with keyboard, a narrow window,
+   reduced motion and a screen reader. Verify the three cards and dismiss the prompt.
+3. Quit, restart offline, reopen the same world and verify the sentence. Confirm one world
+   exists after a connection interruption. Check import, publications, sample availability
+   and the full creator, including an existing draft. Check an upgrade with a test library.
+4. Verify that manual creation opens no sign-in, transfer or generation. Exercise optional
+   tool consent and cancellation separately using test doubles. Do not use a paid probe.
+
+Record unmeasured results explicitly. Client fixtures, a production bundle and a source
+checkout do not establish installer behaviour on a clean Windows machine.
 
 ## Manual sketches and setup defaults (#2811)
 
