@@ -799,6 +799,12 @@ Contracts `final-scene.ts` checks footage on the working shot clips.
 when the next request still uses the approved drawings. The first missing
 frame is on the film clock. A missing probe uses `SourceMeasurement`.
 
+For SPEC-069 R-34, `take-timing.ts` marks the selected separated effects
+and room recordings in the scene’s audio plan. `editor-sound-approval.tsx`
+plays one checked file at a time. The approval command carries each
+confirmed artifact ID and full file hash. The coordinator checks both
+against the range and the bytes it retains. Earlier decisions remain in
+history. An older scene with these stems needs a fresh audition.
 In animatic review, `animatic-approval.ts` maps the measured first and last
 words through each cue’s source offset onto the Cut. It checks trims before
 rounding to frames. Only complete measurements for every line can establish

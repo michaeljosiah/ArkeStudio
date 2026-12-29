@@ -785,6 +785,85 @@ it("compares moved picture cuts on scene time and seeks on film time before reap
   assert.deepEqual(sent, []);
 });
 
+it("checks one separated recording once and rejects speech, silent playback, skips and changed bytes (#3828)", async t => {
+  const { next, capture, production } = await mountApprovedScene();
+  if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+  const timeline = production.timeline.timeline;
+  const id = "ar_" + ulid();
+  const hash = "sha256:" + sha256Hex("effect");
+  const stem = { ...next.world!.artifacts[0]!, id, kind: "audio" as const, file: "effect.wav", hash: hash.slice(0, 23),
+    production: production.meta.id, mediaInfo: { durationSec: 1, hasAudio: true, audioSampleRateHz: 48000 },
+    generation: { source: "stem" as const, name: "Latch", kept: "effects" as const, productionId: production.meta.id,
+      from: { kind: "artifact" as const, artifactId: next.world!.artifacts[0]!.id }, inSec: 0, durationSec: 1,
+      prompt: "Split", provider: "test", model: "test", estimatedMicroUsd: 0, costMicroUsd: 0 } };
+  next.world!.artifacts.push(stem);
+  timeline.tracks.push({ id: "tr_latch", name: "Latch", order: 20, kind: "audio", muted: false, temporary: true,
+    clips: [66, 90].map(at => ({ id: `cl_latch${at}` as const, startFrame: capture.range.startFrame + at, durationFrames: 12,
+      sourceInFrames: 0, source: { kind: "artifact" as const, artifactId: id, label: "Latch" }, gainDb: -6 })) });
+  timeline.revision++;
+  let bytes = "changed";
+  t.mock.method(globalThis, "fetch", async () => new Response(bytes));
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const button = (name: string) => all(".fy-taketiming button").find(item => item.textContent === name)!;
+  const waitFor = async (selector: string) => {
+    for (let i = 0; i < 100 && !find(selector); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.ok(find(selector), selector);
+    return find(selector);
+  };
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound · 2 clips.*Latch/);
+  assert.equal(all(".fy-taketiming button").filter(item => item.textContent === "Listen alone").length, 1);
+  assert.ok(button("Approve animatic").hasAttribute("disabled"));
+  await click(button("Listen alone"));
+  assert.match((await waitFor(".fy-taketiming fieldset [role=alert]")).textContent!, /Cannot verify/);
+  await click(button("Close audition"));
+  bytes = "effect";
+  const play = async (label: string) => {
+    await click(button(label));
+    const audio = await waitFor('audio[aria-label="Separated sound"]');
+    assert.match(audio.getAttribute("src")!, /^blob:/);
+    const events = props(audio) as Record<string, (e: unknown) => void>;
+    const state = { currentTime: 0, played: { length: 1, start: () => 0, end: () => 1 }, duration: 1,
+      ended: true, muted: false, volume: 1, playbackRate: 1 };
+    return (event: string, muted = false) => act(async () => {
+      events[event]!({ currentTarget: { ...state, muted, currentTime: event === "onPlay" ? 0 : 1 } });
+    });
+  };
+  await play("Listen alone");
+  const compare = (value: string) => act(async () => {
+    (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value } });
+  });
+  await compare(production.animaticApprovals![0]!.requestId);
+  assert.equal(find('audio[aria-label="Separated sound"]'), null);
+  assert.match(find(".fy-taketiming fieldset").textContent!, /Close the approval comparison/);
+  await compare("");
+  await click(button("Close audition"));
+  const first = await play("Listen alone");
+  await first("onPlay", true);
+  await first("onEnded");
+  assert.ok(button("No speech heard").hasAttribute("disabled"));
+  await first("onPlay");
+  await first("onSeeking");
+  await first("onEnded");
+  assert.ok(button("No speech heard").hasAttribute("disabled"));
+  await click(button("I hear speech"));
+  assert.match(find(".fy-taketiming fieldset").textContent!, /Mute the track or remove/);
+  assert.ok(button("Approve animatic").hasAttribute("disabled"));
+  const again = await play("Listen again");
+  await again("onPlay");
+  await again("onEnded");
+  assert.ok(!button("No speech heard").hasAttribute("disabled"));
+  await click(button("No speech heard"));
+  assert.deepEqual(sent, []);
+  assert.ok(!button("Approve animatic").hasAttribute("disabled"));
+  await act(async () => { await props(button("Approve animatic")).onClick!({}); });
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "approve-animatic");
+  assert.deepEqual(message.speechFree, [{ artifactId: id, hash }]);
+});
+
 it("jumps to new sound on the film clock and shows only the changed mix settings (#3823)", async () => {
   const { next, capture, production } = await mountApprovedScene();
   if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");

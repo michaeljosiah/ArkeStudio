@@ -13,6 +13,7 @@ import { TakeRequestPanel } from "./editor-take-request.js";
 type Props = {
   worldId: string;
   playheadFrame: number;
+  playing?: boolean;
   disabled: boolean;
   urlFor: (path: string) => string | null;
   production: ProductionBundle;
