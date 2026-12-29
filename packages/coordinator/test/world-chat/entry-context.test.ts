@@ -323,7 +323,7 @@ describe("a production with shots is told to check the cast before planning arou
 
   it("points film and episode chat to the director for animatic and Take Score decisions (#3829)", async () => {
     for (const kind of ["film", "series"]) {
-      assert.match(await threadText({ medium: "video", kind }, productionThread), /get_scene_animatic.*director reviews the animatic.*approves each exact request/);
+      assert.match(await threadText({ medium: "video", kind }, productionThread), /get_scene_animatic.*director reviews the animatic.*approves each exact request.*Only the director can confirm final review/);
     }
     assert.doesNotMatch(await threadText({ medium: "video", kind: "visual-novel" }, productionThread), /get_scene_animatic/);
   });
