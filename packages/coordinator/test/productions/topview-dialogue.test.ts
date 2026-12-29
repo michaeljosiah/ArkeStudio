@@ -78,6 +78,8 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
       { characterId: "maren-kest", presentation: "face-profile", depth: "foreground" },
     ] };
     scene.shots[1].promptOverride = { capability: "video", text: "Hold the reflection.\nLet the light fade.", sheetVersions: {} };
+    scene.shots[1].continuity = { keepOut: "No fishing boats" };
+    scene.shots[1].whereabouts = { opens: "Private opening", ends: "Private ending" };
   }
   if (sameShot) {
     scene.shots[0].durationSec = 6;
@@ -270,6 +272,8 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
   const body = happyWanBody(plan.request, () => "handle");
   assert.equal(body.prompt, plan.request.prompt);
+  assert.match(body.prompt, /Hold the reflection\.\nLet the light fade\.\nNo fishing boats\./);
+  assert.doesNotMatch(JSON.stringify(body), /Private opening|Private ending/);
   assert.ok(!("sound" in body));
   assert.match(body.prompt, /Shot 12[\s\S]*in the foreground, face in profile\.[\s\S]*Shot 13/);
   assert.equal(body.prompt.match(/face in profile/g)?.length, 1);
@@ -284,7 +288,16 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   if (!untouched.ok) throw new Error(untouched.reason);
   const page = production().scenes.find(item => item.id === sceneId)!;
   await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
-    baseVersion: page.version, command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
+    baseVersion: page.version, command: { kind: "edit-shot", shotId: "sh_13", change: { continuity: { keepOut: "No rowboats" } } } });
+  await assert.rejects(permit.revalidate(), /request or references changed/);
+  const changed = await inspectTakeScore(fixture.store, spoken);
+  if (!changed.ok) throw new Error(changed.reason);
+  assert.notEqual(changed.digest, plan.digest);
+  assert.match(changed.request.prompt, /Let the light fade\.\nNo rowboats\./);
+  assert.doesNotMatch(changed.request.prompt, /fishing boats/);
+  await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
+    baseVersion: production().scenes.find(item => item.id === sceneId)!.version,
+    command: { kind: "set-prompt-override", shotId: "sh_13", capability: "video", text: "Pan left." } });
   await assert.rejects(permit.revalidate(), /request or references changed/);
   await fixture.reopen();
   assert.deepEqual(await inspectTakeScore(fixture.store, opening), untouched, "the other shot keeps its exact request");
