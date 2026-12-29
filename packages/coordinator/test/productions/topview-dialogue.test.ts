@@ -51,7 +51,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5, alternate = false } = {}) {
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -68,6 +68,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: 3,
     ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
+  if (reverse) scene.shots[1].covers.push(scene.shots[0].covers[0]);
   if (sharedAction) {
     const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
     scene.script = { blocks: [action, ...blocks] };
@@ -123,13 +124,13 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
       else await writeFile(args.at(-1)!, bytes);
       return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
     } });
-    const record = (check: boolean) => keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
-      requestId: ulid(), sceneId, shotId: scene.shots[sameShot ? 0 : i].id, blockId: block.id, expectedSceneVersion: scene.version,
+    const record = (check: boolean, shotId = scene.shots[sameShot ? 0 : i].id) => keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId, shotId, blockId: block.id, expectedSceneVersion: scene.version,
       spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, check ? async () => block.text : undefined);
     const read = await record(!unchecked || i !== 0);
-    if (alternate && i === 0) {
+    if ((alternate || reverse) && i === 0) {
       await writeFile(absolutePath, bytes);
-      await record(false);
+      await record(reverse, reverse ? scene.shots[1].id : undefined);
     }
     recordings.push({ path: join(root, "performances", read.id, read.file), bytes, id: read.id });
     const before = production().performanceReview;
@@ -443,6 +444,18 @@ it("checks an alternate without changing the selection, Cut or approval on reope
   assert.deepEqual(production().timeline, before.timeline);
   assert.deepEqual(animaticDecision(production(), cut.range), animaticDecision(before, cut.range));
   assert.equal(production().performanceWordChecks?.[0]?.comparison.observedText, observed);
+});
+
+it("keeps one selected reading across two angles of the same spoken block (#3819)", async t => {
+  const { store, base, production, blocks } = await dialogue(t, { reverse: true });
+  const before = structuredClone(production().performanceReview);
+  const reverse = production().performances.find(item => item.target.shotId === "sh_13" && item.target.blockId === blocks[0]!.id)!;
+  await assert.rejects(reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(),
+    performanceId: reverse.id, decision: "accept", expectedReviewHash: before.reviewHash,
+    expectedSelectionHash: before.selectionHash,
+    checkedReading: { hash: reverse.provenance.outputHash, textHash: reverse.target.authoredTextHash },
+  }), /Shot 12 already has a reading/);
+  assert.deepEqual(production().performanceReview, before);
 });
 
 it("chooses a checked alternate and restores the first reading without recutting or recasting (#3819)", async t => {

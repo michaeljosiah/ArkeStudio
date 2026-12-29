@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
-  orderedShots, performanceLineKey, performanceWords, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
+  orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
@@ -335,6 +335,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (!line.ok || line.speakerSheetId !== target.speakerSheetId || line.blockId !== target.blockId) return [];
     const words = performanceWords(read, line.text, production.performanceWordChecks);
     if (words.status === "stale") return [];
+    const conflict = readingSelectionConflict(scene, target, selections);
     const shot = shots.find(item => item.id === target.shotId)!;
     const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
       shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
@@ -350,13 +351,14 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
       {words.status === "match" && <p>Words match the script.</p>}
       {words.status === "exception" && <p>Reviewed exception · {words.check.reason}</p>}
       {words.status === "unavailable" && <p>No usable word comparison.</p>}
+      {conflict && <p>{conflict}</p>}
       {hold ? null : active !== read.id
         ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => listen(read.id)}>Hear reading</Button>
         : <>
           <Audition key={JSON.stringify([read.provenance.outputHash, target.authoredTextHash, selectionHash, reviewHash, words.status])}
             label="Alternate reading" hash={read.provenance.outputHash}
             url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
-            {heard => (words.status === "match" || words.status === "exception") && <>
+            {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
               <p>Listen through once. Choosing changes the selected reading for this line. The Cut and cast stay as they are.</p>
               <Button size="sm" disabled={disabled || busy || !heard}
                 onClick={() => choose(read.id, target.authoredTextHash, heard,

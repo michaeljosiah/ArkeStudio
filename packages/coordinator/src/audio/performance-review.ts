@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  PerformanceReviewDecisionSchema, PerformanceSelectionsSchema, performanceLineKey, performanceWords,
+  PerformanceReviewDecisionSchema, PerformanceSelectionsSchema, performanceLineKey, performanceWords, readingSelectionConflict,
   type ClientMessage, type PerformanceRecord,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -86,7 +86,9 @@ async function review(store: WorldStore, request: Extract<ClientMessage, { kind:
     if (request.checkedReading) {
       const { hash, textHash, exceptionId } = request.checkedReading;
       const production = store.getBundle().productions.find(item => item.meta.id === request.productionId);
-      const { text } = performanceTarget(store, performance.target);
+      const { text, scene } = performanceTarget(store, performance.target);
+      const conflict = readingSelectionConflict(scene, performance.target, selections);
+      if (conflict) throw new Error(conflict);
       const words = performanceWords(performance, text, production?.performanceWordChecks);
       if (!production || hash !== performance.provenance.outputHash ||
         textHash !== performance.target.authoredTextHash ||

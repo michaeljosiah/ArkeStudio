@@ -173,6 +173,11 @@ recording. It leaves the cast voice and the audio on the Cut alone.
 Review the placement in **Library → Audio** before approving again.
 To go back, listen to the earlier recording and choose it for the line.
 
+When several shots cover the same line, choose its reading once. You can
+still listen to recordings from the other angles. If a shot already has a
+selection, **Other readings** names that shot. Choose an alternate there
+or clear the existing selection before choosing on another shot.
+
 When words differ on the Cut, use **Go to scene frame** and compare the script
 with the transcript. For a skipped word, a repeated line or a direction read
 aloud, choose another reading. If the transcriber misheard a name, explain
