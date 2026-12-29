@@ -19,7 +19,7 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
-import { stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { previewLoaded } from "./take-preview-fixture.js";
 
 async function confirmTopviewRights(container: HTMLElement) {
@@ -216,6 +216,7 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   }
   assert.deepEqual(approveSilentScene(pass).slots.map(slot => slot.still), [!stage, false, false, false]);
   take.coversShots = [shotId];
+  production.takes = production.takes.filter(item => item.segment?.passTakeId !== take.id);
   scan.cuts = [];
   const strip = take.params.topviewPicture as { samples: { finding?: string }[] };
   delete strip.samples[1]!.finding;
@@ -223,6 +224,16 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   Object.assign(decision.request, { durationFrames: 96 }, happyWanEstimate(96, 24, 720, stage));
   const matching = () => topviewReturnReview(production, take, shotId, world.artifacts)?.remake;
   assert.ok(matching());
+  if (stage) {
+    delete production.selections[shotId];
+    assert.ok(production.timeline?.status === "ready");
+    production.timeline.hash = digest;
+    const preview = topviewReturnReview(production, take, shotId, world.artifacts)!;
+    assert.ok(returnPictureChange(production, preview, "cl_12", 0), "a silent Stage shot can have no selection record");
+    delete preview.decision.request.inputVideos;
+    assert.equal(returnPictureChange(production, preview, "cl_12", 0), null, "no unrelated camera input can replace it");
+    production.selections[shotId] = { trimInSec: 0 };
+  }
   production.selections[shotId]!.acceptedTakeId = take.id;
   assert.ok(matching(), "the other three approved movies stay in the comparison");
   const neighbour = production.selections.sh_13!;
