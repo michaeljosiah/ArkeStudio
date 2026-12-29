@@ -8,7 +8,7 @@ import type { ShotVisualFacts } from "./shot-visual-facts.js";
 import { sceneUnderLook } from "./production-look.js";
 import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
-import { checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
+import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
 
@@ -33,7 +33,7 @@ function composition(facts: ShotVisualFacts, nameOf: (id: string) => string | un
 
 /** Build from the existing direction and camera choices. Never estimate speech from word counts. */
 export function directTake(world: WorldBundle, production: ProductionBundle, range: AnimaticRange,
-  clipIds: readonly string[], resolution: TakeRequest["resolution"]) {
+  clipIds: readonly string[], resolution: TakeRequest["resolution"], sound: TakeRequest["sound"] = "mute-return-keep-master") {
   const scene = production.scenes.find(item => item.id === range.sceneId);
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
@@ -198,16 +198,21 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     }
   }
   if (problems.size) throw new Error([...problems].join(" "));
+  dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
+  if (sound === "checked-return-or-master" && !canRequestDialogue({ pieces, dialogueCues })) {
+    throw new Error("Choose consecutive shots with complete, separate readings or keep the master sound.");
+  }
   bindings.sort((a, b) => rank.indexOf(a.role) - rank.indexOf(b.role));
   const direction = [
     "Use composition frames only for blocking and framing. Do not copy drawn figures or lettering. Use cast references for likeness, build and clothing.",
-    "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
+    sound === "checked-return-or-master"
+      ? "Preserve the shot changes below. Use the recorded voices at their cues. Speak each timed line exactly once, in order, with the same pauses. No other speech, music, effects, captions or logos."
+      : "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
     promptOverrides.length === pieces.length ? undefined : scene.score?.goingIn,
     ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
-  dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
-  return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames,
+  return { bindings, guides, direction, sound, pieces, ...price, durationFrames: timing.durationFrames,
     ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }

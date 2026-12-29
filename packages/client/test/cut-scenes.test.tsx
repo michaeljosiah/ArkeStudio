@@ -461,6 +461,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await confirm();
   assert.equal(sent.length, 2, "rights review alone has no external effects");
+  assert.equal(button("Rebuild with spoken dialogue"), undefined, "no full timed readings");
   await click(button("Check live price and balance"));
   const lost = ClientMessageSchema.parse(sent.at(-1));
   assert.equal(lost.kind, "quote-topview");
@@ -542,6 +543,52 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(!find(".fy-taketiming").textContent!.includes(job.id));
   await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [job] } }));
   assert.ok(find(".fy-taketiming").textContent!.includes(job.id));
+  assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
+  await click(button("Refresh Take Score"));
+  const refreshedScore = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(refreshedScore.kind === "inspect-take-score" && refreshedScore.sound === "mute-return-keep-master");
+  const full = { ...request, pieces: request.pieces.map((piece, i) => ({ ...piece, startFrame: 48 * i, endFrame: 48 * (i + 1) })),
+    dialogueCues: [{ speaker: "Mira", text: "Listen.", startFrame: 12, endFrame: 60, performanceId: "read", wholeReading: true,
+      guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }] };
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: refreshedScore.requestId,
+    result: { ok: true, request: full, digest } }));
+  const loadNewReferences = async () => {
+    const guideLocked = () => find('[aria-label="Topview approval"] select').hasAttribute("disabled");
+    assert.ok(guideLocked(), "each new inspection must check its own files");
+    await previewLoaded(dom.document, "img");
+    assert.ok(guideLocked(), "the previous guide cannot stand in for this one");
+    await previewLoaded(dom.document, "audio");
+    assert.ok(!guideLocked());
+    assert.ok(rightsBox(), "the director must choose permission for this request");
+  };
+  await loadNewReferences();
+  await change("select", { value: "self" });
+  await override(true);
+  await confirm();
+  await click(button("Rebuild with spoken dialogue"));
+  const spoken = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(spoken.kind === "inspect-take-score" && spoken.sound === "checked-return-or-master");
+  assert.equal(button("Check live price and balance"), undefined);
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: spoken.requestId,
+    result: { ok: true, request: { ...full, sound: "checked-return-or-master", prompt: "Speak each line." }, digest: account } }));
+  await loadNewReferences();
+  assert.match(find(".fy-taketiming").textContent!, /Request spoken dialogue for review/);
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /generating spoken dialogue/);
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await change("select", { value: "licensed" });
+  await override(true);
+  await confirm();
+  await click(button("Check live price and balance"));
+  const spokenQuote = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(spokenQuote.kind === "quote-topview" && spokenQuote.digest === account && spokenQuote.sound === spoken.sound);
+  assert.ok(button("Rebuild with master only").hasAttribute("disabled"));
+  await act(async () => emitEvent({ ...base, type: "topview.result", requestId: spokenQuote.requestId,
+    result: { kind: "quote", quote: { id: ulid(), account, digest: account, listMicros: 1700000, payableMicros: 1700000,
+      balanceMicros: 4000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+  await click(button("Rebuild with master only"));
+  const reverted = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(reverted.kind === "inspect-take-score" && reverted.sound === "mute-return-keep-master");
+  assert.equal(button("Refresh price and balance"), undefined);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
 

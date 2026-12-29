@@ -214,8 +214,18 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   await fixture.reopen();
   const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
     clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
-  const plan = await inspectTakeScore(fixture.store, inspection);
+  const defaultScore = await inspectTakeScore(fixture.store, inspection);
+  if (!defaultScore.ok) throw new Error(defaultScore.reason);
+  assert.equal(defaultScore.request.sound, "mute-return-keep-master");
+  assert.match(defaultScore.request.prompt, /Keep voices as guides only/);
+  const spoken = { ...inspection, sound: "checked-return-or-master" as const };
+  const plan = await inspectTakeScore(fixture.store, spoken);
   if (!plan.ok) throw new Error(plan.reason);
+  assert.notEqual(plan.digest, defaultScore.digest);
+  assert.equal(plan.request.sound, spoken.sound);
+  assert.match(plan.request.prompt, /Speak each timed line exactly once/);
+  assert.doesNotMatch(plan.request.prompt, /guides only/);
+  assert.deepEqual(plan.request.inputAudios, defaultScore.request.inputAudios);
   assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
   assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
   // One upload has two roles on opposite sides of the cut. Both refer to
@@ -233,10 +243,12 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
       prices++;
       return { account: sha256("account"), payableMicros: 3000000, listMicros: 3000000, balanceMicros: 5000000 };
     }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
-  const check = { ...inspection, kind: "quote-topview", digest: plan.digest, reviewedRightsAndLikenesses: true,
+  const check = { ...spoken, kind: "quote-topview", digest: plan.digest, reviewedRightsAndLikenesses: true,
     guideBasis: "authorized", allowCastAsComposition: true, acceptsGuideSilence: true } satisfies ClientMessage;
   assert.deepEqual(plan.request.inputAudios.map(item => item.boundarySilence?.trailingSec), [undefined, 1.25]);
   const before = await readAudioRights(fixture.store);
+  assert.equal((await service.run({ ...check, digest: defaultScore.digest })).kind, "refused");
+  assert.equal((await service.run({ ...check, sound: undefined })).kind, "refused");
   const missing = await service.run({ ...check, acceptsGuideSilence: undefined });
   assert.ok(missing.kind === "refused" && /silence/.test(missing.reason), JSON.stringify(missing));
   assert.equal(prices, 0);
@@ -249,7 +261,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   const moved = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
   if (!moved.ok) throw new Error(moved.reason);
   assert.equal(moved.range.startFrame, cut.range.startFrame + 7);
-  assert.deepEqual(await inspectTakeScore(fixture.store, inspection), plan);
+  assert.deepEqual(await inspectTakeScore(fixture.store, spoken), plan);
   assert.equal(jobs.length, 0);
   const approve = { ...base, kind: "approve-topview-take", requestId: ulid(), digest: plan.digest, quoteId: result.quote.id,
     guideBasis: check.guideBasis, budgetMicros: topviewBudget(plan.request, result.quote), payableMicros: result.quote.payableMicros,
@@ -263,6 +275,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
   const body = happyWanBody(plan.request, () => "handle");
   assert.equal(body.prompt, plan.request.prompt);
+  assert.ok(!("sound" in body));
   assert.match(body.prompt, /Shot 12[\s\S]*in the foreground, face in profile\.[\s\S]*Shot 13/);
   assert.equal(body.prompt.match(/face in profile/g)?.length, 1);
   assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets/);
@@ -280,7 +293,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   await assert.rejects(permit.revalidate(), /request or references changed/);
   await fixture.reopen();
   assert.deepEqual(await inspectTakeScore(fixture.store, opening), untouched, "the other shot keeps its exact request");
-  const revised = await inspectTakeScore(fixture.store, inspection);
+  const revised = await inspectTakeScore(fixture.store, spoken);
   if (!revised.ok) throw new Error(revised.reason);
   assert.equal(revised.request.approvalId, approvalId);
   assert.notEqual(revised.digest, plan.digest);

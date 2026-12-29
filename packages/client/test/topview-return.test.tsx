@@ -416,6 +416,13 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     container.querySelectorAll("video").forEach(player => { player.pause = () => {}; });
     assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
     assert.deepEqual(production, before);
+    assert.match(text!, /Mute the return/);
+    decision.request.sound = "checked-return-or-master";
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/, "sound is part of the sealed order");
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /Request spoken dialogue.*Voice matching is unverified/);
     decision.request.prompt = "A later edit.";
     await render(segment);
     assert.match(container.textContent!, /Sent Take Score unavailable/);
@@ -546,6 +553,39 @@ it("keeps a late return visible but out of a newer scene approval (#3827)", () =
   assert.match(returnPictureHold(production, segment)!, /latest animatic/);
   production.takes = production.takes.filter(item => item.id !== take.id);
   assert.match(returnPictureHold(production, segment)!, /Restore the original pass/);
+});
+
+it("holds the selected frame as local words arrive, but starts another segment at its own mark (#3827)", async () => {
+  const { world, production, segment, first, second } = talkingPass();
+  delete production.takeChecks![segment.id];
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const render = (take: Take) => act(async () => root.render(<MemoryRouter><TopviewReturn world={world}
+    production={production} take={take} shotId={take.coversShots[0]!} /></MemoryRouter>));
+  const player = () => container.querySelector("video")!;
+  try {
+    await render(segment);
+    const initial = player();
+    let stopped = false;
+    initial.pause = () => { stopped = true; };
+    await act(async () => { Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Next frame")!.click(); });
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    production.takeChecks![segment.id] = second;
+    await render(segment);
+    assert.ok(stopped, "the old review stops when its evidence changes");
+    assert.notEqual(player(), initial);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 51/);
+    await act(async () => { player().dispatchEvent(new window.Event("loadedmetadata")); });
+    assert.equal(player().currentTime, 51 / 24);
+    await render(first);
+    player().pause = () => {};
+    assert.match(container.querySelector("label")!.textContent!, /Source frame 0\b/);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("steps across a scene gap and jumps to a finding on the muted source without changing a selection", async () => {
