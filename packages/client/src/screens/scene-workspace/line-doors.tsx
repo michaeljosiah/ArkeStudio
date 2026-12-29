@@ -141,7 +141,7 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   };
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Record a line">
-      <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
       <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId}
         disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
@@ -233,7 +233,7 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   const plan: CadencePlan = { schemaVersion: 1, sourceTextHash: hash, ...(supportedDeliveries(model).includes("measured") ? { delivery: "measured" as const } : {}), speed: 1, cues: [] };
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Generate a line">
-      <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
       <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
       <p className="fy-linedoor__note">{sheet.voice === undefined ? "" : voiceDisplayLabel(sheet.voice, world)} · {model.displayName}</p>

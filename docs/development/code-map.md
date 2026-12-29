@@ -745,6 +745,9 @@ In the character dialog, `scene-workspace/line-doors.tsx` uses contracts
 scene and block across angles, falling back to shot identity for legacy lines.
 The picker keeps the director’s line order and clears the quote and pending
 upload prompt when another line is chosen.
+`character-dialog.tsx` keeps keyboard focus in the open sheet and returns
+it to its launcher on close. The portrait and sheet share a height in the
+compact layout in `fidelity.css`.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.

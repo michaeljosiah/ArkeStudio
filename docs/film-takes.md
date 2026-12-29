@@ -200,6 +200,11 @@ skips lines with an existing performance or selection, even if you still
 need to review it. Changing lines leaves the Cut untouched. For generation,
 choose **Quote** again and check the new line and price before confirming.
 
+On a phone the portrait sits above the controls. Scroll below it to read
+the full line. With a keyboard, press Tab from **Close** to reach the line
+list when there’s more than one line. Escape returns to the button that
+opened Record or Generate.
+
 On **Dialogue**, find a reading by the speaker and the opening words.
 Select it to see the recording ID in **Inspector → Source**. For a generated
 reading the label follows the words used to make it. If you rewrite the
