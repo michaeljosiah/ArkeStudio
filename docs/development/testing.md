@@ -160,6 +160,12 @@ Diagnostics link, then distinguish a submission advisory from a finished
 result waiting to save. A different job’s hold must stay off the score.
 Clear the hold and verify the same job ID and one approval.
 
+In `delivery-scopes.test.ts`, carry a line across a cut and write a
+manual prompt for the reaction. Only the automatic shot should keep
+the line’s acting notes. Run `topview-return.test.tsx` for both the
+current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
+check that the Episode 2 request omits the overridden direction.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
