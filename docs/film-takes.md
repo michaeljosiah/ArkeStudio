@@ -286,6 +286,12 @@ the camera, check that angle in the prompt. A profile in one shot can
 become the back of a head in the reverse. A handwritten video prompt
 keeps your own direction for that shot.
 
+When two people in the take share a name, Studio adds their `@names` to
+the picture and voice labels in the Take Score and prompt. For example,
+`Ade (@ade)` can speak off screen while `Ade (@ade-young)` listens in
+profile. Check the face, clothing and voice against those labels before
+pricing. The labels don’t change the spoken words.
+
 Match **Take picture frames** beside each reference to the shots above.
 If the same file supplies a face in one shot and a composition in another,
 check both uses before pricing. In the generation prompt, each use names

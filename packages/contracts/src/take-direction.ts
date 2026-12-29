@@ -1,7 +1,7 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
-import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
+import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming } from "./scene.js";
 import type { ShotVisualFacts } from "./shot-visual-facts.js";
@@ -22,11 +22,11 @@ const presentation = {
   unknown: "",
 };
 
-function composition(facts: ShotVisualFacts, nameOf: (id: string) => string | undefined) {
+function composition(facts: ShotVisualFacts, castLabel: (id: string) => string) {
   const framing = facts.composition === "other" ? "" : `Keep the ${facts.composition} composition.`;
   const cast = facts.onScreenCharacters.map(person => {
     const view = presentation[person.presentation];
-    return `${nameOf(person.characterId) ?? person.characterId} in the ${person.depth}${view ? ", " + view : ""}.`;
+    return `${castLabel(person.characterId)} in the ${person.depth}${view ? ", " + view : ""}.`;
   });
   return [framing, ...cast].filter(Boolean).join(" ");
 }
@@ -79,9 +79,43 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const directions: string[] = [];
   const promptOverrides: NonNullable<TakeRequest["promptOverrides"]> = [];
   const sec = (frames: number) => (frames / fps).toFixed(3);
-  const pieces = timing.pieces.map(piece => {
+  const selected = timing.pieces.map(piece => {
+    const shot = shots.find(item => item.id === piece.shotId)!;
+    const props = resolvePropStates(shot, world.props);
+    const people = new Set<string>();
+    for (const id of parseMentions(shot.description)) {
+      const sheet = world.sheets.find(item => item.id === id);
+      if (!shot.visualFacts && sheet?.type === "character") people.add(id);
+      if (!sheet && !props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
+    }
+    if (shot.visualFacts) {
+      for (const person of shot.visualFacts.onScreenCharacters) people.add(person.characterId);
+    } else {
+      for (const figure of shot.staging?.cast ?? []) people.add(figure.sheetId);
+    }
+    visible.set(piece.clipId, people);
+    return { piece, shot, props, people };
+  });
+  const readings = timing.audio.filter(cue => cue.role === "dialogue").map(item => {
+    const read = production.performances.find(record => record.id === item.sourceId);
+    if (!read) throw new Error("Choose a current measured dialogue guide.");
+    return { item, read };
+  });
+  // Resolve names across this take only. A voice can share a name with a face in the
+  // reaction shot. Keep the script's words intact and qualify only the cast labels.
+  const cast = new Set(selected.flatMap(({ people }) => [...people]));
+  for (const { read } of readings) cast.add(read.target.speakerSheetId);
+  const counts = new Map<string, number>();
+  for (const id of cast) {
+    const key = normalizeViewName(nameOf(id) ?? id);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const castLabel = (id: string) => {
+    const name = nameOf(id) ?? id;
+    return counts.get(normalizeViewName(name)) === 1 ? name : `${name} (@${id})`;
+  };
+  const pieces = selected.map(({ piece, shot, props, people }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
-    const shot = shots.find(item => item.id === shotId)!;
     const add = (role: TakeBinding["role"], subject: string, path?: string | null) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
       else bindings.push({ role, subject, shotId, path });
@@ -101,23 +135,10 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         : plate?.mode === "scoped-look" ? plate.file : sheetReferencePicture(world, id);
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
-    const props = resolvePropStates(shot, world.props);
-    const people = new Set<string>();
-    for (const id of parseMentions(shot.description)) {
-      const sheet = world.sheets.find(item => item.id === id);
-      if (!shot.visualFacts && sheet?.type === "character") people.add(id);
-      if (!sheet && !props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
-    }
-    if (shot.visualFacts) {
-      for (const person of shot.visualFacts.onScreenCharacters) people.add(person.characterId);
-    } else {
-      for (const figure of shot.staging?.cast ?? []) people.add(figure.sheetId);
-    }
-    visible.set(clipId, people);
     for (const id of people) {
       const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
       const sheet = world.sheets.find(item => item.id === id && !item.retired);
-      const subject = sheet?.name ?? id;
+      const subject = castLabel(id);
       if (!sheet) problems.add("Check the cast sheet for " + id + ".");
       const photo = kit && mainPhotoFor(kit);
       const body = bodyReferenceLook(kit);
@@ -147,7 +168,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       shot.framing?.focus ?? setup?.focus ?? framing.focus, shot.framing?.movement ?? setup?.movement ?? framing.movement,
       framing.pace, framing.lighting, framing.grade].filter(Boolean).join(", ");
     directions.push(`${boundary} ${camera} ${shot.description}`,
-      ...[shot.visualFacts && composition(shot.visualFacts, nameOf),
+      ...[shot.visualFacts && composition(shot.visualFacts, castLabel),
         beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),
         ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
@@ -158,11 +179,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   // Name each distinct recording in binding order, before sorting by cue
   // time. Inspection verifies these names against the retained file bytes.
   const guideNames = new Map<string, string>();
-  for (const item of timing.audio.filter(cue => cue.role === "dialogue")) {
-    const read = production.performances.find(record => record.id === item.sourceId);
-    if (!read) throw new Error("Choose a current measured dialogue guide.");
+  for (const { item, read } of readings) {
     const { blockId, shotId, speakerSheetId } = read.target;
-    const who = nameOf(speakerSheetId) ?? speakerSheetId;
+    const who = castLabel(speakerSheetId);
     const line = lines.find(entry => entry.kind === "dialogue" && (blockId ? entry.blockId === blockId : entry.shotId === shotId));
     if (!line) throw new Error("Resolve the spoken words for " + who + ".");
     const duration = read.provenance.outputTechnical.durationSec;
