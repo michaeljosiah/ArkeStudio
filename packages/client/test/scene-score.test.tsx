@@ -108,7 +108,7 @@ describe("the Score tab", () => {
     // Booleans, not elements: a failing assertion on a linkedom node prints the whole document.
     assert.equal(q(m, ".fy-sw__boards-toggle") === null, true, "the boards toggle is the storyboard's");
     assert.equal(q(m, '.fy-sw__layouts[aria-label="Storyboard layout"]') === null, true, "so is Grid and List");
-    assert.deepEqual(all(m, '.fy-sw__layouts[aria-label="Score view"] button').map((button) => button.textContent), ["Read", "Direct"], "the Score's own: Read and Direct");
+    assert.deepEqual(all(m, '.fy-sw__layouts[aria-label="Score view"] button').map((button) => button.textContent), ["Read", "Direct", "Sheet"], "Sound waits for a Cut");
   });
 
   it("reads as a screenplay with pictures: the heading, each line in order with its speaker, the book's lines apart from the joins", async () => {

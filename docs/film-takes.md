@@ -111,6 +111,24 @@ Studio checks the words in the name and the links in this scene. It can
 miss a paraphrase or a detail shown without words. If an earlier scene
 already made the point, you can leave the suggestion and approve as usual.
 
+## Print the scene’s direction
+
+In a film or series scene, open **Score → Sheet**. Read the shots in
+story order alongside the dialogue, acting notes, camera and sound cues.
+The heading shows the scene version. **Proposed** means you’re looking
+at a change that hasn’t been kept yet.
+
+Before assembly, the sheet shows planned lengths. Once the scene is
+on the Cut, times start at the scene’s first frame. A repeated shot lists
+each appearance with its own take and time. **Recording** gives the length
+of the whole selected reading. The voice may continue into another shot.
+**Check coverage** means the link to the script needs review in Read.
+
+Use **Print report** for a copy without controls or chat. Return to
+**Direct** to continue an unfinished note. Sheet leaves that draft in
+the editor and shows the last recorded wording. To print a revision,
+finish the edit in Direct, leave the field and check Sheet again.
+
 ## Watch the edited scene from Preview
 
 Once the scene is on the saved Cut, open the scene’s **Preview** tab and

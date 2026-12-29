@@ -722,6 +722,13 @@ The latter feeds chat timeline reads and the coordinator's final Lay out check
 in `productions/timeline.ts`. Keep the older `cut.json` sound anchors on their
 original picture order in `seedFirstPictureTimeline`.
 
+In a film or episode, `scene-workspace/workspace.tsx` keeps the current
+Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
+uses that same Score, `sceneSoundBoard` for scene times and spots, and
+the Library’s `reviewableTakesForShot` numbering. It shows planned
+lengths without a Cut. Its print styles apply only to the open report.
+Test navigation and draft recovery in `scene-score-direct.test.tsx`.
+
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
 against the script block before resolving mentions for display. Confirming one
