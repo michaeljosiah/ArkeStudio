@@ -317,6 +317,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   const capture = () => captureAnimaticRange(production(), store.getBundle().artifacts, scene.id);
   const gap = capture();
   assert.ok(!gap.ok && gap.pictureGaps?.[0]?.repair.includes("Use new blockout"));
+  assert.equal(gap.pictureGaps?.[0]?.replacementClipId, clipId);
   const missing = await read();
   assert.match(JSON.stringify(missing.items), /"status":"unavailable"/);
   assert.deepEqual((await read(missing.nextCursor!)).items, [{ kind: "picture-gap", ...gap.pictureGaps![0] }]);

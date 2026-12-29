@@ -1779,10 +1779,11 @@ it("changes one rehearsal picture in the inspector and opens the correct Stage (
   assert.equal(sent.length, 1);
 });
 
-it("opens Stage and explicitly replaces a chosen blockout without a drawing (#3822)", async () => {
+for (const scope of ["scene=sc_04", "episode=ep_two"]) it(`waits for an explicit blockout replacement in ${scope} (#3822, #3823)`, async () => {
   const group = '[aria-label="Animatic picture"]';
-  await mount("/cut?episode=ep_two", state => {
-    rehearsalPictures(state);
+  await mount("/cut?" + scope, state => {
+    const { scene } = rehearsalPictures(state);
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
     state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: null, startFrameTakeId: null };
     const saved = state.world!.productions[0]!.timeline;
     if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
@@ -1792,7 +1793,14 @@ it("opens Stage and explicitly replaces a chosen blockout without a drawing (#38
   });
   sent = [];
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
-  await click(find('[data-clip="cl_13"]'));
+  if (scope === "episode=ep_two") await click(find('[data-clip="cl_13"]'));
+  else {
+    await click(find(".fy-taketiming button"));
+    const gap = '[aria-label="Missing pictures"]';
+    assert.match(find(gap).textContent!, /516–659.*The blockout changed.*Use new blockout/);
+    await click(all(gap + " button").find(button => button.textContent === "Select Picture clip")!);
+    assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  }
   assert.notEqual(find('[data-clip="cl_13"]').getAttribute("data-source"), "blockout");
   assert.match(find(group + " a").getAttribute("href")!, /scenes\/sc_04\/shots\/sh_13\?view=stage$/);
   assert.deepEqual(all(group + " button").map(item => item.textContent), ["Use new blockout"]);

@@ -662,8 +662,10 @@ picture → Blockout**. Check that only this clip changes. **Edit Stage** should
 open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
 approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
-Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
-the gap. Check **Use new blockout**, then undo back to the gap after reopening.
+Clear the drawing and replace the chosen movie. In **Take Score timing**, use
+**Select Picture clip** beside the gap. Check the first missing frame and
+the inspector’s **Edit Stage** link. The gap should remain until you choose
+**Use new blockout**. Reopen the Cut and undo back to the gap.
 A blockout can replace its shot’s composition image only as an explicitly
 selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
 separately.
