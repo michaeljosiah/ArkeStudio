@@ -205,6 +205,11 @@ edit or watching the scene for final review. To work out of order, choose
 though it has no frame to jump to yet. A missing scene keeps its number
 so you can check the episode list.
 
+For example, if scene 4 still needs a drawing, open scene 5 and review
+its animatic. You can approve scene 5 on its own. Choose shots for each
+Take Score from that scene. To include the end of scene 4, finish its
+pictures, approve that scene and build a separate Take Score there.
+
 Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
 edit. Check the joins and export warnings separately.
