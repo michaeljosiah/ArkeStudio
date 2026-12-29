@@ -1043,6 +1043,10 @@ direction. Keep `whereabouts` local. The three nights in
 fixture in `coordinator/test/productions/topview-dialogue.test.ts` checks
 the outgoing prompt and refusal of an earlier authorization after an edit.
 Dialogue timing still comes from the selected recordings on the Cut.
+For each cue, `directTake` uses the same Playing, Body, Eyes and Listener
+notes for the prompt and `TakeDialogueCue.direction`. The listed shots
+exclude video overrides. `ScoreTiming` renders these notes from the request
+in both the current and Sent Take Score. Older orders omit the field.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
 set get their `@sheet-id` on picture bindings, camera direction, dialogue
@@ -1096,7 +1100,11 @@ Contracts `remakeDifference` compares the fresh request with the saved one befor
 showing the quote controls. Only resolution and the local estimate may differ.
 For a spoken pass, `canRequestDialogue` requires full, separate readings
 in consecutive shots. Inspection and pricing pass the sound choice to
-`directTake`. The prompt and that choice share one request digest. Older
+`directTake`. It checks the unrounded dialogue intervals too. A one-sample
+overlap can disappear at picture rate. The local inspection reports it
+to the Cut and the coordinator refuses a spoken request. This finding
+stays outside the sealed request and the provider body.
+The prompt and the sound choice share one request digest. Older
 inspections default to guides only. The provider sees the revised prompt.
 A spoken request alone never satisfies the delivery checks.
 For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts

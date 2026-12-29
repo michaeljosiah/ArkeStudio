@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, retainedMediaPath,
-  animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
+  animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -78,6 +78,10 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
   }
   if (series) {
+    scene.score = { lines: {
+      blk_ask: { playing: "Let the doubt show.", listener: "Turn to the window." },
+      blk_reply: { body: "Superseded direction." },
+    } };
     scene.shots[0].visualFacts = { composition: "single", confirmedAt: "2026-08-01T00:00:00Z", onScreenCharacters: [
       { characterId: "maren-kest", presentation: "face-profile", depth: "foreground" },
     ] };
@@ -293,6 +297,11 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.deepEqual(plan.request.inputAudios, defaultScore.request.inputAudios);
   assert.deepEqual(plan.request.promptOverrides, [{ clipId: inspection.clipIds[1], staleSheets: [] }]);
   assert.ok(plan.request.prompt.includes("Hold the reflection.\nLet the light fade."));
+  assert.deepEqual(plan.request.dialogueCues?.map(cue => cue.direction), [
+    { shots: [12], playing: "Let the doubt show.", listener: "Turn to the window." }, undefined,
+  ]);
+  assert.match(plan.request.prompt, /Let the doubt show\.\s+Turn to the window\./);
+  assert.doesNotMatch(JSON.stringify(plan.request), /Superseded direction/);
   // One upload has two roles on opposite sides of the cut. Both refer to
   // the same picture intervals as the automatic and handwritten directions.
   assert.match(plan.request.prompt, /<<<Image2>>> composition for shot 13 \(\[3\.000–6\.000s\]\), face for .* \(shot 12 \[0\.000–3\.000s\]\)/);
@@ -387,8 +396,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal(jobs.length, 1);
 });
 
-it("names the reaction in the prompt and checks guide permission on the original line (#3824, #3826)", async t => {
-  const fixture = await dialogue(t);
+async function placePair(fixture: Awaited<ReturnType<typeof dialogue>>, replyLead: number) {
   const { base, sceneId, production, recordings } = fixture;
   const saved = production().timeline;
   if (saved?.status !== "ready") throw new Error("No saved Cut");
@@ -398,9 +406,16 @@ it("names the reaction in the prompt and checks guide permission on the original
     expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
     expectedSelectionHash: production().performanceReview.selectionHash,
     performanceId: recordings[0]!.id, leadInSec: 1.5, timing: overlap("sh_13"),
-    partner: { performanceId: recordings[1]!.id, leadInSec: .25, timing: overlap("sh_12") } });
+    partner: { performanceId: recordings[1]!.id, leadInSec: replyLead, timing: overlap("sh_12") } });
   const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
   if (!cut.ok) throw new Error(cut.reason);
+  return cut;
+}
+
+it("names the reaction in the prompt and checks guide permission on the original line (#3824, #3826)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, production } = fixture;
+  const cut = await placePair(fixture, .25);
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   const approvalId = ulid();
@@ -472,6 +487,35 @@ it("moves just one line on a shared shot and refuses an unapproved collision wit
   await move(.25);
   assert.equal(clip(0)?.startFrame, timeline().timeline.frameRate * .25);
   assert.deepEqual(clip(1), second);
+});
+
+it("checks spoken dialogue before rounding a one-sample overlap to picture frames (#3826)", async t => {
+  const fixture = await dialogue(t);
+  const { store, base, sceneId, production } = fixture;
+  const cut = await placePair(fixture, .5 - 1 / 48000);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const muted = await inspectTakeScore(store, inspection);
+  if (!muted.ok) throw new Error(muted.reason);
+  assert.deepEqual(muted.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[36, 84], [84, 132]]);
+  assert.equal(muted.dialogueOverlap, true);
+  assert.equal("dialogueOverlap" in muted.request, false, "this local check stays outside the sealed request");
+  const spoken = await inspectTakeScore(store, { ...inspection, sound: "checked-return-or-master" });
+  if (spoken.ok) assert.fail("The return checker cannot separate overlapping speakers");
+  assert.match(spoken.reason, /overlap/i);
+
+  const touching = structuredClone(cut.range);
+  const [line, reply] = touching.plan.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
+  assert.equal(Math.round((line!.endSec - reply!.startSec) * 48000), 1);
+  reply!.startSec = line!.endSec;
+  reply!.endSec = line!.endSec + 2;
+  const exact = directTake(store.getBundle(), production(), touching, inspection.clipIds, 720, "checked-return-or-master");
+  assert.deepEqual(exact.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[36, 84], [84, 132]]);
 });
 
 it("carries two selected lines on one shot from a reviewed layout through reopen to the Take Score (#3822)", async t => {

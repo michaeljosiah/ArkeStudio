@@ -89,7 +89,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       // A saved order may predate the fix for a cue rounded to the end of a take.
       const first = Math.min(cue.startFrame, score.durationFrames - 1);
       const last = Math.max(first, cue.endFrame - 1);
-      const { guide } = cue;
+      const { guide, direction } = cue;
       const short = guide && (guide.sourceOutSec - guide.sourceInSec) * score.frameRate < 1 - 1e-9;
       // Non-neighbouring shots can be consecutive on the take clock.
       const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
@@ -98,6 +98,13 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · {short && "Less than one frame · "}
           {first === last ? `Take frame ${first}` : `Take frames ${first}–${last}`}</p>
         <p>“{cue.text}”</p>
+        {direction && <div className="fy-taketiming__acting">
+          <strong>Direction for {direction.shots.length === 1 ? "shot" : "shots"} {direction.shots.join(", ")}</strong>
+          {direction.playing && <p>Playing · {direction.playing}</p>}
+          {direction.body && <p>Body · {direction.body}</p>}
+          {direction.eyes && <p>Eyes · {direction.eyes}</p>}
+          {direction.listener && <p>Listener · {direction.listener}</p>}
+        </div>}
         {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
           {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
             (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
@@ -232,7 +239,9 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const difference = score && remake ? remakeDifference(remake, score) : null;
   const previews = useTakePreviews(score && !difference ? score : null, urlFor);
   const changes = score && previous ? takeRequestChanges(previous, score) : [];
-  const speechIssue = score && dialogueRequestIssue(score);
+  const speechIssue = result?.ok && result.dialogueOverlap
+    ? "The voices overlap. Keep the master sound or choose a take with separate lines."
+    : score && dialogueRequestIssue(score);
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution

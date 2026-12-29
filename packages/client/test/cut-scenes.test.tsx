@@ -906,8 +906,19 @@ it("approves only a watched scene revision and inspects an approved group withou
   const full = { ...request, pieces: request.pieces.map((piece, i) => ({ ...piece, startFrame: 48 * i, endFrame: 48 * (i + 1) })),
     dialogueCues: [{ speaker: "Mira", text: "Listen.", startFrame: 12, endFrame: 60, performanceId: "read", wholeReading: true,
       guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }] };
+  const touchingFrames = { ...full, dialogueCues: [0, 48].map(startFrame => ({
+    ...full.dialogueCues[0]!, startFrame, endFrame: startFrame + 48,
+  })) };
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: refreshedScore.requestId,
+    result: { ok: true, request: touchingFrames, digest, dialogueOverlap: true } }));
+  assert.equal(button("Rebuild with spoken dialogue"), undefined, "the audio overlaps even though its frame counts meet");
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /voices overlap.*master sound/);
+  await click(button("Refresh Take Score"));
+  const separate = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(separate.kind === "inspect-take-score" && separate.sound === "mute-return-keep-master");
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: separate.requestId,
     result: { ok: true, request: full, digest } }));
+  assert.doesNotMatch(find('[aria-label="Take Score request"]').textContent!, /voices overlap/);
   const loadNewReferences = async () => {
     const guideLocked = () => find('[aria-label="Topview approval"] select').hasAttribute("disabled");
     assert.ok(guideLocked(), "each new inspection must check its own files");

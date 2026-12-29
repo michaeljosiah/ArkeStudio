@@ -1047,7 +1047,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   TopviewResultSchema,
   z.object({ ...base, type: z.literal("take-score.result"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema,
     result: z.discriminatedUnion("ok", [
-      z.object({ ok: z.literal(true), request: TakeRequestSchema, digest: z.string() }).strict(),
+      z.object({ ok: z.literal(true), request: TakeRequestSchema, digest: z.string(), dialogueOverlap: z.literal(true).optional() }).strict(),
       z.object({ ok: z.literal(false), reason: z.string() }).strict(),
     ]) }).strict(),
   z.object({ ...base, type: z.literal("return-sync.result"), requestId: UlidSchema, worldId: UlidSchema,
