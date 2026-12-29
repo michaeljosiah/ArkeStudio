@@ -1115,7 +1115,8 @@ This review leaves your edit, original voice and delivery approval alone.
 ### Use one shot and keep both cuts
 
 Suppose the first shot ends six frames early but the reaction has six
-frames to spare. Leave the first drawing in place. Choose **Preview slot**
+frames to spare. **Use** and **Accept** show how many frames are missing
+and keep the current picture. To change just the reaction, choose **Preview slot**
 on the reaction, then **Use earlier frame** to try a different start.
 Check the first and last frames and play the shot with approved sound.
 

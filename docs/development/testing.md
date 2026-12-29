@@ -369,8 +369,10 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
-In `return-conform`, place two shots with a changed internal cut, change
-ducking and speech priority, then reopen. Restore the two shots together.
+In `return-conform`, try Accept and Use on the shot that ends six frames
+early. Check that the picture, reviews and timeline stay unchanged.
+Apply the reviewed pair with a changed internal cut, change ducking
+and speech priority, then reopen. Restore the two shots together.
 Check the original timing and both mix entries after reopen and Redo.
 In `topview-return`, a later trim must disable this shortcut.
 

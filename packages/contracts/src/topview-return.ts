@@ -67,9 +67,15 @@ function composition(request: TakeRequest, approved: AnimaticApproval | undefine
   return null;
 }
 
+// A partial final frame cannot cover a whole frame of the approved edit.
+function coverageFrames(segment: Take["segment"], fps: number, durationSec: number) {
+  const end = Math.min(segment?.outSec ?? durationSec, durationSec);
+  return Math.max(0, Math.floor((end - (segment?.inSec ?? 0)) * fps + 1e-6));
+}
+
 // R-31–33. Match within this pass, never against another attempt at the same
 // set-up. The original scan stays distinct from later segment corrections.
-function comparePass(production: ProductionBundle, source: Take, request: TakeRequest, approved: AnimaticApproval | undefined, sourceFrames: number | null) {
+function comparePass(production: ProductionBundle, source: Take, request: TakeRequest, approved: AnimaticApproval | undefined, durationSec: number | null) {
   const { pieces, frameRate: fps } = request;
   const current = currentPassSegments(production.takes, source.id);
   const scan = topviewCutScan(source);
@@ -83,10 +89,9 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
     const filed = segment?.segment;
     if (pieces.length > 1 && !filed) findings.push({ frame: takeStart,
       message: candidates.length ? "Conflicting segments for " + shotId : "Missing segment for " + shotId });
-    if (sourceFrames !== null && pieces.length > 1 && filed) {
+    if (durationSec !== null && pieces.length > 1 && filed) {
       const start = Math.round(filed.inSec * fps);
-      const end = Math.min(Math.round(filed.outSec * fps), sourceFrames);
-      const missing = piece.takeEnd - piece.takeStart - Math.max(0, end - start);
+      const missing = piece.takeEnd - piece.takeStart - coverageFrames(filed, fps, durationSec);
       if (missing > 0) findings.push({ frame: start, message: shotId + " is short by " + frames(missing) });
     }
     if (i && filed) {
@@ -160,7 +165,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       request.productionId !== range.productionId || request.sceneId !== range.sceneId || !matchesTiming(range, request)) return null;
     const { durationSec } = measured.mediaInfo;
     const frames = Math.floor(durationSec * request.frameRate + 1e-6);
-    const pass = comparePass(production, source, request, approved, frames);
+    const pass = comparePass(production, source, request, approved, durationSec);
     const piece = pass.slots.find(item => item.clipId === slot.clipId);
     if (!piece?.picture || piece.picture !== retainedMediaPath(approved, original.path)) return null;
     if (original.still ? selection.startFrameArtifactId !== original.sourceId :
@@ -204,7 +209,8 @@ function openPictureFinding(picture: NonNullable<ReturnType<typeof returnPicture
 /** SPEC-069 R-33, R-68. Check the original strip even when selecting a
  * manually cut segment. For a new choice, pass artifacts to check the current
  * edit. Redo replays an earlier choice and can retain later mix changes. */
-export function returnPictureHold(production: ProductionBundle, take: Take, artifacts?: readonly ArtifactSidecar[]): string | null {
+export function returnPictureHold(production: ProductionBundle, take: Take, artifacts?: readonly ArtifactSidecar[],
+  reviewedConform = false): string | null {
   const source = take.segment ? production.takes.find(item => item.id === take.segment!.passTakeId) : take;
   if (!source && take.provider === "topview") return "Restore the original pass before using this segment.";
   if (source?.provider !== "topview") return null;
@@ -226,6 +232,14 @@ export function returnPictureHold(production: ProductionBundle, take: Take, arti
   if (!picture) return "The original take or its picture check changed. Review the source file.";
   const open = openPictureFinding(picture, take);
   if (open) return `Review the picture at frame ${open.frame} in Take diagnostics before using this footage.`;
+  // A checked conform validates its proposed slot lengths under the write
+  // gate. Ordinary choices must cover the original slot at normal speed.
+  if (artifacts && !reviewedConform) {
+    const piece = request.pieces.find(item => item.shotId === take.coversShots[0]);
+    if (!piece) return "Check the shot in the original Take Score.";
+    const missing = piece.takeEnd - piece.takeStart - coverageFrames(take.segment, request.frameRate, picture.durationSec);
+    if (missing > 0) return `Short by ${frames(missing)}. Review the cuts in Take diagnostics or choose another take.`;
+  }
   // A job can arrive between changing the scene and approving the revision.
   if (artifacts && !currentScene(production, artifacts, request, current)) {
     return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
@@ -260,7 +274,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const measurement = production.takeMediaInfo[source.id];
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
-  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? sourceFrames : null);
+  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest);
@@ -290,8 +304,8 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   if (!unresolved && end !== null) {
     if (start !== piece.takeStart) issues.push(`Start moved ${frames(start - piece.takeStart)} ${start < piece.takeStart ? "earlier" : "later"}.`);
     if (take.segment && end !== piece.takeEnd) issues.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
-    if (sourceFrames !== null && info?.hasVideo === true) {
-      const available = Math.max(0, Math.min(end, sourceFrames) - start);
+    if (info?.hasVideo) {
+      const available = coverageFrames(take.segment, fps, info.durationSec);
       if (available < wanted) issues.push(`Short by ${frames(wanted - available)} at the planned speed.`);
     }
   }

@@ -88,10 +88,13 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.match(picker(), /picture at frame 3/);
   assert.match(picker(), /class="fy-takepick__use" disabled=""/);
   assert.equal(returnPictureHold(production, segment), null);
+  assert.match(returnPictureHold(production, segment, [])!, /changed since the approved edit/,
+    "the approved scene cannot be rebuilt from these artifacts");
   first.segment!.outSec = segment.segment!.inSec = .125;
   assert.equal(returnPictureHold(production, first), null);
   assert.doesNotMatch(picker(), /picture at frame/);
-  assert.match(picker(), /changed since the approved edit/, "the approved scene cannot be rebuilt from these artifacts");
+  assert.match(picker(), /Short by 47 frames/);
+  assert.match(picker(), /class="fy-takepick__use" disabled=""/);
   assert.match(returnPictureHold(production, segment)!, /picture at frame 3/);
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);
@@ -651,6 +654,10 @@ it("compares a returned take on the approved frame clock without selecting or pl
   assert.deepEqual(review().issues, []);
   assert.deepEqual(production, before);
   assert.equal(topviewReturnReview(production, segment, "sh_12"), null);
+  segment.segment!.outSec = 132.9 / 24;
+  assert.match(returnPictureHold(production, segment, [])!, /Short by 1 frame\./);
+  assert.match(review().issues.join(" "), /Short by 1 frame at/);
+  segment.segment!.outSec = 133 / 24;
   probe.mediaInfo.durationSec = 132 / 24;
   assert.match(review().issues.join(" "), /Short by 1 frame at/);
   assert.deepEqual(review().findings, [{ frame: 50, message: "sh_13 is short by 1 frame" }]);

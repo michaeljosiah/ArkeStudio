@@ -68,8 +68,8 @@ export type TimelineWrite =
       baseRevision: number | null;
       sourceFingerprint: string;
       label?: string;
-      /** A checked return is scoped to the approved slots. Keep the next shot's frame source. */
-      preserveFollowingFrame?: true;
+      /** The checked batch verifies the proposed slot lengths and keeps the next shot's frame source. */
+      reviewedConform?: true;
       /** The accepted Arke request this batch lands (SPEC-039 R-30); recorded on the entry. */
       requestId?: string;
       /** What the batch did, in plain lines, for the entry that explains it (Arke's assembly). */
@@ -138,7 +138,7 @@ function planTakeSwitches(
   selections: Selections,
   switches: readonly Extract<TimelineCommand, { kind: "switch-take" }>[],
   now: string,
-  preserveFollowingFrame: boolean,
+  reviewedConform: boolean,
 ): { decisions: ReviewDecision[]; selections: Selections; changes: TimelineSelectionChange[] } {
   const decisions: ReviewDecision[] = [];
   const before = new Map<string, ShotSelection | null>();
@@ -151,7 +151,7 @@ function planTakeSwitches(
         shotId: command.shotId,
         by: "user",
         at: now,
-        preserveFollowingFrame,
+        reviewedConform,
       });
     } catch (error) {
       throw new TimelineCommandRefused(error instanceof Error ? error.message : String(error));
@@ -401,7 +401,7 @@ async function writeTimeline(
             JSON.parse(selectionsRaw ?? "{}") as Selections,
             switches,
             store.now(),
-            !!checkBatch && command.preserveFollowingFrame === true,
+            !!checkBatch && command.reviewedConform === true,
           );
           selectionChanges = planned.changes;
           boundedBy = { ...production, selections: planned.selections };
