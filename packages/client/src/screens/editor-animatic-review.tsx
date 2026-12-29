@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, turnFindings,
-  orderedShots, performanceLineKey, performanceWords, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
+  orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
@@ -16,7 +16,7 @@ import { spanAt } from "../lib/cut-playback.js";
 import { planSpans } from "../lib/plan-playback.js";
 import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useCutTransport } from "./editor-transport.js";
-import { SoundApproval } from "./editor-sound-approval.js";
+import { Audition, SoundApproval, type Listening } from "./editor-sound-approval.js";
 
 type ReviewProps = {
   production: ProductionBundle;
@@ -65,6 +65,8 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     setMessage("Reconnect to Studio to approve the saved scene.");
   };
   const record = history.find(item => item.requestId === selected);
+  const [active, listen] = useState("");
+  const hold = playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : "";
   const { opening, turns, narration } = useMemo(() => {
     const scene = production.scenes.find(item => item.id === sceneId);
     if (!scene || !range?.slots[0]) return { opening: null, turns: [], narration: [] };
@@ -139,7 +141,8 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
-    <OtherReadings production={production} sceneId={sceneId} worldId={worldId} disabled={disabled} />
+    <OtherReadings key={sceneId} production={production} sceneId={sceneId} worldId={worldId} disabled={disabled || busy}
+      urlFor={urlFor} active={active} listen={listen} hold={hold} />
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
@@ -158,7 +161,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     {decision?.ok && !current && range && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <SoundApproval key={JSON.stringify([worldId, sceneId, stems])} sources={stems} range={range}
-        hold={playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : ""}
+        active={active} listen={listen} hold={hold}
         urlFor={urlFor} onSeek={onSeek} approve={approve} busy={busy} disabled={disabled} />
     </>}
     {message && <p role="status">{message}</p>}
@@ -299,13 +302,39 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
-const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId, disabled }:
-  Pick<ReviewProps, "production" | "sceneId" | "worldId" | "disabled">) {
+const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId, disabled, urlFor, active, listen, hold }:
+  Listening & Pick<ReviewProps, "production" | "sceneId" | "worldId" | "disabled" | "urlFor">) {
   const sheets = useStoreSelector(store => store.state?.world?.sheets);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<string | null>(null);
+  useEffect(() => onEvent("performance.result", result => {
+    if (result.worldId !== worldId || result.requestId !== pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice(result.status === "reviewed" ? "Reading selected. Review placement in Cut → Library → Audio. The edit is unchanged."
+      : result.reason ?? result.status);
+  }), [worldId]);
   const scene = production.scenes.find(item => item.id === sceneId);
   if (!scene) return null;
   const shots = orderedShots(scene);
-  const { reviews, selections } = production.performanceReview;
+  const { reviews, selections, reviewHash, selectionHash } = production.performanceReview;
+  function choose(performanceId: string, textHash: string, hash: string | null, exceptionId?: string) {
+    if (!hash || disabled || pending.current) return;
+    const requestId = ulid();
+    pending.current = requestId;
+    setBusy(true);
+    setNotice("");
+    if (send({ kind: "review-performance", worldId, productionId: production.meta.id, requestId, decision: "accept",
+      performanceId, expectedReviewHash: reviewHash, expectedSelectionHash: selectionHash,
+      checkedReading: { hash, textHash, ...(exceptionId ? { exceptionId } : {}) } })) {
+      listen("");
+      return;
+    }
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect to Studio to choose this reading.");
+  }
   const items = production.performances.flatMap(read => {
     const target = read.target;
     if (target.productionId !== production.meta.id || target.sceneId !== sceneId) return [];
@@ -317,6 +346,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (!line.ok || line.speakerSheetId !== target.speakerSheetId || line.blockId !== target.blockId) return [];
     const words = performanceWords(read, line.text, production.performanceWordChecks);
     if (words.status === "stale") return [];
+    const conflict = readingSelectionConflict(scene, target, selections);
     const shot = shots.find(item => item.id === target.shotId)!;
     const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
       shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
@@ -332,13 +362,35 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
       {words.status === "match" && <p>Words match the script.</p>}
       {words.status === "exception" && <p>Reviewed exception · {words.check.reason}</p>}
       {words.status === "unavailable" && <p>No usable word comparison.</p>}
+      {conflict && <p>{conflict}</p>}
+      {hold ? null : active !== read.id
+        ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => listen(read.id)}>Hear reading</Button>
+        : <>
+          <Audition key={JSON.stringify([read.provenance.outputHash, target.authoredTextHash, selectionHash, reviewHash, words.status])}
+            label="Alternate reading" hash={read.provenance.outputHash}
+            url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
+            {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
+              <p>Listen through once. Choosing changes the selected reading for this line. The Cut and cast stay as they are.</p>
+              <Button size="sm" disabled={disabled || busy || !heard}
+                onClick={() => choose(read.id, target.authoredTextHash, heard,
+                  words.status === "exception" ? words.check.requestId : undefined)}>Choose for this line</Button>
+            </>}
+          </Audition>
+          <Button size="sm" variant="ghost" onClick={() => listen("")}>Close audition</Button>
+        </>}
     </li>];
   });
-  return items.length ? <details>
-    <summary>Other readings ({items.length})</summary>
-    <p>Check words before choosing a reading. This leaves the selected reading and the Cut unchanged.</p>
-    <ul>{items}</ul>
-  </details> : null;
+  return <>
+    {notice && <p role="status">{notice}</p>}
+    {!!items.length && <details onToggle={event => {
+      if (!event.currentTarget.open && active.startsWith("pf_")) listen("");
+    }}>
+      <summary>Other readings ({items.length})</summary>
+      <p>Check words before choosing a reading. This leaves the selected reading and the Cut unchanged.</p>
+      {hold && <p>{hold}</p>}
+      <ul>{items}</ul>
+    </details>}
+  </>;
 });
 
 function WordCheck({ words, worldId, productionId, disabled, measureTiming, alternateFor }: {

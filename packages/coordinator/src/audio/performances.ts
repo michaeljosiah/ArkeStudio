@@ -30,7 +30,7 @@ export function performanceTarget(store: WorldStore, input: { productionId: stri
   if (!sheet) throw new Error("The line's speaking character is missing.");
   const target = PerformanceTargetSchema.parse({ productionId: input.productionId, sceneId: input.sceneId, shotId: input.shotId, sceneVersion: scene.version, speakerSheetId: sheet.id,
     ...(line.blockId ? { blockId: line.blockId } : {}), authoredTextHash: audioHash(Buffer.from(line.text)) });
-  return { target, text: line.text, sheet };
+  return { target, text: line.text, sheet, scene };
 }
 /**
  * A read is current while the same line — same shot, speaker, block and wording — is still
