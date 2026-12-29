@@ -99,6 +99,27 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+## Rehearse with temporary sound
+
+Turn on **Animatic**, select a sound clip and check **Temporary track**
+beside the track settings. The mark applies to every clip on that track.
+Give a temporary music bed its own track if other sounds are final.
+
+Open **Temporary sound** in **Take Score timing** to jump to each place
+you hear it. You can approve the scene and export a review copy with
+the track playing. **Export film** shows the first affected Cut frame.
+
+Before delivering those frames, mute the track or replace the music
+and clear **Temporary track**. If you decide to keep the same recording,
+clear the mark. That leaves the sound, timing and scene approval intact.
+Undo restores the previous setting. A range where the track doesn’t
+play can still be delivered.
+
+If you share this world, update Arke Studio on each computer before
+marking a track temporary or saving an edit request that changes the
+mark. Older versions can’t open the world afterwards, even if you
+clear the mark, because Undo can still restore it.
+
 ## Check continuity at a cut
 
 Turn on **Animatic**, clear the clip selection and open **Take Score timing**.

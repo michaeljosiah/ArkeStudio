@@ -201,6 +201,16 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal((await deliver(first.takeEnd, first.takeEnd * 2))?.status, "done", "the next shot uses just its own guide");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.ok(reviewMix().ok, "Undo restores an approvable mix");
+  const voiceTrack = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: voiceTrack.id, temporary: true }] });
+  assert.ok(reviewMix().ok, "a temporary track may play in rehearsal");
+  const temporary = await deliver(12, 13);
+  assert.equal(temporary?.status, "failed");
+  assert.match(temporary?.error ?? "", /Temporary track.*Cut frame 12/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, temporary.error);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal((await deliver(8, first.takeEnd))?.status, "done");
   assert.equal(calls(), 3);
   const dialogue = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
