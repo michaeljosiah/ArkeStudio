@@ -1,7 +1,7 @@
 import { ScoreCardSummary, scoreChanged } from "./score-card.js";
 import { useMemo } from "react";
 import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, shotViewChoice, shotViewLabel, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
-import { lookTileLabel } from "../screens/character-reference.js";
+import { lookTileLabel } from "../lib/look-tile-label.js";
 import { useWorld } from "../lib/store.js";
 import { mediaUrl } from "../lib/media.js";
 import { StoryboardRows } from "../screens/scene-workspace/rows.js";

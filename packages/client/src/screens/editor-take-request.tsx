@@ -7,6 +7,7 @@ import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { TopviewApproval } from "./editor-topview.js";
+import { useTakePreviews } from "./take-previews.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
@@ -169,6 +170,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   };
   const score = result?.ok && result.request;
   const difference = score && remake ? remakeDifference(remake, score) : null;
+  const previews = useTakePreviews(score && !difference ? score : null, urlFor);
   const changes = score && previous ? takeRequestChanges(previous, score) : [];
   return <section className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
@@ -202,9 +204,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {[...score.inputImages, ...score.inputAudios].map(item => {
-        const url = urlFor(item.bindings[0]!.path);
         return <figure key={item.name}>
-          {url ? item.durationSec ? <audio controls preload="none" src={url} /> : <img loading="lazy" src={url} alt={item.name} /> : "Media unavailable"}
+          {previews.media(item)}
           <figcaption><strong>{item.name}</strong>
             {item.boundarySilence && <p>
               {item.boundarySilence.leadingSec >= 1 && <>{item.boundarySilence.leadingSec.toFixed(2)} s of silence at the start. </>}
@@ -221,7 +222,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
-        disabled={disabled} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
+        disabled={disabled || !previews.ready} lastQuote={lastQuote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}
   </section>;
