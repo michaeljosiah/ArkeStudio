@@ -438,6 +438,13 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.match(container.textContent!, /Ife starts 1 frame early/);
     await click("Confirm timing and use take dialogue");
     assert.deepEqual(confirmed, [1]);
+    await draw(-6);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 6 frames late/);
+    assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 97 frames · 6 frames longer/);
+    assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 48 frames · 6 frames shorter/);
+    await click("Cancel");
+    assert.deepEqual(confirmed, [1]);
   } finally {
     await act(async () => root.unmount());
   }

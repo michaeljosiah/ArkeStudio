@@ -1240,9 +1240,11 @@ shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
 blockout. Reviewing a changed pause leaves the picture in place.
-For one early line inside the original Dialogue interval, `earlyPause`
+For one early or late line inside the original Dialogue interval, `changedPause`
 checks the measured neighbours, clip edges and overlapping mix, effects
-and subtitles. `ReturnPauseDecision` shows the changes before it can send
+and subtitles. A late line uses a whole-picture slip first. Only a verified
+shortage of spare frames can send it to pause review.
+`ReturnPauseDecision` shows the changes before it can send
 the `dialogue-pause` group through the human-only conform command. The
 ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
 binds the decision to the measured edges, pauses, take and approval.

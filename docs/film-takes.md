@@ -1050,15 +1050,17 @@ If you chose a Stage blockout before placing the return, Studio keeps
 that choice on the shot. A slip changes where the footage starts.
 Restoring the master reverses that slip while the shot is unchanged.
 
-If a single line starts early and there is no earlier footage, choose
-**Review pause change**. Read how much shorter or longer each pause
-would be. Listen with **Try return dialogue in mix**. **Cancel** leaves
+If a single line starts early or late and there isn’t enough spare footage
+to align it, choose **Review pause change**. Check each pause in frames.
+For example, if the reply comes six frames late, the pause before it grows
+by six frames and the pause after it shrinks by six.
+Listen with **Try return dialogue in mix**. **Cancel** leaves
 the Cut alone. **Confirm timing and use take dialogue** keeps the picture
-and plays the early line once in place of its recording. Other lines stay
+and plays the returned line once in place of its recording. Other lines stay
 on their approved frames.
 
 This choice needs the whole line to fit inside its Dialogue clip, with
-the first and last words early by the same number of frames. Keep the
+the first and last words shifted by the same number of frames. Keep the
 master if the change would cut off speech, overlap another voice, affect
 a sound cue, effect or subtitle, or change a second take’s timing in the
 same scene. If the measurements change, review the line again.
