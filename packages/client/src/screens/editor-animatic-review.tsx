@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
-  orderedShots, performanceLineKey, performanceWords, resolvePerformanceLine, wordDifferences,
+  orderedShots, performanceLineKey, performanceWords, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
@@ -294,6 +294,8 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (target.productionId !== production.meta.id || target.sceneId !== sceneId) return [];
     const selected = selections[performanceLineKey(target)]?.performanceId ?? null;
     if (selected === read.id || reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") return [];
+    const sheet = sheets?.find(item => item.id === target.speakerSheetId);
+    if (read.kind !== "scratch" && !sameVoiceAssignment(sheet?.voice, read.voiceAssignment)) return [];
     const line = resolvePerformanceLine(scene, target.shotId, target.blockId);
     if (!line.ok || line.speakerSheetId !== target.speakerSheetId || line.blockId !== target.blockId) return [];
     const words = performanceWords(read, line.text, production.performanceWordChecks);
@@ -301,7 +303,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     const shot = shots.find(item => item.id === target.shotId)!;
     const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
       shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
-    const speaker = sheets?.find(sheet => sheet.id === target.speakerSheetId)?.name ?? target.speakerSheetId;
+    const speaker = sheet?.name ?? target.speakerSheetId;
     const source = read.kind === "scratch" ? "Recording" : read.kind === "generated-tts" ? "Generated voice" : "Converted voice";
     return [<li key={read.id}>
       Shot {shot.number}{lines.length > 1 && ` · Line ${lines.findIndex(block => block.id === target.blockId) + 1}`} · {speaker} · “{line.text}”

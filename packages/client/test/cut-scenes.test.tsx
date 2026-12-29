@@ -582,7 +582,11 @@ it("compares another recording with the script before choosing it (#3819)", asyn
     const createdAt = new Date().toISOString();
     const recording = { id, target, createdAt, kind: "scratch", file: "read.wav",
       provenance: { outputHash: hash, outputTechnical: { durationSec: 2, sampleRateHz: 48000 } } } as typeof production.performances[number];
+    const speaker = state.world!.sheets.find(item => item.id === target.speakerSheetId)!;
+    speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
     production.performances.push(recording, { ...recording, id: selected },
+      { ...recording, id: "pf_" + ulid(), kind: "generated-tts",
+        voiceAssignment: { ...speaker.voice, assignedAtVersion: 3 } } as typeof recording,
       { ...recording, id: "pf_" + ulid(), target: { ...target, authoredTextHash: hash } });
     production.performanceReview.selections["sc_04/sh_12/legacy"] = { target, performanceId: selected, selectedBy: "user", selectedAt: createdAt };
   });

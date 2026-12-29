@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  AcousticWordsSchema, performanceLineKey, performanceWords, PerformanceWordCheckSchema, spokenWords, validateAcousticWords,
+  AcousticWordsSchema, performanceLineKey, performanceWords, PerformanceWordCheckSchema, sameVoiceAssignment, spokenWords, validateAcousticWords,
   type AcousticWords, type ClientMessage, type PerformanceWordCheck,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -33,7 +33,10 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
       !currentPerformanceTarget(store, read.target)) throw new Error("The recording or line changed. Review the current reading.");
     const bytes = await readAudioBytes(await audioWorldPath(store.dir, `${root}/performances/${read.id}/${read.file}`), store.closingSignal);
     if (sha256(bytes) !== expectedHash) throw new Error("The recording changed on disk. Restore it before checking words.");
-    const { text } = performanceTarget(store, read.target);
+    const { text, sheet } = performanceTarget(store, read.target);
+    if (alternateFor !== undefined && read.kind !== "scratch" && !sameVoiceAssignment(sheet.voice, read.voiceAssignment)) {
+      throw new Error("This performance uses an earlier voice assignment.");
+    }
     const history = production.performanceWordChecks ?? [];
     return { read, bytes, text, history, words: performanceWords(read, text, history) };
   };
