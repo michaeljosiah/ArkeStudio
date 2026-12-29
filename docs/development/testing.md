@@ -397,6 +397,10 @@ In `character-dialog.test.tsx`, move between identical lines with
 **Next unrecorded line**. Check that a recording on a second angle counts
 once, that moving sends no request and that the old price and pending
 upload prompt stay off the new line. The music video picker stays unchanged.
+Use a simulated voice upload request in **Generate a line**. Check that
+the permission prompt is inside the native character dialog and that
+**Not now** has focus. Tab through both choices and press Escape. Focus
+should return to **Generate** with the price unchanged and no new request.
 
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot

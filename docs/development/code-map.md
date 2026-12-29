@@ -748,6 +748,10 @@ upload prompt when another line is chosen.
 `character-dialog.tsx` keeps keyboard focus in the open sheet and returns
 it to its launcher on close. The portrait and sheet share a height in the
 compact layout in `fidelity.css`.
+The open line sheet provides the native dialog to `BodyLayer` through
+`NativeDialogHost`. The voice permission prompt must sit inside that
+dialog and outside the animated panel. The browser makes the rest of the
+page inert while a native modal is open.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.

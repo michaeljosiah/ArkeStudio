@@ -152,7 +152,8 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     await act(async () => { __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID,
       requestId: attempt.requestId, command: "generate-performance", confirmationToken: "vendor:test", destinationLabel: "Test reader" }); });
     const permission = () => dom.document.querySelector('[data-testid="remote-voice-upload-confirmation"]');
-    assert.ok(permission());
+    assert.ok(permission()?.closest("dialog.fy-chardialog"), "the browser makes content outside a native modal inert");
+    assert.equal(permission()?.closest(".fy-chardialog__panel"), null, "keep the fixed overlay outside the animated panel");
     await click(next);
     assert.equal(container.querySelector('[data-testid="sent-as"]'), null, "identical words on another shot need a fresh quote");
     assert.equal(sent.length, 2, "moving to a line never orders or prices a generation");
@@ -163,6 +164,20 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     await price(second, "00000000-0000-4000-8000-000000000010", 200000);
     assert.equal(permission(), null, "a different operation cannot inherit the pending voice transfer prompt");
     assert.match(container.textContent!, /Generate · ~\$0\.20/);
+    const generate = [...container.querySelectorAll("button")].find(item => item.textContent?.startsWith("Generate ·"))!;
+    await click(generate);
+    const retry = sent.at(-1);
+    assert.ok(retry?.kind === "generate-performance");
+    await act(async () => { __applyEventForTest({ type: "voice.upload-confirmation-required", at: AT, worldId: FIXTURE_WORLD_ID,
+      requestId: retry.requestId, command: "generate-performance", confirmationToken: "vendor:second", destinationLabel: "Test reader" }); });
+    const decline = permission()!.querySelector("button")!;
+    assert.equal(decline.textContent, "Not now");
+    let returned = false;
+    generate.focus = () => { returned = true; };
+    await click(decline);
+    assert.equal(permission(), null);
+    assert.equal(sent.at(-1), retry, "declining never retries generation");
+    assert.ok(returned, "declining returns focus to the priced Generate button");
   });
 
   it("skips a reading saved on another angle and stops at the next occurrence of the same words (#3819)", async () => {
