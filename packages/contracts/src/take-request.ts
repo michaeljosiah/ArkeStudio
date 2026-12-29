@@ -14,11 +14,16 @@ export const InspectTakeSchema = z.object({
 const binding = z.object({
   role: z.enum(["composition", "room", "face", "body", "wardrobe", "prop", "guide"]),
   subject: z.string(), shotId: z.string(), path: z.string(),
+  /** A guide's shotId identifies its recording for permissions. When the
+   * picture changes, also name the shots over which the guide plays. */
+  playsIn: z.array(z.string().min(1)).min(1).max(512).optional(),
 }).strict();
 export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
   name: z.string(), digest: hash, bindings: z.array(binding).min(1),
   durationSec: z.number().positive().optional(),
+  // An exact match found locally. This is a warning, never an upload role.
+  guidePortraits: z.array(z.object({ sheetId: SlugSchema, subject: z.string() }).strict()).min(1).optional(),
   // Local QC on the complete guide, independent of how much plays in the edit.
   boundarySilence: z.object({
     leadingSec: z.number().nonnegative(), trailingSec: z.number().nonnegative(),
@@ -61,6 +66,13 @@ export const TakeRequestSchema = z.object({
     totalHundredths: z.number().int().positive(), balance: z.null(), bindingQuote: z.literal(false) }).strict(),
 }).strict();
 export type TakeRequest = z.infer<typeof TakeRequestSchema>;
+
+/** SPEC-069 R-23–24. Keep the picture clock separate from a guide's
+ * source samples, including when the recording starts in another shot. */
+export function takeReferencePieces(pieces: TakeRequest["pieces"], binding: TakeBinding) {
+  const shots = new Set(binding.playsIn ?? [binding.shotId]);
+  return pieces.filter(piece => shots.has(piece.shotId));
+}
 
 // Topview Omni Reference, HappyWan without input video. Integer hundredths of
 // provider credits. A local estimate is never a binding quote or wallet reading.
@@ -127,7 +139,7 @@ function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[])
     throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
   }
   if (inputImages.some((item, i) => item.name !== "Image" + (i + 1) || item.durationSec !== undefined ||
-    item.bindings.some(binding => binding.role === "guide" || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
+    item.bindings.some(binding => binding.role === "guide" || binding.playsIn || !/\.(png|jpe?g|webp)$/i.test(binding.path)))) {
     throw new Error("Use an ordered set of PNG, JPEG or WebP pictures. This Take Score cannot send a reference video.");
   }
   if (inputAudios.some((item, i) => item.name !== takeGuideName(i) ||
@@ -144,9 +156,12 @@ function checkHappyWanInputs(inputImages: TakeInput[], inputAudios: TakeInput[])
  * shots and filenames. This can flag an exact cast reference, never certify
  * that a different picture contains no likeness. */
 export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">) {
-  return request.inputImages.flatMap(({ name, bindings }) => {
+  return request.inputImages.flatMap(({ name, bindings, guidePortraits }) => {
     const compositions = bindings.filter(item => item.role === "composition");
-    const cast = bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe");
+    const cast = [
+      ...bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe"),
+      ...(guidePortraits ?? []).map(({ subject }) => ({ subject, role: "speaker’s main photo" })),
+    ];
     return compositions.length && cast.length ? [{ name, compositions, cast }] : [];
   });
 }
@@ -157,9 +172,15 @@ export function happyWanReference(item: Pick<TakeInput, "name">) {
   return `<<<${item.name}>>>`;
 }
 
-export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios">) {
+export function checkHappyWanReferences(request: Pick<TakeRequest, "aspectRatio" | "prompt" | "inputImages" | "inputAudios"> & Partial<Pick<TakeRequest, "pieces">>) {
   checkHappyWanAspect(request.aspectRatio);
   checkHappyWanInputs(request.inputImages, request.inputAudios);
+  const shots = new Set(request.pieces?.map(piece => piece.shotId));
+  for (const audio of request.inputAudios) {
+    if (audio.bindings.some(binding => binding.playsIn?.some(id => !shots.has(id)))) {
+      throw new Error("Review the voice guide. Its playback refers to a shot outside this take.");
+    }
+  }
   const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
   for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
     if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");

@@ -55,6 +55,36 @@ test("keeps both ends of a cue on the Cut samples through one or two limiters (#
   }
 });
 
+test("a trimmed movie starts with the same AAC samples as a continuous decode (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-aac-edges-"));
+  try {
+    const pcm = async (args: string[]) => {
+      const bytes = await run("ffmpeg", [...args, "-f", "f32le", "pipe:1"]);
+      return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    };
+    for (const delay of [0, .3]) {
+      const path = join(dir, "take-" + delay + ".mp4");
+      await run("ffmpeg", ["-f", "lavfi", "-i", "color=size=64x36:rate=24:duration=4",
+        "-itsoffset", String(delay), "-f", "lavfi", "-i", "aevalsrc=0.1*sin(n/10):s=48000:d=4",
+        "-c:v", "mpeg4", "-c:a", "aac", path]);
+      for (const sourceInSec of [3.5, .125, .375]) {
+        // Use timestamps so a stream starting after the trim keeps its
+        // first samples. The Cut places them at the start of the clip.
+        const continuous = await pcm(["-i", path, "-map", "0:a", "-af",
+          `atrim=start=${sourceInSec},asetpts=PTS-STARTPTS,atrim=end_sample=4800`]);
+        const audio: RenderAudioItem[] = [{ path, role: "dialogue", gainDb: 0, startSec: 0,
+          endSec: .1, sourceInSec }];
+        const graph = buildCanonicalAudioGraph({ audio, totalSec: .1, mix: { ...DEFAULT_MIX }, speech: [] }, [path]);
+        const cut = await pcm([...graph.args, "-filter_complex", graph.filters.join(";"), "-map", "[aout]"]);
+        assert.equal(continuous.length, 4800);
+        assert.equal(cut.length, 9600);
+        const error = Math.max(...cut.map((sample, i) => Math.abs(sample - continuous[Math.floor(i / 2)]!)));
+        assert.ok(error < .002, `movie offset ${delay}, trim ${sourceInSec}, peak sample error ${error}`);
+      }
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 /** How much of one frequency a run of samples holds, as the amplitude of a sine at it. */
 function amplitudeAt(samples: Float32Array, hz: number, rate: number): number {
   let re = 0, im = 0;

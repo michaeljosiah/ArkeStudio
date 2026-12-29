@@ -3,10 +3,12 @@ import { Link } from "react-router";
 import {
   openingFinding, turnFindings,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, ulid,
-  animaticContinuity, type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
+  animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
+  type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { send } from "../lib/store.js";
+import { openActivityPanel } from "../lib/activity-panel.js";
+import { send, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
 import { spanAt } from "../lib/cut-playback.js";
@@ -110,6 +112,10 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
+    {latest && !current && <ScriptChanges record={latest} production={production} worldId={worldId} range={range} onSeek={onSeek} />}
+    {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
+    {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
+    {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
@@ -135,6 +141,135 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
       {history.map((item, index) => <option key={item.requestId} value={item.requestId}>Version {index + 1} · {new Date(item.approvedAt).toLocaleString()}</option>)}
     </select>}
     {record && <Baseline key={record.requestId} record={record} urlFor={urlFor} sceneFrame={Math.max(0, playheadFrame - (range?.startFrame ?? 0))} />}
+  </section>;
+}
+
+type ChangeProps = {
+  record: AnimaticApproval; range: AnimaticRange; onSeek: (seconds: number) => void;
+};
+
+function ScriptChanges({ record, production, worldId, range, onSeek }:
+  Pick<ReviewProps, "production" | "worldId" | "range" | "onSeek"> & { record: AnimaticApproval }) {
+  const scene = production.scenes.find(item => item.id === record.sceneId);
+  const sheets = useStoreSelector(store => store.state?.world?.sheets);
+  const changes = useMemo(() => scene && animaticScriptChanges(record, scene), [record, scene]);
+  if (!scene || !changes) return <p>Screenplay comparison unavailable. Check the scene in Score before approving again.</p>;
+  if (!changes.length) return null;
+  const coverage = scoreCoverage(scene);
+  const describe = (line: NonNullable<(typeof changes)[number]["after"]>) => {
+    const name = line.kind === "action" ? "Action" : sheets?.find(sheet => sheet.id === line.speaker)?.name ?? line.speaker ?? "Missing speaker";
+    return `${line.number} · ${name} · ${line.text}`;
+  };
+  return <details>
+    <summary>Screenplay changes since approval · {changes.length}</summary>
+    <ul aria-label="Screenplay changes">
+      {changes.map(({ id, before, after, reasons }) => <li key={id}>
+        <strong>{reasons.join(" · ")}</strong>
+        {before && <p>Approved · {describe(before)}</p>}
+        {after && <p>Now · {describe(after)}</p>}
+        {range?.slots.filter(slot => coverage.get(id)?.some(link => link.shot.id === slot.shotId)).map(slot =>
+          <Button key={slot.clipId} size="sm" variant="ghost" onClick={() => onSeek(slot.startFrame / range.plan.frameRate)}>
+            Shot {slot.number} · Go to Cut frame {slot.startFrame}
+          </Button>)}
+      </li>)}
+    </ul>
+    <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${scene.id}?view=score`}>Check coverage in Score</Link>
+  </details>;
+}
+
+function SoundChanges({ record, range, onSeek }: ChangeProps) {
+  const changes = useMemo(() => animaticSoundChanges(record, range), [record, range]);
+  if (!changes) return <p>Sound details unavailable. Compare the previous approval before approving again.</p>;
+  const { cues, mix } = changes;
+  if (!cues.length && !mix.length) return null;
+  const settings = {
+    speechFirst: ["Speech first", ""], duckingDb: ["Ducking", " dB"], lookAheadMs: ["Look ahead", " ms"],
+    releaseMs: ["Release", " ms"], limiterCeilingDb: ["Limiter ceiling", " dB"], targetLufs: ["Target loudness", " LUFS"],
+  } as const;
+  const value = (item: boolean | number | undefined, unit: string) =>
+    item === undefined ? "Off" : typeof item === "number" ? item + unit : item ? "On" : "Off";
+  const describe = (item: NonNullable<(typeof cues)[number]["after"]>) => {
+    const file = item.path.split("/").at(-1);
+    const id = item.hash?.replace(/^sha256:/, "").slice(0, 8) ?? item.sourceId;
+    const trim = item.sourceInSec ? ` · From ${item.sourceInSec.toFixed(3)} s` : "";
+    return `${item.label} · ${item.role} · ${file} · ${id} · Scene frames ${item.start}–${item.end - 1} at ${item.fps} fps · ${item.gainDb} dB${trim}`;
+  };
+  return <details>
+    <summary>Sound changes since approval · {cues.length + mix.length}</summary>
+    <ul aria-label="Sound changes">
+      {cues.map(({ key, before, after, reasons }) => <li key={key}>
+        <strong>{reasons.join(" · ")}</strong>
+        {before && <p>Approved · {describe(before)}</p>}
+        {after && <>
+          <p>Now · {describe(after)}</p>
+          <Button variant="ghost" size="sm" onClick={() => onSeek((range.startFrame + after.start) / after.fps)}>
+            Go to Cut frame {range.startFrame + after.start}
+          </Button>
+        </>}
+      </li>)}
+      {mix.map(({ key, before, after }) => {
+        const [label, unit] = settings[key];
+        return <li key={key}>{label} · {value(before, unit)} → {value(after, unit)}</li>;
+      })}
+    </ul>
+  </details>;
+}
+
+function PictureChanges({ record, range, onSeek }: ChangeProps) {
+  const changes = useMemo(() => animaticPictureChanges(record, range), [record, range]);
+  if (!changes) return <p>Picture details unavailable. Compare the previous approval before approving again.</p>;
+  if (!changes.length) return null;
+  const windowText = (item: NonNullable<(typeof changes)[number]["after"]>, picture: boolean) => {
+    const file = picture ? ` · ${item.path.split("/").at(-1)} · ${item.hash?.replace(/^sha256:/, "").slice(0, 8) ?? item.sourceId}` : "";
+    const trim = item.sourceInSec ? ` · From ${item.sourceInSec.toFixed(3)} s` : "";
+    return `Shot ${item.number} · ${item.kind}${file} · Scene frames ${item.start}–${item.end - 1} at ${item.fps} fps${trim}`;
+  };
+  return <details>
+    <summary>Picture changes since approval · {changes.length}</summary>
+    <ul aria-label="Picture changes">{changes.map(({ key, before, after, reasons }) => <li key={key}>
+      <strong>{reasons.join(" · ")}</strong>
+      {before && <p>Approved · {windowText(before, reasons.includes("Picture"))}</p>}
+      {after && <>
+        <p>Now · {windowText(after, reasons.includes("Picture"))}</p>
+        <Button variant="ghost" size="sm" onClick={() => onSeek((range.startFrame + after.start) / after.fps)}>
+          Go to Cut frame {range.startFrame + after.start}
+        </Button>
+      </>}
+    </li>)}</ul>
+  </details>;
+}
+
+/** Reapproval cannot cancel an order or settle an uncertain charge. The
+ * queue summary identifies the scene without exposing the sealed prompt. */
+function PendingTakes({ worldId, productionId, sceneId, range }: {
+  worldId: string; productionId: string; sceneId: string; range: AnimaticRange | null;
+}) {
+  const jobs = useStoreSelector(store => store.state?.app.jobs);
+  const pending = jobs?.filter(job => {
+    if (job.worldId !== worldId || job.productionId !== productionId || job.provider !== "topview" || job.model !== "topview-happywan") return false;
+    const source = job.params?.provenance as { sceneId?: unknown } | undefined;
+    return source?.sceneId === sceneId && (job.cancellationUncertain ||
+      ["queued", "submitting", "running", "needs-reconciliation"].includes(job.status) || job.finalization?.status === "pending");
+  });
+  if (!pending?.length) return null;
+  return <section aria-label="Pending scene takes">
+    <strong>Topview work for this scene</strong>
+    <p>A new approval won’t cancel earlier orders. Check their status and charges in Activity before ordering again.</p>
+    <ul>{pending.map(job => {
+      const shots = job.target.coversShots ?? [];
+      const status = job.cancellationUncertain || job.status === "needs-reconciliation" ? "Check outcome and charge"
+        : job.finalization?.status === "pending" ? "Preparing result" : job.status;
+      return <li key={job.id}>
+        {status} · <code>{job.id}</code>
+        {shots.map(id => {
+          const clips = range?.slots.filter(slot => slot.shotId === id);
+          return clips?.length ? clips.map(slot => <p key={slot.clipId}>
+            Shot {slot.number} · Current Cut frames {slot.startFrame}–{slot.endFrame - 1}
+          </p>) : <p key={id}>{id} · Current range unavailable</p>;
+        })}
+      </li>;
+    })}</ul>
+    <Button size="sm" variant="outline" onClick={() => openActivityPanel("inbox")}>Check Activity</Button>
   </section>;
 }
 

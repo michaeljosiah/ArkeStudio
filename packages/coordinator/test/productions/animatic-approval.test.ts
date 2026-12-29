@@ -8,7 +8,8 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewFinalScene } from "../../src/productions/final-scene.js";
 import { finalSceneForReview, parseFinalSceneReviews } from "@arke-studio/contracts";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
-import { findingWindow, parseFindingReviews, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { findingWindow, parseFindingReviews, returnPictureChange, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
 import { acceptTake, setTrim } from "../../src/takes/review.js";
 import { clearShotFrame } from "../../src/takes/boundary.js";
@@ -548,7 +549,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await undo();
       await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: revision() }), /picture at frame 7/);
       assert.deepEqual(production().selections, before.selections);
-      await use(clean.id);
+      const review = topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)!;
+      const single = returnPictureChange(production(), review, review.piece.clipId, 0);
+      assert.ok(single);
+      assert.equal(returnPictureChange(production(), review, review.piece.clipId, 1), null);
+      await applyReturnConform(store, { kind: "apply-return-conform", worldId: store.worldId, productionId: "saltlight",
+        requestId: ulid(), groupId: single.groupId, sourceId: clean.id, sourceInFrame: 0, expectedDigest: single.expectedDigest });
       await store.close();
       store = await WorldStore.open(dir);
       const played = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
@@ -575,13 +581,13 @@ it("persists silent scene approval with media, fences edits and keeps the previo
         if (!capture.ok) throw new Error(capture.reason);
         return finalSceneForReview(production(), store.getBundle().artifacts, capture.range);
       };
-      const review = final();
-      if (!review.ok) throw new Error(review.reason);
-      assert.equal(review.reviewed, false, "placement and approval cannot stand in for final review");
-      assert.equal(review.plan.items[0]?.type, "clip");
-      assert.equal(review.media.get(played.range.slots[0]!.path), sha256("clean silent return"));
+      const initialReview = final();
+      if (!initialReview.ok) throw new Error(initialReview.reason);
+      assert.equal(initialReview.reviewed, false, "placement and approval cannot stand in for final review");
+      assert.equal(initialReview.plan.items[0]?.type, "clip");
+      assert.equal(initialReview.media.get(played.range.slots[0]!.path), sha256("clean silent return"));
       const confirm = { kind: "review-final-scene", worldId: store.worldId, productionId: "saltlight",
-        requestId: ulid(), sceneId: "sc_04", expectedDigest: review.digest, previousId: null } satisfies ClientMessage;
+        requestId: ulid(), sceneId: "sc_04", expectedDigest: initialReview.digest, previousId: null } satisfies ClientMessage;
       await assert.rejects(reviewFinalScene(store, { ...confirm, previousId: ulid() }), /changed/);
       await assert.rejects(reviewFinalScene(store, { ...confirm, expectedDigest: saved.digest }), /changed/);
       await writeFile(path, "other silent return");
@@ -605,7 +611,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history + history, "saltlight"), /Invalid/);
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
-      assert.ok(watched.ok && watched.reviewed && watched.digest === review.digest);
+      assert.ok(watched.ok && watched.reviewed && watched.digest === initialReview.digest);
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);
