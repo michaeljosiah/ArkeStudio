@@ -1548,14 +1548,17 @@ it("explains why a short excerpt needs a different guide before building the sco
     production.performances.push({ id, file: "read.wav", kind: "scratch",
       target: { sceneId: page.id, sceneVersion: 1, productionId: production.meta.id, authoredTextHash: hash, shotId: "sh_12", speakerSheetId: "maren-kest" },
       provenance: { outputHash: hash, outputTechnical: { durationSec: 46, sampleRateHz: 48000 } } } as typeof production.performances[number]);
-    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 48,
+    // A one-sample excerpt still needs the full recording as its guide.
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 1, sourceInFrames: 48,
       source: { kind: "performance", performanceId: id, shotId: "sh_12", label: "Listen.", sourceHash: hash,
-        leadInSec: .5, timing: { sourceRange: { inSec: 0, outSec: 2 }, postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+        leadInSec: .5, timing: { sourceRange: { inSec: 2, outSec: 2 + 1 / 48000 },
+          postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
   });
   sent = [];
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   assert.match(find(".fy-taketiming").textContent!, /Each guide must be 2–45 seconds.*Each complete recording counts once/);
+  assert.match(find(".fy-taketiming").textContent!, /dialogue · 0\.500000–0\.500021 s.*from 2\.000000 s · sample 96000/);
   assert.deepEqual(sent, []);
 });
 

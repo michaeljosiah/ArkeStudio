@@ -844,7 +844,13 @@ Within a shot, order selected reads by screenplay block. Each whole-frame
 clip starts after the last sample of the previous one. Its lead-in is the
 same frame offset from the picture start. `dialogue-timing.ts` ignores
 rounding differences up to one nanosecond when checking boundaries.
-New voice clips use a Dialogue lane that is neither muted nor temporary.
+After the ripple, `freeSceneSoundTracks` in `timeline.ts` finds tracks
+for the new sounds. Scene beds prefer Ambience, then unassigned Audio.
+Place the reads together on a track set to Dialogue by default or a
+legacy Dialogue track. Skip muted and temporary tracks,
+nonzero levels, and clips or rides crossing a proposed reading. See
+`contracts/test/cut-scenes.test.ts` for the later voice, music, effects
+and one-step Undo checks.
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.
@@ -878,6 +884,9 @@ Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
+`animaticPictures` flags shared shot IDs while it resolves the drawing or
+blockout. In older films a clip can name its scene while the picture selection
+is still shared. Keep the gap and explain the conflict before another selection.
 Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
 onto a take. `editor-animatic-review.tsx` offers approval and comparison in the same inspector.
 Its retained player uses the Cut’s existing pause control. Starting the
@@ -989,6 +998,9 @@ Its `ScoreTiming` view maps a dialogue cue from its take piece to the correspond
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
 `ScoreTiming` shows the intervening scene frames for repeated camera set-ups.
+During review it reads `whereabouts` from the current world, production,
+scene and shot ID for each piece. The Sent Take Score skips that lookup.
+Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
@@ -1002,6 +1014,12 @@ automatically directed angles refer to the same action.
 For automatic shots, `shot.visualFacts` supplies the confirmed composition,
 depth and view of each person. These stay with the picture even when
 another shot supplies the voice. A video override owns its shot’s direction.
+The planner and `directTake` share `shotExclusion` in `planning.ts`. Each
+selected shot’s `continuity.keepOut` follows its own automatic or handwritten
+direction. Keep `whereabouts` local. The three nights in
+`contracts/test/delivery-scopes.test.ts` cover regrouping. The Episode 2
+fixture in `coordinator/test/productions/topview-dialogue.test.ts` checks
+the outgoing prompt and refusal of an earlier authorization after an edit.
 Dialogue timing still comes from the selected recordings on the Cut.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
@@ -1286,7 +1304,7 @@ and source interval in the local Take Score. Inspection checks the named input
 against the recording hash. The timed prompt names that input and the portion
 to use. When rounding would erase an excerpt, keep the frames it touches.
 `takeCueTimes` shows sub-millisecond intervals to six decimal places in
-both the prompt and the guide review. A known empty sample range stops
+the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment

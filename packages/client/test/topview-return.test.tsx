@@ -489,6 +489,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   delete scene.score;
   delete production.animaticApprovals;
   shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
+  shot.whereabouts = { opens: "Today's blocking" };
   segment.prompt = "A segment note.";
   decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
   decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
@@ -526,7 +527,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
     assert.doesNotMatch(sent.textContent!, /before pricing/);
     assert.ok(sent.textContent!.includes(decision.quote.digest));
-    assert.doesNotMatch(sent.textContent!, /Today's direction|segment note|balance|animatics\//i);
+    assert.doesNotMatch(sent.textContent!, /Today's direction|Today's blocking|segment note|balance|animatics\//i);
     assert.equal(sent.querySelector("input, button, img, audio, video"), null);
     const text = sent.textContent;
     await render(take);
@@ -1539,6 +1540,12 @@ it("requires one chosen playable Stage camera input and carries the same shot th
 
 it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async t => {
   const { world, production, decision } = returnedPass();
+  const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  scene.shots.find(item => item.id === "sh_12")!.whereabouts = { ends: "@key on the hook" };
+  scene.shots.find(item => item.id === "sh_13")!.whereabouts = {
+    jump: true, opens: "@key in the lock\n@mira at the door", ends: "@key in the pocket",
+  };
   decision.request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
   t.mock.method(globalThis, "fetch", async () => new Response("picture"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -1578,6 +1585,9 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Keep 133 frames \(5\.542 s\).*Trim 11 frames from the end \(133–143\)/);
     assert.match(container.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(container.textContent!, /Cut frames 427–509/);
+    assert.match(container.textContent!, /Go to shot 12.*Ends · @key on the hook.*Go to shot 13/s);
+    assert.match(container.textContent!, /Cut frames 427–509.*Continuity · Local only.*Intentional jump.*Opens · @key in the lock\n@mira at the door.*Ends · @key in the pocket/s);
+    assert.doesNotMatch(JSON.stringify([sent, inspected]), /@key|@mira/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);

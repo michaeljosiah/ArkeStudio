@@ -219,6 +219,16 @@ In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
 
+If a picture is missing in **Animatic**, open **Take Score timing**.
+Choose **Go to shot** to listen across the gap. The shot keeps its time
+and the readings keep playing. Choose **Open shot** to supply a drawing.
+Return to the scene, compare the change and approve the new picture
+before building another Take Score.
+
+If Studio says another shot shares this ID, choosing a drawing cannot
+tell the shots apart. Keep the current project and check a separate
+backup for a version where each shot has its own ID.
+
 To rehearse a camera move, open the shot in **Stage** and choose **Export
 playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
 its original length and speed. The blockout plays silently under the Cut’s
@@ -264,10 +274,15 @@ the previous recording ends. Studio holds the picture for the extra frames
 shown and keeps any longer hold you directed.
 The screenplay and source files stay as they were.
 
-Check the Dialogue track and where later scenes will start. Studio leaves
-muted and temporary tracks alone when choosing a lane for new readings.
-If necessary it adds a Dialogue track. Each spoken
-shot needs one picture slot. Its own sound stays muted even if you accept
+Check the track named in the review and where later scenes will start.
+Studio can reuse a Dialogue track or an audio track you set to Dialogue.
+The track must be audible, permanent and at 0 dB, with no other clip or
+volume change during the new readings. If none fits, Studio adds a Dialogue
+track. When laying out any scene, Studio looks for a free Ambience track
+for linked room tone, then an unassigned Audio track. It leaves tracks set
+to Dialogue or Music for those sounds.
+
+Each spoken shot needs one picture slot. Its own sound stays muted even if you accept
 footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.
@@ -320,6 +335,12 @@ Use the same `@name` for each person or prop on both sides of a cut.
 Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
+
+When you build a **Take Score**, look under each shot’s frame numbers for
+**Continuity · Local only**. For example, check which hand holds the key
+on each visit to the gate. The notes show where people and props start
+and finish, including intentional jumps. Use **Edit shot** to change them.
+These notes stay out of the generation prompt and the Sent Take Score.
 
 ## Move a reaction earlier or later
 
@@ -477,6 +498,9 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
+   Under **Sound in this take**, a sound shorter than a millisecond
+   shows six decimal places. The first interval is on the take clock.
+   **From** tells you where to start in the original recording.
    If you see **Less than one frame**, use **Go to cue** to see which
    picture contains the sound. A single sample can fall just before the
    picture changes. If the excerpt is too short to hear, try including
@@ -507,6 +531,12 @@ replaces the generated shot description and acting directions. The
 Take Score still supplies timing, references, continuity constraints
 and the approved dialogue guides. A storyboard-only prompt stays with
 the picture.
+
+To keep something out of one shot, choose **Edit shot** and fill in
+**Keep out**. For example, enter “Rain, puddles” for the second night at
+the gate. Check for “Do not show: Rain, puddles.” just after that shot’s
+direction, even if you wrote the prompt yourself. If you change the list,
+review the new prompt and price for each take that uses that shot.
 
 If a cited sheet changed, compare its versions and check the wording
 before pricing. Use **Edit shot** to revise the prompt or return to

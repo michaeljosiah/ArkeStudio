@@ -44,11 +44,21 @@ type Cut = {
 /** The sealed request can outlive a change to an earlier scene. Use the
  * current slot for navigation and the request for every displayed cue. */
 function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldId: string; cut?: Cut; sent?: boolean }) {
+  // Whereabouts are a local check against the current shot. They never
+  // belong to a provider request or to the record of an earlier order.
+  const shots = useStoreSelector(store => {
+    const world = store.state?.world;
+    if (sent || world?.meta.worldId !== worldId) return;
+    const scene = world.productions.find(item => item.meta.id === score.productionId)?.scenes.find(item => item.id === score.sceneId);
+    return scene && "shots" in scene ? scene.shots : undefined;
+  });
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
     {score.pieces.map((piece, index) => {
       const slot = slotFor(piece);
+      const notes = shots?.find(shot => shot.id === piece.shotId)?.whereabouts;
+      const opens = notes?.opens?.trim(), ends = notes?.ends?.trim();
       const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
       const previous = score.pieces[index - 1];
       const gapStart = previous && previous.sceneStart + previous.takeEnd - previous.takeStart;
@@ -62,6 +72,12 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         </div> : <strong>{piece.shotId}</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
+        {(opens || ends || notes?.jump) && <div className="fy-taketiming__positions">
+          <strong>Continuity · Local only</strong>
+          {notes?.jump && <p>Intentional jump in time or place</p>}
+          {opens && <p>Opens · {opens}</p>}
+          {ends && <p>Ends · {ends}</p>}
+        </div>}
         {override && <p><strong>Manual video prompt</strong>
           {override.staleSheets.map(sheet => <span key={sheet.sheetId}> · {sheet.sheetId} changed from v{sheet.from} to v{sheet.to}</span>)}
           {!sent && override.staleSheets.length > 0 && " · Check the prompt against the newer sheets before pricing."}
