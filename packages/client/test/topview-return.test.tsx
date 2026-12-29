@@ -416,6 +416,13 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     container.querySelectorAll("video").forEach(player => { player.pause = () => {}; });
     assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
     assert.deepEqual(production, before);
+    assert.match(text!, /Mute the return/);
+    decision.request.sound = "checked-return-or-master";
+    await render(segment);
+    assert.match(container.textContent!, /Sent Take Score unavailable/, "sound is part of the sealed order");
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /Request spoken dialogue.*Voice matching is unverified/);
     decision.request.prompt = "A later edit.";
     await render(segment);
     assert.match(container.textContent!, /Sent Take Score unavailable/);
