@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  animaticPictureChanges, audioAtSec, buildAnimaticPreview, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
@@ -10,6 +11,8 @@ import {
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
+import { clearShotFrame } from "../../src/takes/boundary.js";
+import { acceptStill, recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
@@ -144,6 +147,62 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
     async reopen() { await store.close(); store = await WorldStore.open(dir); } };
 }
+
+it("keeps the readings through a three-second picture repair in Episode 2 scene 5 (#3823)", async t => {
+  const fixture = await dialogue(t, { series: true, pause: true });
+  const { base, productionId, sceneId, production, cut, dir } = fixture;
+  const { startFrame, endFrame, slots } = cut.range;
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  const approve = { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) } satisfies ClientMessage;
+  await approveAnimatic(fixture.store, approve);
+  const first = latestAnimatic(production(), sceneId)!;
+  const inspect = (id: string) => inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score",
+    sceneId, approvalId: id, resolution: 720, clipIds: slots.map(slot => slot.clipId), requestId: ulid() });
+  const original = await inspect(approvalId);
+  if (!original.ok) throw new Error(original.reason);
+  const capture = () => captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  const retained = join(dir, retainedMediaPath(first, slots[0]!.path)!);
+  const bytes = await readFile(retained);
+  await clearShotFrame(fixture.store, productionId, "sh_12");
+  await fixture.reopen();
+  const missing = capture();
+  assert.ok(!missing.ok);
+  assert.deepEqual(missing.pictureGaps?.map(gap => [gap.shotId, gap.startFrame, gap.endFrame]),
+    [["sh_12", startFrame, startFrame + 72]]);
+  const preview = buildAnimaticPreview({ production: production(), timeline: production().timeline!,
+    artifacts: fixture.store.getBundle().artifacts, scope: { kind: "range", startFrame, endFrame }, preset: "review-cut" });
+  if (!preview.ok) throw new Error(preview.reason);
+  assert.deepEqual(preview.plan.audio, cut.range.plan.audio);
+  assert.equal(audioAtSec(preview.plan, 1).length, 1);
+  assert.equal(audioAtSec(preview.plan, 4).length, 1);
+  await assert.rejects(approveAnimatic(fixture.store, { ...approve, previousId: approvalId, requestId: ulid() }), /Shot 12 needs a picture/);
+  assert.equal((await inspect(approvalId)).ok, false);
+  assert.deepEqual(latestAnimatic(production(), sceneId), first);
+
+  const frame = await recordUploadedShotFrameTake(fixture.store, productionId, "sh_12", "new.png",
+    encodePng(solidImage(64, 36, [10, 30, 60, 255])));
+  await acceptStill(fixture.store, production(), { takeId: frame.id, shotId: "sh_12", by: "test" });
+  const repaired = capture();
+  if (!repaired.ok) throw new Error(repaired.reason);
+  assert.deepEqual(repaired.range.plan.audio, cut.range.plan.audio);
+  assert.deepEqual(animaticPictureChanges(first, repaired.range)?.map(change => [change.after?.number, change.reasons]), [[12, ["Picture"]]]);
+  assert.equal((await inspect(approvalId)).ok, false);
+  const revision = animaticDecision(production(), repaired.range);
+  if (!revision.ok) throw new Error(revision.reason);
+  const requestId = ulid();
+  await approveAnimatic(fixture.store, { ...approve, requestId, previousId: approvalId, expectedDigest: sha256(revision.snapshot) });
+  await fixture.reopen();
+  assert.deepEqual(production().animaticApprovals?.[0], first);
+  assert.deepEqual(await readFile(retained), bytes);
+  assert.equal((await inspect(approvalId)).ok, false);
+  const refreshed = await inspect(requestId);
+  if (!refreshed.ok) throw new Error(refreshed.reason);
+  assert.notEqual(refreshed.digest, original.digest);
+  assert.deepEqual(refreshed.request.inputAudios, original.request.inputAudios);
+});
 
 it("validates the recordings used by the exported frames across eight episodes (#3828, #3834)", async t => {
   const { store, production, base, cut, dir, recordings } = await dialogue(t, { series: true, leadIn: .5 - 1 / 48000 });

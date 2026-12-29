@@ -21,14 +21,15 @@ async function applyVoices(store: WorldStore, request: Request) {
   const { sourceId, productionId, requestId, expectedDigest, sound } = request;
   const current = (production?: ProductionBundle) => {
     const change = production && returnVoiceChange(production, store.getBundle().artifacts, sourceId);
-    if (request.groupId !== "dialogue" || !change || change.expectedDigest !== expectedDigest || change.sound !== sound) {
+    if (!change || request.groupId !== change.groupId || change.expectedDigest !== expectedDigest || change.sound !== sound) {
       throw new Error("The Cut, words or take changed. Review the dialogue again.");
     }
     return change;
   };
   const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
   await applyTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
-    requestId, label: sound === "take" ? "Use checked take dialogue" : "Restore master dialogue" }, async production => {
+    requestId, label: request.groupId === "dialogue-pause" ? "Use take dialogue with reviewed pause"
+      : sound === "take" ? "Use checked take dialogue" : "Restore master dialogue" }, async production => {
     const { checked, timelineHash } = current(production);
     await verify(store, "productions/" + productionId + "/timeline.json", timelineHash);
     for (const command of commands) {

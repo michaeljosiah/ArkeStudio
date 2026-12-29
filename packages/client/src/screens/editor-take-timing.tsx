@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  isStagePicture,
+  isStagePicture, takeCueTimes,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
@@ -194,12 +194,14 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
         ))}
         <p className="fy-cutinspect__eyebrow">SOUND IN THIS TAKE</p>
         {timing.audio.length === 0 && <p>No audio in the preview.</p>}
-        {timing.audio.map((cue, index) => (
-          <p key={index}>{cue.role} · {cue.startSec.toFixed(3)}–{cue.endSec.toFixed(3)} s<br />
-            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
+        {timing.audio.map((cue, index) => {
+          const [start, end] = takeCueTimes(cue.startSec, cue.endSec);
+          const [source] = takeCueTimes(cue.sourceInSec, cue.sourceInSec + (cue.endSec - cue.startSec));
+          return <p key={index}>{cue.role} · {start}–{end} s<br />
+            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {source} s
             {cue.sourceSample !== null && <> · sample {cue.sourceSample}</>}
-          </p>
-        ))}
+          </p>;
+        })}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
         {request(timing.pieces.map(piece => piece.clipId))}
       </>}

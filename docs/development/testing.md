@@ -254,6 +254,11 @@ For temporary sound run contracts `timeline-audio.test.ts`, client
 `cut-scenes.test.tsx` and `exports.test.tsx`, and the native coordinator
 `topview-dialogue.test.ts`. Check the saved mark, Undo, Redo, mute, solo
 and a range touching either edge. The animatic must play the same mix.
+Check both appearances of the latch in the Cut. Add the scene start to
+scene frames 66–77 and 90–101 to get the inclusive Cut ranges shown
+in the inspector. In `animatic-approval.test.ts`,
+check the one-frame room cue in `get_scene_animatic`. Its exclusive end
+is one frame after its start. Muted and earlier cues leave the read unchanged.
 Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
@@ -359,10 +364,13 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
-In the door fixture a figure fades in over frames 5–7 and out over
-frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+The same source has a flare from 0.68 up to 0.80 seconds. Expect one
+finding covering all three bright frames. In the door fixture, check the
+isolated first and last frames as well as the fade in over frames 5–7
+and out over frames 17–19 at 25 fps. Expect four findings. Keep the sample
 at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
-0.28 seconds still needs review and one at 0.32 seconds is clear.
+0.28 seconds still needs review and one at 0.32 seconds is clear for
+a fade, flash or flare across the same interval.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
@@ -455,6 +463,26 @@ one second late. The preview and Cut should start at source frame 24.
 Check the voice and picture together, one Undo and restoration. A cut
 in the spare tail or a different final word offset must stop the move.
 Trim the picture manually and verify restoration leaves the trim alone.
+
+In `return-mapping.test.ts`, a reply comes 24 frames early with no head
+handle. The opening pause drops from 91 to 67 frames and the next pause
+grows from 54 to 78. Check the labels in `topview-return.test.tsx` and
+verify that trying the mix changes no selection. In `topview-dialogue`,
+order just the first shot. Starting at frame zero would cut off the last
+six frames of speech. Starting at frame 12 leaves a 24-frame pause before
+the unrequested reply. Starting at frame 24 restores all 36 frames.
+
+Repeat the late and early cases in `topview-dialogue` with a saved Stage
+choice on the picture clip. Verify the same choice through the slip,
+Undo and master restoration. No command may place a new pinned shot.
+
+Then try a single early line with no earlier footage. In
+`topview-return.test.tsx`, cancel, review a different measurement and
+confirm only the displayed change. In `topview-dialogue`, the line comes
+six frames early. The following pause grows from 36 to 42. A normal
+voice switch or stale confirmation must fail. Check the exact subtitle
+boundary, a clipped word, Undo, altered timing at delivery and restoring
+the master after a new measurement.
 
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
@@ -631,7 +659,9 @@ approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
 Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
 the gap. Check **Use new blockout**, then undo back to the gap after reopening.
-A blockout cannot supply the composition image in the current Take Score.
+A blockout can replace its shot’s composition image only as an explicitly
+selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
+separately.
 
 #### Reject speech in a separated effect
 
@@ -782,6 +812,13 @@ film. **Go to shot** seeks to the start of the gap. **Open shot** opens the
 shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
+
+From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="three-second picture repair|reports every missing scene" test/productions/topview-dialogue.test.ts ../contracts/test/delivery-scopes.test.ts`.
+In Episode 2, scene 5, check both readings during the gap. Replacing the
+drawing changes one picture and requires a new approval. Reopen and check
+the retained drawing and both guides. The legacy case shares a shot ID
+with a scene outside the Cut. Only that shot should report a conflict.
 
 #### Move the picture cut under a line
 
@@ -947,7 +984,7 @@ the first and last frame of each shot in the preview and the playback spans,
 including a drawing between clips. A sound cue ends on the same frame in
 both scopes. Moving its end one sample later must keep that sample audible.
 
-To check a mixed delivery (SPEC-069 R-34, R-36), set `ARKE_TEST_FFMPEG` to
+To check a mixed delivery (SPEC-069 R-34–R-36), set `ARKE_TEST_FFMPEG` to
 an FFmpeg executable with H.264 and AAC support. From the root run
 `node --import tsx --test --test-name-pattern="trimmed one-frame insert" packages/contracts/test/delivery-scopes.test.ts`.
 Without the variable only the plan checks run.
@@ -955,10 +992,32 @@ Without the variable only the plan checks run.
 The four-second fixture uses grey cards with white trim handles. Frame 72
 is a single-frame insert with an effect. Different tones mark the two voices
 on the Dialogue tracks and on the takes. They overlap on frames 48–59.
-Both valid exports must retain room tone and the music track through frame
-95. A third export deliberately plays both sets of voices and must fail at
-frame 12. The test decodes both channels. It checks the mix after a sound
-choice, independent of speech recognition and provider sync.
+Removing the effect blocks both mixes. Restore it and check both channels
+of all 96 frames. Both valid exports must retain room tone and music to
+the end. Two deliberately bad mixes must fail at specific frames. The
+first voice leaks into the effect at frame 72. Playing both sets of voices
+together fails at frame 12. These tones test routing and timing.
+
+Check the listening and review decisions with the following offline cases.
+Put FFmpeg and FFprobe on PATH, or set `ARKE_FFMPEG` and `ARKE_FFPROBE`.
+From `packages/client`, run
+
+```sh
+node --import tsx --test --test-name-pattern="checks one separated recording|compares one line over a shot change" test/cut-scenes.test.tsx test/topview-return.test.tsx
+```
+
+From `packages/coordinator`, run
+
+```sh
+node --import tsx --test --test-concurrency=1 --test-name-pattern="checks both voice guides|requires the exact separated effects" test/productions/animatic-approval.test.ts test/productions/topview-dialogue.test.ts
+```
+
+Confirm that the native subtest ran. Rejecting speech in a separated
+effect blocks approval. The two-shot return uses a transcript double.
+A repeated line rules out the returned voice. With the master active,
+a timed exception with a reason clears its interval. Reopening it must
+hold that interval again before encoding. This checks local review and
+delivery decisions. Live provider sync still needs separate evidence.
 
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use

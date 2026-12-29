@@ -83,8 +83,10 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     {range && temporary && temporary.length > 0 && <details>
       <summary>Temporary sound · {temporary.length} {temporary.length === 1 ? "clip" : "clips"}</summary>
       <p>These tracks play in the animatic. Replace or mute them, or clear Temporary track before delivery.</p>
-      {temporary.map(({ name, startFrame }, i) => <Button key={i} size="sm" variant="ghost"
-        onClick={() => onSeek(startFrame / range.plan.frameRate)}>{name} · Go to Cut frame {startFrame}</Button>)}
+      {temporary.map(({ name, startFrame, endFrame }, i) => <Button key={i} size="sm" variant="ghost"
+        onClick={() => onSeek(startFrame / range.plan.frameRate)}>
+        {name} · Go to Cut {endFrame === startFrame + 1 ? `frame ${startFrame}` : `frames ${startFrame}–${endFrame - 1}`}
+      </Button>)}
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
     {decision && !decision.ok && range && (decision.issues.length

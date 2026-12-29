@@ -29,7 +29,7 @@ import { checkTopviewRestart } from "./topview-restart.js";
 import { newId, SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
 import { WorldChatTargetReads } from "../../src/world-chat/target-reads.js";
-import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { animaticFence, animaticRows } from "../../src/world-chat/animatic-read.js";
 import { currentWorldObservation } from "../../src/world-chat/actions.js";
 import { assembleScene } from "./assemble.js";
 import { toneWav } from "./music-world.js";
@@ -99,10 +99,13 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
   };
   const draft = await read();
   assert.match(JSON.stringify(draft.items), /"status":"unapproved"/);
+  assert.doesNotMatch(JSON.stringify(draft.items), /finalReview/);
   await approveAnimatic(store, first);
   await assert.rejects(read(draft.nextCursor!), /cursor|changed/i);
   const approvedRead = await read();
   assert.match(JSON.stringify(approvedRead.items), /"status":"approved"/);
+  assert.match(JSON.stringify(approvedRead.items), /"finalReview":"blocked"/);
+  assert.match(JSON.stringify(approvedRead.items), /"footageIssue":\{"shotId":"sh_11","frame":0,"reason":"Replace the Stage blockout with footage\."/);
   assert.match(JSON.stringify((await read(approvedRead.nextCursor!)).items), /"picture":"drawing"/);
   const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.id;
   const choice = (id: string) => ({ kind: "commands", sourceFingerprint: storyTimelineFingerprint(production()),
@@ -388,6 +391,20 @@ it("requires the exact separated effects and room heard in the scene, then retai
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
   if (!cut.ok) throw new Error(cut.reason);
   assert.deepEqual(cut.range.sources.flatMap(source => source.separated ?? []).sort(), ["effects", "room"]);
+  const bundle = structuredClone(store.getBundle());
+  const edited = bundle.productions.find(item => item.meta.id === "saltlight")!;
+  assert.ok(edited.timeline?.status === "ready");
+  const fence = () => animaticFence(bundle, "saltlight", "sc_04");
+  const original = fence();
+  const { tracks } = edited.timeline.timeline;
+  const mark = (name: string) => { tracks.find(track => track.id === "tr_" + name)!.temporary = true; };
+  mark("muted");
+  mark("earlier");
+  assert.equal(fence(), original);
+  mark("room");
+  const temporary = animaticRows(bundle, "saltlight", "sc_04").filter(row => row.key.startsWith("temporary:"));
+  assert.deepEqual(temporary.map(row => row.value), [{ kind: "temporary-sound", clipId: "cl_room", startFrame: start, endFrame: start + 1 }]);
+  assert.notEqual(fence(), original);
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
@@ -810,6 +827,10 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.ok(played.ok && played.range.slots[0]?.sourceId === clean.id);
       const chat = animaticRows(store.getBundle(), "saltlight", "sc_04");
       assert.match(JSON.stringify(chat[0]?.value), /"status":"approved"/);
+      assert.match(JSON.stringify(chat[0]?.value), /"finalReview":"needed"/);
+      assert.doesNotMatch(JSON.stringify(chat), /footageIssue|\.mp4|\.png|artifacts\/|snapshot|prompt/);
+      const chatFence = () => animaticFence(store.getBundle(), "saltlight", "sc_04");
+      const chatScene = () => JSON.stringify(animaticRows(store.getBundle(), "saltlight", "sc_04")[0]?.value);
       assert.match(JSON.stringify(chat), /"picture":"footage","approvedReference":"drawing"/);
       const again = await inspectTakeScore(store, inspection);
       assert.deepEqual(again, plan, "only the pinned drawing can go in the next request");
@@ -849,6 +870,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.equal(production().finalSceneReviews, undefined);
       await writeFile(path, "clean silent return");
       const beforeReview = revision();
+      const pendingFence = chatFence();
       await reviewFinalScene(store, confirm);
       await reviewFinalScene(store, confirm);
       await assert.rejects(reviewFinalScene(store, { ...confirm, expectedDigest: saved.digest }), /already used/);
@@ -864,6 +886,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.throws(() => parseFinalSceneReviews(history.trim(), "saltlight"), /Incomplete/);
       const watched = final();
       assert.ok(watched.ok && watched.reviewed && watched.digest === initialReview.digest);
+      assert.notEqual(chatFence(), pendingFence, "final review invalidates earlier Chat reads without a timeline edit");
+      assert.match(chatScene(), /"finalReview":"reviewed"/);
       const delivery = deliveryProbe(store);
       const at = played.range.endFrame - 1;
       const finished = await delivery.deliver(at, at + 1);
@@ -874,10 +898,12 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await delivery.coordinator["changeLog"].drain();
       await setTrim(store, production(), { shotId, trimInSec: .125 });
       assert.equal(final().ok, false);
+      assert.match(chatScene(), /"finalReview":"blocked"/);
       assert.equal((await inspectTakeScore(store, inspection)).ok, false);
       await setTrim(store, production(), { shotId, trimInSec: 0 });
       const restoredReview = final();
       assert.ok(restoredReview.ok && restoredReview.reviewed, "restoring the same range restores the review");
+      assert.match(chatScene(), /"finalReview":"reviewed"/);
       await undo();
       assert.deepEqual(await inspectTakeScore(store, inspection), plan);
       assert.equal(calls, 3);
