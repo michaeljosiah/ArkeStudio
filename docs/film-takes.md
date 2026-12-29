@@ -217,6 +217,21 @@ voices. Music and effects can still play there. If a trim or scene edge
 leaves speech outside the cue, choose **Review cue** and listen across
 the edit. This check leaves the recording, Cut and approval alone.
 
+## Check for speech in separated sound
+
+If the Cut uses effects or room tone separated from a recording, pause
+the Cut and open **Animatic → Take Score timing**. Under **Check separated
+sound**, choose **Listen alone**. Play the whole recording without skipping
+or muting. Even a faint copy of a line can double a voice in the final mix.
+
+- If you hear words, choose **I hear speech**. Use **Go to Cut frame** to
+  find the clip. Remove it or mute its track before approving the scene.
+- If the recording is clear, choose **No speech heard**. When a recording
+  plays several times, one listen covers all its uses in this scene.
+
+Approval checks the same files again. This spends no credits and leaves
+the original recordings and the selected voices alone.
+
 ## Try a draft
 
 1. In the Cut, open a saved film or episode scene and turn on **Animatic**.
