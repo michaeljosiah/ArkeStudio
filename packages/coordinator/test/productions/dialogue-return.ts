@@ -11,6 +11,7 @@ import { Coordinator } from "../../src/coordinator.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
+import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
@@ -197,6 +198,17 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.equal(choice()?.expectedDigest, message.expectedDigest, "reopen after restoring the original file");
   await applyReturnConform(store, message);
   await assert.rejects(applyReturnConform(store, message), /changed/);
+  const savedCut = production().timeline;
+  const voice = timeline().tracks.flatMap(track => track.clips).find(clip =>
+    clip.source.kind === "performance" && clip.source.takeSound?.takeId === pass.id)?.source;
+  if (savedCut?.status !== "ready" || voice?.kind !== "performance") throw new Error("Expected checked dialogue");
+  await assert.rejects(placeSelectedPerformance(store, {
+    kind: "place-selected-performance", requestId: ulid(), worldId: store.worldId, productionId,
+    performanceId: voice.performanceId, leadInSec: voice.leadInSec, timing: voice.timing,
+    expectedTimelineRevision: savedCut.timeline.revision, expectedTimelineHash: savedCut.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+  }), /Restore master dialogue/);
+  assert.deepEqual(production().timeline, savedCut, "placing a read cannot silently detach a line from the pass");
   const captured = captureAnimaticRange(production(), store.getBundle().artifacts, score.sceneId);
   if (!captured.ok) throw new Error(captured.reason);
   const again = await inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,

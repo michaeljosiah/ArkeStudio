@@ -36,6 +36,9 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
       return line === "same";
     }));
     if (current.length > 1) throw new Error("Remove duplicate dialogue placements for this line first.");
+    if (current[0]?.source.kind === "performance" && current[0].source.takeSound) {
+      throw new Error("This line plays the checked take. Choose Restore master dialogue in Take diagnostics before placing a reading.");
+    }
     const existingTrack = timeline.tracks.find(track => current.some(clip => track.clips.includes(clip)));
     const removals = current.map(clip => ({ kind: "delete" as const, clipId: clip.id }));
     commands.push(...removals);

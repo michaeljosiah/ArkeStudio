@@ -520,8 +520,10 @@ the original recording also needs attention. Keep the master in these
 cases and review sync below.
 
 **Undo** reverses the switch for the whole take. To keep later edits,
-choose **Restore master dialogue** in Take diagnostics. The original files
-and selections stay in place. A new Take Score still uses the recordings
+choose **Restore master dialogue** in Take diagnostics. Restore the master
+before placing a different reading or changing a line’s timing. This keeps
+the whole pass together until you choose which sound to use. The original
+files and selections stay in place. A new Take Score still uses the recordings
 you approved. Neither switch sends files or orders a generation.
 
 ### Review a voice against the muted picture
