@@ -177,6 +177,11 @@ records an unknown charge. With the ID, expect one poll and one fetch of the
 original task in the fixture. A second restart must leave one ledger entry
 and no new submission. This simulates process termination at saved rows.
 
+For the original **Preview** strip run client `scene-workspace-preview`.
+Choose two segments of one movie and trim a frame from each start. The
+first segment should hold at its out-point until the second slot starts.
+Check the second trim, the final hold and Restart.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
