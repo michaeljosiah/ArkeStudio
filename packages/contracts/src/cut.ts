@@ -985,8 +985,9 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  * 3 is a delayed sound's timestamps counted again from its samples (R-19): the films it mends
  * were mixed with a take's sound at their start, or with none.
  * 4 places clips in samples and compensates the lookahead of every film limiter (#3828).
+ * 5 decodes the lead into a movie's audio trim before cutting its first samples (#3828).
  */
-export const MIX_GRAPH_REVISION = 4;
+export const MIX_GRAPH_REVISION = 5;
 
 /** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
 export function limiterFilter(ceilingDb: number): string {
@@ -1035,8 +1036,12 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * trim cuts it to the frame, and the margin keeps a seek's late first sample inside the read.
      */
     if (clip.loopSec !== undefined) args.push("-stream_loop", "-1");
-    // Windowed at the input so the source starts where the clip's own in-point says (R-19).
-    if (clip.sourceInSec !== undefined && clip.sourceInSec > 0) args.push("-ss", String(clip.sourceInSec));
+    // A direct seek into AAC can lose the opening samples of the word.
+    // Decode a short lead, trimming by timestamp before resetting the
+    // clock so a stream that starts late keeps all of its available sound.
+    const sourceIn = clip.sourceInSec ?? 0;
+    const lead = clip.loopSec === undefined && /\.(mp4|m4v|mov|m4a)$/i.test(clip.path) ? Math.min(sourceIn, .25) : 0;
+    if (sourceIn > lead) args.push("-ss", lead ? (sourceIn - lead).toFixed(6) : String(sourceIn));
     if (clip.loopSec !== undefined) args.push("-t", String(Number((d + OVERLAY_READ_MARGIN_SEC).toFixed(6))));
     args.push("-i", paths[i]!);
     // One frame at 24 fps is exactly 2,000 samples, but not a whole millisecond.
@@ -1087,7 +1092,8 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * ten. A loop's clock is counted from its samples before anything reads it (R-105); a sound read
      * once keeps the clock it always had, which the delay below relies on.
      */
-    const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," : "";
+    const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," :
+      lead ? `atrim=start=${lead.toFixed(6)},asetpts=PTS-STARTPTS,` : "";
     filters.push(
       `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
     );
