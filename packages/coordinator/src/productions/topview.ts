@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
-  type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
+  takeMediaInputs, type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
@@ -19,6 +19,7 @@ interface Host {
   store(): WorldStore | null | undefined;
   key(): Promise<string | null>;
   pricing(): TopviewPricing | undefined;
+  supportsCamera?(): boolean;
   enqueue(input: EnqueueInput): Promise<Job>;
 }
 interface Held {
@@ -38,7 +39,7 @@ export class TopviewTakes {
   private async current(check: Check) {
     const store = this.host.store();
     if (!store || store.worldId !== check.worldId) throw new Error("Reopen the approved world.");
-    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" });
+    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" }, this.host.supportsCamera?.());
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
     if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
@@ -183,7 +184,7 @@ export class TopviewTakes {
     };
     const store = await validate(true);
     const bytes = new Map<string, Uint8Array>();
-    for (const input of [...decision.request.inputImages, ...decision.request.inputAudios]) {
+    for (const input of takeMediaInputs(decision.request)) {
       const path = await containedWorldFilePath(store.dir, input.bindings[0]!.path);
       const data = await readFile(path);
       if (sha256(data) !== input.digest) throw new Error("A reference changed before upload.");

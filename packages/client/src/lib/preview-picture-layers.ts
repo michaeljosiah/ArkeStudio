@@ -1,5 +1,5 @@
 import type { VisiblePicture } from "@arke-studio/contracts";
-import type { PlaybackSpan } from "./cut-playback.js";
+import { picturePlayback, type PlaybackSpan } from "./cut-playback.js";
 import { mediaUrl } from "./media.js";
 import { onMediaReady, syncMediaElement } from "./playback-engine.js";
 
@@ -33,6 +33,19 @@ export class PreviewPictureLayers {
   private warning: HTMLSpanElement | null = null;
 
   constructor(private host: HTMLElement, private retainedUrl?: (path: string) => string | null) {}
+
+  /** The transport can keep time while a decoder is still loading. */
+  showing(at: number, tolerance: number) {
+    const span = this.span;
+    return !!span && this.pictures.length > 0 && this.pictures.every(picture => {
+      const element = this.elements.get(picture.layer);
+      if (!element || element.hidden || !picture.path) return false;
+      if (picture.still) return (element as HTMLImageElement).naturalWidth > 0;
+      const video = element as HTMLVideoElement;
+      return !video.paused && !video.error && !video.seeking && video.readyState >= 2 &&
+        Math.abs(video.currentTime - (picture.sourceSec + at - span.startSec)) <= tolerance;
+    });
+  }
 
   // SPEC-069 R-18. A file can disappear after planning. Even a covered picture
   // must report the failure, without interrupting the Cut's clock or sound.
@@ -113,7 +126,8 @@ export class PreviewPictureLayers {
         const video = element as HTMLVideoElement;
         if (video.hidden && video.src !== src) video.hidden = false;
         onMediaReady(video, ready);
-        syncMediaElement(video, { src, targetSec: picture.sourceSec + Math.max(0, at - span.startSec), playing, nowMs, discontinuity });
+        const playback = picturePlayback(span, at, playing, picture.sourceSec, picture.sourceOutSec);
+        syncMediaElement(video, { src, ...playback, nowMs, discontinuity });
       }
     }
     if (changed) this.reportMissing();

@@ -4,6 +4,7 @@ import {
   sortScenes, AUDIO_DRAMA_KIND, GRAPHIC_NOVEL_KIND, type FrameRate, adaptableStories, newId, artifactPicturePath,
 } from "@arke-studio/contracts";
 import { shotHasFrame } from "./scene-workspace/boards.js";
+import { IllustratedChoice } from "../components/illustrated-choice.js";
 import { usePhone } from "../lib/media-query.js";
 import { useParams, useNavigate, useLocation } from "react-router";
 import { acceptedTakeId, useOpenWorldGuard } from "../lib/selectors.js";
@@ -690,10 +691,8 @@ export function NewProductionScreen() {
       </div>
       <div className="fy-production-doors">
           {DOOR_CHOICES.map((d, i) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`fy-door fy-door--${i}`}
+            <IllustratedChoice key={d.id} index={i} image={`${d.id}.webp`} eyebrow={d.eyebrow}
+              label={d.label} body={d.body} affordance={d.affordance}
               onClick={() => {
                 if (d.id === "watch") {
                   navigate(`/w/${worldId}/productions/setup/${newId("cv")}`);
@@ -709,26 +708,7 @@ export function NewProductionScreen() {
                   setAspect(KINDS_BY_DOOR[d.id].find((k) => k.id === startKind)?.aspect ?? "16:9");
                 }
               }}
-            >
-              {/*
-                The tilt is on the print, never on the card: the card carries fy-fade-up, and that
-                keyframe ends on `transform: none`, which would flatten a rotation on the same
-                element the moment the entrance finished.
-              */}
-              <span className="fy-door__print">
-                {/* Relative, not absolute: the packaged app loads from file://, where a leading
-                    slash resolves to the filesystem root and every card 404s. */}
-                <img src={`./doors/${d.id}.webp`} alt="" aria-hidden="true" />
-              </span>
-              <span className="fy-door__pad">
-                <span className="fy-mono" style={{ letterSpacing: "0.14em" }}>
-                  {d.eyebrow}
-                </span>
-                <span className="fy-door__name">{d.label}</span>
-                <span className="fy-door__body">{d.body}</span>
-                <span className="fy-door__go">{d.affordance} →</span>
-              </span>
-            </button>
+            />
           ))}
         </div>
       {failure && (

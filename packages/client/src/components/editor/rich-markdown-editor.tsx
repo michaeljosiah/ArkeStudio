@@ -46,6 +46,8 @@ interface RichMarkdownEditorProps {
   value: string;
   /** Markdown out, already carried onto `value`'s formatting. Never called while read-only. */
   onChange?: (markdown: string) => void;
+  /** A short field with its own Save button needs the latest text even when clicking does not move focus. */
+  immediate?: boolean;
   placeholder?: string;
   ariaLabel: string;
   /**
@@ -136,6 +138,7 @@ const NAME_PRESS_MS = 500;
 export function RichMarkdownEditor({
   value,
   onChange,
+  immediate = false,
   placeholder,
   ariaLabel,
   readOnly = false,
@@ -430,6 +433,8 @@ export function RichMarkdownEditor({
         commit();
       }, SERIALIZE_MS);
       if (document.visibilityState === "hidden") flush();
+      // Keep the usual blur/unmount flush for an unfinished block at the caret.
+      else if (immediate) commit();
     },
     onSelectionUpdate: ({ editor: instance }) => {
       syncMenu(instance);

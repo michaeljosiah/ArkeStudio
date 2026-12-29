@@ -4,13 +4,14 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { verifiedVoiceClips } from "./return-voices.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
+import { UlidSchema } from "./ids.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
-import { basePictureTrack, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches, TimelineTrackIdSchema, type TimelineTrackId } from "./timeline.js";
 
 const options = z.object({
   preset: ExportPresetSchema, fitsInMb: FitsInMbSchema.nullable(),
@@ -19,6 +20,12 @@ const options = z.object({
 export type FilmDeliveryOptions = z.infer<typeof options>;
 export const FilmDeliveryReviewSchema = z.object({
   timelineRevision: z.number().int().nonnegative().nullable(), options,
+  /** A draft at the requested resolution. Never a finished delivery. */
+  draftSlateFrame: z.number().int().nonnegative().optional(),
+  draftReviewFrame: z.number().int().nonnegative().optional(),
+  /** One-based position in the episode list. An unplaced scene has no Cut frame. */
+  draftMissingScene: z.number().int().positive().optional(),
+  finalReviewIds: z.array(UlidSchema).min(1).optional(),
 }).strict();
 export type FilmDeliveryReview = z.infer<typeof FilmDeliveryReviewSchema>;
 
@@ -130,6 +137,20 @@ function pictureWindows(plan: RenderPlan) {
     // Plain overlays pass through at EOF. Only the base and compositor hold the last picture.
     ({ ...item, sourceAt: source(item.startSec, item.sourceInSec), sourceOutSec: Infinity }));
   return [...base, ...inserts].sort((a, b) => a.startSec - b.startSec);
+}
+
+/** SPEC-069 R-36. Segments, inserts and detached audio all read the
+ * original file. Verify each used Take Score return once per export. */
+export function filmReturnSources(production: ProductionBundle, plan: RenderPlan) {
+  const passes = production.takes.filter(take => !take.segment && take.provider === "topview" &&
+    take.params.topviewDecision !== undefined && take.media);
+  if (!passes.length) return [];
+  const used = new Set(plan.audio.map(item => item.path));
+  for (const picture of pictureWindows(plan)) used.add(picture.path);
+  return passes.flatMap(take => {
+    const path = `productions/${production.meta.id}/takes/${take.id}/${take.media}`;
+    return used.has(path) ? [{ path, id: take.id, hash: take.mediaHash }] : [];
+  });
 }
 
 const approvedSound = z.object({
@@ -265,4 +286,33 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
 
 export function filmDeliveryRefusal(production: ProductionBundle, plan: RenderPlan, artifacts: readonly ArtifactSidecar[] = []) {
   return plan.preset === "review-cut" ? null : filmReturnWarning(production, plan, artifacts) ?? temporarySoundWarning(production, plan);
+}
+
+/** SPEC-069 R-36, R-61. Limit the picture check to scenes the director
+ * opted into by approving an animatic. Ordinary exports with gaps stay available. */
+export function draftSlateFrame(production: ProductionBundle, plan: RenderPlan): number | null {
+  if (!production.animaticApprovals?.length || production.timeline?.status !== "ready") return null;
+
+  // Items are already trimmed to this delivery. A slate is an unresolved
+  // base clip. Black may be intentional or carry a placed still.
+  const slates = new Set<number>();
+  let at = plan.range.startSec;
+  for (const item of plan.items) {
+    if (item.type === "slate") slates.add(Math.round(at * plan.frameRate));
+    at += item.durationSec;
+  }
+  if (!slates.size) return null;
+  const { timeline } = production.timeline;
+  const base = basePictureTrack(timeline);
+  if (!base) return null;
+  const owners = clipSceneIds(production, timeline);
+  const approved = new Set(production.animaticApprovals.map(record => record.sceneId));
+  const start = Math.round(plan.range.startSec * plan.frameRate);
+  for (const clip of orderedTrackClips(base)) {
+    const frame = Math.max(start, clip.startFrame);
+    if (frame >= clip.startFrame + clip.durationFrames || !slates.has(frame)) continue;
+    const owner = owners.get(clip.id);
+    if (owner && approved.has(owner)) return frame;
+  }
+  return null;
 }

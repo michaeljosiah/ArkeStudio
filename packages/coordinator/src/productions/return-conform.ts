@@ -66,13 +66,13 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
   const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
   const label = request.sourceInFrame === undefined ? "Use proposed cuts with approved sound" : "Use slot with approved sound";
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
-    requestId, label }, async (production, timeline, selections, hash) => {
+    requestId, label, preserveFollowingFrame: true }, async (production, timeline, selections, hash) => {
     const { switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);
     const state = production.timeline;
     if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
     const expected = { ...production.selections };
     for (const { shotId, takeId } of switches) {
-      expected[shotId] = { ...expected[shotId]!, acceptedTakeId: takeId };
+      expected[shotId] = { trimInSec: 0, ...expected[shotId], acceptedTakeId: takeId };
     }
     if (canonicalJson(expected) !== canonicalJson(selections)) {
       throw new Error("This would change another selection. Keep the current edit.");

@@ -1,9 +1,12 @@
 import { readFile } from "node:fs/promises";
+import { validateSelectedRead } from "../audio/performances.js";
 import { join } from "node:path";
 import {
   AUDIO_TRACK_KINDS,
   animaticPictures,
   assembleSceneCommands,
+  assembleSceneWithReads,
+  sceneAssemblyDigest,
   assemblyLabel,
   ProductionTimelineSchema,
   SelectionsSchema,
@@ -26,6 +29,7 @@ import {
   timelineCarriesTransitions,
   timelineCarriesPictureAppearance,
   undoTimelineHistory,
+  type ArtifactSidecar,
   type ProductionBundle,
   type ProductionTimeline,
   type ReviewDecision,
@@ -64,6 +68,8 @@ export type TimelineWrite =
       baseRevision: number | null;
       sourceFingerprint: string;
       label?: string;
+      /** A checked return is scoped to the approved slots. Keep the next shot's frame source. */
+      preserveFollowingFrame?: true;
       /** The accepted Arke request this batch lands (SPEC-039 R-30); recorded on the entry. */
       requestId?: string;
       /** What the batch did, in plain lines, for the entry that explains it (Arke's assembly). */
@@ -132,6 +138,7 @@ function planTakeSwitches(
   selections: Selections,
   switches: readonly Extract<TimelineCommand, { kind: "switch-take" }>[],
   now: string,
+  preserveFollowingFrame: boolean,
 ): { decisions: ReviewDecision[]; selections: Selections; changes: TimelineSelectionChange[] } {
   const decisions: ReviewDecision[] = [];
   const before = new Map<string, ShotSelection | null>();
@@ -144,6 +151,7 @@ function planTakeSwitches(
         shotId: command.shotId,
         by: "user",
         at: now,
+        preserveFollowingFrame,
       });
     } catch (error) {
       throw new TimelineCommandRefused(error instanceof Error ? error.message : String(error));
@@ -164,25 +172,51 @@ function planTakeSwitches(
   return { decisions, selections: current, changes };
 }
 
-/** Scene assembly plans against the same migrated track identities the write will persist. */
+/** Both checks must see the same track identities, even before the first timeline write. */
+function assemblyTimeline(production: ProductionBundle, artifacts: readonly ArtifactSidecar[]) {
+  const seed = production.timeline?.status === "ready" ? production.timeline.timeline : seedFirstPictureTimeline(production);
+  return migrateLegacyCut(seed, production, artifacts).timeline;
+}
+
 export async function assembleTimelineScene(store: WorldStore, productionId: string, sceneId: string,
-  fence: { baseRevision: number | null; sourceFingerprint: string }, again = false): Promise<{ dropped: string[] }> {
+  fence: { baseRevision: number | null; sourceFingerprint: string }, again = false, assemblyDigest?: string): Promise<{ dropped: string[] }> {
   const production = store.getBundle().productions.find(candidate => candidate.meta.id === productionId);
   if (!production) throw new TimelineCommandRefused("This production is no longer open");
   if (production.spine !== null) throw new TimelineCommandRefused("this production is cut to a song; open it on the timeline and place its shots there");
   const scene = production.scenes.find(candidate => candidate.id === sceneId);
   if (!scene) throw new TimelineCommandRefused(`${sceneId} is not a scene of this production`);
   const artifacts = store.getBundle().artifacts;
-  const seed = production.timeline?.status === "ready" ? production.timeline.timeline : seedFirstPictureTimeline(production);
-  const timeline = migrateLegacyCut(seed, production, artifacts).timeline;
-  const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, ...(again ? { again } : {}) });
+  const timeline = assemblyTimeline(production, artifacts);
+  // Only a reviewed first layout includes readings. Ordinary Lay out stays picture-led.
+  const plan = assemblyDigest && !again ? assembleSceneWithReads : assembleSceneCommands;
+  const assembly = plan({ production, timeline, sceneId, artifacts, again });
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
+  const changed = "The scene layout changed. Review the replacement again before applying it.";
+  if (assemblyDigest && assemblyDigest !== sceneAssemblyDigest(production, timeline, sceneId, assembly)) {
+    throw new TimelineCommandRefused(changed);
+  }
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
   return applyTimelineCommand(store, productionId, { kind: "commands", commands: assembly.commands, ...fence,
     label: assemblyLabel(scene.title, again), notes: assembly.notes }, async current => {
     // An episode reorder changes the proposed ripple without editing the Cut.
     if (current.spine || storyTimelineFingerprint(current) !== fence.sourceFingerprint) {
       throw new TimelineCommandRefused("The story order changed. Check the scene’s neighbours before laying it out again.");
+    }
+    // The write gate may have waited behind a scene or media edit.
+    if (assemblyDigest) {
+      const artifacts = store.getBundle().artifacts;
+      const timeline = assemblyTimeline(current, artifacts);
+      const latest = plan({ production: current, timeline, sceneId, artifacts, again });
+      if ("refused" in latest || assemblyDigest !== sceneAssemblyDigest(current, timeline, sceneId, latest)) {
+        throw new TimelineCommandRefused(changed);
+      }
+      for (const command of latest.commands) {
+        if (command.kind !== "place" || command.clip.source.kind !== "performance") continue;
+        const source = command.clip.source;
+        const read = current.performances.find(item => item.id === source.performanceId);
+        if (!read || read.provenance.outputHash !== source.sourceHash) throw new TimelineCommandRefused(changed);
+        await validateSelectedRead(store, current, read);
+      }
     }
   });
 }
@@ -253,12 +287,14 @@ async function writeTimeline(
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
+    let laterMixEdits = 0;
     if (restore) {
       const plan = returnRestoration(production, restore.takeId, restore.shotId);
       if (effectAuthority !== "human" || command.kind !== "undo" || !plan || raw === null ||
         plan.timelineHash !== restore.timelineHash || sha256(raw) !== restore.timelineHash) {
         throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
       }
+      laterMixEdits = plan.laterMixEdits;
     }
     let dropped: string[] = [];
 
@@ -319,6 +355,15 @@ async function writeTimeline(
       dropped = migrated.dropped;
     }
 
+    // Only independent mix settings can follow this placement. Undo the
+    // placement itself, leaving the mix entries in order and Redo intact.
+    if (laterMixEdits) {
+      const undo = current.history.undo;
+      const index = undo.length - 1 - laterMixEdits;
+      current = { ...current, history: { ...current.history,
+        undo: [...undo.slice(0, index), ...undo.slice(index + 1), undo[index]!] } };
+    }
+
     const files: CommitFileInput[] = [];
     let next: ProductionTimeline;
     try {
@@ -356,6 +401,7 @@ async function writeTimeline(
             JSON.parse(selectionsRaw ?? "{}") as Selections,
             switches,
             store.now(),
+            !!checkBatch && command.preserveFollowingFrame === true,
           );
           selectionChanges = planned.changes;
           boundedBy = { ...production, selections: planned.selections };

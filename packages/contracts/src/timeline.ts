@@ -1,4 +1,5 @@
 import type { ArtifactSidecar } from "./artifact.js";
+import { sha256Hex } from "./sha256.js";
 import { EffectClipSchema, EFFECT_CLIP_LIMIT, type EffectClip } from "./editor-effects.js";
 import { effectTimelineCapabilityProblem } from "./editor-effect-catalogue.js";
 import { EffectCommandSchema, isEffectCommand, patchEffect, moveEffect, trimEffect, duplicateEffect, type EffectCommand } from "./editor-effect-commands.js";
@@ -1324,6 +1325,8 @@ export function assembleSceneCommands(input: {
   artifacts: ReadonlyArray<{ id: string; kind: string; file: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio: boolean; durationSec?: number } }>;
   language?: string;
   again?: boolean;
+  /** SPEC-069 R-17. A proposed first layout can hold a picture for the whole selected read. */
+  minimumFrames?: ReadonlyMap<string, number>;
   place?: "between" | "end";
 }): SceneAssembly | { refused: string } {
   const { production, sceneId, artifacts } = input;
@@ -1367,7 +1370,9 @@ export function assembleSceneCommands(input: {
   const own = sceneStretches(production, timeline).get(sceneId);
   const at = input.place === "end" ? endOfBase(timeline) : againAt !== null ? { frame: againAt, ripple: true }
     : own !== undefined ? { frame: own.endFrame, ripple: true } : sceneInsertionFrame(production, timeline, sceneId);
-  const length = fresh.reduce((sum, shot) => sum + shotDurationFrames(shot.durationSec, frameRate), 0);
+  const durationOf = (shot: typeof fresh[number]) =>
+    Math.max(shotDurationFrames(shot.durationSec, frameRate), input.minimumFrames?.get(shot.id) ?? 0);
+  const length = fresh.reduce((sum, shot) => sum + durationOf(shot), 0);
   let moved = false;
   if (at.ripple && anythingFrom(timeline, at.frame)) {
     const refused = step({ kind: "ripple", atFrame: at.frame, deltaFrames: length });
@@ -1395,7 +1400,7 @@ export function assembleSceneCommands(input: {
       .map((entry) => shotKey(entry.shot.id, entry.sceneNumber, entry.shot.number)),
   );
   for (const shot of fresh) {
-    const durationFrames = shotDurationFrames(shot.durationSec, frameRate);
+    const durationFrames = durationOf(shot);
     let id: TimelineClipId = `cl_${shot.id.replace("_", "-")}`;
     for (let n = 2; existingIds.has(id); n += 1) id = `cl_${shot.id.replace("_", "-")}-${n}`;
     existingIds.add(id);
@@ -1492,6 +1497,16 @@ export function assembleSceneCommands(input: {
   }
   notes.push(`Added ${library.length} item${library.length === 1 ? "" : "s"} to the Library.`);
   return { commands, notes, placed, gaps };
+}
+
+/** SPEC-069 R-17. Story order alone misses a new subtitle, bed or different
+ * shot selection. Bind what the director would lose as well as the new edit. */
+export function sceneAssemblyDigest(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, assembly: SceneAssembly) {
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const selections = scene && orderedShots(scene).map(shot => [shot.id, production.selections[shot.id] ?? null]);
+  return "sha256:" + sha256Hex(canonical({
+    productionId: production.meta.id, sceneId, selections, timeline: { ...timeline, history: undefined }, assembly,
+  }));
 }
 
 /** Materialize every story shot once. A shot without valid media remains the same timed clip and resolves as a gap. */

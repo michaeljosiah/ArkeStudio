@@ -299,6 +299,26 @@ export function transferProgress(component: SetupComponent): TransferProgress {
   };
 }
 
+/** SPEC-016 R-30. Count each target once, including progress observed by another owner of the same file. */
+export function remainingDownloadMb(selected: readonly SetupComponent[], catalogue: readonly SetupComponent[] = selected): number {
+  const doneByFile = new Map<string, number>();
+  for (const component of catalogue) for (const file of component.files ?? []) {
+    doneByFile.set(file.key, Math.max(doneByFile.get(file.key) ?? 0, file.bytesDone));
+  }
+  const remaining = new Map<string, number>();
+  for (const component of selected) {
+    if (componentIsSettled(component.state)) continue;
+    if (component.files?.length) {
+      for (const file of component.files) {
+        remaining.set(`file:${file.key}`, Math.max(0, file.sizeMb - (doneByFile.get(file.key) ?? file.bytesDone) / 1048576));
+      }
+    } else {
+      remaining.set(`component:${component.id}`, Math.max(0, component.sizeMb - component.bytesDone / 1048576));
+    }
+  }
+  return [...remaining.values()].reduce((sum, size) => sum + size, 0);
+}
+
 export const SetupStatusSchema = z
   .object({
     components: z.array(SetupComponentSchema),

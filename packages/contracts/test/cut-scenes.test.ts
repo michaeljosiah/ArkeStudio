@@ -4,7 +4,12 @@ import {
   ModelEditorRequestSchema,
   ProductionTimelineSchema,
   applyTimelineCommands,
+  buildRenderPlan,
   assembleSceneCommands,
+  assembleSceneWithReads,
+  sceneAssemblyDigest,
+  performanceLineKey,
+  sha256Hex,
   clipSceneIds,
   episodeTimelineRange,
   defaultEffectClip,
@@ -57,6 +62,118 @@ function production(): ProductionBundle {
     cut: { audio: [], overlays: [] }, editorRequests: [], takeMediaInfo: {},
   };
 }
+
+it("places two readings on one shot in screenplay order and keeps a partial frame of speech (#3822)", () => {
+  const value = production();
+  const page = value.scenes[1]!;
+  if (!("shots" in page)) assert.fail("Expected a filmed scene.");
+  const blocks = [
+    { id: "blk_wait", kind: "dialogue" as const, speaker: "mira", text: "Wait." },
+    { id: "blk_why", kind: "dialogue" as const, speaker: "ben", text: "Why?" },
+  ];
+  page.script = { blocks };
+  const shot = page.shots[0]!;
+  shot.covers = blocks.map(block => ({ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) })).reverse();
+  for (const index of [1, 0]) {
+    const block = blocks[index]!;
+    const id = "pf_01J8E0000000000000000000T" + index;
+    const target = { sceneId: page.id, shotId: shot.id, blockId: block.id, speakerSheetId: block.speaker, sceneVersion: 1,
+      productionId: value.meta.id, authoredTextHash: "sha256:" + sha256Hex(block.text) };
+    value.performances.push({ id, target, file: "line.wav", kind: "scratch", provenance: { outputHash: target.authoredTextHash,
+      outputTechnical: { durationSec: index ? 2 : 52 / RATE + 1 / 48000 } } } as never);
+    value.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+    value.performanceReview.reviews.push({ performanceId: id, decision: "accept" } as never);
+  }
+  const base = assemble(value, assemble(value, seedEmptyPictureTimeline(value), "sc_one"), "sc_three");
+  const propose = () => {
+    const plan = assembleSceneWithReads({ production: value, timeline: base, sceneId: page.id, artifacts: [] });
+    if ("refused" in plan) assert.fail(plan.refused);
+    return plan;
+  };
+  const plan = propose();
+  const digest = sceneAssemblyDigest(value, base, page.id, plan);
+  const after = applyTimelineCommands(base, plan.commands);
+  assert.deepEqual(after.tracks.flatMap(track => track.clips.flatMap(clip => clip.source.kind === "performance"
+    ? [[clip.source.label, clip.startFrame, clip.durationFrames, clip.source.leadInSec]] : [])), [
+    ["mira · Wait.", 100, 53, 0], ["ben · Why?", 153, 50, 53 / RATE],
+  ]);
+  assert.equal(sceneStretches(value, after).get("sc_three")!.startFrame, 203);
+  const timeline = { status: "ready" as const, timeline: after };
+  const render = buildRenderPlan({ production: { ...value, timeline }, timeline, artifacts: [], preset: "review-cut", scope: { kind: "production" } });
+  if (!render.ok) assert.fail(render.reason);
+  assert.deepEqual(render.plan.audio.map(clip => [Math.round(clip.startSec * RATE), Math.round((clip.endSec - clip.startSec) * 48000)]),
+    [[100, 99841], [153, 96000]]);
+  assert.deepEqual(undoTimelineHistory(after).tracks, base.tracks);
+  page.script.blocks.reverse();
+  assert.notEqual(sceneAssemblyDigest(value, base, page.id, propose()), digest, "reordering the screenplay needs fresh review");
+});
+
+it("fits a full measured reading in the first layout without shortening holds, doubling sound or editing the script (#3822)", () => {
+  const value = production();
+  const page = value.scenes[1]!;
+  if (!("shots" in page)) assert.fail("Expected a filmed scene.");
+  page.shots[0]!.audio!.speaker = "mira";
+  const target = { sceneId: page.id, shotId: "sh_3", speakerSheetId: "mira", sceneVersion: 1,
+    productionId: value.meta.id, authoredTextHash: "sha256:" + sha256Hex("Wait.") };
+  const id = "pf_01J8E0000000000000000000T1";
+  const read = { id, target, file: "line.wav", kind: "scratch", provenance: { outputHash: "sha256:" + "b".repeat(64),
+    outputTechnical: { durationSec: 4 + 1 / 48000 } } };
+  value.performances = [read] as never;
+  value.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+  value.performanceReview.reviews = [{ performanceId: id, decision: "accept" }] as never;
+  const base = assemble(value, assemble(value, seedEmptyPictureTimeline(value), "sc_one"), "sc_three");
+  const propose = (timeline = base) => assembleSceneWithReads({ production: value, timeline, sceneId: page.id, artifacts: [] });
+  const result = propose();
+  if ("refused" in result) assert.fail(result.refused);
+  const after = applyTimelineCommands(base, result.commands);
+  const voice = after.tracks.flatMap(track => track.clips).filter(clip => clip.source.kind === "performance");
+  assert.deepEqual(voice.map(clip => [clip.startFrame, clip.durationFrames]), [[100, 101]]);
+  const render = buildRenderPlan({ production: { ...value, timeline: { status: "ready", timeline: after } },
+    timeline: { status: "ready", timeline: after }, artifacts: [], preset: "review-cut", scope: { kind: "production" } });
+  if (!render.ok) assert.fail(render.reason);
+  assert.equal(render.plan.audio.length, 1);
+  const spoken = render.plan.audio[0]!;
+  assert.equal(spoken.startSec, 4);
+  assert.equal(Math.round((spoken.endSec - spoken.startSec) * 48000), 192001);
+  assert.equal(sceneStretches(value, after).get("sc_three")!.startFrame, 201);
+  assert.equal(page.shots[0]!.durationSec, 4);
+  const pictures = after.tracks.flatMap(track => track.clips).filter(clip => clip.source.kind === "shot");
+  assert.deepEqual(pictures.filter(clip => clip.audio === "mute").map(clip => clip.startFrame), [100],
+    "only the spoken drawing is muted, including when its footage is accepted later");
+  assert.ok("refused" in propose(after), "repeating the accepted layout cannot add a second reading");
+  assert.deepEqual(undoTimelineHistory(after).tracks, base.tracks);
+  read.provenance.outputTechnical.durationSec = 2;
+  const shorter = propose();
+  if ("refused" in shorter) assert.fail(shorter.refused);
+  const held = applyTimelineCommands(base, shorter.commands);
+  assert.equal(sceneStretches(value, held).get("sc_three")!.startFrame, 200);
+  const voiceTrack = held.tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  assert.equal(voiceTrack.clips[0]!.durationFrames, 50);
+  const withGuide = applyTimelineCommands(base, [
+    { kind: "add-track", trackId: "tr_guide", trackKind: "dialogue", name: "Guide" },
+    { kind: "set-track", trackId: "tr_guide", temporary: true },
+  ]);
+  const selected = propose(withGuide);
+  if ("refused" in selected) assert.fail(selected.refused);
+  const placed = applyTimelineCommands(withGuide, selected.commands);
+  const guide = placed.tracks.find(track => track.id === "tr_guide")!;
+  assert.ok(guide.temporary);
+  assert.equal(guide.clips.length, 0, "a selected recording must not inherit a different track’s temporary mark");
+  assert.ok(placed.tracks.some(track => !track.temporary && track.clips.some(clip => clip.source.kind === "performance")));
+  assert.deepEqual(undoTimelineHistory(placed).tracks, withGuide.tracks);
+  const clash = applyTimelineCommands(base, [
+    { kind: "add-track", trackId: "tr_speech", trackKind: "dialogue", name: "Other speech" },
+    { kind: "place", trackId: "tr_speech", clip: { id: "cl_tail", startFrame: 97, durationFrames: 9, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: "ar_01J8E0000000000000000000T1", label: "A line across the cut" } } },
+  ]);
+  assert.match((propose(clash) as { refused: string }).refused, /dialogue/i);
+  value.scenes[0] = scene("sc_one", 1, [{ id: "sh_3", durationSec: 2 }]);
+  const legacy = assemble(value, seedEmptyPictureTimeline(value), "sc_one");
+  assert.match((propose(legacy) as { refused: string }).refused, /one picture slot/i,
+    "different scene numbers distinguish pictures, but cannot disambiguate dialogue");
+  page.shots[0]!.audio!.line = "Go.";
+  assert.match((propose() as { refused: string }).refused, /changed/);
+});
 
 const assemble = (bundle: ProductionBundle, timeline: ProductionTimeline, sceneId: string, again = false): ProductionTimeline => {
   const assembly = assembleSceneCommands({ production: bundle, timeline, sceneId, artifacts: [], ...(again ? { again } : {}) });

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
-  mainPhotoFor, retakeExclusions, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  HAPPY_WAN_CAMERA_BYTES, mainPhotoFor, retakeExclusions, takeMediaInputs, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -11,12 +11,13 @@ import { hashContainedProductionMedia, kitFilePath, readContainedMediaBytes } fr
 type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
 
 /** Local inspection only. No adapter, uploader, wallet, queue or dispatch capability. */
-export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection) {
+export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera = false) {
   try {
     if (!store || store.worldId !== inspection.worldId) throw new Error("Open this scene’s world.");
     return await store.ownedRead(async () => {
       const world = store.getBundle();
-      const { productionId, sceneId, clipIds, resolution } = inspection;
+      const { productionId, sceneId, clipIds, resolution, cameraClipId } = inspection;
+      if (cameraClipId && !supportsCamera) throw new Error("This route cannot accept a camera clip. Approve a drawing or change route.");
       const production = world.productions.find(item => item.meta.id === productionId);
       const approved = production && latestAnimatic(production, sceneId);
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
@@ -31,7 +32,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
         if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
-      const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound);
+      const { bindings, durations, direction, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
       // An earlier edit can move the whole scene. Seal its pieces on the
       // approved film clock while the player follows the live Cut slots.
       const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
@@ -43,9 +44,18 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
       for (const binding of bindings) {
-        const pinned = binding.role === "composition" || binding.role === "guide";
+        const pinned = binding.role === "composition" || binding.role === "guide" || binding.role === "camera";
         const path = pinned ? retainedMediaPath(approved, binding.path) : binding.path;
         if (!path || (!pinned && !/^references\/[a-z0-9_-]+\//i.test(path))) throw new Error("Repair the missing " + binding.role + " reference.");
+        if (binding.role === "camera") {
+          const original = approved.media.find(item => item.path === binding.path);
+          const verified = original && await hashContainedProductionMedia(store.dir, binding.path, original.hash, store.closingSignal).catch(() => null);
+          if (!verified) throw new Error("The camera clip changed. Restore the approved movie or review a new blockout.");
+          if (verified.byteLength > HAPPY_WAN_CAMERA_BYTES) throw new Error("Choose a camera clip no larger than 200 MiB.");
+          const copy = await hashContainedProductionMedia(store.dir, path, verified.sourceHash, store.closingSignal).catch(() => null);
+          if (!copy) throw new Error("Approved camera media changed on disk. Restore it before planning.");
+          hashes.set(path, copy.sourceHash);
+        }
         let digest = hashes.get(path);
         if (!digest) {
           const bytes = await readFile(await containedWorldFilePath(store.dir, path));
@@ -56,7 +66,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (pinned && !approved.media.some(item => item.path === binding.path && item.hash === digest)) {
           throw new Error("Approved media changed on disk. Restore it before planning.");
         }
-        const durationSec = guides.get(binding.path);
+        const durationSec = durations.get(binding.path);
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
       }
       const manifest = takeInputs(entries);
@@ -97,11 +107,11 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (!pictures.length) throw new Error("Check where this reference belongs in the take.");
         const shots = pictures.map(piece => {
           const interval = `[${seconds(piece.takeStart)}–${seconds(piece.takeEnd)}s]`;
-          return binding.role === "composition" ? interval : `shot ${numbers.get(piece.clipId)} ${interval}`;
+          return binding.role === "composition" || binding.role === "camera" ? interval : `shot ${numbers.get(piece.clipId)} ${interval}`;
         });
         return `${binding.role} for ${binding.subject} (${shots.join(", ")})`;
       };
-      const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
+      const references = takeMediaInputs(manifest).map(item =>
         `${happyWanReference(item)} ${item.bindings.map(reference).join(", ")}`);
       // Rebuild the exclusions from this world's measured source on every
       // inspection, quote and dispatch. No client-authored prompt fragment.

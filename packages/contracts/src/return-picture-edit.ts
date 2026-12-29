@@ -110,15 +110,17 @@ export function returnPictureChange(production: ProductionBundle, review: Review
     const slot = targets.find(item => item.clipId === clipId)!;
     const take = production.takes.find(item => item.id === slot.segmentId);
     const selected = production.selections[shotId];
+    const camera = review.decision.request.inputVideos?.[0]?.bindings[0];
+    const blockout = camera?.role === "camera" && camera.shotId === shotId && camera.path === slot.picture;
     if (shots.filter(shot => shot.id === shotId).length !== 1 || !slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
       (!direct && take.segment?.passTakeId !== source.id) || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
-      selected?.acceptedTakeId || selected?.trimInSec || !selected?.startFrameArtifactId) return null;
+      selected?.acceptedTakeId || selected?.trimInSec || (!selected?.startFrameArtifactId && !blockout)) return null;
     switches.push({ kind: "switch-take" as const, shotId, takeId: take.id });
   }
   const commands = [...switches, ...edits];
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
     sourceId: source.id, sourceHash: source.mediaHash, approval: retake.record.digest, approvalId: retake.record.requestId,
-    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId]), proposal, commands,
+    timeline: state.hash, selections: switches.map(item => production.selections[item.shotId] ?? null), proposal, commands,
   }));
   return { expectedDigest, sourceId: source.id, groupId, baseRevision: state.timeline.revision, timelineHash: state.hash,
     record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal };

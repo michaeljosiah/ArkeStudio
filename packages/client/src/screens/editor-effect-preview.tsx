@@ -12,7 +12,8 @@ import type { EffectAuthoringProps } from "../lib/editor-effect-authoring.js";
 import { EffectTargetArea } from "./editor-effect-target-area.js";
 
 /** Effects extend the existing viewer; its soundtrack continues to belong to usePlanAudio. */
-export function EffectCutPreview({ slug, plan, projection, transport, totalSec, compact = false, analysisContext, effectControls, pictureUrls, hidePlay = false, range = null }: {
+export function EffectCutPreview({ slug, plan, projection, transport, totalSec, compact = false, analysisContext, effectControls, pictureUrls, hidePlay = false, range = null, onPicture }: {
+  onPicture?: ((seconds: number) => void) | undefined;
   slug: string | undefined;
   plan: RenderPlan;
   projection: EffectRenderProjection;
@@ -54,7 +55,7 @@ export function EffectCutPreview({ slug, plan, projection, transport, totalSec, 
   const otherIssues = projection.issues.filter(issue => issue.kind !== "analysis-required");
   const reacting = analysis.readiness.filter(row => row.state.status !== "off");
   return <div className={cx("fy-cutviewer fy-cutviewer--effects", effectControls && "fy-cutviewer--effect-controls")}>
-    <EditorPicturePreview projection={projection} transport={transport} urlFor={urlFor} resolution={resolution} reactions={analysis.sources} look={plan.pictureLook} letterbox={plan.letterbox}>
+    <EditorPicturePreview projection={projection} transport={transport} urlFor={urlFor} resolution={resolution} reactions={analysis.sources} look={plan.pictureLook} letterbox={plan.letterbox} onPicture={onPicture}>
       {cue && <span className={cx("fy-cutviewer__cue", style?.background === "box" && "fy-cutviewer__cue--box")} data-cue={cue.id} aria-live="off"
         style={style ? { color: style.color, fontSize: `${(style.relativeSize * 100).toFixed(2)}cqh`, bottom: `${(style.bottomMargin * 100).toFixed(2)}%`,
           textShadow: style.background === "outline" ? "0 0 3px var(--neutral-950), 0 0 6px var(--neutral-950)" : "none" } : undefined}>{cue.text}</span>}

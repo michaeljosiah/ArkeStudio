@@ -1,7 +1,7 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { basePictureTrack, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -23,17 +23,24 @@ function edges(clips: ReturnType<typeof timing>[]) {
   return result;
 }
 
-/** SPEC-069 R-33, SPEC-037 R-16–17. Offer the Cut's exact inverse only
- * for a latest take switch belonging to this pass. Never infer a prior
+function changesOtherSettings(entry: TimelineChangeHistoryEntry) {
+  return entry.tracks.length || entry.cues.length || entry.effectClips?.length || entry.effectProtection ||
+    entry.transitions || entry.pictureLook || entry.letterbox || entry.library;
+}
+
+/** SPEC-069 R-33, SPEC-037 R-16–17. Skip later edits only when confined
+ * to mix settings, independent of picture and timing. Never infer a prior
  * drawing from the current story, or decide scope from an edit label. */
 export function returnRestoration(production: ProductionBundle, takeId: string, shotId: string) {
   const state = production.timeline;
   if (state?.status !== "ready" || !state.hash || production.selections[shotId]?.acceptedTakeId !== takeId) return null;
   const { timeline } = state;
-  const entry = timeline.history.undo.at(-1);
-  if (entry?.kind !== "change" || !entry.selections.length || entry.tracks.length || entry.cues.length ||
-    entry.effectClips?.length || entry.effectProtection || entry.transitions || entry.pictureLook ||
-    entry.letterbox || entry.library || entry.mix) return null;
+  const { undo } = timeline.history;
+  const index = undo.findLastIndex(item => item.kind !== "change" || !item.mix ||
+    item.clips.length > 0 || item.selections.length > 0 || !!changesOtherSettings(item));
+  const entry = undo[index];
+  if (entry?.kind !== "change" || !entry.selections.length || changesOtherSettings(entry) || entry.mix) return null;
+  const laterMixEdits = undo.length - index - 1;
 
   const takes = new Map(production.takes.map(item => [item.id, item]));
   const selected = takes.get(takeId);
@@ -49,7 +56,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   if (flow.kind === "invalid") return null;
   const shots = flow.shots.map(item => item.shot);
   const switched = new Set<string>();
-  const drawings = new Set<string>();
+  const references = new Set<string>();
+  const camera = request.inputVideos?.[0]?.bindings[0];
+  const stageShot = camera?.role === "camera" ? camera.shotId : undefined;
   const continuity = new Set<string>();
   const seen = new Set<string>();
   for (const change of entry.selections) {
@@ -70,7 +79,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
       (take.segment?.passTakeId ?? take.id) !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== id ||
       !shots.some(shot => shot.id === id) || !request.pieces.some(piece => piece.shotId === id)) return null;
     switched.add(id);
-    if (before?.startFrameArtifactId && !before.acceptedTakeId && !before.trimInSec) drawings.add(id);
+    if ((before?.startFrameArtifactId || stageShot === id) && !before?.acceptedTakeId && !before?.trimInSec) references.add(id);
   }
   if (!switched.has(shotId)) return null;
   for (const id of continuity) {
@@ -82,9 +91,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   for (const { before, after, trackId } of entry.clips) {
     if (trackId !== base.id || !before || !after || before.source.kind !== "shot") return null;
     const id = before.source.shotId;
-    // Muting the incoming picture is part of placing it over a drawing.
+    // A silent Stage reference may have no drawing selection at all.
     // Never include a change to the sound of a previous take in this shortcut.
-    const muted = drawings.has(id) && after.audio === "mute" && !before.source.animaticBlockoutId;
+    const muted = references.has(id) && after.audio === "mute" && (!before.source.animaticBlockoutId || stageShot === id);
     if (!switched.has(id) || !same({ ...before, ...timing(after), ...(muted ? { audio: "mute" } : {}) }, after)) return null;
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);
     if (!piece || before.durationFrames !== piece.takeEnd - piece.takeStart ||
@@ -92,7 +101,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     changes.push({ shotId: id, from: timing(after), to: timing(before) });
   }
   if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
-  return { baseRevision: timeline.revision, timelineHash: state.hash, changes,
+  return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits, changes,
     selections: entry.selections.map(change => ({ shotId: change.shotId, previous: change.before,
       picture: switched.has(change.shotId), continuity: continuity.has(change.shotId) })) };
 }

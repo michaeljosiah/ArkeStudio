@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { AudioEntrySchema, audioSourceOf, calculateDialogueTiming, DialogueTimingIntentSchema, dialogueTimingProblems, resolvedAuthoredDuration } from "../src/index.js";
+import { AudioEntrySchema, audioSourceOf, calculateDialogueTiming, DialogueTimingIntentSchema, dialogueTimingProblems, performanceClipFrames, resolvedAuthoredDuration } from "../src/index.js";
 const slot={shotId:"sh_a",startSec:2,endSec:6,source:"shot-duration" as const};
+it("keeps exact dialogue ends and a single trailing sample at every Cut frame rate (#3820)", () => {
+  for (const rate of [24, 25, 30] as const) {
+    for (const frames of [5, 7, 23, 50, 151, 3601, rate * 7200 + 7]) {
+      const samples = frames * (48000 / rate);
+      assert.equal(performanceClipFrames(samples / 48000, rate), frames);
+      assert.equal(performanceClipFrames((samples - 1) / 48000, rate), frames);
+      assert.equal(performanceClipFrames((samples + 1) / 48000, rate), frames + 1);
+    }
+  }
+});
+
 it("physical trim, lead-in and reaction handle retain full precision",()=>{
   const result=calculateDialogueTiming(slot,5,0.125,DialogueTimingIntentSchema.parse({sourceRange:{inSec:1,outSec:4.123},postHandle:{kind:"reaction",durationSec:0.5}}));
   assert.ok(result.ok); assert.equal(result.timing.spokenSec,3.123);assert.equal(result.timing.requiredMinimumSec,3.748);
@@ -9,6 +20,26 @@ it("physical trim, lead-in and reaction handle retain full precision",()=>{
   assert.equal(resolvedAuthoredDuration({}),4);assert.equal(resolvedAuthoredDuration({durationSec:2.123}),2.123);
   assert.equal(calculateDialogueTiming(slot,null,0).ok,false);assert.equal(calculateDialogueTiming(slot,2,-1).ok,false);
   assert.equal(calculateDialogueTiming(slot,2,0,DialogueTimingIntentSchema.parse({sourceRange:{inSec:0,outSec:3}})).ok,false);
+});
+it("allows a reply exactly on the next frame but catches one sample past it (#3822)", () => {
+  const first = { ...slot, startSec: 4, endSec: 203 / 25 };
+  const next = { ...slot, shotId: "sh_b", startSec: first.endSec, endSec: 10 };
+  const b = calculateDialogueTiming(next, 1, 0);
+  assert.ok(b.ok);
+  for (const samples of [0, 1]) {
+    const a = calculateDialogueTiming(first, 2 + samples / 48000, 53 / 25);
+    assert.ok(a.ok);
+    const boundary = dialogueTimingProblems([a.timing], [first], first.endSec);
+    const pair = dialogueTimingProblems([a.timing, b.timing], [first, next], next.endSec);
+    if (!samples) {
+      assert.deepEqual(boundary, []);
+      assert.deepEqual(pair, []);
+    } else {
+      assert.match(boundary.join(" "), /exceeds the production/);
+      assert.match(boundary.join(" "), /exceeds its slot/);
+      assert.match(pair.join(" "), /overlap lacks mutual approval/);
+    }
+  }
 });
 it("overlap needs two positive mutually approved intervals and cannot exceed the timeline",()=>{
   const second={...slot,shotId:"sh_b",startSec:6,endSec:10};
