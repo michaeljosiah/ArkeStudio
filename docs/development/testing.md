@@ -609,6 +609,21 @@ then in reverse. The hold should move to the start. In client
 `test/cut-scenes.test.tsx`, seek to the first held frame and verify that
 neither seeking nor displaying **Measure media** sends a command.
 
+#### Confirm the finished scene
+
+In client `test/cut-scenes.test.tsx`, let the clock finish with a stalled
+decoder. Confirmation must stay disabled. Play all the working shots,
+then confirm once. Only that last step should send a decision. In
+contracts `test/delivery-scopes.test.ts`, ripple the preceding episode,
+then change a visible fade, the mix or the measured source. Only the
+unchanged scene keeps its review.
+
+Run `node --import tsx --test test/productions/animatic-approval.test.ts`
+from `packages/coordinator`. Check an exact return against the saved
+drawing, replace the file before confirmation, restore it and retry twice.
+Reopen the world and check for one final review, the original approval and
+the same timeline revision. A trim should make the review unavailable.
+
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.

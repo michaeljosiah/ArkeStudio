@@ -1,16 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
-  planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
+  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { takesForShot } from "../lib/selectors.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
+import { FinalScenePlayer } from "./editor-final-scene.js";
 import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 
 type Props = {
+  slug: string | undefined;
+  pauseCut: () => void;
   worldId: string;
   playheadFrame: number;
   playing?: boolean;
@@ -27,6 +30,7 @@ type Props = {
 /** Avoid building another plan for every transport tick or a closed inspector. */
 export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
+  const [watch, setWatch] = useState<string | null>(null);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
   const approval = latestAnimatic(production, sceneId);
@@ -36,10 +40,14 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
     [approval, artifacts, capture, decision, production]);
   const gap = useMemo(() => approval && capture?.ok ? sceneFootageIssue(production, capture.range) : null,
     [approval, capture, production]);
+  const final = useMemo(() => approval && !gap && capture?.ok ? finalSceneForReview(production, artifacts, capture.range) : null,
+    [approval, gap, capture, production, artifacts]);
+  const watching = final?.ok && !final.reviewed && !review.disabled && watch === final.digest;
+  useEffect(() => { if (!watching) setWatch(null); }, [watching]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
-      {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+      {open && !watching && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
         decision={decision} current={current} />}
       {approval && capture?.ok && <div aria-label="Scene footage" role="group">
         {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
@@ -47,7 +55,15 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
             Go to Cut frame {gap.frame}
           </Button>{" "}
           <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
-        </p> : <p>Footage covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}. Final review still needed.</p>}
+        </p> : <p>Footage covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}.{" "}
+          {final?.ok && final.reviewed ? "Final review saved." : "Final review still needed."}</p>}
+        {final && !final.ok && <p>{final.reason}</p>}
+        {final?.ok && !final.reviewed && <Button size="sm" disabled={review.disabled || !review.slug}
+          onClick={() => { review.pauseCut(); setWatch(final.digest); }}>Watch final scene</Button>}
+        {watching && review.slug && production.timeline?.status === "ready" && <FinalScenePlayer key={final.digest}
+          range={capture.range} review={final}
+          analysisContext={{ worldId: review.worldId, production, artifacts, timeline: production.timeline.timeline }}
+          worldId={review.worldId} slug={review.slug} urlFor={review.urlFor} close={() => setWatch(null)} />}
         {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
           source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}
       </div>}
