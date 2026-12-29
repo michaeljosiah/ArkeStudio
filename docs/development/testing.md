@@ -393,6 +393,11 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `character-dialog.test.tsx`, move between identical lines with
+**Next unrecorded line**. Check that a recording on a second angle counts
+once, that moving sends no request and that the old price and pending
+upload prompt stay off the new line. The music video picker stays unchanged.
+
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start
