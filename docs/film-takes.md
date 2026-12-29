@@ -34,6 +34,26 @@ scene again. Earlier recordings stay available. If the line has no shot
 or an ambiguous link, repair the link first. If Studio warns about spaces
 or length, check the original script before changing the speaker.
 
+### Rewrite one covered line
+
+Under **Shot coverage**, choose **Edit action** or **Edit dialogue**.
+You’ll see the original words, including any @handles. Use the writing
+editor’s keyboard shortcuts and slash menu. If a line could lose text
+in the editor, Studio opens the plain source instead. For dialogue,
+choose a speaker first.
+
+Choose **Save words** once for the whole line. Review each linked shot
+again and check the reading against the new words. Saving leaves the
+previous recordings and picture choices in place.
+
+Closing coverage or leaving the scene keeps unsaved words in this
+window. Return to the line and open **Shot coverage** to continue.
+If the scene changed, copy the words you want, choose **Discard draft**
+and start from the current line. Save or copy your draft before closing
+the window.
+
+### Link an action or confirm a changed line
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
@@ -936,6 +956,11 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If you choose **Size → Fits in**, listen to the file you’ll send. Studio
+can raise a quiet copy towards −20 LUFS without changing your master.
+Check a soft line followed by a sharp sound, such as a door closing.
+Listen for distortion on the hit and make sure you can still hear the reply.
 
 If a recorded performance file changed, restore the original or place a
 new reading. Even a fraction of a frame of that recording can stop the

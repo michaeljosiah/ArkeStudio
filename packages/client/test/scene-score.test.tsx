@@ -308,6 +308,61 @@ describe("the Score tab", () => {
     assert.equal(commands().length, 0);
   });
 
+  for (const kind of ["action", "dialogue"] as const) it(`edits the exact ${kind} once, keeps both angles and recovers a refused draft (#3818)`, async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const index = kind === "action" ? 0 : 1;
+    const block = scene.script!.blocks[index]!;
+    const link = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` as const };
+    scene.shots[0]!.covers![index] = link;
+    scene.shots[1]!.covers!.push(link);
+    const commands = captureCommands();
+    const m = await mount(state);
+    const toggle = () => click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const button = (text: string) => [...all(m, ".fy-score__coverage")[index]!.querySelectorAll("button")].find(el => el.textContent === text)!;
+    await toggle();
+    assert.ok(button(`Edit ${kind}`));
+    await click(button(`Edit ${kind}`));
+    const source = () => q(m, ".fy-score__coverage textarea") as HTMLTextAreaElement;
+    const props = () => {
+      const element = source() as unknown as Record<string, { value: string; onChange(event: { currentTarget: { value: string } }): void }>;
+      return element[Object.keys(element).find(key => key.startsWith("__reactProps$"))!]!;
+    };
+    assert.equal(props().value, block.text);
+    const change = (value: string) => act(async () => props().onChange({ currentTarget: { value } }));
+    await change("  ");
+    assert.ok(button("Save words").disabled);
+    const text = kind === "action" ? "@maren-kest lets go." : "Under the water.";
+    await change(text);
+    await toggle();
+    await toggle();
+    assert.equal(props().value, text);
+    assert.equal(commands().length, 0);
+    await click(button("Save words"));
+    assert.ok(button("Save words").disabled);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "set-beat-line", shotId: scene.shots[0]!.id, blockId: block.id, text,
+      ...(block.speaker ? { speaker: block.speaker } : {}) });
+    assert.equal(command.kind, "set-beat-line");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, { ...command, textDigest: `sha256:${sha256Hex(text)}` });
+    assert.deepEqual(next.script!.blocks[index], { ...block, text });
+    assert.deepEqual(scoreCoverage(next).get(block.id)!.map(item => item.status), ["changed", "changed"]);
+    await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+      worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "The scene changed." }));
+    assert.equal(props().value, text);
+    assert.equal(button("Save words").disabled, false);
+    const moved = structuredClone(state);
+    moved.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!.version++;
+    await act(async () => __setStateForTest(moved));
+    assert.equal(props().value, text);
+    assert.ok(button("Save words").disabled, "a changed base needs another look");
+    await click(button("Discard draft"));
+    await toggle();
+    await toggle();
+    assert.equal(source(), null);
+    assert.equal(commands().length, 1);
+  });
+
   it("reviews all linked shots on demand and sends one versioned confirmation for the chosen view", async () => {
     const state = withScript();
     const scene = state.world!.productions.find((item) => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;

@@ -582,6 +582,23 @@ mention and both previous citation digests. A refusal keeps the choice.
 Ambiguous links and a line with surrounding spaces must prevent a write.
 Run the manual beat line cases in `scene-commands.test.ts` as well.
 
+#### Rewrite a linked line
+
+In a disposable scene, link the same dialogue to two shots. In **Read**
+open **Shot coverage → Edit dialogue**. Open the slash menu, dismiss it
+and check keyboard undo and redo. Type a sentence, pause, replace it
+and press **Save words** immediately. Check that the last sentence lands
+once, even if the editor still has focus. Both shots need review. Repeat
+with an action containing an @handle. The previous recordings should
+still be available.
+
+In `scene-score.test.tsx`, check closing and reopening coverage, refusal,
+a changed scene version and discard. In the desktop app, leave the scene
+with unsaved words. Reopen it in the same window. Check another world
+with the same scene ID and verify that it has no draft. Check that raw
+HTML opens as source. Run `editor-commit.test.ts`, `editor-rich-mode.test.ts`
+and `editor-slash-commands.test.ts` with the scene tests.
+
 #### Review a turn in the Score
 
 Give two beats a shared shot and record a turn on the second. Open
@@ -3182,6 +3199,12 @@ Check all 91 pictures and the tone in the last 480 samples before the
 end. A decoder can return padding beyond the end. Ignore that padding
 when checking the cue. The send-copy and crossfade contract tests check
 the picture filter’s exact frame limit.
+
+Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
+`packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A
+knock at sample 0 and one shifted by 256 samples must each stay at or below
+−0.5 dBTP. Check that a quiet passage reaches about −20 LUFS and a louder one
+keeps its original level. A reading from the limiter alone misses AAC overshoot.
 
 Editor effects T-3 adds contracts `test/editor-effect-analysis.test.ts`, coordinator
 `test/productions/editor-effect-analysis.test.ts`, `editor-effect-analysis-cache.test.ts`,

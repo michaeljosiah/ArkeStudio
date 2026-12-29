@@ -201,6 +201,15 @@ describe("a copy's loudness", () => {
     assert.equal(quiet.replace(`,volume=3.9dB,${held}`, ""), loud, "the raise and its ceiling are all that differ");
   });
 
+  it("uses fast AAC search only when encoding a raised copy with sound (#3828)", () => {
+    const args = (copy?: SendCopyPass, audio = true) => buildFfmpegArgs(plan("master", audio), "/world", "/world/out.mp4", font, undefined, copy);
+    const quiet = args(raised(3.9));
+    assert.deepEqual([after(quiet, "-aac_coder"), after(quiet, "-b:a")], ["fast", "96k"]);
+    for (const other of [args(), args(pass(1)), args(pass(2)), args(raised(0)), args(raised(3.9), false)]) {
+      assert.equal(other.includes("-aac_coder"), false);
+    }
+  });
+
   it("never touches the master", () => {
     const master = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font));
     assert.ok(master.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "nothing between the mix and its limiter");
@@ -226,6 +235,7 @@ describe("a copy's loudness", () => {
     const sound = (copy?: SendCopyPass) => graphOf(buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, copy)).split(";").filter((step) => step.endsWith("[aout]"));
     assert.deepEqual(sound(pass(1)), [`[mixed]${sendCopyMeter(pass(1).passLog)}[aout]`]);
     assert.deepEqual(sound(raised(2.5)), [`[mixed]volume=2.5dB,${held}[aout]`], "at a raised copy's ceiling");
+    assert.equal(after(buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, raised(2.5)), "-aac_coder"), "fast");
     assert.deepEqual(sound(pass(2)), ["[mixed]anull[aout]"]);
     assert.deepEqual(sound(), ["[1:a]anull[aout]"], "the master is the song as it was");
   });

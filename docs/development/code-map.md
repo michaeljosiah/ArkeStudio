@@ -734,6 +734,13 @@ picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
+`scene-workspace/score-words.tsx` edits one covered block in Read.
+`RichMarkdownEditor` reports each change immediately for this short field.
+Longer documents keep the usual delay. The editor checks whether the text
+can round-trip before opening, falling back to source when needed.
+Drafts stay in memory by world, production, scene and block. Explicit save
+uses the original scene version and the same `set-beat-line` command.
+
 Read, shot Direction and the Take Score use `takeShotCast` in contracts
 `take-direction.ts` to identify the planned on-screen cast per angle.
 Read labels only current links. Confirmed visual facts take precedence
@@ -1325,6 +1332,10 @@ brings one); one at −20 or louder is left as mixed, and the master
 never changes. The export's result carries `loudness`, which Arke's receipt says
 (`exportReceiptSummary`). The effects export writes each distinct pass graph once. The native check
 is coordinator `test/media/send-copy-loudness-native.test.ts`.
+For a raised copy, `sendCopyOutput` uses fast AAC search at the same 96 kbit/s target
+on the second pass and any size retry. Two-loop search could push a short knock past
+full scale after limiting (#3828). This applies to Cut and song-timed copies. The
+measuring pass, copies left as mixed and masters retain their previous encoders.
 
 A master's loudness target (SPEC-038 R-107..R-110) is the mix's `targetLufs` (−30 to −10, in
 tenths), set and taken away (`null`) by `set-mix`; floor 193 is `carriesMasterLoudness`. Contracts
