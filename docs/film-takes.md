@@ -1043,6 +1043,10 @@ between them plays, including inserts. The file cuts sound and subtitles
 at those edges. To keep a longer tail, include it in the picture timing
 or export the film. A scene that hasn’t been placed has no range to export.
 
+Open the exported movie and listen through the last frame. Compare the
+final word, effect and room sound with the Cut. A movie can have the
+right number of pictures and still end a sound early.
+
 ## When a drawing plays in Animatic but the export shows a slate
 
 Approving the animatic keeps your timing and the pictures you reviewed.
