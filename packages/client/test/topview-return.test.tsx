@@ -362,6 +362,8 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.ok(sent);
     assert.equal(sent.querySelector("pre")?.textContent, decision.request.prompt);
     assert.match(sent.textContent!, /HappyWan.*720p.*24 fps.*2.40 credits.*3.00 credits/);
+    assert.match(sent.textContent!, /Keep 133 frames \(5\.542 s\).*No spare frames at the start.*Trim 11 frames from the end \(133–143\)/);
+    assert.match(sent.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(sent.textContent!, /Take frames 50–132.*Scene frames 120–202.*Ife.*Open the door!/);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
@@ -384,6 +386,18 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
     await render(segment);
     assert.match(container.textContent!, /Request spoken dialogue.*Voice matching is unverified/);
+    const second = decision.request.pieces[1]!;
+    Object.assign(second, { sceneStart: 51, startFrame: 351, endFrame: 444, takeEnd: 143 });
+    Object.assign(decision.request, { durationFrames: 143 }, happyWanEstimate(143, 24, 720));
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /Trim the last frame \(143\).*Scene frame 50 stays in the Cut/);
+    Object.assign(second, { sceneStart: 50, startFrame: 350, endFrame: 444, takeEnd: 144 });
+    Object.assign(decision.request, { durationFrames: 144 }, happyWanEstimate(144, 24, 720));
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    assert.match(container.textContent!, /No spare frames at either end/);
+    assert.doesNotMatch(container.textContent!, /between these shots|Trim 0/);
     decision.request.prompt = "A later edit.";
     await render(segment);
     assert.match(container.textContent!, /Sent Take Score unavailable/);
@@ -1055,6 +1069,8 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId: world.meta.worldId,
       productionId: production.meta.id, requestId: inspection.requestId, result: { ok: true, digest: decision.quote.digest, request: inspected } }));
     assert.match(container.textContent!, /Take frames 50–132 · Scene frames 120–202/);
+    assert.match(container.textContent!, /Keep 133 frames \(5\.542 s\).*Trim 11 frames from the end \(133–143\)/);
+    assert.match(container.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(container.textContent!, /Cut frames 427–509/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);

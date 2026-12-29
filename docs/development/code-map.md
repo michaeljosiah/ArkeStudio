@@ -808,6 +808,9 @@ Take Score and provider request.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
+`ScoreTiming` shows the intervening scene frames for repeated camera set-ups.
+`ScorePlan` displays the planned trim from the same request before pricing and in
+the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
 It maps script actions to selected clips in Cut order using `scoreCoverage`.
 The first selected clip without a manual prompt gets the words. Other
