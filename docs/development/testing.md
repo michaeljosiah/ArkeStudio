@@ -401,8 +401,11 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
-In the eight-episode case, place scenes out of order with drawings missing
-elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+In the eight-episode case, place scenes out of order. Leave the last shot
+before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
+scene 4 and reopen. Only scene 5 should have an approval. Try using it
+for scene 4 and for a group spanning both scenes. Neither attempt should
+reach pricing or queue a job. Quote scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
