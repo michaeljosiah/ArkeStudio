@@ -1071,7 +1071,9 @@ under the returned words. **Review pause change** shows the source
 frames for those words. Listen for the level to fall just before the
 line and come back up after it. Studio uses the existing look ahead,
 release and level settings. The background keeps playing from the same
-place. **Restore master dialogue** restores the previous dip too.
+place. Keep the master if another cue plays during the look ahead or
+release, or if either falls outside the preview.
+**Restore master dialogue** restores the previous dip too.
 
 This choice needs the whole line to fit inside its Dialogue clip, with
 the first and last words shifted by the same number of frames. Keep the
