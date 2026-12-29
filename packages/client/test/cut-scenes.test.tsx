@@ -9,7 +9,7 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSc
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
-import { happyWanEstimate, JobSchema, jobSummary, takeRequestChanges, TakeRequestSchema } from "@arke-studio/contracts";
+import { happyWanEstimate, JobSchema, jobSummary, JobSummarySchema, takeRequestChanges, takeRequestMaterial, TakeRequestSchema, TimelineClipIdSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
@@ -1520,6 +1520,55 @@ it("shows outstanding orders and their current Cut frames before reapproval with
   assert.doesNotMatch(find(list).textContent!, /private text/);
   await act(async () => __setStateForTest({ ...changed, app: { ...changed.app, jobs: [{ ...job, status: "cancelled" }] } }));
   assert.equal(find(list), null);
+  assert.deepEqual(sent, []);
+});
+
+it("follows only the ordered use of a repeated shot when it moves or disappears (#3823)", async () => {
+  const { next, production, capture } = await mountApprovedScene();
+  const worldId = next.world!.meta.worldId, productionId = production.meta.id, sceneId = "sc_04";
+  const now = new Date().toISOString(), quoteId = ulid();
+  const saved = production.animaticApprovals![0]!;
+  const request = TakeRequestSchema.parse({ productionId, sceneId, approvalId: saved.requestId, approvalDigest: saved.digest,
+    provider: "Topview", endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan",
+    omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
+    durationFrames: 48, ...happyWanEstimate(48, 24, 720), prompt: "Private direction", sound: "mute-return-keep-master",
+    inputImages: [], inputAudios: [], pieces: [{ clipId: "cl_second", shotId: "sh_12",
+      startFrame: 468, endFrame: 516, takeStart: 0, takeEnd: 48, sceneStart: 48 }] });
+  const digest = "sha256:" + sha256Hex(takeRequestMaterial(request));
+  const order = JobSchema.parse({ id: "jb_" + ulid(), idempotencyKey: ulid(), worldId, productionId,
+    provider: "topview", model: "topview-happywan", capability: "video", status: "running", createdAt: now, updatedAt: now,
+    estimatedMicroUsd: 100000, target: { kind: "shot", id: "sh_12", coversShots: ["sh_12"] },
+    params: { provenance: { sceneId }, prompt: request.prompt, topviewDecision: { request, approvedAt: now,
+      quote: { id: quoteId, digest, payableMicros: 2000000, listMicros: 2000000, balanceMicros: 6000000, expiresAt: now, account: digest },
+      approval: { kind: "approve-topview-take", requestId: ulid(), worldId, productionId, quoteId, digest, payableMicros: 2000000,
+        budgetMicros: 2000000, microUsdPerCredit: 50000, allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true } } } });
+  const summary = JobSummarySchema.parse(jobSummary(order));
+  assert.doesNotMatch(JSON.stringify(summary), /Private direction|inputImages|payableMicros/);
+  assert.ok(order.params.topviewDecision);
+  if (production.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+  const original = structuredClone(production.timeline.timeline);
+  production.timeline.timeline = applyTimelineCommands(original, [
+    { kind: "split", clipId: TimelineClipIdSchema.parse(capture.range.slots[0]!.clipId), atFrame: 468, newClipId: "cl_second" },
+    { kind: "ripple", atFrame: 420, deltaFrames: 37 },
+  ]);
+  next.app.jobs = [summary];
+  await act(async () => __setStateForTest(next));
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const rows = () => all('[aria-label="Pending scene takes"] li p').map(item => item.textContent);
+  assert.deepEqual(rows(), ["Shot 12 · Approved frames 468–515 · Current Cut frames 505–552"]);
+  sent = [];
+  const legacy = jobSummary({ ...order, params: { provenance: { sceneId } } });
+  await act(async () => __setStateForTest({ ...next, app: { ...next.app, jobs: [legacy] } }));
+  assert.deepEqual(rows(), ["sh_12 · Current range unavailable"], "the shot alone cannot identify a repeated use");
+  const changed = structuredClone(next);
+  const film = changed.world!.productions[0]!;
+  film.timeline = { status: "ready", timeline: original };
+  const scene = film.scenes.find(item => item.id === sceneId)!;
+  if (!("shots" in scene)) assert.fail("Expected shots");
+  scene.shots[0]!.description = "The gate is shut.";
+  await act(async () => __setStateForTest(changed));
+  assert.deepEqual(rows(), ["sh_12 · Approved frames 468–515 · Current range unavailable"]);
   assert.deepEqual(sent, []);
 });
 
