@@ -743,8 +743,12 @@ Suggestions stay out of the approval snapshot and generation checks.
 In the character dialog, `scene-workspace/line-doors.tsx` uses contracts
 `rehearsal.ts` to find unrecorded lines for Record and Generate. Check the
 scene and block across angles, falling back to shot identity for legacy lines.
-The picker keeps the director’s line order and clears the quote and pending
-upload prompt when another line is chosen.
+The picker keeps the director’s line order. `GenerateLineSheet` clears
+the price and transfer prompt when the occurrence, authored text, voice,
+source recording or reader model changes. An unrelated scene revision or
+a permission receipt leaves the price alone. The previous order keeps its
+own cancellation ID until its reply arrives. Test delayed estimates,
+permissions and queue receipts in `test/character-dialog.test.tsx`.
 `character-dialog.tsx` keeps keyboard focus in the open sheet and returns
 it to its launcher on close. The portrait and sheet share a height in the
 compact layout in `fidelity.css`.
