@@ -164,6 +164,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+`animatic-approval.test.ts` also reopens copies of the Take Score journal
+immediately before and after the remote task ID is recorded. Without the ID,
+expect a hold that survives restart and refuses resubmission. Discarding it
+records an unknown charge. With the ID, expect one poll and one fetch of the
+original task in the fixture. A second restart must leave one ledger entry
+and no new submission. This simulates process termination at saved rows.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
@@ -509,6 +516,13 @@ Cut. Only the animatic should still suggest a shot. Place it and check
 again. Neither suggestion should prevent approval. Run
 `test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
 and `test/cut-scenes.test.tsx` in the client.
+
+In an adapted scene, mark an inner passage **Show** and use its name
+in a line. Check the suggestion in Read with **Shot coverage** on and
+in Animatic. Link an earlier action naming the passage to an earlier
+shot. Move that shot after the line on the Cut alone. Only Animatic
+should prompt again. A different unit or unapproved verdict should
+give no suggestion. Check that seeking sends no command.
 
 #### Find a held frame after animatic approval
 
