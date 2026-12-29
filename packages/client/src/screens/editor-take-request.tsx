@@ -47,10 +47,15 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
-    {score.pieces.map(piece => {
+    {score.pieces.map((piece, index) => {
       const slot = slotFor(piece);
       const override = score.promptOverrides?.find(item => item.clipId === piece.clipId);
+      const previous = score.pieces[index - 1];
+      const gapStart = previous && previous.sceneStart + previous.takeEnd - previous.takeStart;
       return <div key={piece.clipId}>
+        {gapStart !== undefined && gapStart < piece.sceneStart && <p>
+          {gapStart + 1 === piece.sceneStart ? `Scene frame ${gapStart} stays` : `Scene frames ${gapStart}–${piece.sceneStart - 1} stay`} in the Cut between these shots.
+        </p>}
         {cut && slot ? <div className="fy-taketiming__piece">
           <Button size="sm" variant="ghost" onClick={() => cut.onSeek(slot.startFrame / score.frameRate)}>Go to shot {slot.number}</Button>
           <Link to={`/w/${worldId}/p/${score.productionId}/scenes/${score.sceneId}/shots/${slot.shotId}`}>Edit shot {slot.number}</Link>
@@ -91,11 +96,18 @@ function referenceLabel(score: TakeRequest, binding: TakeBinding) {
   return `${binding.role} · ${binding.subject} · ${shot}${playback}${picture}`;
 }
 
-function ScoreSound({ score }: { score: TakeRequest }) {
-  return <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end.{" "}
-    {score.sound === "checked-return-or-master"
+function ScorePlan({ score }: { score: TakeRequest }) {
+  // HappyWan starts on frame zero. Whole-second rounding adds only a tail.
+  const { durationFrames: frames, tailFrames: tail } = score;
+  const trim = tail === 1 ? `Trim the last frame (${frames}).` : `Trim ${tail} frames from the end (${frames}–${frames + tail - 1}).`;
+  return <>
+    <p>Keep {frames} {frames === 1 ? "frame" : "frames"} ({(frames / score.frameRate).toFixed(3)} s).{" "}
+      {tail === 0 ? "No spare frames at either end." : "No spare frames at the start. " + trim}
+    </p>
+    <p>{score.sound === "checked-return-or-master"
       ? "Request spoken dialogue. Keep the master until you check the returned words and timing and choose the take’s sound."
-      : "Mute the return and keep the Cut’s master sound."} Voice matching is unverified.</p>;
+      : "Mute the return and keep the Cut’s master sound."} Voice matching is unverified.</p>
+  </>;
 }
 
 /** The saved order can outlive both the approval media and the live
@@ -109,7 +121,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <p>Approved {approvedAt} · Quoted {creditText(quote.payableMicros)} credits
       {approval.budgetMicros !== undefined && <> · Budget {creditText(approval.budgetMicros)} credits</>}
     </p>
-    <ScoreSound score={score} />
+    <ScorePlan score={score} />
     <ScoreTiming score={score} worldId={approval.worldId} sent />
     <strong>Generation prompt</strong>
     <pre className="fy-scoresent__prompt">{score.prompt}</pre>
@@ -207,7 +219,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       {remake && <p>{remake.resolution}p → {score.resolution}p · Estimated credits {(remake.estimate.totalHundredths / 100).toFixed(2)} → {(score.estimate.totalHundredths / 100).toFixed(2)}.
         Same prompt, references, timing and sound. Check the new price before approving.</p>}
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
-      <ScoreSound score={score} />
+      <ScorePlan score={score} />
       {!remake && score.sound === "mute-return-keep-master" && canRequestDialogue(score) &&
         <Button size="sm" variant="outline" disabled={locked} onClick={() => inspect(resolution, "checked-return-or-master")}>Rebuild with spoken dialogue</Button>}
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>

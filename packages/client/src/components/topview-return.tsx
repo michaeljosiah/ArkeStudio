@@ -268,7 +268,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     setIncomplete(false);
     play(true);
   }, [review.picture, review.fps, seek, play]);
-  const finishWatch = (player: HTMLVideoElement) => {
+  const finishWatch = useCallback((player: HTMLVideoElement) => {
     const interval = watching.current;
     if (!interval || (!player.ended && player.currentTime < interval.endSec)) return;
     watching.current = null;
@@ -281,7 +281,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       }
     }
     setIncomplete(true);
-  };
+  }, []);
   // The diagnostics sheet stays mounted when closed. Stop the source as
   // soon as its monitor is dismissed or another candidate is selected.
   useEffect(() => {
@@ -294,11 +294,13 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     const follow: VideoFrameRequestCallback = (_, { mediaTime }) => {
       if (player.paused || stopSlot(player, mediaTime)) return;
       setCursor(Math.floor(mediaTime * review.fps + 1e-6));
+      if (!player.seeking) finishWatch(player);
+      if (player.paused) return;
       id = player.requestVideoFrameCallback(follow);
     };
     let id = player.requestVideoFrameCallback(follow);
     return () => player.cancelVideoFrameCallback(id);
-  }, [playing, review.fps, failed, stopSlot, setCursor]);
+  }, [playing, review.fps, failed, stopSlot, setCursor, finishWatch]);
   if (!world || !slug || !review.sourcePath || !review.info?.hasVideo || length < 1) {
     return review.findings.length ? <ul>{review.findings.map(({ frame, message }, i) =>
       <li key={i}>Frame {frame} · {message}</li>)}</ul> : null;

@@ -217,6 +217,44 @@ describe("the monitor mix survives a re-render", () => {
     } finally { await act(async () => root.unmount()); }
   });
 
+  it("observes a one-frame cue between display updates only when playback actually starts (#3828)", async () => {
+    const plan = bedPlan();
+    const cue = plan.audio[0]!;
+    cue.startSec = .25;
+    cue.endSec = .25 + 1 / 24;
+    const samples: number[] = [];
+    const discontinuityRef = { current: 0 };
+    function Monitor() {
+      usePlanAudio({ plan, playing: true, timeRef, discontinuityRef, urlFor,
+        onVoicePlaying: (item, at) => { assert.equal(item, cue); samples.push(at); } });
+      return null;
+    }
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    try {
+      await act(async () => root.render(<Monitor />));
+      const audio = made[0]!;
+      const tick = (frame: number) => { timeRef.current = frame / 30; runFrame(frame * 1000 / 30); };
+      Object.assign(audio, { readyState: 4, seeking: false, muted: false });
+      tick(7);
+      await act(async () => tick(8));
+      tick(9);
+      assert.deepEqual(samples, [8 / 30], "next tick is beyond the end of the cue");
+      for (const reason of ["refused", "late", "seek", "muted", "buffering", "drift", "paused"]) {
+        discontinuityRef.current++;
+        tick(7);
+        Object.assign(audio, { refuse: reason === "refused", muted: reason === "muted", readyState: reason === "buffering" ? 1 : 4 });
+        await act(async () => {
+          tick(8);
+          if (reason === "seek") discontinuityRef.current++;
+          if (reason === "late") timeRef.current = cue.endSec;
+          if (reason === "drift") audio.currentTime = 1;
+          if (reason === "paused") audio.pause();
+        });
+        assert.deepEqual(samples, [8 / 30], reason);
+      }
+    } finally { await act(async () => root.unmount()); }
+  });
+
   it("plays only the retained mix on the muted return clock and resumes a trimmed line after buffering (#3828)", async () => {
     const plan = bedPlan();
     plan.audio[0]!.role = "dialogue";

@@ -4286,6 +4286,38 @@ describe("World Chat authority adapters", () => {
   const chapterCard = (reads: readonly WorldChatCheckReceipt[], scope: CutExportScope, extra: { fitsInMb?: number } = {}) =>
     ({ kind: "production-cut-export" as const, productionId: PRODUCTION, scope, preset: "master" as const, ...extra, checkReceiptIds: reads.map((read) => read.id) });
 
+  for (const changed of [false, true]) it(`identifies a draft before approving a local master with an animatic slate · changed ${changed} (#3828)`, async t => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    let starts = 0;
+    const w = await setup(context, { getExports: () => [], startProductionExport: async (_action, card) => {
+      starts++;
+      return { status: "completed", receipt: { kind: "production-export", id: card.authority.id, summary: "Local draft." } };
+    } });
+    const timeline = await assembleStory(w.store, PRODUCTION);
+    const read = w.store.getBundle.bind(w.store);
+    const p = read().productions.find(item => item.meta.id === PRODUCTION)!;
+    const approvals = p.scenes.map(page => ({ format: 1 as const, requestId: ulid(), productionId: p.meta.id,
+      sceneId: page.id, revision: timeline.revision, sceneVersion: page.version, approvedAt: AT,
+      digest: `sha256:${"a".repeat(64)}`, snapshot: "{}", media: [] }));
+    // The lifecycle refreshes the world between preview and approval.
+    const source = t.mock.method(w.store, "getBundle", () => {
+      const bundle = read();
+      return { ...bundle, productions: bundle.productions.map(item => item.meta.id === PRODUCTION ? { ...item, animaticApprovals: approvals } : item) };
+    });
+    const reads = [currentReceipt(w.store, "timeline", PRODUCTION), currentReceipt(w.store, "episodes", PRODUCTION), currentReceipt(w.store, "exports", PRODUCTION, [])];
+    const request = turn(w.conversationId, context, { receipts: reads, actions: [chapterCard(reads, { kind: "production" })] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, request, w.actionDeps);
+    await appendTurn(w.log, request, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.match(card.shown.title, /draft.*master/);
+    assert.match(card.shown.ripples.join(" "), /slate at Cut frame/);
+    assert.equal(starts, 0);
+    if (changed) source.mock.restore();
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, changed ? "stale" : "completed");
+    assert.equal(starts, changed ? 0 : 1);
+  });
+
   it("asks for one chapter on its card by its frames and length, sized from the chapter, and raises the world before holding it (issue 3427)", async () => {
     const context = { kind: "production" as const, productionId: PRODUCTION };
     const exportRecords: ArkeExportReadRecord[] = [];
