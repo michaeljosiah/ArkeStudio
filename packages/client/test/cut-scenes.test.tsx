@@ -189,6 +189,60 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
+async function sceneWithFootage() {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+    for (const take of production.takes) {
+      const record = production.takeMediaInfo[take.id];
+      if (!record) continue;
+      record.mediaInfo.hasVideo = true;
+      record.sourceHash = "sha256:" + "c".repeat(64);
+      take.mediaHash = record.sourceHash;
+    }
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const panel = '[aria-label="Scene footage"]';
+  assert.equal(find(panel), null);
+  const next = structuredClone(mounted!);
+  const production = next.world!.productions[0]!;
+  const capture = captureAnimaticRange(production, next.world!.artifacts, "sc_04");
+  if (!capture.ok) throw new Error(capture.reason);
+  const decision = animaticDecision(production, capture.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const digest = await animaticDigest(decision.snapshot);
+  production.animaticApprovals = [{ format: 1, requestId: ulid(), sceneId: "sc_04", productionId: production.meta.id,
+    sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: new Date().toISOString(),
+    digest, snapshot: decision.snapshot, media: [] }];
+  sent = [];
+  await act(async () => { __setStateForTest(next); });
+  return next;
+}
+
+it("seeks to the first held frame on the film clock without changing a saved approval (#3828)", async () => {
+  const next = await sceneWithFootage();
+  const panel = '[aria-label="Scene footage"]';
+  assert.match(find(panel).textContent!, /420–1607.*Final review still needed/);
+  const updated = structuredClone(next);
+  updated.world!.productions[0]!.takeMediaInfo["cut-take-13"]!.mediaInfo.durationSec -= 1 / 24;
+  await act(async () => { __setStateForTest(updated); });
+  assert.match(find(panel).textContent!, /Shot 13.*runs short.*Go to Cut frame 659/);
+  assert.match(find(panel + " a").getAttribute("href")!, /sc_04\/shots\/sh_13$/);
+  await click(find(panel + " button"));
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:27:11");
+  const missing = structuredClone(updated);
+  delete missing.world!.productions[0]!.takeMediaInfo["cut-take-13"];
+  await act(async () => { __setStateForTest(missing); });
+  assert.match(find(panel).textContent!, /Measure media/);
+  assert.deepEqual(sent, []);
+});
+
 it("offers a shared shot for a declared turn and leaves approval available (#3818)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);
@@ -452,6 +506,33 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
 
+it("allows explicitly temporary music in the approved animatic and locates it on the Cut (#3823, #3828)", async () => {
+  await mountQuietScene();
+  const next = structuredClone(mounted!);
+  const film = next.world!.productions[0]!;
+  if (film.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+  const track = film.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+  track.name = "Guide music";
+  track.muted = false;
+  for (const clip of track.clips) clip.role = "music";
+  track.temporary = true;
+  const clip = track.clips.find(item => item.startFrame === 480)!;
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound.*Guide music.*Approve animatic/);
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Guide music · Go to Cut frame 480")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:00");
+  assert.equal(sent.length, 0);
+  await click(find(`[data-clip="${clip.id}"]`));
+  const toggle = props(find('[aria-label="Temporary track"]')) as { checked: boolean; onChange(event: unknown): void };
+  assert.equal(toggle.checked, true);
+  await act(async () => toggle.onChange({ target: { checked: false } }));
+  assert.deepEqual(sent.find(message => message.kind === "timeline-command")?.commands,
+    [{ kind: "set-track", trackId: track.id, temporary: false }]);
+});
+
 it("locates imported dialogue without a script and a missing reading without changing the Cut (#3823)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;
@@ -673,7 +754,7 @@ it("checks one separated recording once and rejects speech, silent playback, ski
       from: { kind: "artifact" as const, artifactId: next.world!.artifacts[0]!.id }, inSec: 0, durationSec: 1,
       prompt: "Split", provider: "test", model: "test", estimatedMicroUsd: 0, costMicroUsd: 0 } };
   next.world!.artifacts.push(stem);
-  timeline.tracks.push({ id: "tr_latch", name: "Latch", order: 20, kind: "audio", muted: false,
+  timeline.tracks.push({ id: "tr_latch", name: "Latch", order: 20, kind: "audio", muted: false, temporary: true,
     clips: [66, 90].map(at => ({ id: `cl_latch${at}` as const, startFrame: capture.range.startFrame + at, durationFrames: 12,
       sourceInFrames: 0, source: { kind: "artifact" as const, artifactId: id, label: "Latch" }, gainDb: -6 })) });
   timeline.revision++;
@@ -689,6 +770,7 @@ it("checks one separated recording once and rejects speech, silent playback, ski
     assert.ok(find(selector), selector);
     return find(selector);
   };
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound · 2 clips.*Latch/);
   assert.equal(all(".fy-taketiming button").filter(item => item.textContent === "Listen alone").length, 1);
   assert.ok(button("Approve animatic").hasAttribute("disabled"));
   await click(button("Listen alone"));
