@@ -931,8 +931,13 @@ If you requested spoken dialogue, check the words in each returned shot.
 Listen to the whole take for the right speakers, off-screen lines, extra
 voices and background noise. A transcript cannot tell you who spoke.
 
-Place the complete returned picture at the approved cuts. Leave **Own
-sound** muted. In **Take diagnostics**, choose **Use checked take dialogue**.
+On the Cut, select the picture clip named in the Take Score. In **Takes**,
+choose **Use muted**. On a phone, open **Trim** and the take picker first.
+The picture changes and the master keeps playing. **Undo** restores the
+previous picture and its sound setting together. Repeat for each shot.
+
+To use the checked voices instead, leave **Own sound** muted. In
+**Take diagnostics**, choose **Use checked take dialogue**.
 The Cut plays the movie only during the approved readings. The same
 Dialogue clips keep their level, fades and timing. No full soundtrack
 plays underneath. Check the pause and both sides of each picture cut.

@@ -82,8 +82,10 @@ function returnedPass(hasAudio = true) {
 
 it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
   const { production, take, first, segment, probe } = returnedPass();
-  const picker = () => renderToStaticMarkup(<TakePicker production={production} artifacts={[]} shotId="sh_12"
-    disabled={false} onSwitch={() => {}} />);
+  assert.ok(production.timeline?.status === "ready");
+  const clip = production.timeline.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_12")!;
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} artifacts={[]} clip={clip}
+    disabled={false} onCommands={() => {}} />);
   assert.match(returnPictureHold(production, first)!, /picture at frame 3/);
   assert.match(picker(), /picture at frame 3/);
   assert.match(picker(), /class="fy-takepick__use" disabled=""/);
@@ -264,6 +266,42 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
     production.selections[shotId]!.trimInSec = 0;
     shot.staging!.version++;
     assert.equal(matching(), null, "a revised Stage needs a new approval");
+  }
+});
+
+it("switches a Take Score picture and mutes it in the same Cut edit (#3828)", async () => {
+  const pass = returnedPass();
+  const { production, world, take, decision } = pass;
+  approveSilentScene(pass);
+  take.coversShots = ["sh_12"];
+  decision.request.pieces = [{ clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516,
+    takeStart: 0, takeEnd: 96, sceneStart: 0 }];
+  decision.request.durationFrames = 96;
+  delete (take.params.topviewPicture as { samples: { finding?: string }[] }).samples[1]!.finding;
+  assert.ok(production.timeline?.status === "ready");
+  const clip = production.timeline.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_12")!;
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: unknown[] = [];
+  const show = (selected: typeof clip) => root.render(<TakePicker production={production} artifacts={world.artifacts} clip={selected}
+    disabled={false} onCommands={commands => sent.push(commands)} />);
+  try {
+    await act(async () => show(clip));
+    const use = container.querySelector<HTMLButtonElement>(".fy-takepick__use")!;
+    assert.equal(use.textContent, "Use muted");
+    assert.equal(use.disabled, false);
+    await act(async () => use.click());
+    assert.deepEqual(sent, [[{ kind: "switch-take", shotId: "sh_12", takeId: take.id },
+      { kind: "set-clip-audio", clipId: clip.id, audio: "mute" }]]);
+    await act(async () => show({ ...clip, audio: "mute" }));
+    await act(async () => use.click());
+    assert.deepEqual(sent[1], [{ kind: "switch-take", shotId: "sh_12", takeId: take.id }]);
+    await act(async () => show({ ...clip, id: "cl_other" }));
+    assert.equal(use.textContent, "Use", "the score does not control sound on a different clip");
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
