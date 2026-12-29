@@ -734,8 +734,17 @@ in standalone scene order. Read checks the first shot in the flow and
 Animatic supplies the opening slot on the Cut. `turnFindings` checks
 explicit Score turns against `scoreCoverage`. Every citation on a dedicated
 shot must be fresh and within that beat. Animatic restricts the check to
-shots in the current range. Suggestions stay out of the approval snapshot
-and generation checks.
+shots in the current range. `narrationFindings` uses accepted **Show**
+verdicts for inner passages in the scene’s cited chapters and units.
+It checks for an earlier action with a current shot link before the
+first line naming the passage. Animatic uses the saved shot order.
+Suggestions stay out of the approval snapshot and generation checks.
+
+In the character dialog, `scene-workspace/line-doors.tsx` uses contracts
+`rehearsal.ts` to find unrecorded lines for Record and Generate. Check the
+scene and block across angles, falling back to shot identity for legacy lines.
+The picker keeps the director’s line order and clears the quote and pending
+upload prompt when another line is chosen.
 
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
@@ -779,6 +788,9 @@ for a shared boundary. It checks the resulting pictures, sound and other tracks.
 The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
+`takeGuideIssue` counts complete readings by output hash for suggestions and
+manual selections. Both use the manifest limits in `take-request.ts`.
+Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. These findings are derived from the preview and never saved in an approval.
@@ -937,7 +949,10 @@ in the hostname or the path. Only downloads allow the path form.
 `capture.ts` retains only operation metadata.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
-messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+messages stay out of the journal. On restart, `queue/dispatcher.ts` resumes polling
+a recorded task ID. An interrupted Topview submission without an ID stays on hold.
+`test/productions/topview-restart.ts` replays both journal boundaries and checks
+the ledger on a second opening. `takes/arrival.ts` files the returned candidate with its approved request.
 For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
 `matchesSentTake` checks the request digest and agreement between the quote
 and approval. Generate and Take diagnostics share `SentTakeScore` in

@@ -164,6 +164,13 @@ The copied world exercises closing, reopening, replaying the same decision, chan
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
 
+`animatic-approval.test.ts` also reopens copies of the Take Score journal
+immediately before and after the remote task ID is recorded. Without the ID,
+expect a hold that survives restart and refuses resubmission. Discarding it
+records an unknown charge. With the ID, expect one poll and one fetch of the
+original task in the fixture. A second restart must leave one ledger entry
+and no new submission. This simulates process termination at saved rows.
+
 For **Preview → Watch saved Cut**, run client `cut-scenes`, `scene-workspace`,
 `cut-preview` and `plan-audio`. Start the scene after another scene and move
 a reaction six frames earlier. Check both clocks, seek within a word,
@@ -386,6 +393,11 @@ the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
 
+In `character-dialog.test.tsx`, move between identical lines with
+**Next unrecorded line**. Check that a recording on a second angle counts
+once, that moving sends no request and that the old price and pending
+upload prompt stay off the new line. The music video picker stays unchanged.
+
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start
@@ -493,6 +505,13 @@ again. Neither suggestion should prevent approval. Run
 `test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
 and `test/cut-scenes.test.tsx` in the client.
 
+In an adapted scene, mark an inner passage **Show** and use its name
+in a line. Check the suggestion in Read with **Shot coverage** on and
+in Animatic. Link an earlier action naming the passage to an earlier
+shot. Move that shot after the line on the Cut alone. Only Animatic
+should prompt again. A different unit or unapproved verdict should
+give no suggestion. Check that seeking sends no command.
+
 #### Find a held frame after animatic approval
 
 In contracts `test/delivery-scopes.test.ts`, check that a one-frame shortfall
@@ -530,6 +549,11 @@ Storyboard. No action should move a clip, create an approval or start a job.
 Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
+In **Suggested takes**, try short excerpts from two distinct readings lasting
+24 and 22 seconds. Expect separate takes and a warning if you select both.
+Repeat with 24 and 21 seconds, then with two excerpts of the same 24-second
+recording. Both combinations fit. Check that a single 46-second guide leaves
+its shot available with a warning. These checks require no upload.
 
 In the same fixtures, measure a matched WAV and seek to its spoken frames.
 Trim only the room before and after speech, then trim one spoken sample
