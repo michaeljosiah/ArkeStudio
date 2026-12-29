@@ -404,6 +404,11 @@ entire inspected request with the first one. The playback path should now
 point to the take. The composition input should still point to the retained
 drawing. Check an extra cut, a changed file, a trim, a mix edit and Undo.
 
+In the client’s `topview-return.test.tsx`, approve three existing clips
+and one drawing. Replace the drawing with its measured return. The same
+Take Score should remain available. Change a neighbouring clip’s hash or
+trim the new footage by one frame. Each change must stop the comparison.
+
 #### Review a turn in the Score
 
 Give two beats a shared shot and record a turn on the second. Open
