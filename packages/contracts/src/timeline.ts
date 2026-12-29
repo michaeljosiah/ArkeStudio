@@ -1293,6 +1293,15 @@ function anythingFrom(timeline: Pick<ProductionTimeline, "tracks">, frame: numbe
     || (track.effects ?? []).some((effect) => effect.startFrame >= frame) || (track.rides ?? []).some((ride) => ride.startFrame >= frame));
 }
 
+/** Test the proposed intervals after making room for a scene. Existing
+ * clips, rides and track levels must not alter a new bed or reading. */
+export function freeSceneSoundTracks(timeline: ProductionTimeline, spans: readonly Pick<TimelineClip, "startFrame" | "durationFrames">[]) {
+  const overlaps = (item: { startFrame: number; durationFrames: number }) => spans.some(span =>
+    item.startFrame < span.startFrame + span.durationFrames && item.startFrame + item.durationFrames > span.startFrame);
+  return timeline.tracks.filter(track => AUDIO_TRACK_KINDS.has(track.kind) && !track.muted && !track.temporary &&
+    !track.levelDb && !track.rides?.some(overlaps) && !track.clips.some(overlaps)).sort((a, b) => a.order - b.order);
+}
+
 /** SPEC-020 R-13. Scene IDs can repeat across productions. The assembly read and edit must agree. */
 export function isSceneBed(artifact: { kind: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio?: boolean } },
   productionId: string, sceneId: string): boolean {
@@ -1466,11 +1475,11 @@ export function assembleSceneCommands(input: {
     notes.push(`Conformed ${cues.length} subtitle${cues.length === 1 ? "" : "s"} from the shot lines.`);
   }
   if (beds.length > 0 && cursor > startFrame) {
-    // The first generic or legacy Ambience lane with the span free; a new one when each holds
-    // something across it, rather than an overlap that refuses the whole assembly.
-    const spanFree = (track: TimelineTrack) => !track.clips.some((clip) => clip.startFrame < cursor && clip.startFrame + clip.durationFrames > startFrame);
-    const ambienceLanes = [...timeline.tracks].sort((a, b) => a.order - b.order).filter((track) => track.kind === "ambience" || track.kind === "audio");
-    const ambience = ambienceLanes.find(spanFree);
+    // Place the bed on Ambience first. An Audio track assigned to Dialogue
+    // can be needed for the selected readings in this same assembly.
+    const free = freeSceneSoundTracks(timeline, [{ startFrame, durationFrames: cursor - startFrame }]);
+    const ambience = free.find(track => (track.defaultRole ?? track.kind) === "ambience") ??
+      free.find(track => track.kind === "audio" && placementAudioRole(track) === "unspecified");
     let trackId: TimelineTrackId = ambience?.id ?? "tr_ambience";
     if (ambience === undefined) {
       const added = newAudioTrack(timeline);

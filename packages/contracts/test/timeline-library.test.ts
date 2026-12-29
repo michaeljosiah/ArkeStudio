@@ -162,6 +162,22 @@ describe("Arke assembles a scene", () => {
     assert.equal(undoTimelineHistory(both).tracks.find((track) => track.id === "tr_picture")!.clips.length, 2, "one undo removes the whole scene");
   });
 
+  it("lays room tone on free Audio without taking a reserved or muted lane (#3822)", () => {
+    const bundle = production();
+    const timeline = applyTimelineCommands(seedEmptyPictureTimeline(bundle), [
+      { kind: "add-track", trackId: "tr_voice", trackKind: "audio", name: "Voice", defaultRole: "dialogue" },
+      { kind: "add-track", trackId: "tr_music", trackKind: "audio", name: "Score", defaultRole: "music" },
+      { kind: "add-track", trackId: "tr_muted", trackKind: "ambience", name: "Scratch" },
+      { kind: "set-track", trackId: "tr_muted", muted: true },
+      { kind: "add-track", trackId: "tr_free", trackKind: "audio", name: "Audio" },
+    ]);
+    const plan = assembleSceneCommands({ production: bundle, timeline, sceneId: "sc_one", artifacts: [bells] });
+    if ("refused" in plan) assert.fail(plan.refused);
+    const after = applyTimelineCommands(timeline, plan.commands);
+    assert.deepEqual(after.tracks.flatMap(track => track.clips.filter(clip => clip.role === "ambience").map(() => track.id)), ["tr_free"]);
+    assert.deepEqual(undoTimelineHistory(after).tracks, timeline.tracks);
+  });
+
   it("refuses a scene already on the timeline, an unknown scene, and a scene with no shots", () => {
     const bundle = production();
     const empty = seedEmptyPictureTimeline(bundle);

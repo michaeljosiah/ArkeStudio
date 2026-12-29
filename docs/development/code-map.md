@@ -844,7 +844,13 @@ Within a shot, order selected reads by screenplay block. Each whole-frame
 clip starts after the last sample of the previous one. Its lead-in is the
 same frame offset from the picture start. `dialogue-timing.ts` ignores
 rounding differences up to one nanosecond when checking boundaries.
-New voice clips use a Dialogue lane that is neither muted nor temporary.
+After the ripple, `freeSceneSoundTracks` in `timeline.ts` finds tracks
+for the new sounds. Scene beds prefer Ambience, then unassigned Audio.
+Place the reads together on a track set to Dialogue by default or a
+legacy Dialogue track. Skip muted and temporary tracks,
+nonzero levels, and clips or rides crossing a proposed reading. See
+`contracts/test/cut-scenes.test.ts` for the later voice, music, effects
+and one-step Undo checks.
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.
