@@ -55,13 +55,29 @@ for the second beat. Link the reaction shot to the action it shows.
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
 
+## Watch the edited scene from Preview
+
+Once the scene is on the saved Cut, open the scene’s **Preview** tab and
+choose **Watch saved Cut**. This plays the shots in edit order with the
+Cut’s drawings, footage and sound. A hold or a moved reaction can make
+the timing different from the strip in Preview.
+
+Choose a shot or drag the frame slider to hear a line across a cut.
+The first frame of this scene is zero. The Cut frame beside it tells you
+where you are in the film. **Loop scene** repeats only this scene.
+**Close** returns to your strip. Watching here makes no approval.
+If a sound file fails, playback stops. Check the file on the Cut, then
+close and reopen the saved preview to try again.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
 With no clip selected, open **Find a scene in this episode** in the episode
 inspector. Choose a scene to move the playhead there. Press **Play** to
 continue through the episode. **Watch episode** starts at the episode’s
-beginning.
+beginning. When a scene or episode finishes, the viewer holds its last
+picture. Press **Play** to watch again, or seek to a frame to start there.
+**Loop whole video** repeats the full Cut, including the other episodes.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
@@ -96,6 +112,27 @@ comes before a lower-numbered one. Unassigned scenes follow the episodes.
 Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
+
+## Rehearse with temporary sound
+
+Turn on **Animatic**, select a sound clip and check **Temporary track**
+beside the track settings. The mark applies to every clip on that track.
+Give a temporary music bed its own track if other sounds are final.
+
+Open **Temporary sound** in **Take Score timing** to jump to each place
+you hear it. You can approve the scene and export a review copy with
+the track playing. **Export film** shows the first affected Cut frame.
+
+Before delivering those frames, mute the track or replace the music
+and clear **Temporary track**. If you decide to keep the same recording,
+clear the mark. That leaves the sound, timing and scene approval intact.
+Undo restores the previous setting. A range where the track doesn’t
+play can still be delivered.
+
+If you share this world, update Arke Studio on each computer before
+marking a track temporary or saving an edit request that changes the
+mark. Older versions can’t open the world afterwards, even if you
+clear the mark, because Undo can still restore it.
 
 ## Check continuity at a cut
 
@@ -176,6 +213,12 @@ the edit. This check leaves the recording, Cut and approval alone.
 4. Check the pictures, voices, prompt, timing and sound plan. **Check live
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
+
+Studio checks each preview against the exact file in the Take Score.
+If a picture or voice guide changes or won’t play, live pricing and
+approval stay unavailable. Check the named file, then choose **Refresh
+Take Score**. Compare the updated references and listen to the guides
+before confirming permission again.
 
 ### Check a prompt you wrote
 
@@ -433,6 +476,24 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+For a continuous take, choose **Try return dialogue in mix**. During
+each complete line, the movie’s sound replaces the master voice in
+this preview. Listen for other sounds in the movie
+that compete with the room tone, music or effects in your edit.
+
+If the button says **Start at source frame 4**, the preview skips four
+frames of the movie. Its picture and sound move together. Room tone,
+music and effects keep their place in the scene. Studio offers this
+start only if every line begins and ends the same number of frames late
+against the measured master and all the shots still fit their slots.
+Pause to return to the original comparison.
+
+This comparison needs a current Take Score, matching guide files and
+all the expected words inside their dialogue intervals. If the button
+is missing, use **Listen to return** and **Play with approved sound**
+separately. Check the words and timing below. Trying the mix leaves your
+recordings in place and does not count as a sync review.
+
 Under **Between lines**, compare **Master pause** with **Return pause**.
 For example, a gap of 20 frames between files can be a 30-frame pause
 between words. A return with 26 frames of silence is four frames shorter.
@@ -517,6 +578,22 @@ Check the source file, shot boundaries, sound and any picture findings.
 A trim or a different reading needs review. You can still play the saved
 version while deciding whether to keep the edit.
 
+## Check for short footage
+
+After approving the animatic, open **Animatic → Take Score timing**.
+Studio checks the footage now on Picture. **Go to Cut frame** takes you
+to the first provisional picture or the first frame the take can’t supply.
+This can be hard to spot in playback because the Cut holds the last frame
+until the next shot. In reverse, the hold comes first.
+
+Use **Measure media** if the source has no measurement. It reads the
+local movie. For a short take, check the trim and speed or **Open shot**
+to choose another take. A segment ends at its own cut even when the
+original movie runs longer.
+
+When footage covers every shot, watch the scene with its sound. The frame
+count alone can’t tell you whether the words and picture agree.
+
 ## When a picture won’t load
 
 **Picture unavailable** means Studio couldn’t open a picture in the Cut
@@ -564,6 +641,17 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If a recorded performance file changed, restore the original or place a
+new reading. Even a fraction of a frame of that recording can stop the
+export. An episode or range that leaves it out can still export. The
+whole film and effects that react to sound need the full recording check.
+
+Studio checks the original Topview movie when an export uses its picture
+or sound. If the file changed, restore the original in the project or
+choose another take. This also applies to muted footage, inserts and
+sound you placed separately. You can still export a range that leaves
+the return out.
 
 ## When a mouth misses the line
 
