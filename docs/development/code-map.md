@@ -844,6 +844,11 @@ line and voice, review and recording bytes before writing the batch.
 `cut.tsx` offers the same review from the scene notice or compact
 inspector. On phones, Details lists unplaced scenes with selected readings
 without entering the scene trim mode.
+
+For SPEC-069 R-49, `episodeAnimaticProgress` in contracts `final-scene.ts`
+reads the episode list, saved Picture ranges and current animatic and final
+reviews. The inspector derives the next openable scene from those rows and
+uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.

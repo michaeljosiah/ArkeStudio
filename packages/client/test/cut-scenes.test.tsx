@@ -1664,11 +1664,15 @@ it("seeks to the fifth scene on the episode clock without changing scope or edit
   const toggle = all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!;
   assert.equal(find(".fy-episode-seek"), null);
   await click(toggle);
-  const rows = all(".fy-episode-seek button");
+  const rows = all(".fy-episode-seek__position");
   assert.equal(rows.length, 3);
   assert.match(rows[1]!.textContent!, /Scene 3 · The ebbNot laid out/);
   assert.ok(rows[1]!.hasAttribute("disabled"));
   assert.match(rows[2]!.textContent!, /Scene 5 · The verse risesEpisode frame 420 · Cut frame 420/);
+  assert.match(find(".fy-episode-seek").textContent!, /Scene 2 · Missing scene/);
+  assert.match(find(".fy-episode-seek").textContent!, /Scene 4 · Missing scene/);
+  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /5 scenes/);
+  assert.match(all(".fy-cutfoot .fy-mono")[1]!.textContent!, /2 of 5 scenes/);
   await click(rows[2]!);
   assert.match(find(".fy-cutviewer img")?.getAttribute("src") ?? "", /verse-board\.png/);
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
@@ -1677,6 +1681,44 @@ it("seeks to the fifth scene on the episode clock without changing scope or edit
   await click(toggle);
   assert.equal(find(".fy-episode-seek"), null);
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
+it("opens the next unplaced scene in episode order without seeking, assembling or approving it (#3834)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[1]!.scenes = ["sc_05", "sc_04"];
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  assert.equal(find(".fy-episode-next"), null);
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  assert.match(find(".fy-episode-next").textContent!, /Next · Scene 1 · The ebb/);
+  assert.match(find(".fy-episode-next").textContent!, /Lay out/);
+  assert.equal(all(".fy-episode-seek__open").length, 2);
+  assert.equal(find(".fy-episode-seek__position").hasAttribute("disabled"), true);
+  await click(find(".fy-episode-next"));
+  assert.match(find(".fy-cutpick h1").textContent!, /The ebb/);
+  assert.match(find("[data-testid=scene-notice]").textContent!, /Lay out 3 shots/);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
+it("can open a scene directly when the episode has no seekable range yet (#3834)", async () => {
+  await mount("/cut?episode=ep_two", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    production.episodes[1]!.scenes = ["sc_missing", "sc_05"];
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  assert.match(find(".fy-episode-next").textContent!, /Next · Scene 2/);
+  assert.equal(find(".fy-episode-seek__position").hasAttribute("disabled"), true);
+  await click(find(".fy-episode-seek__open"));
+  assert.match(find(".fy-cutpick h1").textContent!, /The ebb/);
   assert.deepEqual(sent, []);
 });
 

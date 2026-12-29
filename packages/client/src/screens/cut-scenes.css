@@ -82,7 +82,11 @@ button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offs
 
 .fy-episode-seek { margin-bottom: 14px; font-size: var(--text-xs); }
 .fy-episode-seek summary { cursor: pointer; padding: 6px 0; }
-.fy-episode-seek button { display: block; width: 100%; padding: 8px 4px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--foreground); text-align: left; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.fy-episode-seek__row { border-top: 1px solid var(--border); padding: 4px 0; overflow-wrap: anywhere; }
+.fy-episode-seek button, .fy-episode-next { display: block; width: 100%; padding: 8px 4px; border: 0; background: none; color: var(--foreground); text-align: left; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.fy-episode-next { margin-bottom: 6px; font-size: var(--text-xs); border: 1px solid var(--border); }
+.fy-episode-next, .fy-episode-seek .fy-episode-seek__open { color: var(--primary); }
+.fy-episode-next span, .fy-episode-seek__row > span { display: block; color: var(--muted-foreground); padding: 2px 4px; }
 .fy-episode-seek button:is(:hover, :focus-visible):enabled { color: var(--primary); }
 .fy-episode-seek button:disabled { opacity: .65; cursor: default; }
 .fy-episode-seek button span { display: block; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }

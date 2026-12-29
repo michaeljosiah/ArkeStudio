@@ -8,7 +8,7 @@ import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { buildRenderPlan, type RenderPlan } from "./render-plan.js";
 import { sha256Hex } from "./sha256.js";
 import { animaticLayers, captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
-import { basePictureTrack, clipSceneIds, orderedTrackClips } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches } from "./timeline.js";
 import { approvedTakeRange } from "./topview-return.js";
 
 export const FinalSceneReviewSchema = z.object({
@@ -59,6 +59,38 @@ export function sceneFootageIssue(production: ProductionBundle, range: AnimaticR
     }
   }
   return null;
+}
+
+/** SPEC-069 R-49. The saved order includes holes. Keep them visible without
+ * sending the director to a scene that no longer exists. A changed picture or
+ * mix must reopen the same decision that the scene inspector would show. */
+export function episodeAnimaticProgress(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], episodeId: string) {
+  const episode = production.episodes.find(item => item.id === episodeId);
+  const scenes = new Map(production.scenes.map(scene => [scene.id, scene]));
+  const placed = production.timeline?.status === "ready" && sceneStretches(production, production.timeline.timeline);
+  const rows = (episode?.scenes ?? []).map((sceneId, index) => {
+    const scene = scenes.get(sceneId);
+    const row = <T extends string>(step: T, action: string) =>
+      ({ sceneId, position: index + 1, title: scene?.title ?? "Missing scene", step, action });
+    if (!scene) return row("missing", "Check the episode’s scene list.");
+    if (!placed || !placed.has(sceneId)) return row("layout", "Lay out this scene on Picture.");
+    const capture = captureAnimaticRange(production, artifacts, sceneId);
+    if (!capture.ok) return row("coverage", capture.reason);
+    const { range } = capture;
+    const decision = animaticDecision(production, range);
+    if (!decision.ok) return row("coverage", decision.reason);
+    const approval = latestAnimatic(production, sceneId);
+    if (!approval) return row("watch", "Watch and review the animatic.");
+    if (!approvedTakeRange(production, artifacts, range, approval, decision)) {
+      return row("compare", "Compare this edit with the approved animatic.");
+    }
+    const gap = sceneFootageIssue(production, range);
+    if (gap) return row("footage", `Shot ${gap.number} · ${gap.reason}`);
+    const final = finalSceneForReview(production, artifacts, range);
+    if (!final.ok) return row("review", final.reason);
+    return final.reviewed ? row("reviewed", "Final scene reviewed.") : row("review", "Watch the scene for final review.");
+  });
+  return { rows, next: rows.find(row => row.step !== "missing" && row.step !== "reviewed") };
 }
 
 /** SPEC-069 R-36, R-47, R-66. Only the working picture and actual mix can be

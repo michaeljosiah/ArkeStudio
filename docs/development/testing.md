@@ -541,6 +541,10 @@ against the same scene opened alone. **Play** should continue past the next
 scene boundary. Confirm that an unplaced scene has no jump and that turning
 off **Animatic** restores the ordinary inspector. The `cut-scenes` fixture
 checks episode numbering, frame offsets, drawing selection and no edits.
+In the same inspector, check **Next** and **Open scene** on a reordered
+episode with missing and unplaced entries. Neither may assemble or approve
+a scene. In `delivery-scopes`, check the progress row with a drawing,
+missing footage, a watched final scene, an earlier ripple and a changed fade.
 
 For Lay out again in Animatic, check the before and after frames for a
 hand-placed recording and a changed shot. Cancel must send nothing. Keep
