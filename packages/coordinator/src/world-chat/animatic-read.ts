@@ -30,18 +30,22 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
     key: "scene", value: { ...info, startFrame: range.startFrame, endFrame: range.endFrame,
       status: current ? "approved" : approved ? "changed" : "unapproved",
       ...(decision.ok ? { editDigest: sha256(decision.snapshot) } : decision.issues.length ? {} : { reason: decision.reason }),
-      ...(current?.replacements.size ? { takeScoreUsesApprovedDrawings: true } : {}),
     },
   }];
   if (!decision.ok) decision.issues.forEach(({ reason, shotId, startFrame, endFrame }, i) => {
     rows.push({ key: `check:${i}`, value: { kind: "check", reason, shotId, startFrame, endFrame } });
   });
+  // One returned movie may span a drawing and a Stage slot. Match by Cut clip.
+  const originals = new Map(current?.range.slots.map(slot => [slot.clipId, slot]));
   suggestTakeGroups(range, production.performances).forEach(({ slots, seconds }, i) => {
     rows.push({ key: `group:${i}`, value: { kind: "suggestion", happyWanSeconds: seconds,
-      shots: slots.map(({ number, shotId, clipId, setUp, startFrame, endFrame, still, path }) => ({
-        number, shotId, clipId, setUp, startFrame, endFrame,
-        picture: still ? "drawing" : path.startsWith("artifacts/") ? "blockout" : "footage",
-      })),
+      shots: slots.map(({ number, shotId, clipId, setUp, startFrame, endFrame, still, path }) => {
+        const original = originals.get(clipId);
+        return { number, shotId, clipId, setUp, startFrame, endFrame,
+          picture: still ? "drawing" : path.startsWith("artifacts/") ? "blockout" : "footage",
+          ...(original && original.path !== path ? { approvedReference: original.still ? "drawing" : "blockout" } : {}),
+        };
+      }),
     } });
   });
   return rows;
