@@ -9,18 +9,19 @@ import { isWorldImagePath, sheetReferencePicture } from "./world-image-reference
 import { takeTiming, type AnimaticRange } from "./take-timing.js";
 import { checkHappyWanAspect, happyWanEstimate, happyWanReference, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
-const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
+const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "camera", "guide"];
 
 /** Build from the existing direction and camera choices. Never estimate speech from word counts. */
 export function directTake(world: WorldBundle, production: ProductionBundle, range: AnimaticRange,
-  clipIds: readonly string[], resolution: TakeRequest["resolution"]) {
+  clipIds: readonly string[], resolution: TakeRequest["resolution"], cameraClipId?: string) {
   const scene = production.scenes.find(item => item.id === range.sceneId);
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
   if (!timing.ok) throw new Error(timing.reason);
   checkHappyWanAspect(range.aspect);
   const fps = range.plan.frameRate;
-  const price = happyWanEstimate(timing.durationFrames, fps, resolution);
+  if (cameraClipId && !clipIds.includes(cameraClipId)) throw new Error("Choose a camera clip in this take.");
+  const price = happyWanEstimate(timing.durationFrames, fps, resolution, !!cameraClipId);
   const shots = orderedShots(scene);
   const nameOf = (id: string) => world.sheets.find(sheet => sheet.id === id)?.name;
   const score = sceneScore({ scene, beats: shots.map(shot => [shot.id]), defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf });
@@ -54,7 +55,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     }
   }
   const bindings: TakeBinding[] = [];
-  const guides = new Map<string, number>();
+  const durations = new Map<string, number>();
   const visible = new Map<string, Set<string>>();
   const directions: string[] = [];
   const promptOverrides: NonNullable<TakeRequest["promptOverrides"]> = [];
@@ -66,8 +67,17 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
       else bindings.push({ role, subject, shotId, path });
     };
-    if (!piece.still && piece.path.startsWith("artifacts/")) {
-      problems.add(`Shot ${shot.number} uses a Stage blockout. Choose a drawing and approve the scene again for this image route.`);
+    if (clipId === cameraClipId) {
+      // The approved range already requires current Stage timing, framing and lens.
+      const movie = world.artifacts.find(item => item.id === piece.sourceId);
+      if (piece.still || !movie || shot.staging?.playblast?.artifactId !== movie.id ||
+        piece.path !== "artifacts/" + movie.file || movie.mediaInfo?.hasAudio !== false) {
+        throw new Error(`Review the current silent Stage blockout for shot ${shot.number} in the animatic first.`);
+      }
+      durations.set(piece.path, movie.mediaInfo.durationSec);
+      bindings.push({ role: "camera", subject: "shot " + shot.number, shotId, path: piece.path });
+    } else if (!piece.still && piece.path.startsWith("artifacts/")) {
+      problems.add(`Shot ${shot.number} uses a Stage blockout. Choose its camera reference or approve a drawing for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
     const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
     if (view && !view.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
@@ -146,7 +156,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     if (!line) throw new Error("Resolve the spoken words for " + who + ".");
     const duration = read.provenance.outputTechnical.durationSec;
     if (!duration || !/\.(mp3|wav)$/i.test(item.path)) throw new Error("Review the audio guide format and duration.");
-    guides.set(item.path, duration);
+    durations.set(item.path, duration);
     const { outputHash, outputTechnical } = read.provenance;
     const name = guideNames.get(outputHash) ?? takeGuideName(guideNames.size);
     guideNames.set(outputHash, name);
@@ -180,13 +190,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   bindings.sort((a, b) => rank.indexOf(a.role) - rank.indexOf(b.role));
   const direction = [
     "Use composition frames only for blocking and framing. Do not copy drawn figures or lettering. Use cast references for likeness, build and clothing.",
+    cameraClipId && "Use the camera reference only for the camera path, framing, timing and placement. Its blocks must not appear in the film. Follow the shot direction for acting and movement.",
     "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
     promptOverrides.length === pieces.length ? undefined : scene.score?.goingIn,
     ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
   dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
-  return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames,
+  return { bindings, durations, direction, pieces, ...price, durationFrames: timing.durationFrames,
     ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }

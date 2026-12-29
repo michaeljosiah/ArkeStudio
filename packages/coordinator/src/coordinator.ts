@@ -4234,7 +4234,11 @@ export class Coordinator {
   /** SPEC-009: the dispatch engine. Null without an app root, clients and a ledger. */
   // Not readonly, as genesis: tests substitute it (issue 2795).
   private jobQueue: JobQueue | null;
+  private readonly topviewCamera = () => this.opts.manifest?.takeRoutes?.some(route =>
+    route.id === "topview-happywan" && route.maxVideo === 1) ?? false;
+
   private readonly topviewTakes = new TopviewTakes({
+    supportsCamera: this.topviewCamera,
     store: () => this.opts.provider.openStore?.(),
     key: async () => this.credentials?.get("topview") ?? null,
     pricing: () => this.opts.manifest?.takeRoutes?.some(route => route.id === "topview-happywan")
@@ -8559,7 +8563,7 @@ export class Coordinator {
     }
     if (msg.kind === "inspect-take-score") {
       const { worldId, requestId, productionId } = msg;
-      const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);
+      const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg, this.topviewCamera());
       this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
       return;
     }

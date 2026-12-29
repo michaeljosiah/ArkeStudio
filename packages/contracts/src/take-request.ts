@@ -8,6 +8,7 @@ export const InspectTakeSchema = z.object({
   kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
   productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
   clipIds: z.array(z.string().min(1).max(200)).min(1).max(512), resolution,
+  cameraClipId: z.string().min(1).max(200).optional(),
   retakeFor: TakeIdSchema.optional(),
 }).strict();
 
@@ -69,6 +70,7 @@ export const TakeRequestSchema = z.object({
 }).strict();
 export type TakeRequest = z.infer<typeof TakeRequestSchema>;
 type TakeMedia = Pick<TakeRequest, "inputImages" | "inputVideos" | "inputAudios">;
+export const HAPPY_WAN_CAMERA_BYTES = 200 * 1024 * 1024;
 
 /** Use the same order for inspection, verifying bytes and assigning upload handles. */
 export function takeMediaInputs({ inputImages, inputVideos, inputAudios }: TakeMedia) {
