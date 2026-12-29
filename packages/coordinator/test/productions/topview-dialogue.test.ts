@@ -526,6 +526,25 @@ it("starts the reply over the previous picture and keeps the exact source throug
   assert.equal(last.request.dialogueCues?.[0]?.guide?.startSample, 12000);
 });
 
+it("permits sub-sample rounding on a picture roll but refuses a one-sample difference (#3820)", async t => {
+  const { production, store, sceneId } = await dialogue(t, { leadIn: .1 });
+  const film = structuredClone(production());
+  if (film.timeline?.status !== "ready") throw new Error("No saved Cut");
+  for (const track of film.timeline.timeline.tracks) {
+    track.clips = track.clips.filter(clip => clip.source.kind !== "performance" || clip.source.shotId === "sh_13");
+  }
+  const artifacts = store.getBundle().artifacts;
+  const cut = captureAnimaticRange(film, artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const reply = cut.range.plan.audio.find(item => item.role === "dialogue")!;
+  assert.equal(reply.startSec, 3.1);
+  const move = () => planPictureCut(film, artifacts, cut.range, cut.range.slots[1]!.clipId, 25);
+  const edit = move();
+  if (!edit.ok) throw new Error(edit.reason);
+  reply.startSec += 1 / 48000;
+  assert.equal(move().ok, false);
+});
+
 it("rolls Picture across the reply without moving a sample or changing the selected recording (#3820)", async t => {
   const fixture = await dialogue(t, { leadIn: .5 + 1 / 48000 });
   const { production, productionId, sceneId, cut } = fixture;

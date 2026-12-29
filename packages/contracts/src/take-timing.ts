@@ -247,17 +247,18 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
     commands = delta < 0 ? [end, move, resize] : [resize, move, end];
   }
   try {
-    let keepDialogue = false, createsPreLap = false;
+    const heldIds = new Set<string>();
+    let createsPreLap = false;
     const expected = timeline.tracks.filter(track => track.id !== base.id).map(track => ({
       ...track, clips: track.clips.map(clip => {
         if (clip.source.kind !== "performance" || clip.source.shotId !== right.shotId) return clip;
-        keepDialogue = true;
+        heldIds.add(clip.id);
         const held = holdDialogueStart(clip, right.startFrame, at, timeline.frameRate);
         if (held.source.kind === "performance" && held.source.leadInSec < 0 && clip.source.leadInSec >= 0) createsPreLap = true;
         return held;
       }),
     }));
-    if (keepDialogue) commands.push({ kind: "keep-dialogue-start", clipId: incoming.id });
+    if (heldIds.size) commands.push({ kind: "keep-dialogue-start", clipId: incoming.id });
     const next = applyTimelineCommands(timeline, commands, { effectAuthority: "human",
       sources: { production, artifacts }, sourceLength: sourceLengthFramesFor(production, artifacts) });
     const after = captureAnimaticRange({ ...production, timeline: { status: "ready", timeline: next } }, artifacts, range.sceneId);
@@ -265,7 +266,17 @@ export function planPictureCut(production: ProductionBundle, artifacts: readonly
     if (after.range.slots.some((slot, i) => slot.path !== range.slots[i]?.path)) {
       return refuse("This changes the working picture. Check the drawing or Stage blockout first.");
     }
-    if (canonicalJson(after.range.plan.audio) !== canonicalJson(range.plan.audio) ||
+    // Subtracting and adding the new picture start can leave floating-point residue.
+    // Compare only the held readings' two edges this way. All other fields stay exact.
+    const audio = after.range.plan.audio.map((item, index) => {
+      const prior = range.plan.audio[index];
+      if (!item.clipId || !heldIds.has(item.clipId) || prior?.clipId !== item.clipId) return item;
+      const rate = range.sources.find(source => source.path === item.path)?.sampleRateHz;
+      const edge = (a: number, b: number) => Math.abs(a - b) < 1e-9 &&
+        (!rate || Math.round(a * rate) === Math.round(b * rate)) ? a : b;
+      return { ...item, startSec: edge(prior.startSec, item.startSec), endSec: edge(prior.endSec, item.endSec) };
+    });
+    if (canonicalJson(audio) !== canonicalJson(range.plan.audio) ||
       canonicalJson(after.range.plan.unmeasuredAudio ?? []) !== canonicalJson(range.plan.unmeasuredAudio ?? []) ||
       canonicalJson(next.tracks.filter(track => track.id !== base.id)) !== canonicalJson(expected)) {
       return refuse("This would change sound or another track. Check the linked clips first.");
