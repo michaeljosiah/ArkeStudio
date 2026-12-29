@@ -741,6 +741,13 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+From `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="three-second picture repair|reports every missing scene" test/productions/topview-dialogue.test.ts ../contracts/test/delivery-scopes.test.ts`.
+In Episode 2, scene 5, check both readings during the gap. Replacing the
+drawing changes one picture and requires a new approval. Reopen and check
+the retained drawing and both guides. The legacy case shares a shot ID
+with a scene outside the Cut. Only that shot should report a conflict.
+
 #### Move the picture cut under a line
 
 Open **Animatic → Take Score timing → Move a picture cut** in the practice
