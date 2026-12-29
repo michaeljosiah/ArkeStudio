@@ -219,6 +219,16 @@ In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
 The dashed edge means the shot still needs footage for export. Turn off
 **Animatic** to see the gaps.
 
+If a picture is missing in **Animatic**, open **Take Score timing**.
+Choose **Go to shot** to listen across the gap. The shot keeps its time
+and the readings keep playing. Choose **Open shot** to supply a drawing.
+Return to the scene, compare the change and approve the new picture
+before building another Take Score.
+
+If Studio says another shot shares this ID, choosing a drawing cannot
+tell the shots apart. Keep the current project and check a separate
+backup for a version where each shot has its own ID.
+
 To rehearse a camera move, open the shot in **Stage** and choose **Export
 playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
 its original length and speed. The blockout plays silently under the Cut’s
@@ -264,10 +274,15 @@ the previous recording ends. Studio holds the picture for the extra frames
 shown and keeps any longer hold you directed.
 The screenplay and source files stay as they were.
 
-Check the Dialogue track and where later scenes will start. Studio leaves
-muted and temporary tracks alone when choosing a lane for new readings.
-If necessary it adds a Dialogue track. Each spoken
-shot needs one picture slot. Its own sound stays muted even if you accept
+Check the track named in the review and where later scenes will start.
+Studio can reuse a Dialogue track or an audio track you set to Dialogue.
+The track must be audible, permanent and at 0 dB, with no other clip or
+volume change during the new readings. If none fits, Studio adds a Dialogue
+track. When laying out any scene, Studio looks for a free Ambience track
+for linked room tone, then an unassigned Audio track. It leaves tracks set
+to Dialogue or Music for those sounds.
+
+Each spoken shot needs one picture slot. Its own sound stays muted even if you accept
 footage later. **Apply layout** places the shots and voice clips together.
 One **Undo** takes them back and leaves the recordings selected. You still
 need to watch and approve the animatic.
@@ -320,6 +335,12 @@ Use the same `@name` for each person or prop on both sides of a cut.
 Studio compares the notes in Picture order. It skips uninterrupted footage
 and deliberate jumps. A wording change can trigger a reminder even if the
 pictures match. You can leave the reminder in place and approve the scene.
+
+When you build a **Take Score**, look under each shot’s frame numbers for
+**Continuity · Local only**. For example, check which hand holds the key
+on each visit to the gate. The notes show where people and props start
+and finish, including intentional jumps. Use **Edit shot** to change them.
+These notes stay out of the generation prompt and the Sent Take Score.
 
 ## Move a reaction earlier or later
 
@@ -477,6 +498,9 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
+   Under **Sound in this take**, a sound shorter than a millisecond
+   shows six decimal places. The first interval is on the take clock.
+   **From** tells you where to start in the original recording.
    If you see **Less than one frame**, use **Go to cue** to see which
    picture contains the sound. A single sample can fall just before the
    picture changes. If the excerpt is too short to hear, try including
@@ -537,6 +561,13 @@ drawing or a Stage movie, Chat can name the approved reference for each
 shot. Chat keeps two approved Stage movies in separate suggestions even
 if returned footage now plays on the Cut. Open **Take Score timing**
 to check the files, review the exact request and decide whether to spend.
+
+After approving the animatic, ask “Does this scene still need final
+review?” Chat checks the saved Cut and can point to the first shot and
+frame where footage is missing or falls short. It can also tell you
+whether your final review still matches the edit. Chat doesn’t check
+the files on disk. In **Take Score timing**, choose **Watch final scene**
+and listen through the end before you **Confirm final review**.
 
 Each shot names the picture on the Cut. Drawings and Stage blockouts are
 provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
@@ -918,6 +949,15 @@ gap**, Studio could only compare the file edges with the returned words.
 Listen for silence inside the recordings. Neither comparison moves a cut
 or confirms lip sync.
 
+If you ordered only the reply, look under **Pauses in the approved scene**.
+Studio compares the first and last words with the surrounding lines in
+the approved animatic. A reply that starts a second early at 24 fps can
+shorten the pause before it by 24 frames and lengthen the one after it.
+Check the source frame shown here. If **Try return dialogue in mix** starts
+later in the file, the comparison includes that trim. If any reading lacks
+timing, overlaps another or is incomplete, listen to the scene to judge
+the pauses. This comparison makes no edit.
+
 If a reply starts late, try **Compare first word with master** in **Slot
 preview**. Studio uses the first spoken frame, so five frames of silence at
 the start of a guide do not shift an on-time performance. If no master has
@@ -943,8 +983,8 @@ finished scene with its chosen sound before making a final export.
 
 The switch needs complete, separate recordings on frame boundaries, a
 current approval and matching first and last spoken frames for every line.
-It stays unavailable for a changed pause, incomplete checks, or
-an unresolved picture finding. A gate or loudness correction measured on
+It stays unavailable for incomplete checks or an unresolved picture
+finding. A gate or loudness correction measured on
 the original recording also needs attention. Keep the master in these
 cases and review sync below.
 
@@ -955,6 +995,23 @@ Studio skips those opening frames in both picture and sound. The cuts,
 pause, effects and music stay put. **Restore master and picture start**
 reverses that slip. If you trimmed the source again, Studio leaves your
 new in point alone and offers **Restore master dialogue**.
+
+If you chose a Stage blockout before placing the return, Studio keeps
+that choice on the shot. A slip changes where the footage starts.
+Restoring the master reverses that slip while the shot is unchanged.
+
+If a single line starts early and there is no earlier footage, choose
+**Review pause change**. Read how much shorter or longer each pause
+would be. Listen with **Try return dialogue in mix**. **Cancel** leaves
+the Cut alone. **Confirm timing and use take dialogue** keeps the picture
+and plays the early line once in place of its recording. Other lines stay
+on their approved frames.
+
+This choice needs the whole line to fit inside its Dialogue clip, with
+the first and last words early by the same number of frames. Keep the
+master if the change would cut off speech, overlap another voice, affect
+a sound cue, effect or subtitle, or change a second take’s timing in the
+same scene. If the measurements change, review the line again.
 
 **Undo** reverses the switch for the whole take. To keep later edits,
 choose **Restore master dialogue** in Take diagnostics. Restore the master

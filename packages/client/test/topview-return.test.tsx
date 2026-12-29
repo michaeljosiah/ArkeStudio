@@ -13,7 +13,7 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
-import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
+import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
@@ -406,6 +406,41 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
   }
 });
 
+it("shows both pauses before a director confirms, cancels or reopens a changed comparison (#3827)", async () => {
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const confirmed: number[] = [];
+  const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
+    pause={{ speaker: "Ife", shift: -frames, changes: [
+      { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
+    ] }} confirm={() => confirmed.push(frames)} />));
+  const click = (name: string) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button")).find(item => item.textContent === name);
+    assert.ok(button, name);
+    button.click();
+  });
+  try {
+    await draw(24);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 24 frames early/);
+    assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 67 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 78 frames · 24 frames longer/);
+    await click("Cancel");
+    await click("Review pause change");
+    await draw(1);
+    assert.doesNotMatch(container.textContent!, /Confirm timing/);
+    assert.deepEqual(confirmed, []);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 1 frame early/);
+    await click("Confirm timing and use take dialogue");
+    assert.deepEqual(confirmed, [1]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("lets the director restore a master after losing the movie without sending clips or retrying (#3828)", async () => {
   const { production, world, take, timeline, hash } = switchedPass();
   timeline.tracks.push({ kind: "dialogue", id: "tr_test", name: "Voices", muted: false, order: 9,
@@ -490,6 +525,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   delete scene.score;
   delete production.animaticApprovals;
   shot.promptOverride = { capability: "video", text: "Today's direction.", sheetVersions: {} };
+  shot.whereabouts = { opens: "Today's blocking" };
   segment.prompt = "A segment note.";
   decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
   decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
@@ -527,7 +563,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
     assert.doesNotMatch(sent.textContent!, /before pricing/);
     assert.ok(sent.textContent!.includes(decision.quote.digest));
-    assert.doesNotMatch(sent.textContent!, /Today's direction|segment note|balance|animatics\//i);
+    assert.doesNotMatch(sent.textContent!, /Today's direction|Today's blocking|segment note|balance|animatics\//i);
     assert.equal(sent.querySelector("input, button, img, audio, video"), null);
     const text = sent.textContent;
     await render(take);
@@ -933,7 +969,19 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => button("Pause return")!.click());
     assert.ok(button("Play with approved sound"));
     assert.ok(button("Listen to return"));
+    late.sceneSpeech = [
+      { performanceId: "question", start: 3, end: 16 },
+      { performanceId: "read", start: 36, end: 78 },
+      { performanceId: "answer", start: 168, end: 195 },
+    ];
+    const early = structuredClone(late);
+    early.dialogue.cues[0]!.master = { firstWordFrame: 40, lastWordEnd: 60 };
+    early.sceneSpeech![1] = { performanceId: "read", start: 64, end: 84 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
+    assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);
     await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
+    assert.match(container.textContent!, /Before this take · Master pause 20 frames · Return pause 20 frames · same length/);
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());
     expectPictureFrame(video, 4);
     assert.equal(video.muted, true);
@@ -1540,6 +1588,12 @@ it("requires one chosen playable Stage camera input and carries the same shot th
 
 it("rebuilds the whole draft at a higher resolution and refuses changed inputs before pricing (#3850)", async t => {
   const { world, production, decision } = returnedPass();
+  const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  scene.shots.find(item => item.id === "sh_12")!.whereabouts = { ends: "@key on the hook" };
+  scene.shots.find(item => item.id === "sh_13")!.whereabouts = {
+    jump: true, opens: "@key in the lock\n@mira at the door", ends: "@key in the pocket",
+  };
   decision.request.inputImages[0]!.digest = "sha256:" + sha256Hex("picture");
   t.mock.method(globalThis, "fetch", async () => new Response("picture"));
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -1579,6 +1633,9 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Keep 133 frames \(5\.542 s\).*Trim 11 frames from the end \(133–143\)/);
     assert.match(container.textContent!, /Scene frames 50–119 stay in the Cut between these shots/);
     assert.match(container.textContent!, /Cut frames 427–509/);
+    assert.match(container.textContent!, /Go to shot 12.*Ends · @key on the hook.*Go to shot 13/s);
+    assert.match(container.textContent!, /Cut frames 427–509.*Continuity · Local only.*Intentional jump.*Opens · @key in the lock\n@mira at the door.*Ends · @key in the pocket/s);
+    assert.doesNotMatch(JSON.stringify([sent, inspected]), /@key|@mira/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);

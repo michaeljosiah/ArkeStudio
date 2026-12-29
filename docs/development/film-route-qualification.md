@@ -11,7 +11,8 @@ supplied recording at the approved times.
 |---|---|---|
 | Topview HappyWan, December 2026 pilot with voice guides, revision and exact mode unknown | Voice guidance only, provisional | The [pilot report](https://github.com/michaeljosiah/ArkeStudio/issues/3816) describes similar voices landing up to a second off cue. Photographic boards influenced appearance. Camera guides sometimes transferred stiff movement. |
 | Topview HappyWan, Omni Reference `auto`, still only, 720p, revision unconfirmed | Supplied speech untested | [One visual run](https://github.com/michaeljosiah/ArkeStudio/issues/3816) returned 145 pictures for 144 requested frames. The silent review copy kept 144. No guide was supplied. |
-| Topview HappyWan, Studio Take Score with audio guides, revision unconfirmed | Supplied speech untested for this exact mode | Offline doubles verify the request and authorization. Use guides for direction only. |
+| Topview HappyWan, Studio Take Score with drawings and voice guides, revision unconfirmed | Supplied speech untested | Offline doubles verify the request and authorization. Use guides for direction only. |
+| Topview HappyWan, Studio Take Score with a Stage camera clip in `auto` mode, revision unconfirmed | Supplied speech untested | Offline doubles check the camera choice, price request and file roles. Camera following, copied movement and visible speech still need comparison. |
 | Local H3, camera reference, revision unconfirmed | Supplied speech untested | Camera observations only. No comparison against approved visible lines. |
 
 No row qualifies visible speech. An upload, similar timbre, correct transcript
@@ -32,12 +33,21 @@ The [Take Score compiler](../../packages/contracts/src/take-request.ts) and
 [route catalogue](../../packages/providers/src/manifest-data.ts) describe the
 Studio preview. It requests one 480p, 720p or 1080p output lasting 2–45 whole
 seconds. It accepts up to 50 images and 10 guides of 2–45 seconds each, at
-most 45 seconds of guide audio in total. This path accepts no reference video.
-On 28 December 2026 the [Omni Reference guide](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
-also listed video references in HappyWan `auto` mode. That option changes
-the published rate. Studio uses the [estimate endpoint](https://docs.topview.ai/reference/estimate-task-credits)
-with `hasReferenceVideo` set to `false`. A camera reference needs separate
-qualification, permissions, pricing and tests before the route can offer it.
+most 45 seconds of guide audio in total.
+
+Check the [camera choice](../film-takes.md#before-checking-a-live-price)
+separately. It starts off, including on a retake. A route that supports
+camera references can use one approved silent Stage MP4 in `auto` mode.
+Choose a clip lasting 2–45 seconds and no larger than 200 MiB. Check
+that **Video1** replaces only its shot’s composition image. Keep the cast
+references and voice guides in their own roles.
+
+The [Topview client](../../packages/providers/src/clients/topview.ts)
+sets `hasReferenceVideo` to `true` on the [estimate](https://docs.topview.ai/reference/estimate-task-credits)
+when the request includes the clip and `false` otherwise. Check both in
+the [provider double](../../packages/providers/test/topview.test.ts).
+The estimate sends settings only. Check the separate price and permissions
+before any upload. A still-only run cannot qualify this mode.
 
 Test all six explicit [film ratios](../film-takes.md#before-checking-a-live-price).
 Verify that a saved 5:4 request, a video in a voice slot, a mismatched role
@@ -95,3 +105,8 @@ supplied-speech playback** for repeatable visible alignment documented by a
 reviewer. Keep a mistimed return as a candidate while comparing a picture
 trim, cutaway, explicit repair or separately approved retake. Preserve the
 approved recording and the earlier edit.
+
+For an insert without a visible speaker, compare the hands, prop and cut
+against the approved frames. Record any usable span as insert-only. Keep
+the original sound on its own clock. None of the runs above establishes
+a repeatable insert result.
