@@ -765,6 +765,24 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(groups.flatMap(group => group.slots), slots);
   });
 
+  it("allows one Stage camera per suggested take, even across a reading (#3824)", () => {
+    const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
+    const value = production({ scenes: [page], selections: {} });
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const slots = range.slots.map(slot => ({ ...slot }));
+    const groups = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.map(slot => slot.number));
+    Object.assign(slots[0]!, { path: "artifacts/rail.mp4", still: false });
+    Object.assign(slots[1]!, { path: "productions/film/footage.mp4", still: false });
+    assert.deepEqual(groups(), [[1, 2, 3]], "footage and a drawing can share the group with one blockout");
+    slots[1]!.path = "artifacts/dolly.mp4";
+    range.plan.audio.push({ path: "guide.wav", startSec: .8, endSec: 1.2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
+    assert.deepEqual(groups(), [[1], [2, 3]]);
+    Object.assign(slots[2]!, { path: "artifacts/pan.mp4", still: false });
+    assert.deepEqual(groups(), [[1], [2], [3]]);
+  });
+
   it("counts whole distinct guides when suggesting neighbours, even for brief excerpts (#3824)", () => {
     const page = scene("sc_b", 2, [1, 2, 3].map(i => ({ id: "sh_" + i, durationSec: 1 })));
     const value = production({ scenes: [page], selections: {} });

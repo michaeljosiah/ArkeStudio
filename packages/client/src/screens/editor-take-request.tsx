@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, isStagePicture, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -151,7 +151,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const blockouts = useMemo(() => {
     try {
       const { slots } = JSON.parse(record.snapshot) as AnimaticRange;
-      return slots.filter(slot => !slot.still && slot.path.startsWith("artifacts/"));
+      return slots.filter(isStagePicture);
     } catch { return []; }
   }, [record.snapshot]);
   const cameras = blockouts.filter(slot => clipIds.includes(slot.clipId));

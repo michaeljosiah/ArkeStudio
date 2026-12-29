@@ -417,6 +417,11 @@ It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
 
+Each suggestion includes at most one Stage movie. If a line crosses between
+two blockouts, listen to both parts. You can approve a drawing for one shot
+to keep them together. A retake still uses the approved references, even
+when the Cut plays the returned footage.
+
 HappyWan receives each **complete voice guide** once, even if you use only
 a few words or repeat the same recording. Suggested takes allow up to ten
 guides of 2–45 seconds each, with 45 seconds in total. For example, two

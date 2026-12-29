@@ -819,6 +819,9 @@ for a shared boundary. It checks the resulting pictures, sound and other tracks.
 The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.
+`isStagePicture` identifies camera references for grouping, inspection and
+the request panel. Suggestions allow one per group. The Cut groups the
+approved references after an exact return and labels the footage playing now.
 `takeGuideIssue` counts complete readings by output hash for suggestions and
 manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.
