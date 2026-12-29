@@ -11,6 +11,7 @@ import { App } from "../src/App.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { showPassage } from "./scene-adaptation-fixture.js";
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): a film's scene opens on its Score, a
@@ -145,6 +146,22 @@ describe("the Score tab", () => {
     await click(all(m, ".fy-score button").find(item => item.textContent === "Shot coverage")!);
     assert.match(beats[0]!.textContent!, /Beat 1.*dread → doubt.*shot of its own/);
     assert.doesNotMatch(beats[1]!.textContent!, /shot of its own/);
+  });
+
+  it("asks about an adapted detail on the line that names it without changing coverage (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    scene.source = [{ chapter: "ebb", hash: "sha256:" + "c".repeat(64) }];
+    production.adaptation = showPassage("The verse");
+    const m = await mount(state);
+    const sent = captureCommands();
+    assert.doesNotMatch(q(m, ".fy-score")!.textContent!, /earlier shot/);
+    await click(all(m, ".fy-score button").find(item => item.textContent === "Shot coverage")!);
+    const rows = all(m, ".fy-score__line").filter(row => row.textContent?.includes("earlier shot"));
+    assert.equal(rows.length, 1);
+    assert.match(rows[0]!.textContent!, /The verse, under the water.*“The verse”.*earlier shot/);
+    assert.deepEqual(sent(), []);
   });
 
   it("offers the opening shot only while reviewing coverage (#3818)", async () => {
