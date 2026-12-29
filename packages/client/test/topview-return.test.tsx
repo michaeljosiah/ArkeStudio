@@ -13,11 +13,12 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
 import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
@@ -359,6 +360,65 @@ it("keeps later mix edits separate from picture restoration and refuses a later 
     { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 },
   ]);
   assert.equal(plan(), null, "a batch that also changes picture cannot be skipped");
+});
+
+it("keeps rejection alone and lets the director reject one segment with a reviewed restoration (#3827)", async () => {
+  const { world, production, segment, timeline, hash } = switchedPass();
+  segment.provenance.sheets = { "the-vigil": 2, "maren-kest": 5 };
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, Node: window.Node, IS_REACT_ACT_ENVIRONMENT: true });
+  const root = createRoot(document.querySelector("main")!);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === label)!;
+  const click = (label: string) => act(async () => button(label).click());
+  let closed = 0;
+  try {
+    await act(async () => root.render(<RejectTakeChoice world={world} productionId={production.meta.id} take={segment}
+      number={2} shotId="sh_13" onClose={() => { closed++; }} />));
+    await act(async () => document.querySelector<HTMLButtonElement>(".fy-reject-take__citations button:last-child")!.click());
+    await click("Review restoration");
+    assert.match(document.body.textContent!, /Reject for sh_13/);
+    assert.match(document.body.textContent!, /sh_12 · Cut frames/);
+    await click("Back");
+    await click("Review restoration");
+    await act(async () => __connectionStatusForTest("closed"));
+    assert.ok(button("Review restoration").disabled);
+    assert.ok(button("Reject and keep picture").disabled);
+    assert.equal(sent.length, 0);
+    await act(async () => __connectionStatusForTest("open"));
+    assert.equal(sent.shift()?.kind, "hello");
+    await click("Review restoration");
+    await click("Reject and restore picture");
+    assert.ok(button("Reject and keep picture").disabled);
+    assert.equal(closed, 0);
+    const command = sent[0]!;
+    assert.ok(command.kind === "restore-topview-return");
+    const citation = { sheet: "maren-kest", field: "appearance", note: "" };
+    assert.deepEqual(sent, [{ kind: "restore-topview-return", requestId: command.requestId, worldId: world.meta.worldId,
+      productionId: production.meta.id, takeId: segment.id, shotId: "sh_13", baseRevision: timeline.revision, timelineHash: hash, citation }]);
+    assert.equal(ClientMessageSchema.safeParse({ ...command, citation: { ...citation, field: "" } }).success, false);
+    const result = { type: "return-restoration.result", at: new Date().toISOString(), worldId: command.worldId,
+      requestId: command.requestId, productionId: command.productionId } as const;
+    await act(async () => emitEvent({ ...result, status: "refused", reason: "Selection changed." }));
+    assert.match(document.body.textContent!, /Selection changed/);
+    assert.equal(closed, 0);
+    await click("Reject and keep picture");
+    assert.equal(sent[1]?.kind, "reject-take");
+    assert.equal(closed, 1);
+    await click("Review restoration");
+    await click("Reject and restore picture");
+    const retry = sent[2]!;
+    assert.ok(retry.kind === "restore-topview-return");
+    await act(async () => emitEvent({ ...result, requestId: retry.requestId, status: "restored", reason: "Restored." }));
+    assert.equal(closed, 2);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {

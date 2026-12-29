@@ -109,7 +109,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   const job: Job = { ...base, id: "jb_" + ulid(), idempotencyKey: quoteId, status: "succeeded", providerJobId: "test",
     capability: "video", provider: "topview", model: "topview-happywan", target: { kind: "scene-pass", id: sceneId, coversShots },
     estimatedMicroUsd: 150000, attempt: 1, landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"], error: null,
-    createdAt: at, updatedAt: at, params: { topviewDecision, prompt: request.prompt, provenance: { canonRevision: 1, sheets: {} },
+    createdAt: at, updatedAt: at, params: { topviewDecision, prompt: request.prompt, provenance: { canonRevision: 1, sheets: { "maren-kest": 5 } },
       shotPlan: request.pieces.map((p, i) => ({ shotId: p.shotId, number: 12 + i, startSec: p.takeStart / fps, endSec: p.takeEnd / fps })) } };
   const [source, ...segments] = await recordTakesFromJob(store, job, 150000,
     { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
@@ -157,7 +157,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
     assert.ok(state?.status === "ready");
     return state.timeline;
   };
-  await t.test("restores the picture across later mix edits and keeps them through reopen and Redo (#3827)", async () => {
+  await t.test("rejects one segment and restores the pair across later mix edits through reopen and Redo (#3827)", async () => {
     const revision = timeline().revision;
     const switchEntry = timeline().history.undo.at(-1);
     const shotId = "sh_13", takeId = segments[1]!.id;
@@ -173,13 +173,21 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
     const plan = returnRestoration(production(), takeId, shotId);
     assert.ok(plan);
     assert.equal(plan.laterMixEdits, 2);
-    const restore = (timelineHash: string) => applyHumanTimelineCommand(store, productionId, {
-      kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(), restoreReturn: { takeId, shotId, timelineHash },
+    const reviews = production().reviews;
+    const citation = { sheet: "maren-kest", field: "appearance" as const, note: "The coat changed." };
+    const restore = (timelineHash: string, feedback = citation) => applyHumanTimelineCommand(store, productionId, {
+      kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(), restoreReturn: { takeId, shotId, timelineHash, citation: feedback },
     });
     await assert.rejects(restore(stale.timelineHash), /changed/);
+    await assert.rejects(restore(plan.timelineHash, { ...citation, sheet: "other" }), /sheet/);
+    assert.deepEqual(production().reviews, reviews);
+    assert.deepEqual(capture().slots, placed.slots);
     await restore(plan.timelineHash);
+    await assert.rejects(restore(plan.timelineHash), /changed/);
     await store.close();
     store = await WorldStore.open(dir);
+    const reviewed = production().reviews;
+    assert.deepEqual(reviewed, [...reviews, { ts: reviewed.at(-1)?.ts, takeId, shotId, decision: "reject", by: "user", citation }]);
     assert.deepEqual(capture().slots, original.slots);
     assert.deepEqual(production().selections, before.selections);
     assert.deepEqual(timeline().mix, mixed);
@@ -188,6 +196,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
     await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
     assert.deepEqual(capture().slots, placed.slots);
     assert.deepEqual(timeline().mix, mixed);
+    assert.deepEqual(production().reviews, reviewed);
     assert.equal(timeline().revision, revision + 4);
   });
   // Ordinary Undo still targets the most recent edit. Remove the placement, then each mix change.

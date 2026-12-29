@@ -876,6 +876,16 @@ earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A slip across even one frame of dialogue stays in preview.
 
+In `return-conform.test.ts`, reject one segment with a citation and
+restore both shots across two mix edits. Verify the old selections, cut
+and one new review after reopen. Redo must preserve that feedback.
+A stale timeline, unrelated sheet or repeat must change nothing. In client
+`topview-return.test.tsx`, cancel the preview, disconnect and reconnect,
+then confirm. Check for one host command covering both changes. A refusal
+must leave the note available. Also try **Reject and keep picture**.
+Use Enter at compact and desktop widths with unavailable portraits and
+check that every cited sheet and frame range remains readable.
+
 In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
 and file a measured return. Change the blockout bytes before applying.
 Expect no switch. Restore the file, place the return muted, reopen and

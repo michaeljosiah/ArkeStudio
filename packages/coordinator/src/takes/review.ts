@@ -462,6 +462,17 @@ export async function setTrim(
   }, undefined, { finalWrite: "commit" });
 }
 
+type TakeRejection = { takeId: string; shotId?: string; by: string; citation: { sheet: string; field: string; note?: string } };
+
+/** The same feedback row can accompany a separately confirmed picture restoration. */
+export function takeRejection(ts: string, input: TakeRejection): ReviewDecision {
+  if (!input.citation.sheet || !input.citation.field) throw new Error("a rejection requires a cited sheet and field (R-10)");
+  return ReviewDecisionSchema.parse({
+    ts, takeId: input.takeId, ...(input.shotId !== undefined ? { shotId: input.shotId } : {}),
+    decision: "reject", by: input.by, citation: input.citation,
+  });
+}
+
 /**
  * Reject: a cited sheet and field are REQUIRED (R-10) — the durable corpus a future
  * "rejections teach the shot" reads. The selection is untouched; the take is untouched.
@@ -469,26 +480,15 @@ export async function setTrim(
 export async function rejectTake(
   store: WorldStore,
   production: ProductionBundle,
-  input: { takeId: string; shotId?: string; by: string; citation: { sheet: string; field: string; note?: string } },
+  input: TakeRejection,
   options: { source?: string; requestId?: string; precondition?: WorldStatePrecondition } = {},
 ): Promise<ReviewDecision> {
-  if (!input.citation.sheet || !input.citation.field) {
-    throw new Error("a rejection requires a cited sheet and field (R-10)");
-  }
   const reviewsPath = `productions/${production.meta.id}/reviews.jsonl`;
   return store.gateOp(async () => {
     const stale = options.precondition?.();
     if (stale) throw new WorldStateStaleError(stale);
     const reviews = await readOr(store, reviewsPath, "");
-    const decision: ReviewDecision = {
-      ts: store.now(),
-      takeId: input.takeId as ReviewDecision["takeId"],
-      ...(input.shotId !== undefined ? { shotId: input.shotId as ReviewDecision["shotId"] } : {}),
-      decision: "reject",
-      by: input.by,
-      citation: input.citation,
-    };
-    ReviewDecisionSchema.parse(decision);
+    const decision = takeRejection(store.now(), input);
     await store.commitUnserialised({
       kind: "take-review",
       source: options.source ?? `review:${input.by}`,

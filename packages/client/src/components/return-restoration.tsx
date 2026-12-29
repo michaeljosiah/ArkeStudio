@@ -9,10 +9,11 @@ function range(value: { startFrame: number; durationFrames: number; sourceInFram
   return value.startFrame + "–" + (value.startFrame + value.durationFrames - 1) + " from source frame " + value.sourceInFrames;
 }
 
-/** Restoring a selection and recording rejection feedback are separate
- * operations. Never substitute a generic Undo when this exact one is stale. */
-export function ReturnRestoration({ worldId, production, takeId, shotId }: {
+/** Diagnostics restores only the picture. The rejection sheet can include
+ * feedback in the same edit. Never fall back to a generic Undo. */
+export function ReturnRestoration({ worldId, production, takeId, shotId, rejection }: {
   worldId: string; production: ProductionBundle; takeId: string; shotId: string;
+  rejection?: { citation: { sheet: string; field: "appearance"; note: string }; onBusy: (busy: boolean) => void; onRestored: () => void };
 }) {
   const connected = useConnection() === "open";
   const [reviewing, review] = useState<string | null>(null);
@@ -20,21 +21,25 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
   const [notice, setNotice] = useState("");
   const pending = useRef<string | null>(null);
   const productionId = production.meta.id;
+  const onBusy = rejection?.onBusy, onRestored = rejection?.onRestored;
   useEffect(() => onEvent("return-restoration.result", event => {
     if (event.worldId !== worldId || event.productionId !== productionId || event.requestId !== pending.current) return;
     pending.current = null;
     setBusy(false);
+    onBusy?.(false);
     review(null);
     setNotice(event.reason);
-  }), [worldId, productionId]);
+    if (event.status === "restored") onRestored?.();
+  }), [worldId, productionId, onBusy, onRestored]);
   useEffect(() => {
     if (connected) return;
     review(null);
     if (!pending.current) return;
     pending.current = null;
     setBusy(false);
+    onBusy?.(false);
     setNotice("Reconnect and check the current Cut before continuing.");
-  }, [connected]);
+  }, [connected, onBusy]);
 
   const selected = production.selections[shotId]?.acceptedTakeId === takeId;
   if (!selected && !notice && !busy) return null;
@@ -44,11 +49,14 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
+    onBusy?.(true);
     setNotice("");
     if (send({ kind: "restore-topview-return", requestId, worldId, productionId, takeId, shotId,
+      ...(rejection && { citation: rejection.citation }),
       baseRevision: plan.baseRevision, timelineHash: plan.timelineHash })) return;
     pending.current = null;
     setBusy(false);
+    onBusy?.(false);
     setNotice("Reconnect to Studio to restore the previous picture.");
   };
   return <section aria-label="Restore picture">
@@ -61,7 +69,7 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
           setNotice("");
           review(plan.timelineHash);
         }}>Review restoration</Button> : <>
-        <strong>Undo the latest return placement?</strong>
+        <strong>{rejection ? `Reject for ${shotId} and undo this placement?` : "Undo the latest return placement?"}</strong>
         {plan.laterMixEdits > 0 && <p>Your later mix settings will stay in place.</p>}
         <ul>
           {plan.selections.map(({ shotId, previous, picture, continuity }) => <li key={shotId}>
@@ -73,8 +81,8 @@ export function ReturnRestoration({ worldId, production, takeId, shotId }: {
             <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}</li>)}
         </ul>
         <p>The take, review history and charge stay on file. You can redo this edit in the Cut.</p>
-        <Button size="sm" variant="outline" onClick={() => review(null)}>Cancel</Button>{" "}
-        <Button size="sm" disabled={!connected} onClick={restore}>Restore previous picture</Button>
+        <Button size="sm" variant="outline" onClick={() => review(null)}>{rejection ? "Back" : "Cancel"}</Button>{" "}
+        <Button size="sm" disabled={!connected} onClick={restore}>{rejection ? "Reject and restore picture" : "Restore previous picture"}</Button>
       </>}
   </section>;
 }
