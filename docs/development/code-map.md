@@ -845,6 +845,10 @@ line and voice, review and recording bytes before writing the batch.
 inspector. On phones, Details lists unplaced scenes with selected readings
 without entering the scene trim mode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+It derives **Awaiting final review** on footage from the current
+`finalSceneForReview` result, including while neighbouring shots are
+provisional. The review belongs to the whole scene. Choosing or playing
+a take cannot clear the label.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
