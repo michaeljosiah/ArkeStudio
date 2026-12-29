@@ -400,7 +400,12 @@ speech recognition and leaves the screenplay and the edit alone.
 
 To check another recording before choosing it, open **Take Score timing**
 and expand **Other readings**. On a narrow screen, open **Details** first.
-Find the line and recording, then choose **Check words locally** if needed.
+Compare the recordings in seconds and frames before you switch. At 24 fps,
+a two-second recording uses 48 frames. A 50-frame alternate needs two
+more frames at the same start. These lengths cover the whole recordings.
+Check trims and room before the next cue in **Review placement**.
+If Studio shows **Length unknown**, check the recording first.
+Choose **Check words locally** if needed.
 Compare the transcript and any missing or extra words.
 Even a match leaves the selected reading and the Cut unchanged.
 

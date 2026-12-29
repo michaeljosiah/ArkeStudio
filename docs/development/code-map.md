@@ -950,6 +950,9 @@ and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
 For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
 the selected ID or explicit null for a line with no selection. This allows a
 comparison only. Omitting the field still requires the selected recording.
+The comparison uses the measured duration of each whole file and
+`performanceClipFrames` at the Cut rate. Match the selected recording by
+`performanceLineKey`. The Library still owns the placement preview.
 Alternate readings and separated tracks share the verified `Audition` player
 in `editor-sound-approval.tsx`. The optional `checkedReading` on
 `review-performance` binds the line selection to the audio and script hashes
