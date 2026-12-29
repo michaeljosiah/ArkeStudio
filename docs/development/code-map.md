@@ -877,7 +877,10 @@ in the hostname or the path. Only downloads allow the path form.
 `capture.ts` retains only operation metadata.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
-messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
+messages stay out of the journal. On restart, `queue/dispatcher.ts` resumes polling
+a recorded task ID. An interrupted Topview submission without an ID stays on hold.
+`test/productions/topview-restart.ts` replays both journal boundaries and checks
+the ledger on a second opening. `takes/arrival.ts` files the returned candidate with its approved request.
 For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
 `matchesSentTake` checks the request digest and agreement between the quote
 and approval. Generate and Take diagnostics share `SentTakeScore` in

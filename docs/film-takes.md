@@ -342,6 +342,12 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+After a restart, Studio can check a running take if it saved the Topview
+task ID. If the order may have gone through and Studio has no ID, it holds
+the job for review. Check the task and charge in your Topview account
+before approving a new order. Discarding the held job in Studio leaves
+any provider charge unresolved.
+
 ## Check what you sent
 
 On a returned Topview take, open **Sent Take Score** in **Take
