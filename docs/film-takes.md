@@ -600,8 +600,15 @@ If both play in one shot, choose shorter recordings or another route.
 
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
-If one shot alone exceeds 45 seconds, split it on the Cut or use another
-route. Choosing shots never submits a job.
+If one shot alone exceeds 45 seconds, divide it into separate shots in
+the scene or use another route. Choosing shots never submits a job.
+
+A returned take replaces a shot wherever it appears. You can rehearse
+two clips from one drawing on the Cut. To generate footage for both,
+give each its own shot in the scene, place each once on Picture and
+review the animatic again. Selecting just one half of a split clip still
+leaves the other half tied to the same shot. You can price other shots
+in the approved scene without changing this edit.
 
 For three visits to the same gate, select just the arrivals. Check each
 take range against the scene frames where it lands. Shots apart in the

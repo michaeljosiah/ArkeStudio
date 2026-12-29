@@ -462,12 +462,13 @@ it("requires the exact separated effects and room heard in the scene, then retai
   }
 });
 
-it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+async function silentScene(twoShots = false) {
   const dir = await makeTempWorld();
   const root = join(dir, "productions", "saltlight");
   const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
   const scene = JSON.parse(await readFile(sceneFile, "utf8"));
   scene.shots = [{ id: "sh_12", number: 12, title: "The gate", description: "Empty gate", durationSec: 4 }];
+  if (twoShots) scene.shots.push({ ...scene.shots[0], id: "sh_13", number: 13, title: "Another arrival" });
   delete scene.inherits;
   await writeFile(sceneFile, JSON.stringify(scene));
   const file = join(dir, "artifacts", "scene.png");
@@ -476,7 +477,59 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await writeFile(file, drawing);
   await writeFile(file + ".json", JSON.stringify({ id, kind: "image", file: "scene.png", hash: sha256(drawing),
     origin: { by: "user" }, links: [], created: "2026-08-01T00:00:00Z" }));
-  await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: { trimInSec: 0, startFrameArtifactId: id } }));
+  const frame = { trimInSec: 0, startFrameArtifactId: id };
+  await writeFile(join(root, "selections.json"), JSON.stringify({ sh_12: frame, ...(twoShots ? { sh_13: frame } : {}) }));
+  return { dir, root, file, id, drawing };
+}
+
+it("keeps a split drawing playable but only prices a shot with one return destination (#3824, #3826)", async t => {
+  const { dir } = await silentScene(true);
+  const store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const base = { worldId: store.worldId, productionId: "saltlight", sceneId: "sc_04" };
+  const production = () => store.getBundle().productions.find(item => item.meta.id === base.productionId)!;
+  const timeline = seedStoryPictureTimeline(production());
+  const clips = timeline.tracks.find(track => track.id === "tr_picture")!.clips;
+  const first = clips.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_12")!;
+  first.durationFrames /= 2;
+  clips.splice(clips.indexOf(first) + 1, 0, { ...first, id: "cl_second", startFrame: first.startFrame + first.durationFrames });
+  await store.commit({ kind: "edit-timeline", source: "user", files: [{ path: "productions/saltlight/timeline.json",
+    content: JSON.stringify(timeline), action: "create", baseHash: null }] });
+  const cut = captureAnimaticRange(production(), store.getBundle().artifacts, base.sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId,
+    previousId: null, expectedDigest: await animaticDigest(decision.snapshot) });
+  const saved = structuredClone(production().timeline);
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => store, key: async () => "test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 1000000, listMicros: 1000000, balanceMicros: 5000000 };
+    }, enqueue: async () => assert.fail("Inspection cannot submit a job") });
+  const ids = cut.range.slots.map(slot => slot.clipId);
+  const inspect = (clipIds: string[]) => inspectTakeScore(store, { ...base, kind: "inspect-take-score",
+    clipIds, approvalId, resolution: 720, requestId: ulid() });
+  const quote = (clipIds: string[], digest: string) => service.run({ ...base, kind: "quote-topview", requestId: ulid(),
+    clipIds, approvalId, resolution: 720, digest, reviewedRightsAndLikenesses: true });
+  const valid = await inspect(ids.slice(2));
+  if (!valid.ok) throw new Error(valid.reason);
+  assert.equal((await quote(ids.slice(2), valid.digest)).kind, "quote");
+  for (const pieces of [ids.slice(0, 2), ids.slice(0, 1), ids.slice(1, 2)]) {
+    const result = await inspect(pieces);
+    const price = await quote(pieces, result.ok ? result.digest : valid.digest);
+    assert.equal(price.kind, "refused");
+    assert.match(result.ok ? "" : result.reason, /Shot 12.*more than once/);
+  }
+  assert.equal(prices, 1);
+  assert.deepEqual(production().timeline, saved);
+  assert.equal(latestAnimatic(production(), base.sceneId)?.requestId, approvalId);
+});
+
+it("persists silent scene approval with media, fences edits and keeps the previous version on reopen (#3823)", async t => {
+  const { dir, root, file, id, drawing } = await silentScene();
   let store = await WorldStore.open(dir);
   t.after(() => store.close());
   const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;

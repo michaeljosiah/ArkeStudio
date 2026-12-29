@@ -1009,6 +1009,11 @@ Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+`directTake` checks each selected shot against every slot of the approved
+scene before pricing. A split Picture clip retains the same shot ID and
+cannot be switched independently by `returnPictureEdits`. Leave rehearsal
+and other shots available. `checkHappyWanReferences` also rejects saved
+requests with repeated shot IDs before a provider call.
 For shots apart in the Cut, `takeTiming` checks the shared set-up letter.
 `directTake` checks the camera location while resolving references. In
 `shotPlaces` the first location is the shot’s own. A second visible room

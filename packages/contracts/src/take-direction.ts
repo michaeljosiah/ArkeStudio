@@ -56,6 +56,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (!scene) throw new Error("Reopen this scene.");
   const timing = takeTiming(range, clipIds);
   if (!timing.ok) throw new Error(timing.reason);
+  // Selection follows the shot, including any other clip cut from it.
+  // returnPictureEdits cannot switch just one of those destinations.
+  const destinations = new Map(timing.pieces.map(piece => [piece.shotId, piece.clipId]));
+  const repeated = range.slots.find(slot => destinations.has(slot.shotId) && destinations.get(slot.shotId) !== slot.clipId);
+  if (repeated) {
+    throw new Error(`Shot ${repeated.number} appears more than once on Picture. Give each appearance its own shot or keep one clip, then review the animatic again.`);
+  }
   checkHappyWanAspect(range.aspect);
   const fps = range.plan.frameRate;
   if (cameraClipId && !clipIds.includes(cameraClipId)) throw new Error("Choose a camera clip in this take.");
