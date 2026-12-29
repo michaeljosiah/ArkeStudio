@@ -210,6 +210,9 @@ export function syncMediaElement(
   if (state.src !== src) {
     state.src = src;
     state.started = false;
+    // A reused decoder starts a new file at zero. The Cut's seek counter
+    // may be unchanged, but the first ready frame still needs its own seek.
+    delete state.discontinuity;
     el.src = src;
   }
 

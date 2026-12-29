@@ -17,6 +17,7 @@ import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.
 import { rippleLine } from "../src/screens/cut.js";
 import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
+import { showPassage } from "./scene-adaptation-fixture.js";
 import { previewLoaded } from "./take-preview-fixture.js";
 
 /*
@@ -186,6 +187,50 @@ it("opens the Inspector on the scene, over the film's own settings (293c)", asyn
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_04" && assemble.again === true);
   await click(all("[data-testid=scene-panel] button").find(button => button.textContent === "Open scene page")!);
   assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
+});
+
+it("shows the exact scene replacement before losing hand edits in Animatic (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const saved = production.timeline;
+    if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+    saved.timeline = applyTimelineCommands(saved.timeline, [
+      { kind: "set-clip-gain", clipId: "cl_maren", gainDb: -6 },
+      { kind: "set-track", trackId: "tr_dialogue", temporary: true },
+    ]);
+  });
+  const again = () => all("[data-testid=scene-panel] button").find(item => item.textContent === "Lay out again")!;
+  const button = (label: string) => all('[role="dialog"] button').find(item => item.textContent === label)!;
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  await click(again());
+  assert.deepEqual([...sent], []);
+  const review = find('[role="dialog"]');
+  assert.match(review.textContent!, /Review scene layout/);
+  assert.match(review.textContent!, /Dialogue · temporary.*Maren.*480–539/);
+  assert.match(review.textContent!, /Maren.*-6 dB/);
+  assert.match(review.textContent!, /Shot 12/);
+  await click(button("Cancel"));
+  assert.deepEqual([...sent], []);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+  await click(again());
+  const changed = structuredClone(mounted!);
+  const scene = changed.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots[0]!.title = "A different shot title";
+  await act(async () => { __setStateForTest(changed); });
+  assert.match(find('[role="dialog"]').textContent!, /changed/i);
+  assert.equal(button("Apply layout"), undefined);
+  await click(button("Cancel"));
+  await click(again());
+  await click(button("Apply layout"));
+  assert.equal(sent.length, 1);
+  const message = sent[0]!;
+  assert.ok(message.kind === "timeline-assemble" && message.sceneId === "sc_04" && message.again === true);
+  assert.match(String(message.assemblyDigest), /^sha256:[a-f0-9]{64}$/);
 });
 
 it("says where a scene not laid out goes, and has nothing to lay out again (293e)", async () => {
@@ -682,6 +727,13 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
   assert.match(find(".fy-taketiming").textContent!, /432–479.*Check words locally/);
+  const unplaced = structuredClone(mounted!);
+  const timeline = unplaced.world!.productions[0]!.timeline;
+  assert.ok(timeline?.status === "ready");
+  timeline.timeline.tracks.find(track => track.id === "tr_dialogue")!.clips = [];
+  timeline.timeline.revision++;
+  await act(async () => __setStateForTest(unplaced));
+  assert.match(find(".fy-taketiming").textContent!, /before placement.*Check words locally/);
   await click(button("Check words locally"));
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && !check.exception && check.performanceId === id);
@@ -691,6 +743,10 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
     transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "mismatch" as const,
     differences: [], boundaryAlignment: "unavailable" as const } };
   next.world!.productions[0]!.performanceWordChecks = [saved];
+  unplaced.world!.productions[0]!.performanceWordChecks = [saved];
+  await act(async () => __setStateForTest(structuredClone(unplaced)));
+  assert.match(find(".fy-taketiming").textContent!, /Choose another reading/);
+  assert.equal(button("Keep with exception"), undefined);
   await act(async () => { __setStateForTest(next); });
   assert.match(find(".fy-taketiming").textContent!, /Missing “bray”. Extra “ray”/);
   assert.equal(button("Approve animatic"), undefined);
@@ -778,6 +834,28 @@ async function mountApprovedScene() {
   return { next, capture, production };
 }
 
+it("locates an adaptation suggestion on the linked shot without adding an approval issue (#3818)", async () => {
+  const { next, production } = await mountApprovedScene();
+  const page = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected a saved scene.");
+  const text = "What about the invitation?";
+  page.source = [{ chapter: "ebb", hash: await animaticDigest("Ebb") }];
+  page.script = { blocks: [{ id: "blk_ask", kind: "dialogue", speaker: "maren", text }] };
+  page.shots[1]!.covers = [{ blockId: "blk_ask", textDigest: await animaticDigest(text) }];
+  production.adaptation = showPassage("The invitation");
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const note = all(".fy-taketiming__review p").find(p => p.textContent?.includes("earlier shot"))!;
+  assert.match(note.textContent!, /The invitation.*What about the invitation/);
+  assert.doesNotMatch(find('[aria-label="Animatic checks"]').textContent!, /earlier shot/);
+  assert.match(note.querySelector("a")!.getAttribute("href")!, /scenes\/sc_04\?view=score/);
+  await click(note.querySelector("button")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:12");
+  assert.deepEqual(sent, []);
+});
+
 it("compares a saved action with the new line even before the new speaker has a reading (#3818, #3823)", async () => {
   const { next, capture, production } = await mountApprovedScene();
   const page = production.scenes.find(item => item.id === "sc_04")!;
@@ -826,6 +904,85 @@ it("compares moved picture cuts on scene time and seeks on film time before reap
   await click(changes[1]!.querySelector("button")!);
   assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:06");
   assert.deepEqual(sent, []);
+});
+
+it("checks one separated recording once and rejects speech, silent playback, skips and changed bytes (#3828)", async t => {
+  const { next, capture, production } = await mountApprovedScene();
+  if (production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+  const timeline = production.timeline.timeline;
+  const id = "ar_" + ulid();
+  const hash = "sha256:" + sha256Hex("effect");
+  const stem = { ...next.world!.artifacts[0]!, id, kind: "audio" as const, file: "effect.wav", hash: hash.slice(0, 23),
+    production: production.meta.id, mediaInfo: { durationSec: 1, hasAudio: true, audioSampleRateHz: 48000 },
+    generation: { source: "stem" as const, name: "Latch", kept: "effects" as const, productionId: production.meta.id,
+      from: { kind: "artifact" as const, artifactId: next.world!.artifacts[0]!.id }, inSec: 0, durationSec: 1,
+      prompt: "Split", provider: "test", model: "test", estimatedMicroUsd: 0, costMicroUsd: 0 } };
+  next.world!.artifacts.push(stem);
+  timeline.tracks.push({ id: "tr_latch", name: "Latch", order: 20, kind: "audio", muted: false, temporary: true,
+    clips: [66, 90].map(at => ({ id: `cl_latch${at}` as const, startFrame: capture.range.startFrame + at, durationFrames: 12,
+      sourceInFrames: 0, source: { kind: "artifact" as const, artifactId: id, label: "Latch" }, gainDb: -6 })) });
+  timeline.revision++;
+  let bytes = "changed";
+  t.mock.method(globalThis, "fetch", async () => new Response(bytes));
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const button = (name: string) => all(".fy-taketiming button").find(item => item.textContent === name)!;
+  const waitFor = async (selector: string) => {
+    for (let i = 0; i < 100 && !find(selector); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.ok(find(selector), selector);
+    return find(selector);
+  };
+  assert.match(find(".fy-taketiming").textContent!, /Temporary sound · 2 clips.*Latch/);
+  assert.equal(all(".fy-taketiming button").filter(item => item.textContent === "Listen alone").length, 1);
+  assert.ok(button("Approve animatic").hasAttribute("disabled"));
+  await click(button("Listen alone"));
+  assert.match((await waitFor(".fy-taketiming fieldset [role=alert]")).textContent!, /Cannot verify/);
+  await click(button("Close audition"));
+  bytes = "effect";
+  const play = async (label: string) => {
+    await click(button(label));
+    const audio = await waitFor('audio[aria-label="Separated sound"]');
+    assert.match(audio.getAttribute("src")!, /^blob:/);
+    const events = props(audio) as Record<string, (e: unknown) => void>;
+    const state = { currentTime: 0, played: { length: 1, start: () => 0, end: () => 1 }, duration: 1,
+      ended: true, muted: false, volume: 1, playbackRate: 1 };
+    return (event: string, muted = false) => act(async () => {
+      events[event]!({ currentTarget: { ...state, muted, currentTime: event === "onPlay" ? 0 : 1 } });
+    });
+  };
+  await play("Listen alone");
+  const compare = (value: string) => act(async () => {
+    (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value } });
+  });
+  await compare(production.animaticApprovals![0]!.requestId);
+  assert.equal(find('audio[aria-label="Separated sound"]'), null);
+  assert.match(find(".fy-taketiming fieldset").textContent!, /Close the approval comparison/);
+  await compare("");
+  await click(button("Close audition"));
+  const first = await play("Listen alone");
+  await first("onPlay", true);
+  await first("onEnded");
+  assert.ok(button("No speech heard").hasAttribute("disabled"));
+  await first("onPlay");
+  await first("onSeeking");
+  await first("onEnded");
+  assert.ok(button("No speech heard").hasAttribute("disabled"));
+  await click(button("I hear speech"));
+  assert.match(find(".fy-taketiming fieldset").textContent!, /Mute the track or remove/);
+  assert.ok(button("Approve animatic").hasAttribute("disabled"));
+  const again = await play("Listen again");
+  await again("onPlay");
+  await again("onEnded");
+  assert.ok(!button("No speech heard").hasAttribute("disabled"));
+  await click(button("No speech heard"));
+  assert.deepEqual(sent, []);
+  assert.ok(!button("Approve animatic").hasAttribute("disabled"));
+  await act(async () => { await props(button("Approve animatic")).onClick!({}); });
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "approve-animatic");
+  assert.deepEqual(message.speechFree, [{ artifactId: id, hash }]);
 });
 
 it("jumps to new sound on the film clock and shows only the changed mix settings (#3823)", async () => {
@@ -887,6 +1044,31 @@ it("shows outstanding orders and their current Cut frames before reapproval with
   assert.doesNotMatch(find(list).textContent!, /private text/);
   await act(async () => __setStateForTest({ ...changed, app: { ...changed.app, jobs: [{ ...job, status: "cancelled" }] } }));
   assert.equal(find(list), null);
+  assert.deepEqual(sent, []);
+});
+
+it("explains why a short excerpt needs a different guide before building the score (#3824)", async () => {
+  const id = "pf_" + ulid(), hash = await animaticDigest("long recording");
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    assert.ok(production.timeline?.status === "ready");
+    const track = production.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+    production.performances.push({ id, file: "read.wav", kind: "scratch",
+      target: { sceneId: page.id, sceneVersion: 1, productionId: production.meta.id, authoredTextHash: hash, shotId: "sh_12", speakerSheetId: "maren-kest" },
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 46, sampleRateHz: 48000 } } } as typeof production.performances[number]);
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 48,
+      source: { kind: "performance", performanceId: id, shotId: "sh_12", label: "Listen.", sourceHash: hash,
+        leadInSec: .5, timing: { sourceRange: { inSec: 0, outSec: 2 }, postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+  });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  assert.match(find(".fy-taketiming").textContent!, /Each guide must be 2–45 seconds.*Each complete recording counts once/);
   assert.deepEqual(sent, []);
 });
 
