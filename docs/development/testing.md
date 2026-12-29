@@ -313,6 +313,11 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
+In `return-conform`, place two shots with a changed internal cut, change
+ducking and speech priority, then reopen. Restore the two shots together.
+Check the original timing and both mix entries after reopen and Redo.
+In `topview-return`, a later trim must disable this shortcut.
+
 With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
