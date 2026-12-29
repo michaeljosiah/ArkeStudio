@@ -450,6 +450,10 @@ of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
 
+Listen for short effects as well as the words. For example, a latch
+can sound for just one frame. Studio checks playback as a sound starts,
+even if it ends before the next screen update.
+
 For a continuous take, choose **Try return dialogue in mix**. During
 each complete line, the movie’s sound replaces the master voice in
 this preview. Listen for other sounds in the movie

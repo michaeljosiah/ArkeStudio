@@ -503,6 +503,12 @@ another production or quote cannot confirm it.
 In `packages/client` run
 `node --import tsx --test test/plan-audio.test.tsx test/topview-return.test.tsx`.
 
+At 24 fps, start a one-frame effect a quarter second in. At 30 display
+updates per second, only update 8 falls inside the cue. Check that a
+successful start counts before update 9. Refuse playback, pause, mute,
+seek, delay readiness and move the source out of sync. None of those
+attempts should count.
+
 Open a current measured pass with approved Dialogue in Take diagnostics.
 Use the keyboard to jump to a passage and **Watch with master**. Pause,
 seek or mute the master and confirm no decision is offered. Finish a clean
