@@ -14,7 +14,7 @@ import { clearShotFrame } from "../../src/takes/boundary.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
-import { JobQueue } from "../../src/queue/dispatcher.js";
+import { JobQueue, type JobQueueOptions } from "../../src/queue/dispatcher.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
 import { decodePng } from "../../src/references/png.js";
@@ -23,6 +23,7 @@ import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { deliveryProbe } from "./dialogue-return.js";
+import { checkTopviewRestart } from "./topview-restart.js";
 import { SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { assembleScene } from "./assemble.js";
 import { toneWav } from "./music-world.js";
@@ -399,7 +400,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
         times: Array.from({ length: 96 }, (_, i) => i / 24),
         frames: Array.from({ length: 96 }, (_, i) => new Uint8Array(32 * 18).fill(i === 7 ? 255 : 20)) }),
     };
-    const queue = new JobQueue({ journalPath, getKey: host.key,
+    const options: JobQueueOptions = { journalPath, getKey: host.key,
       clients: { topview: {
         declarations: { supportsIdempotencyKey: false, holdUncertainSubmit: true, supportsLookupByKey: false, supportsListRecent: false, reportsCost: true },
         async submit(_, req) {
@@ -428,7 +429,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
           boardCuts: async () => ({ durationSec: 4, cuts: [1] }),
         }));
       }, pollIntervalMs: 5, baseIntervalMs: 1,
-    });
+    };
+    const queue = new JobQueue(options);
     await queue.start();
     sub.after(() => queue.dispose());
     const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest, reviewedRightsAndLikenesses: true as const };
@@ -568,6 +570,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
     assert.equal(ledger[0]!.actualMicroUsd, 102500);
     assert.equal(terminals[0]!.providerCostCreditMicros, 2050000);
+    await sub.test("holds an interrupted Topview submission and resumes only a recorded task after restart (#3825)",
+      () => checkTopviewRestart(journalPath, terminals[0]!, options.clients.topview!));
     const pass = structuredClone(terminals[0]!);
     pass.id = "jb_" + ulid();
     delete pass.providerCostCreditMicros;
