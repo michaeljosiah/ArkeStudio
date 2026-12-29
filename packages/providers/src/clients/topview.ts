@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewBudget, topviewProblem, topviewRefusal,
-  takeMediaInputs, type CapabilityProbe, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
+  HAPPY_WAN_CAMERA_BYTES, takeMediaInputs, type CapabilityProbe, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
 import { ProviderArtifactLimitError, ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
   type ArtifactFetchOptions, type FetchLike, type PollResult, type ProviderCallContext, type ProviderClient,
   type SubmitRequest, type SubmitResult } from "../types.js";
@@ -161,7 +161,7 @@ export class TopviewClient implements ProviderClient {
       const entries = takeMediaInputs(request);
       for (const entry of entries) {
         const bytes = permit.bytes.get(entry.digest);
-        if (entry === request.inputVideos?.[0] && bytes && bytes.byteLength > 200 * 1024 * 1024) {
+        if (entry === request.inputVideos?.[0] && bytes && bytes.byteLength > HAPPY_WAN_CAMERA_BYTES) {
           return reject("Choose a camera reference no larger than 200 MiB.");
         }
         if (!bytes || sha(bytes) !== entry.digest) return reject("A reference changed. Review the Take Score again.");

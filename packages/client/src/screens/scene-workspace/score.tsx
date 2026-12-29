@@ -10,6 +10,7 @@ import {
   sceneScore,
   sceneUnderLook,
   scoreCoverage,
+  takeShotCast,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
@@ -189,6 +190,10 @@ export function SceneScoreRead({
             {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
               <div key={shot.id}>
                 <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+                {entry.kind === "dialogue" && status === "fresh" && <span>
+                  {!entry.speaker || !labels.has(entry.speaker) ? "Check speaker"
+                    : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
+                </span>}
                 {status === "ambiguous" ? <span>Ambiguous link</span> : null}
                 {confirm ? <>
                   <span>Text changed</span>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  applyTimelineCommands, assembleSceneCommands, sceneAssemblyDigest,
+  applyTimelineCommands, assembleSceneCommands, assembleSceneWithReads, orderedShots, sceneAssemblyDigest, storyShotFrames,
   type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type TimelineClip,
 } from "@arke-studio/contracts";
 import { EditorDialog } from "../components/editor-dialog.js";
@@ -8,14 +8,18 @@ import { Button } from "../components/ui.js";
 
 /** Use the actual Undo entry. A ripple also reaches clips on other tracks
  * and can remove a hand-placed recording that never belonged to a shot. */
-function preview(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, artifacts: readonly ArtifactSidecar[]) {
+function preview(production: ProductionBundle, timeline: ProductionTimeline, sceneId: string, artifacts: readonly ArtifactSidecar[], again: boolean) {
   try {
-    const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, again: true });
+    const assembly = again ? assembleSceneCommands({ production, timeline, sceneId, artifacts, again })
+      : assembleSceneWithReads({ production, timeline, sceneId, artifacts });
     if ("refused" in assembly) return { refused: assembly.refused };
     const next = applyTimelineCommands(timeline, assembly.commands);
     const entry = next.history.undo.at(-1);
     if (entry?.kind !== "change") return { refused: "There are no layout changes to review." };
-    return { entry, digest: sceneAssemblyDigest(production, timeline, sceneId, assembly),
+    const scene = production.scenes.find(item => item.id === sceneId);
+    const planned = new Map(!again && scene ? orderedShots(scene).map(shot =>
+      [shot.id, storyShotFrames(shot.durationSec, timeline.frameRate)] as const) : []);
+    return { entry, planned, digest: sceneAssemblyDigest(production, timeline, sceneId, assembly),
       tracks: new Map([...timeline.tracks, ...next.tracks].map(track =>
         [track.id, track.temporary ? `${track.name} · temporary` : track.name])) };
   } catch (error) {
@@ -23,11 +27,14 @@ function preview(production: ProductionBundle, timeline: ProductionTimeline, sce
   }
 }
 
-function clipLine(clip: TimelineClip) {
+function clipLine(clip: TimelineClip, planned?: ReadonlyMap<string, number>) {
   const { source } = clip;
   const title = source.kind === "shot" ? `Shot ${source.shotNumber} · ${source.label}` : source.label;
+  const hold = source.kind === "shot" && planned?.get(source.shotId);
+  const extra = hold ? clip.durationFrames - hold : 0;
   return [
     title, `frames ${clip.startFrame}–${clip.startFrame + clip.durationFrames - 1}`,
+    extra > 0 && `hold ${extra} extra frame${extra === 1 ? "" : "s"} for dialogue`,
     clip.sourceInFrames && `from source frame ${clip.sourceInFrames}`,
     source.kind === "shot" && source.animaticBlockoutId && "Stage blockout",
     clip.gainDb !== undefined && `${clip.gainDb} dB`, clip.audio === "mute" && "muted",
@@ -38,27 +45,31 @@ function clipLine(clip: TimelineClip) {
   ].filter(Boolean).join(" · ");
 }
 
-export function SceneLayoutReview({ production, timeline, sceneId, artifacts, disabled, onApply, onClose }: {
+export function SceneLayoutReview({ production, timeline, sceneId, artifacts, again, disabled, onApply, onClose }: {
   production: ProductionBundle;
   timeline: ProductionTimeline;
   sceneId: string;
   artifacts: readonly ArtifactSidecar[];
+  again: boolean;
   disabled: boolean;
   onApply: (digest: string) => void;
   onClose: () => void;
 }) {
-  const proposal = useMemo(() => preview(production, timeline, sceneId, artifacts), [production, timeline, sceneId, artifacts]);
+  const proposal = useMemo(() => preview(production, timeline, sceneId, artifacts, again), [production, timeline, sceneId, artifacts, again]);
   const [opened] = useState(proposal.digest);
   const { entry, tracks } = proposal;
   const current = entry && proposal.digest === opened;
   const verb = (before: unknown, after: unknown) => !before ? "Add" : !after ? "Remove" : "Change";
-  return <EditorDialog open title="Review scene layout" width={560} onClose={onClose}>
+  const scene = production.scenes.find(item => item.id === sceneId);
+  return <EditorDialog open title="Review scene layout" subtitle={scene ? `Scene ${scene.number} · ${scene.title}` : ""}
+    width={560} onClose={onClose}>
     {current ? <div className="fy-scene-layout" tabIndex={0} role="region" aria-label="Changes on the Cut">
-        <p>Lay out the shots in script order. Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
+        <p>{again ? "Lay out the shots in script order." :
+          "Start each selected recording with its shot and mute the take on that shot. Hold the picture longer when the full recording needs it."} Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
         {entry.clips.map(({ trackId, before, after }) => <p key={(before ?? after)!.id}>
           <strong>{verb(before, after)} · {tracks.get(trackId)}</strong>
           {before && <span>Before · {clipLine(before)}</span>}
-          {after && <span>After · {clipLine(after)}</span>}
+          {after && <span>After · {clipLine(after, before ? undefined : proposal.planned)}</span>}
         </p>)}
         {entry.cues.map(({ before, after }) => <p key={(before ?? after)!.id}>
           <strong>{verb(before, after)} subtitle</strong>

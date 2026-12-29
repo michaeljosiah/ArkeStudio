@@ -154,6 +154,12 @@ node --import tsx --test test/cut-scenes.test.tsx test/render-plan-hook.test.tsx
 node --import tsx --test test/topview-return.test.tsx test/chapter-review-evidence.test.ts test/chapter-review.test.tsx
 ```
 
+In `cut-scenes.test.tsx`, reconnect after sending a Take Score approval.
+Give the queued job a simulated storage hold. Check the deficit and
+Diagnostics link, then distinguish a submission advisory from a finished
+result waiting to save. A different job’s hold must stay off the score.
+Clear the hold and verify the same job ID and one approval.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
@@ -252,6 +258,14 @@ receives only settings with `hasReferenceVideo` enabled. A two-credit
 estimate must still block a four-credit balance. Refuse a second clip, a
 duplicate composition picture, changed bytes, lost permission or edit mode.
 The provider double checks the exact order and task body without uploading.
+
+In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
+the reopened scene with and without an explicit camera choice. Disable the
+route before pricing, replace the original with same-size bytes between
+quote and approval, then change the retained copy before upload. Each
+change must stop the next step. The fake queue admits one current decision.
+`delivery-scopes.test.ts` covers a stale movie falling back to its drawing
+and a movie carrying sound, which can play muted but cannot be sent.
 
 For retakes, `animatic-approval.test.ts` replaces the source with a same-size
 file after the quote. Inspection, approval and a new price check must stop
@@ -479,6 +493,20 @@ Also try a project with placements in `cut.json` and no `timeline.json`.
 Apply the reviewed layout once. Undo must restore the original picture
 and keep the migrated audio tracks.
 
+For first layout with reads, run contracts and client `cut-scenes` and
+coordinator `audio/performances`. Check a one-sample overrun, a longer
+directed hold, existing dialogue, changed words, a damaged recording,
+restoration, reopening, duplicate application and Undo. An accepted movie
+on the spoken shot must be muted and the selected reading must play once.
+Mark the only Dialogue track temporary before laying out the scene.
+Verify the read lands on a separate track and one Undo restores both
+the original tracks and the temporary mark.
+
+Check the scene notice at desktop width and the inspector at 860 px.
+At 390 px, open **Details** on an empty Cut with Animatic on. Check the
+scene name in the review, cancel and reopen. Apply once and check that the
+phone still edits the whole film. Without Animatic the action stays hidden.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in
@@ -518,6 +546,16 @@ In the client’s `topview-return.test.tsx`, approve three existing clips
 and one drawing. Replace the drawing with its measured return. The same
 Take Score should remain available. Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
+
+#### Check who is visible during a line
+
+Link a line to two shots. Place the speaker in Stage in the first.
+In the reverse angle, mention the speaker in the description and confirm
+a composition showing only the listener. **Score → Read → Shot coverage**
+should show the line once and identify the speaker as on screen, then
+off screen. Check the reverse angle in **Direction**. Change the words
+and check that both links need review before the labels return. Run
+`scene-score.test.tsx` and `shot-direction.test.tsx` in the client.
 
 #### Review a turn in the Score
 
