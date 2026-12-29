@@ -13,6 +13,7 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
@@ -398,6 +399,43 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
       status: "refused", reason: "Selection changed." }));
     assert.match(container.textContent!, /Selection changed/);
     assert.equal(production.selections.sh_13!.acceptedTakeId, segment.id);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
+it("lets the director restore a master after losing the movie without sending clips or retrying (#3828)", async () => {
+  const { production, world, take, timeline, hash } = switchedPass();
+  timeline.tracks.push({ kind: "dialogue", id: "tr_test", name: "Voices", muted: false, order: 9,
+    clips: [{ id: "cl_read", startFrame: 300, durationFrames: 48, sourceInFrames: 0, source:
+      { kind: "performance", performanceId: "pf_" + ulid(), shotId: "sh_12", label: "Read", sourceHash: hash, leadInSec: 0,
+        timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } },
+        takeSound: { takeId: take.id, sourceHash: take.mediaHash!, offsetSec: 0 } } }] });
+  delete take.media;
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: ClientMessage[] = [];
+  const state = { ...cutLayoutFixture(), world };
+  __setStateForTest(state, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  try {
+    await act(async () => root.render(<ReturnVoiceAction world={world} production={production} sourceId={take.id} />));
+    const restore = container.querySelector("button")!;
+    assert.equal(restore.textContent, "Restore master dialogue");
+    await act(async () => { restore.click(); restore.click(); });
+    const cmd = sent[0];
+    assert.ok(cmd?.kind === "apply-return-conform" && cmd.sound === "master" && cmd.sourceId === take.id);
+    assert.equal(cmd.groupId, "dialogue");
+    assert.equal("commands" in cmd, false);
+    await act(async () => __setStateForTest(state, { connection: "closed" }));
+    assert.ok(container.querySelector("button")!.hasAttribute("disabled"));
+    await act(async () => __setStateForTest(state, { connection: "open" }));
+    assert.equal(sent.length, 1);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);

@@ -427,6 +427,17 @@ subtest ran. It reopens the world, checks the saved Take Score and cost, finds
 the cut at three seconds and measures each tone in the audio sent to the local
 recognizer. The recognizer double repeats the question in place of the reply
 and then supplies the correct words. Neither result may edit the Cut.
+
+With the same returned picture muted, try the right words six frames
+early. There should be no dialogue switch. Match both measured readings
+and switch once. Decode all 144 frames of the 1080p master. Compare each
+voice’s timing and level with the Cut mix and check the quiet pause.
+Check the guides on a fresh inspection, a one-frame delivery, Undo,
+Redo and reloading. Remove the checks or change the movie bytes. Delivery must
+stop and restoring the original voices must remain possible. The client
+`topview-return.test.tsx` checks that restoration sends no replacement
+clips and never retries on reconnect.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.

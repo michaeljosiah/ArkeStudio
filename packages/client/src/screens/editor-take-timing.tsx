@@ -49,7 +49,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
       {open && !watching && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
-        decision={decision} current={current} />}
+        decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
       {approval && capture?.ok && <div aria-label="Scene footage" role="group">
         {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
           <Button size="sm" variant="ghost" onClick={() => onSeek(gap.frame / capture.range.plan.frameRate)}>

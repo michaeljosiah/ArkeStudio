@@ -6,6 +6,7 @@ import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, perform
   type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
+import { hashContainedProductionMedia } from "../world/reference-files.js";
 import { audioWorldPath } from "./storage.js";
 import { readAudioBytes } from "./media-tools.js";
 import { audioHash } from "./qc.js";
@@ -36,6 +37,9 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
       return line === "same";
     }));
     if (current.length > 1) throw new Error("Remove duplicate dialogue placements for this line first.");
+    if (current[0]?.source.kind === "performance" && current[0].source.takeSound) {
+      throw new Error("This line plays the checked take. Choose Restore master dialogue in Take diagnostics before placing a reading.");
+    }
     const existingTrack = timeline.tracks.find(track => current.some(clip => track.clips.includes(clip)));
     const removals = current.map(clip => ({ kind: "delete" as const, clipId: clip.id }));
     commands.push(...removals);
@@ -106,11 +110,22 @@ export async function validatePlacedPerformanceBytes(store: WorldStore, producti
   // Audio-reactive effects also consume the original full-length analysis.
   const reaction = plan?.effectRender && deliveredEffectLayers(plan.effectRender).some(({ effect }) => effect.reaction.enabled);
   const delivered = plan && plan.scope.kind !== "production" && !reaction ? new Set(plan.audio.map(item => item.clipId)) : null;
+  const checked = new Set<string>();
   const seen=new Set<string>();
   for (const track of production.timeline.timeline.tracks) for (const clip of track.clips) {
     signal.throwIfAborted();
     if (delivered && !delivered.has(clip.id)) continue;
-    if (clip.source.kind !== "performance" || seen.has(clip.source.performanceId)) continue;
+    if (clip.source.kind !== "performance") continue;
+    const choice = clip.source.takeSound;
+    if (choice && !checked.has(choice.takeId)) {
+      const pass = production.takes.find(item => item.id === choice.takeId);
+      const path = pass?.media && `productions/${production.meta.id}/takes/${pass.id}/${pass.media}`;
+      if (!path || !await hashContainedProductionMedia(store.dir, path, choice.sourceHash, signal).catch(() => null)) {
+        throw new Error("Restore the original take audio or switch back to the master recordings.");
+      }
+      checked.add(choice.takeId);
+    }
+    if (seen.has(clip.source.performanceId)) continue;
     const source=clip.source; seen.add(source.performanceId);
     const performance=await readPerformance(store,production.meta.id,source.performanceId);
     const bytes=await readAudioBytes(await audioWorldPath(store.dir,`productions/${production.meta.id}/performances/${performance.id}/${performance.file}`),signal);

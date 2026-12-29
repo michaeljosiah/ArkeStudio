@@ -1162,6 +1162,20 @@ and the actual batch inside the timeline write gate. It preserves the
 following shot’s starting frame. Ordinary take acceptance still offers
 the preceding pass’s last frame (SPEC-013 R-12). The ordinary Cut history
 owns the selection changes, mute and timing together.
+
+For checked dialogue, `return-voices.ts` compares the complete selected
+pass against its order and the saved mix with original voices. The same
+Studio command sends the sound choice and digest. The host reconstructs
+the placements and checks the saved timeline and source bytes inside
+the existing write gate. Each performance source can keep an optional
+`takeSound` with the movie ID, hash and in-point. `performanceSound`
+resolves it for the mix and effects. The original performance still owns
+timing and selection. A new score resolves the approved guides.
+`verifiedVoiceClips` checks only the substitutions heard in the plan.
+They stand in for master sync review only at the expected sample offsets.
+`animatic-read.ts` reports the same checks as Take Score timing. If
+the movie voices fail the original reading check, only a verified
+`approvedTakeRange` can supply the original guides for this comparison.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
 Contracts `return-restoration.ts` limits the shortcut to the latest Cut

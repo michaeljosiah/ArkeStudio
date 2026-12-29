@@ -4492,7 +4492,7 @@ async function sharedResourceProjection(
             ...(payload.action.subtitles ? { subtitles: payload.action.subtitles } : {}),
           });
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
-      if (projected?.ok) approvalBlockedReason ??= filmDeliveryRefusal(production, projected.plan) ?? undefined;
+      if (projected?.ok) approvalBlockedReason ??= filmDeliveryRefusal(production, projected.plan, bundle.artifacts) ?? undefined;
       const draft = projected?.ok ? filmDraftReason(filmReviewEvidence(production, bundle.artifacts, projected.plan)) : null;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
