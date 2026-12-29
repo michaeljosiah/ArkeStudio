@@ -519,6 +519,16 @@ and one drawing. Replace the drawing with its measured return. The same
 Take Score should remain available. Change a neighbouring clip’s hash or
 trim the new footage by one frame. Each change must stop the comparison.
 
+#### Check who is visible during a line
+
+Link a line to two shots. Place the speaker in Stage in the first.
+In the reverse angle, mention the speaker in the description and confirm
+a composition showing only the listener. **Score → Read → Shot coverage**
+should show the line once and identify the speaker as on screen, then
+off screen. Check the reverse angle in **Direction**. Change the words
+and check that both links need review before the labels return. Run
+`scene-score.test.tsx` and `shot-direction.test.tsx` in the client.
+
 #### Review a turn in the Score
 
 Give two beats a shared shot and record a turn on the second. Open

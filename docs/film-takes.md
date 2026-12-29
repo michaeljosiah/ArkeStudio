@@ -13,6 +13,17 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+The speaker can be **on screen** in one shot and **off screen** in the
+next. For example, the question can continue while the camera cuts to
+the listener. The two shots still use one reading. Open the shot’s
+**Direction** to check the line in context.
+
+The labels describe the plan. A confirmed composition decides who is
+in frame. Otherwise Studio uses the characters mentioned in the shot
+description and placed in Stage. If you see **Check speaker**, check
+the line’s character in the script. Resolve any changed or ambiguous
+link before relying on that angle.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
