@@ -194,6 +194,18 @@ the time the first speaker needs to finish. Choose **Place selected read**.
 If the voices would overlap, adjust the lead-in or review the overlap in
 the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
 
+If you chose a different reading, open **Review placement** on that line.
+Compare the old and new Cut frames. The start stays fixed. A shorter line
+leaves more silence before the reply. **Replace reading on Cut** changes
+just this clip. Listen across the cut before approving again. **Undo**
+restores the old clip and leaves your new choice available in the Library.
+
+Studio offers this shortcut for a whole, checked reading. If you trimmed
+the old recording, mixed it separately or arranged an overlap, review
+that edit on the timeline first. **Cancel** leaves the edit alone.
+If the new recording needs a transcript, open **Animatic → Take Score
+timing** and choose **Check words locally** before replacing the clip.
+
 Before approval, Studio compares each recording with its line, in order.
 If there’s no transcript, choose **Check words locally**. This uses local
 speech recognition and leaves the screenplay and the edit alone.
