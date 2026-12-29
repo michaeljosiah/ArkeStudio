@@ -27,6 +27,7 @@ import {
   timelineCarriesTransitions,
   timelineCarriesPictureAppearance,
   undoTimelineHistory,
+  type ArtifactSidecar,
   type ProductionBundle,
   type ProductionTimeline,
   type ReviewDecision,
@@ -165,7 +166,12 @@ function planTakeSwitches(
   return { decisions, selections: current, changes };
 }
 
-/** Scene assembly plans against the same migrated track identities the write will persist. */
+/** Both checks must see the same track identities, even before the first timeline write. */
+function assemblyTimeline(production: ProductionBundle, artifacts: readonly ArtifactSidecar[]) {
+  const seed = production.timeline?.status === "ready" ? production.timeline.timeline : seedFirstPictureTimeline(production);
+  return migrateLegacyCut(seed, production, artifacts).timeline;
+}
+
 export async function assembleTimelineScene(store: WorldStore, productionId: string, sceneId: string,
   fence: { baseRevision: number | null; sourceFingerprint: string }, again = false, assemblyDigest?: string): Promise<{ dropped: string[] }> {
   const production = store.getBundle().productions.find(candidate => candidate.meta.id === productionId);
@@ -174,8 +180,7 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   const scene = production.scenes.find(candidate => candidate.id === sceneId);
   if (!scene) throw new TimelineCommandRefused(`${sceneId} is not a scene of this production`);
   const artifacts = store.getBundle().artifacts;
-  const seed = production.timeline?.status === "ready" ? production.timeline.timeline : seedFirstPictureTimeline(production);
-  const timeline = migrateLegacyCut(seed, production, artifacts).timeline;
+  const timeline = assemblyTimeline(production, artifacts);
   const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, ...(again ? { again } : {}) });
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
   const changed = "The scene layout changed. Review the replacement again before applying it.";
@@ -191,9 +196,8 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
     }
     // The write gate may have waited behind a scene or media edit.
     if (assemblyDigest) {
-      if (current.timeline?.status !== "ready") throw new TimelineCommandRefused(changed);
       const artifacts = store.getBundle().artifacts;
-      const timeline = migrateLegacyCut(current.timeline.timeline, current, artifacts).timeline;
+      const timeline = assemblyTimeline(current, artifacts);
       const latest = assembleSceneCommands({ production: current, timeline, sceneId, artifacts, again });
       if ("refused" in latest || assemblyDigest !== sceneAssemblyDigest(current, timeline, sceneId, latest)) {
         throw new TimelineCommandRefused(changed);
