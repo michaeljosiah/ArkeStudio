@@ -451,6 +451,11 @@ the permission prompt is inside the native character dialog and that
 **Not now** has focus. Tab through both choices and press Escape. Focus
 should return to **Generate** with the price unchanged and no new request.
 
+In `delivery-scopes.test.ts`, check the profile and reverse separately.
+Keep the same wardrobe and room references when a person turns away.
+In the eight-episode case in `topview-dialogue.test.ts`, check that the
+profile appears once in the reviewed prompt and in the provider body.
+
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot
 for permission checks. The prompt should name only the reaction and start

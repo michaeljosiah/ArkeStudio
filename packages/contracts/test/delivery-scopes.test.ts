@@ -929,6 +929,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => directTake(world, value, { ...range, aspect: "5:4" }, ids, 720), /HappyWan.*16:9.*21:9/);
     assert.deepEqual(draft.bindings.map(item => item.path.split("/").at(-1)), ["drawing.png", "drawing.png",
       "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
+    const first = page.shots[0]!, reverse = page.shots[1]!;
+    first.visualFacts = { composition: "single", confirmedAt: AT, onScreenCharacters: [
+      { characterId: "ade", presentation: "face-profile", depth: "midground" },
+    ] };
+    reverse.visualFacts = { composition: "over-the-shoulder", confirmedAt: AT, onScreenCharacters: [
+      { characterId: "ade", presentation: "back-of-head", depth: "foreground" },
+    ] };
+    const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
+    const both = inspect();
+    assert.deepEqual(both.bindings, draft.bindings);
+    assert.match(both.direction, /Shot 1[\s\S]*Ade in the midground, face in profile[\s\S]*Shot 2[\s\S]*Ade in the foreground, back of head/);
+    const single = inspect([ids[1]!]).direction;
+    assert.match(single, /over-the-shoulder.*Ade in the foreground, back of head/);
+    assert.doesNotMatch(single, /profile|midground/);
+    reverse.visualFacts.onScreenCharacters[0]!.presentation = "body-only";
+    assert.match(inspect([ids[1]!]).direction, /body only, keep the face out of frame/);
+    reverse.promptOverride = { text: "Frame the coat buttons.", sheetVersions: {}, capability: "video" };
+    const manual = inspect([ids[1]!]).direction;
+    assert.match(manual, /Frame the coat buttons\./);
+    assert.doesNotMatch(manual, /body only|foreground|over-the-shoulder/);
     page.shots[1]!.view!.viewId = "gone";
     assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
   });
