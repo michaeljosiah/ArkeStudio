@@ -179,7 +179,9 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
         ...(picture.still && preview.choices?.get(clip.id)?.finalStill ? { finalStill: true } : {}),
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
-      const repair = selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
+      const repair = preview.ambiguousShotIds?.has(shot.id)
+        ? "Another shot shares this ID. Check a backup for distinct shot IDs before choosing a picture."
+        : selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
         : picture?.path ? "Check the selected picture source."
         : preview.choices?.get(clip.id)?.blockoutId ? "Select the Picture clip and choose Use new blockout."
         : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))

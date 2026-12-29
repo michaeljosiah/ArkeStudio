@@ -1269,6 +1269,40 @@ async function mountApprovedScene() {
   return { next, capture, production };
 }
 
+it("matches a missing picture to the same approved frame after an earlier scene moves (#3823)", async () => {
+  const { next, production, capture } = await mountApprovedScene();
+  assert.equal(capture.range.startFrame, 420);
+  const saved = production.animaticApprovals![0]!;
+  const missingPath = capture.range.slots.find(slot => slot.shotId === "sh_13")!.path;
+  const copy = saved.media.find(item => item.path === missingPath)!;
+  copy.hash = await animaticDigest(missingPath);
+  copy.file = copy.hash.slice(7) + ".mp4";
+  if (production.timeline?.status !== "ready") assert.fail("Expected saved Cut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, [
+    { kind: "ripple", atFrame: 420, deltaFrames: 37 },
+  ]);
+  delete production.selections.sh_13;
+  const before = structuredClone(production.timeline);
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const missing = find('[aria-label="Missing pictures"]');
+  assert.match(missing.textContent!, /Cut frames 553–696/);
+  await click(missing.querySelector("button")!);
+  const compare = props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void };
+  await act(async () => compare.onChange({ target: { value: saved.requestId } }));
+  const match = all(".fy-taketiming button").find(item => item.textContent === "Match Cut frame")!;
+  assert.equal(match.hasAttribute("disabled"), false);
+  await click(match);
+  assert.ok(all(".fy-taketiming__review span").some(item => item.textContent === "Approved frame 96"));
+  const picture = find(".fy-taketiming__baseline video") as HTMLVideoElement;
+  assert.ok(picture.src.endsWith("animatics/" + copy.file));
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  assert.deepEqual(production.timeline, before);
+  assert.deepEqual(sent, []);
+});
+
 it("reports an absent approved sound instead of playing the comparison silently (#3823)", async () => {
   const { next, production } = await mountApprovedScene();
   const saved = production.animaticApprovals![0]!;
@@ -1503,14 +1537,17 @@ it("explains why a short excerpt needs a different guide before building the sco
     production.performances.push({ id, file: "read.wav", kind: "scratch",
       target: { sceneId: page.id, sceneVersion: 1, productionId: production.meta.id, authoredTextHash: hash, shotId: "sh_12", speakerSheetId: "maren-kest" },
       provenance: { outputHash: hash, outputTechnical: { durationSec: 46, sampleRateHz: 48000 } } } as typeof production.performances[number]);
-    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 48,
+    // A one-sample excerpt still needs the full recording as its guide.
+    track.clips = [{ ...track.clips[0]!, role: "dialogue", startFrame: 432, durationFrames: 1, sourceInFrames: 48,
       source: { kind: "performance", performanceId: id, shotId: "sh_12", label: "Listen.", sourceHash: hash,
-        leadInSec: .5, timing: { sourceRange: { inSec: 0, outSec: 2 }, postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+        leadInSec: .5, timing: { sourceRange: { inSec: 2, outSec: 2 + 1 / 48000 },
+          postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
   });
   sent = [];
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   assert.match(find(".fy-taketiming").textContent!, /Each guide must be 2–45 seconds.*Each complete recording counts once/);
+  assert.match(find(".fy-taketiming").textContent!, /dialogue · 0\.500000–0\.500021 s.*from 2\.000000 s · sample 96000/);
   assert.deepEqual(sent, []);
 });
 

@@ -168,6 +168,7 @@ export type RenderPlanResult = { ok: true; plan: RenderPlan } | { ok: false; rea
 type AnimaticResult = RenderPlanResult & {
   basePictures?: readonly RenderPictureLayer[];
   choices?: ReadonlyMap<string, AnimaticPictureChoice>;
+  ambiguousShotIds?: ReadonlySet<string>;
 };
 
 /** What the plan needs to know about an artifact; the sidecar already holds it. */
@@ -663,8 +664,8 @@ export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> &
 export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): AnimaticResult {
   const { production, artifacts } = input;
   if (production.spine || input.timeline?.status !== "ready") return buildRenderPlan(input);
-  const { frames, choices } = animaticPictures(production, artifacts, input.timeline.timeline);
-  return { ...planForCut(input, frames), choices };
+  const { frames, choices, ambiguousShotIds } = animaticPictures(production, artifacts, input.timeline.timeline);
+  return { ...planForCut(input, frames), choices, ambiguousShotIds };
 }
 
 /** Resolve on the same edit for playback, the inspector and the write gate.
@@ -672,12 +673,13 @@ export function buildAnimaticWithSlots(input: Omit<RenderPlanInput, "artifacts">
 export function animaticPictures(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], timeline: ProductionTimeline) {
   const frames = new Map<string, RehearsalPicture>();
   const choices = new Map<string, AnimaticPictureChoice>();
+  const ambiguousShotIds = new Set<string>();
   const base = basePictureTrack(timeline);
-  if (production.spine || !base || base.muted) return { frames, choices };
+  if (production.spine || !base || base.muted) return { frames, choices, ambiguousShotIds };
   const shots = new Map<string, { scene: SceneRecord; shot: Shot } | null>();
   for (const scene of production.scenes) {
     const sequence = linearizeSceneFlow(scene);
-    if (sequence.kind === "invalid") return { frames, choices };
+    if (sequence.kind === "invalid") return { frames, choices, ambiguousShotIds };
     for (const { shot } of sequence.shots) {
       // An ambiguous legacy ID cannot safely borrow a picture.
       shots.set(shot.id, shots.has(shot.id) ? null : { scene, shot });
@@ -691,6 +693,7 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
   for (const clip of base.clips) {
     if (clip.source.kind !== "shot") continue;
     const subject = shots.get(clip.source.shotId);
+    if (subject === null) ambiguousShotIds.add(clip.source.shotId);
     if (!subject) continue;
     const { shot, scene } = subject;
     const selection = production.selections[shot.id];
@@ -722,7 +725,7 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
       frames.set(clip.id, stage);
     }
   }
-  return { frames, choices };
+  return { frames, choices, ambiguousShotIds };
 }
 
 function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, RehearsalPicture>): AnimaticResult {
