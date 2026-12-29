@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import {
-  animaticDecision, captureAnimaticRange, ClientMessageSchema, returnPictureChange, storyTimelineFingerprint,
+  animaticDecision, captureAnimaticRange, ClientMessageSchema, returnPictureChange, returnRestoration, storyTimelineFingerprint,
   topviewReturnReview, ulid, type Job, type TopviewDecision,
 } from "@arke-studio/contracts";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
@@ -137,7 +137,47 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.deepEqual(placed.plan.audio, original.plan.audio);
   assert.deepEqual(placed.slots.map(s => s.startFrame - placed.startFrame), [0, actualCut]);
   assert.equal(placed.endFrame, original.endFrame);
+  assert.ok(returnRestoration(production(), segments[1]!.id, "sh_13"), "restore the muted pair");
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: change.baseRevision + 1, requestId: ulid() });
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(production().selections, before.selections);
+  assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
+  assert.deepEqual(production().takes, before.takes);
+
+  // Leave the short shot alone. Use three of the reaction's six spare frames.
+  const latest = topviewReturnReview(production(), current, "sh_12", store.getBundle().artifacts)!;
+  const groupId = original.slots[1]!.clipId, sourceInFrame = actualCut + 3;
+  assert.equal(returnPictureChange(production(), latest, original.slots[0]!.clipId, 0), null);
+  assert.equal(returnPictureChange(production(), latest, groupId, actualCut + 7), null);
+  const slip = returnPictureChange(production(), latest, groupId, sourceInFrame);
+  assert.ok(slip);
+  const place = { ...message, requestId: ulid(), groupId, sourceInFrame, expectedDigest: slip.expectedDigest };
+  for (const invalid of [-1, 1.5, 2 ** 53]) {
+    assert.equal(ClientMessageSchema.safeParse({ ...place, sourceInFrame: invalid }).success, false);
+  }
+  await assert.rejects(applyReturnConform(store, { ...place, sourceInFrame: sourceInFrame + 1 }), /changed/);
+  await applyReturnConform(store, place);
+  await assert.rejects(applyReturnConform(store, place), /changed/);
+  await store.close();
+  store = await WorldStore.open(dir);
+  const single = capture();
+  assert.deepEqual(single.plan.audio, original.plan.audio);
+  assert.deepEqual(single.slots[0], original.slots[0]);
+  assert.deepEqual(production().selections.sh_12, before.selections.sh_12);
+  assert.equal(production().selections.sh_13?.acceptedTakeId, segments[1]!.id);
+  assert.equal(single.slots[1]!.sourceInSec * fps, sourceInFrame);
+  assert.equal(single.slots[1]!.startFrame, original.slots[1]!.startFrame);
+  assert.equal(single.slots[1]!.endFrame, original.slots[1]!.endFrame);
+  const restore = returnRestoration(production(), segments[1]!.id, "sh_13");
+  assert.ok(restore, "restore the muted reaction");
+  const other = structuredClone(production());
+  assert.ok(other.timeline?.status === "ready");
+  const prior = other.timeline.timeline.history.undo.at(-1);
+  assert.ok(prior?.kind === "change" && prior.selections[0]?.before);
+  prior.selections[0].before.acceptedTakeId = "tk_" + ulid();
+  assert.equal(returnRestoration(other, segments[1]!.id, "sh_13"), null, "a previous take's mute is a sound edit");
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: slip.baseRevision + 1, requestId: ulid(),
+    restoreReturn: { takeId: segments[1]!.id, shotId: "sh_13", timelineHash: restore.timelineHash } });
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(production().selections, before.selections);
   assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
