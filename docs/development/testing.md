@@ -402,6 +402,17 @@ Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
 the gap. Check **Use new blockout**, then undo back to the gap after reopening.
 A blockout cannot supply the composition image in the current Take Score.
 
+#### Reject speech in a separated effect
+
+Run client `cut-scenes.test.tsx` and coordinator `animatic-approval.test.ts`.
+Listen to a separated effect twice on the Cut. One audition should cover
+both uses. Reject a voice in the effect, mute its track and check the room
+recording alone. Skip ahead, mute during playback and replace the file
+after listening. None of these passes may authorize the changed sound.
+Check an effect that overlaps just one frame, an earlier effect ending
+on the cut and a separate dialogue stem. Reopen and compare the retained
+bytes for both accepted sounds.
+
 #### Keep a drawing available for the next take
 
 From `packages/coordinator`, run

@@ -790,6 +790,12 @@ readings, extra dialogue and unmeasured sources. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.
+For SPEC-069 R-34, `take-timing.ts` marks the selected separated effects
+and room recordings in the scene’s audio plan. `editor-sound-approval.tsx`
+plays one checked file at a time. The approval command carries each
+confirmed artifact ID and full file hash. The coordinator checks both
+against the range and the bytes it retains. Earlier decisions remain in
+history. An older scene with these stems needs a fresh audition.
 In animatic review, `animatic-approval.ts` maps the measured first and last
 words through each cue’s source offset onto the Cut. It checks trims before
 rounding to frames. Only complete measurements for every line can establish

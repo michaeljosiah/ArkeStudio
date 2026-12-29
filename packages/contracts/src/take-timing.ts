@@ -33,6 +33,7 @@ interface Source {
   path: string;
   hash: string | null;
   sampleRateHz: number | null;
+  separated?: "effects" | "room";
 }
 
 /** A detached reading of the saved edit, never an approval or authority to send media. */
@@ -148,6 +149,12 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     if (!clip) continue;
     const source = resolve(item.path, clip.source.kind === "artifact" ? clip.source.artifactId : undefined);
     cues[clip.id] = { label: clip.source.label, sourceId: source?.id };
+    // Only the selected artifact in the audible range needs a speech check.
+    // Repeated clips and loops share one audition of the complete source.
+    if (source?.kind === "artifact") {
+      const generation = artifacts.find(artifact => artifact.id === source.id)?.generation;
+      if (generation?.source === "stem" && generation.kept !== "dialogue") source.separated = generation.kept;
+    }
   }
   const pictures = new Map(preview.basePictures?.map(layer => [layer.clipId, layer]));
   const slots: Slot[] = [];

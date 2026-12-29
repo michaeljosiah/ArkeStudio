@@ -15,6 +15,7 @@ import { spanAt } from "../lib/cut-playback.js";
 import { planSpans } from "../lib/plan-playback.js";
 import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useCutTransport } from "./editor-transport.js";
+import { SoundApproval } from "./editor-sound-approval.js";
 
 type ReviewProps = {
   production: ProductionBundle;
@@ -25,11 +26,12 @@ type ReviewProps = {
   worldId: string;
   disabled: boolean;
   playheadFrame: number;
+  playing?: boolean;
   onSeek: (seconds: number) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, decision, current, sceneId, worldId, disabled, playheadFrame, playing, urlFor, onSeek }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const [selected, select] = useState("");
@@ -43,7 +45,8 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     setBusy(false);
     setMessage(result.reason);
   }), [worldId]);
-  const approve = async () => {
+  const stems = range?.sources.filter(source => source.separated) ?? [];
+  const approve = async (speechFree: { artifactId: string; hash: string }[]) => {
     if (!decision?.ok || pending.current || disabled) return;
     const requestId = ulid();
     pending.current = requestId;
@@ -52,6 +55,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     try {
       const expectedDigest = await animaticDigest(decision.snapshot);
       if (send({ kind: "approve-animatic", requestId, worldId, productionId: production.meta.id,
+        ...(speechFree.length ? { speechFree } : {}),
         sceneId, expectedDigest, previousId: latest?.requestId ?? null })) return;
     } catch { /* Offline or no digest support. Leave review available. */ }
     pending.current = null;
@@ -131,9 +135,11 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
           worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </div>)}
     </details>}
-    {decision?.ok && !current && <>
+    {decision?.ok && !current && range && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
-      <Button size="sm" disabled={disabled || busy} onClick={approve}>{busy ? "Saving…" : "Approve animatic"}</Button>
+      <SoundApproval key={JSON.stringify([worldId, sceneId, stems])} sources={stems} range={range}
+        hold={playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : ""}
+        urlFor={urlFor} onSeek={onSeek} approve={approve} busy={busy} disabled={disabled} />
     </>}
     {message && <p role="status">{message}</p>}
     {!!history.length && <select aria-label="Compare approved animatic" value={selected} onChange={event => select(event.target.value)}>
