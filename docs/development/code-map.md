@@ -799,7 +799,10 @@ For final scene review, `finalSceneForReview` projects the working Cut
 at the master preset and checks the latest animatic and delivery findings.
 `sceneMaterial` compares the scene on its own clock. The approval ID and
 full source hashes bind the review to a specific edit. Client
-`editor-final-scene.tsx` uses the Cut monitor and its audio graph. Only
+`editor-final-scene.tsx` uses the Cut monitor and its audio graph.
+Each picture span, shot and sound cue has its own playback check. When
+one falls short, the monitor maps that interval to the Cut. Jumping
+there discards the viewing and sends no decision. Only
 the director can send `review-final-scene`. Coordinator
 `productions/final-scene.ts` rebuilds the range under the world gate,
 checks the physical sources and journals the decision in

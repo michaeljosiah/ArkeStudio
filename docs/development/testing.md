@@ -432,7 +432,9 @@ neither seeking nor displaying **Measure media** sends a command.
 #### Confirm the finished scene
 
 In client `test/cut-scenes.test.tsx`, let the clock finish with a stalled
-decoder. Confirmation must stay disabled. Play all the working shots,
+decoder. Confirmation must stay disabled. Jump to shot 12 at Cut frame
+420. Then play every picture with no audio context and check the
+one-frame latch at 564. Neither jump saves a review. Play all the working shots,
 then confirm once. Only that last step should send a decision. In
 contracts `test/delivery-scopes.test.ts`, ripple the preceding episode,
 then change a visible fade, the mix or the measured source. Only the
