@@ -69,7 +69,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
   }, [production, range, sceneId]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
-    {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score still uses the approved drawings.</p>}
+    {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>

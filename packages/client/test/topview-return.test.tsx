@@ -19,7 +19,8 @@ import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncInter
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
-import { returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
+import { AnimaticReview } from "../src/screens/editor-animatic-review.js";
 import { previewLoaded } from "./take-preview-fixture.js";
 
 async function confirmTopviewRights(container: HTMLElement) {
@@ -229,6 +230,14 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   }
   production.selections[shotId]!.acceptedTakeId = take.id;
   assert.ok(matching(), "the other three approved movies stay in the comparison");
+  const played = captureAnimaticRange(production, world.artifacts, scene.id);
+  assert.ok(played.ok);
+  const current = approvedTakeRange(production, world.artifacts, played.range, production.animaticApprovals![0]!);
+  assert.equal(current?.range.slots[0]?.path, stage ? "artifacts/rail.mp4" : "artifacts/old.png");
+  const panel = renderToStaticMarkup(<MemoryRouter><AnimaticReview production={production} sceneId={scene.id} worldId={world.meta.worldId}
+    range={played.range} current={current} decision={animaticDecision(production, played.range)} disabled={false}
+    playheadFrame={420} onSeek={() => {}} urlFor={() => null} /></MemoryRouter>);
+  assert.match(panel, /keeps the approved picture references/);
   const neighbour = production.selections.sh_13!;
   const id = neighbour.acceptedTakeId!;
   const measured = production.takeMediaInfo[id]!;
