@@ -24,6 +24,7 @@ import { Button, cx } from "../../components/ui.js";
 import { characterPortraitPath } from "../../components/portrait.js";
 import { playClip } from "../../lib/audio.js";
 import { mediaUrl } from "../../lib/media.js";
+import { NativeDialogHost } from "../../components/body-layer.js";
 import { attachCharacterLook, send, subscribePerformanceResults, useStore } from "../../lib/store.js";
 import { lookTileLabel } from "../../lib/look-tile-label.js";
 import { GenerateLineSheet, RecordLineSheet, textHash, type SpokenLine } from "./line-doors.js";
@@ -36,7 +37,8 @@ const shotList = (numbers: readonly number[]): string => `shot${numbers.length =
 
 /** One card in a row (SPEC-044 R-11): solid is a choice, dashed is a door, the one in use is ringed. */
 export function Card({ on, door, thumb, label, sub, disabled, onPress }: {
-  on?: boolean; door?: boolean; thumb?: React.ReactNode; label: string; sub?: string | null; disabled?: boolean; onPress: () => void;
+  on?: boolean; door?: boolean; thumb?: React.ReactNode; label: string; sub?: string | null; disabled?: boolean;
+  onPress: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <button
@@ -70,16 +72,26 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
 }) {
   const navigate = useNavigate();
   const { state } = useStore();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const [door, setDoor] = useState<"record" | "generate" | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const openSheet = (button: HTMLButtonElement, which: "record" | "generate") => {
+    opener.current = button;
+    setDoor(which);
+  };
+  useEffect(() => {
+    if (door === null) {
+      opener.current?.focus();
+      opener.current = null;
+    }
+  }, [door]);
   // Stable, so the sheets' subscriptions do not churn on every snapshot.
   const closeSheet = useCallback(() => setDoor(null), []);
   useEffect(() => {
-    const node = dialog.current;
-    if (node === null) return;
-    if (node.showModal !== undefined) node.showModal();
-    else node.setAttribute("open", "");
-  }, []);
+    if (!dialog || dialog.open) return;
+    if (dialog.showModal !== undefined) dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, [dialog]);
   const worldId = world.meta.worldId, productionId = production.meta.id;
   const sheet = world.sheets.find((candidate) => candidate.id === sheetId);
   const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId) ?? null;
@@ -194,11 +206,23 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
   const play = (record: PerformanceRecord, line: SpokenLine) =>
     void playClip({ id: record.id, url: mediaUrl(world.meta.slug, `productions/${productionId}/performances/${record.id}/${record.file}`), title: `${name} · shot ${line.number}` });
 
+  const lineSheet = door === "record" && sheet !== undefined
+    ? <RecordLineSheet world={world} production={production} scene={scene} sheet={sheet} lines={lines} onClose={closeSheet} />
+    : door === "generate" && sheet !== undefined && voiceModel !== undefined
+      ? <GenerateLineSheet world={world} production={production} scene={scene} sheet={sheet} model={voiceModel} lines={lines} onClose={closeSheet} />
+      : null;
   return (
     <dialog
-      ref={dialog}
+      ref={setDialog}
       className="fy-chardialog"
       aria-label={`${name} in scene ${scene.number}`}
+      onKeyDown={event => {
+        // A second native cancel can be non-cancelable. Escape belongs to the open sheet.
+        if (event.key !== "Escape" || event.defaultPrevented || !lineSheet) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeSheet();
+      }}
       onCancel={(event) => { event.preventDefault(); if (door !== null) closeSheet(); else onClose(); }}
       onClick={(event) => { if (event.target !== event.currentTarget) return; if (door !== null) closeSheet(); else onClose(); }}
     >
@@ -206,7 +230,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
         <div className="fy-chardialog__picture" aria-hidden="true">
           <img src={mediaUrl(world.meta.slug, picture)} alt="" draggable={false} onError={(event) => { event.currentTarget.style.display = "none"; }} />
         </div>
-        <div className="fy-chardialog__body">
+        <div className="fy-chardialog__body" inert={lineSheet !== null}>
           <div className="fy-chardialog__head">
             <span className="fy-chardialog__title">
               <span className="fy-chardialog__name">{name}</span>
@@ -262,10 +286,10 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
                   }}
                 />
               ))}
-              <Card door label="Record a line" sub={lines.length === 0 ? "no line to read" : "your microphone"} disabled={lines.length === 0} onPress={() => setDoor("record")} />
+              <Card door label="Record a line" sub={lines.length === 0 ? "no line to read" : "your microphone"} disabled={lines.length === 0} onPress={event => openSheet(event.currentTarget, "record")} />
               {voiceModel === undefined
                 ? <Card door label="Generate a line" sub="Voice page" onPress={voicePage} />
-                : <Card door label="Generate a line" sub={lines.length === 0 ? "no line to read" : price === "$0.00" ? "local" : price} disabled={lines.length === 0} onPress={() => setDoor("generate")} />}
+                : <Card door label="Generate a line" sub={lines.length === 0 ? "no line to read" : price === "$0.00" ? "local" : price} disabled={lines.length === 0} onPress={event => openSheet(event.currentTarget, "generate")} />}
             </div>
             {voiceNotice === "" ? null : <p role="status" className="fy-chardialog__none">{voiceNotice}</p>}
           </div>
@@ -301,12 +325,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
             <Button variant="primary" size="sm" onClick={onClose}>Done</Button>
           </div>
         </div>
-        {door === "record" && sheet !== undefined ? (
-          <RecordLineSheet world={world} production={production} scene={scene} sheet={sheet} lines={lines} onClose={closeSheet} />
-        ) : null}
-        {door === "generate" && sheet !== undefined && voiceModel !== undefined ? (
-          <GenerateLineSheet world={world} production={production} scene={scene} sheet={sheet} model={voiceModel} lines={lines} onClose={closeSheet} />
-        ) : null}
+        <NativeDialogHost.Provider value={dialog}>{lineSheet}</NativeDialogHost.Provider>
       </div>
     </dialog>
   );

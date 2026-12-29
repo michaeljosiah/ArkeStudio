@@ -13,6 +13,17 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+The speaker can be **on screen** in one shot and **off screen** in the
+next. For example, the question can continue while the camera cuts to
+the listener. The two shots still use one reading. Open the shot’s
+**Direction** to check the line in context.
+
+The labels describe the plan. A confirmed composition decides who is
+in frame. Otherwise Studio uses the characters mentioned in the shot
+description and placed in Stage. If you see **Check speaker**, check
+the line’s character in the script. Resolve any changed or ambiguous
+link before relying on that angle.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
@@ -54,6 +65,21 @@ for the second beat. Link the reaction shot to the action it shows.
 **Animatic** checks the shots actually on the Cut. Use **Go to shot**
 to watch the linked shot or **Direct beat** to revisit the turn. If the
 wide shot works, keep it. You decide how long to hold the moment.
+
+### Check what the audience knows
+
+In the book, the narrator tells us an invitation arrived. In the script,
+Ife asks “What about the invitation?” Has anyone seen it yet?
+
+For an adapted scene, **Shot coverage** can flag the first line that
+names an inner passage you marked **Show**. If you named it “The invitation”,
+try adding an earlier action such as “Ade unfolds the invitation.” Link that
+action to the shot where it happens. In **Animatic**, check the order on
+the Cut. **Go to shot** opens the linked moment in the player.
+
+Studio checks the words in the name and the links in this scene. It can
+miss a paraphrase or a detail shown without words. If an earlier scene
+already made the point, you can leave the suggestion and approve as usual.
 
 ## Watch the edited scene from Preview
 
@@ -115,12 +141,17 @@ or ask Arke for a fresh preview before you approve.
 
 ### Lay out a new scene with its readings
 
-In a saved Cut, open an unplaced scene and turn on **Animatic**. If you
-have selected recordings, choose **Review layout with reads**. The first
-read starts with its shot. If two people speak in the same shot, check
-their lines in screenplay order. Each reply starts on the first whole
-frame after the previous recording ends. Studio holds the picture for
-the extra frames shown and keeps any longer hold you directed.
+In a saved Cut, turn on **Animatic**. Open an unplaced scene with selected
+recordings and choose **Review layout with reads**. On a smaller screen,
+clear the clip selection and find the scene by number and title in the
+inspector. On a phone, tap **Details** to see the list. The phone keeps
+the whole film open.
+
+Check the scene name at the top of the review. The first read starts
+with its shot. If two people speak in the same shot, check their lines in
+screenplay order. Each reply starts on the first whole frame at or after
+the previous recording ends. Studio holds the picture for the extra frames
+shown and keeps any longer hold you directed.
 The screenplay and source files stay as they were.
 
 Check the Dialogue track and where later scenes will start. Studio leaves
@@ -195,6 +226,33 @@ restore both shots together or review and approve the changed animatic
 before ordering a take.
 
 ## Check the dialogue
+
+In a film or series, open a speaking character in the scene and choose
+**Record a line** or **Generate a line**. With several lines to choose from,
+**Next unrecorded line** moves to the next one without a saved reading.
+It wraps to the start. A reading on another angle counts for the same
+script block. Two blocks with identical words stay separate.
+
+Use the line list for a retake or to revisit earlier wording. The shortcut
+skips lines with an existing performance or selection, even if you still
+need to review it. Changing lines leaves the Cut untouched. For generation,
+choose **Quote** again and check the new line and price before confirming.
+
+If the words, reader or source recording change while you’re here, the
+old price and any open recording prompt disappear. Choose **Quote** to
+price the new reading. An edit won’t cancel a request you already sent.
+While Studio waits for its reply, **Cancel** still applies to that earlier
+request. If it was queued, check **Jobs** before ordering another reading.
+
+On a phone the portrait sits above the controls. Scroll below it to read
+the full line. With a keyboard, press Tab from **Close** to reach the line
+list when there’s more than one line. Escape returns to the button that
+opened Record or Generate.
+
+If the reader needs a copy of your voice recording, **Generate** may ask
+before sending it. Check the destination. **Not now** or Escape keeps the
+recording on this machine and returns you to the quoted line. Choose
+**Send recording** only if you want to share it there and start generation.
 
 On **Dialogue**, find a reading by the speaker and the opening words.
 Select it to see the recording ID in **Inspector → Source**. For a generated
@@ -333,6 +391,12 @@ It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at
 each boundary. The media checks run when you build the score.
 
+HappyWan receives each **complete voice guide** once, even if you use only
+a few words or repeat the same recording. Suggested takes allow up to ten
+guides of 2–45 seconds each, with 45 seconds in total. For example, two
+short excerpts from separate 24-second recordings need separate takes.
+If both play in one shot, choose shorter recordings or another route.
+
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
 If one shot alone exceeds 45 seconds, split it on the Cut or use another
@@ -357,6 +421,9 @@ spoken cue and the samples to play from the recording can be shorter.
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
 9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
 WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+Watching a Stage blockout grants no permission to send the movie. Check
+the ordered references before approving a price. A camera reference can
+change the cost even when the length of the take stays the same.
 If an input is unsupported, replace it or choose a different route. Studio
 leaves your framing and source files alone.
 
@@ -474,6 +541,28 @@ the approval. If the job is still unconfirmed, check **Activity** and the
 Topview account before starting another take. Closing the panel ends this
 lookup. A missing response leaves the charge uncertain.
 
+After a restart, Studio can check a running take if it saved the Topview
+task ID. If the order may have gone through and Studio has no ID, it holds
+the job for review. Check the task and charge in your Topview account
+before approving a new order. Discarding the held job in Studio leaves
+any provider charge unresolved.
+
+### If a take is waiting for storage
+
+**Queued once** means Studio recorded your approval. Keep the Take Score
+open or find that job in **Activity**. Choose **Open Diagnostics** on a
+storage notice to see which drive needs attention.
+
+- **Not submitted** means Studio hasn’t sent this job to Topview yet.
+  Studio rechecks the destination. Leave the existing job in the queue.
+- **Result awaiting saving** means generation finished. Follow the
+  storage instructions for that result. Ordering a new take could
+  charge you again.
+- **Submitted without a storage check** means Studio could not verify
+  free space and the job went ahead. Check the destination in Diagnostics.
+
+If you disconnect, reconnect before acting on the last reported hold.
+
 ## Check what you sent
 
 On a returned Topview take, open **Sent Take Score** in **Take
@@ -490,11 +579,18 @@ cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
 
-In **Picture continuity**, compare **First** and **Last** and step through
-the strip. Check who enters and leaves and how they got there. A figure
-that fades in beside a closed car door can trigger **Abrupt picture change**.
-Studio looks for short changes in a settled shot. It cannot identify people
-or tell whether a door opened. Check the footage even if the strip is clear.
+In **Take diagnostics → Picture continuity**, compare **First** and
+**Last**. Select any picture on the strip to see its planned scene frame.
+**Cast references** lists the people whose pictures went into that shot.
+A voice alone doesn’t put someone in the frame. Extra footage beyond the
+plan has no assigned cast.
+
+For a picture without a flag, choose **Watch around frame** to play up to
+a second on either side, muted. Check who enters and leaves and how they
+got there. A figure that fades in beside a closed car door can trigger
+**Abrupt picture change**. Studio looks for short changes in a settled
+shot. It cannot identify people or tell whether a door opened. Check the
+footage even if the strip is clear.
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
@@ -569,6 +665,10 @@ Playback continues through adjoining shots. It stops before a skipped part
 of the scene or the extra footage at the end. Pause and choose **Listen to
 return** to hear the file’s own audio, if it has any. Comparing the two
 leaves the Cut and approval unchanged.
+
+Listen for short effects as well as the words. For example, a latch
+can sound for just one frame. Studio checks playback as a sound starts,
+even if it ends before the next screen update.
 
 For a continuous take, choose **Try return dialogue in mix**. During
 each complete line, the movie’s sound replaces the master voice in
@@ -711,6 +811,35 @@ you approve generation.
 Effects such as simulated dust use film time. Moving a scene can change
 which part of the effect plays. Compare the scene with its earlier approval
 before preparing a new take.
+
+## Export just the scene
+
+On desktop, open the scene from the Cut title. Turn off **Animatic** and
+choose **Watch scene** to check the footage and sound. Open **Export film**
+and pick a resolution. Under the scene title, check the first and last Cut
+frames and choose **Export scene**. The button at the bottom still exports
+the entire film.
+
+The scene runs from its first Picture clip through its last. Everything
+between them plays, including inserts. The file cuts sound and subtitles
+at those edges. To keep a longer tail, include it in the picture timing
+or export the film. A scene that hasn’t been placed has no range to export.
+
+## When a drawing plays in Animatic but the export shows a slate
+
+Approving the animatic keeps your timing and the pictures you reviewed.
+Where a shot still needs footage, the exported film shows a labelled slate.
+**Export draft** makes a workprint at the resolution you choose. Even at
+master resolution, the filename and export record identify it as a draft.
+
+Check the Cut frame named in **Export film** or the Production Chat card.
+Place footage or a still you want in the finished film on the base Picture
+track. A drawing or blockout shown only in Animatic cannot fill that gap.
+Export again to update readiness. You can still export a finished episode
+while another has slates.
+
+The check applies to scenes with an approved animatic. Other scenes keep
+the existing **Export with gaps** option.
 
 ## When dialogue is missing or plays twice
 

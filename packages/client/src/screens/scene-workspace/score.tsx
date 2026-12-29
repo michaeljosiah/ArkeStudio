@@ -4,11 +4,13 @@ import {
   actionLinkChoices,
   characterLabels,
   openingFinding,
+  narrationFindings,
   turnFindings,
   planCast,
   sceneScore,
   sceneUnderLook,
   scoreCoverage,
+  takeShotCast,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
@@ -136,6 +138,7 @@ export function SceneScoreRead({
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
+  const narration = useMemo(() => coverage ? narrationFindings(production, scene, { coverage }) : [], [coverage, production, scene]);
   const turns = useMemo(() => new Map(coverage
     ? turnFindings(production, scene, { score, coverage }).map(note => [note.beat, note.message])
     : []), [coverage, production, scene, score]);
@@ -182,9 +185,15 @@ export function SceneScoreRead({
         )}
         {links ? (
           <div className="fy-score__coverage">
+            {narration.filter(note => note.blockId === entry.blockId).map(note =>
+              <p key={note.message}>Suggestion · {note.message}</p>)}
             {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
               <div key={shot.id}>
                 <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+                {entry.kind === "dialogue" && status === "fresh" && <span>
+                  {!entry.speaker || !labels.has(entry.speaker) ? "Check speaker"
+                    : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
+                </span>}
                 {status === "ambiguous" ? <span>Ambiguous link</span> : null}
                 {confirm ? <>
                   <span>Text changed</span>

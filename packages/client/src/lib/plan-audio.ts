@@ -282,6 +282,28 @@ export function usePlanAudio(opts: {
     let frame = 0;
     let resumedAt = 0;
     let observedDiscontinuity: number | undefined;
+    let live = true;
+    const sample = (voice: Voice, at: number, fps: number, drift: number) => {
+      const { element, item } = voice;
+      // Allow one picture frame and a display tick between the two clocks.
+      if (voicePlaying.current && ctx.state === "running" && !element.paused && !element.muted &&
+        !element.error && !element.seeking && element.readyState >= 2 && drift <= 1 / fps + 1 / 60 && voice.gainAt > 0) {
+        voicePlaying.current(item, at, element);
+      }
+    };
+    const start = (voice: Voice, nowMs: number) => {
+      const { item, element } = voice;
+      const epoch = discontinuityRef?.current;
+      voice.playedAt = nowMs;
+      // A one-frame cue can end before the next display tick. The promise
+      // resolves when playback starts. Never credit an old seek or attempt.
+      void element.play().then(() => {
+        const plan = planRef.current, at = timeRef.current;
+        if (!live || !plan || !voicePlaying.current || !voice.started || voice.item !== item ||
+          voice.playedAt !== nowMs || discontinuityRef?.current !== epoch || at < item.startSec || at >= item.endSec) return;
+        sample(voice, at, plan.frameRate, itemSourceDistance(item, element.currentTime, itemSourceSec(item, at)));
+      }, () => {});
+    };
     const tick = (nowMs: number) => {
       const plan = planRef.current;
       const at = timeRef.current;
@@ -331,18 +353,12 @@ export function usePlanAudio(opts: {
         if (!voice.started) {
           if (forceSeek || itemSourceDistance(item, element.currentTime, target) > ACTIVATION_TOLERANCE_SEC) element.currentTime = target;
           voice.started = true;
-          voice.playedAt = nowMs;
-          void element.play().catch(() => {});
+          start(voice, nowMs);
           continue;
         }
         const drift = itemSourceDistance(item, element.currentTime, target);
         if (forceSeek || drift > DRIFT_SEC) element.currentTime = target;
-        // Sample only when the voice is running. Allow a picture frame
-        // plus one display tick for the two media clocks to update.
-        else if (voicePlaying.current && ctx.state === "running" && !element.paused && !element.muted &&
-          !element.seeking && element.readyState >= 2 && drift <= 1 / plan.frameRate + 1 / 60 && voice.gainAt > 0) {
-          voicePlaying.current(item, at, element);
-        }
+        else sample(voice, at, plan.frameRate, drift);
         /*
          * A rejected `play()` is asked again.
          *
@@ -353,14 +369,14 @@ export function usePlanAudio(opts: {
          * the session. The video path has always retried on an interval, and this is that.
          */
         if (element.paused && (forceSeek || nowMs - voice.playedAt > PLAY_RETRY_MS)) {
-          voice.playedAt = nowMs;
-          void element.play().catch(() => {});
+          start(voice, nowMs);
         }
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => {
+      live = false;
       cancelAnimationFrame(frame);
       const now = context.current?.currentTime ?? 0;
       for (const voice of graph.values()) {
