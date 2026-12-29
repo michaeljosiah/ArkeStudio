@@ -625,7 +625,9 @@ approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
 Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
 the gap. Check **Use new blockout**, then undo back to the gap after reopening.
-A blockout cannot supply the composition image in the current Take Score.
+A blockout can replace its shot’s composition image only as an explicitly
+selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
+separately.
 
 #### Reject speech in a separated effect
 
