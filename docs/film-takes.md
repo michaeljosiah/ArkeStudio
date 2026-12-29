@@ -642,7 +642,10 @@ the film. A removed clip has only its approved position.
 For a changed picture, check the filename and short file fingerprint.
 If a drawing was overwritten under the same name, the fingerprint can
 still tell the versions apart. Use **Compare a previous approval…** to
-watch the retained version.
+watch the retained version. If you switched between a drawing and a Stage
+blockout, pause the Cut inside that shot and choose **Match Cut frame**.
+The saved version shows what you approved at that frame of the scene.
+Move the playhead and match again to check another point in the move.
 
 Open **Sound changes since approval** to compare recordings, trims, levels
 and timing. A latch moved six frames earlier should start at scene frame
