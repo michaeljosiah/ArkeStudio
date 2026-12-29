@@ -485,6 +485,15 @@ Also try a project with placements in `cut.json` and no `timeline.json`.
 Apply the reviewed layout once. Undo must restore the original picture
 and keep the migrated audio tracks.
 
+For first layout with reads, run contracts and client `cut-scenes` and
+coordinator `audio/performances`. Check a one-sample overrun, a longer
+directed hold, existing dialogue, changed words, a damaged recording,
+restoration, reopening, duplicate application and Undo. An accepted movie
+on the spoken shot must be muted and the selected reading must play once.
+Mark the only Dialogue track temporary before laying out the scene.
+Verify the read lands on a separate track and one Undo restores both
+the original tracks and the temporary mark.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in

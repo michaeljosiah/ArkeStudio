@@ -433,7 +433,7 @@ function CutEditorScreen() {
   /** Timeline zoom (R-19c): a view scale on the canvas, 1× to 4× in halves; never written. */
   const [zoom, setZoom] = useState(phone ? Math.max(1, 6 * 346 / Math.max(1, (typeof window === "undefined" ? 390 : window.innerWidth) - 44)) : compact ? 2.4 : 1);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [reviewLayout, setReviewLayout] = useState<string | null>(null);
+  const [reviewLayout, setReviewLayout] = useState<{ sceneId: string; again: boolean } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
@@ -1117,7 +1117,7 @@ function CutEditorScreen() {
    */
   const layOutScene = (sceneId: string, again = false, digest?: string) => {
     if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
-    if (animatic && again && !digest) { setReviewLayout(sceneId); return; }
+    if (animatic && again && !digest) { setReviewLayout({ sceneId, again }); return; }
     setReviewLayout(null);
     setTimelineCommandError(null);
     setInFlight({ revision: timelineRevision, since: Date.now() });
@@ -1540,6 +1540,10 @@ function CutEditorScreen() {
           {shots} shot{shots === 1 ? "" : "s"}, {taken === shots ? (shots === 1 ? "its take accepted." : "a take accepted for each.") : `${taken} with a take.`}
         </span>
         <span className="fy-h1row__push" />
+        {animatic && production && Object.values(production.performanceReview.selections).some(selection =>
+          selection.performanceId && selection.target.sceneId === openScene.sceneId) &&
+          <Button size="sm" className="fy-cutnotice__reads" variant="secondary" disabled={commandsDisabled || shots === 0}
+            onClick={() => setReviewLayout({ sceneId: openScene.sceneId, again: false })}>Review layout with reads</Button>}
         <Button size="sm" variant="primary" className="fy-cutnotice__act" disabled={commandsDisabled || shots === 0} onClick={() => layOutScene(openScene.sceneId)}>
           Lay out {shots} shot{shots === 1 ? "" : "s"}
         </Button>
@@ -2379,9 +2383,9 @@ function CutEditorScreen() {
           commandsDisabled={commandsDisabled}
         />
         {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
-          production={production} timeline={editableTimeline} sceneId={reviewLayout} artifacts={worldArtifacts}
-          disabled={commandsDisabled || !animatic || openScene?.sceneId !== reviewLayout}
-          onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout, true, digest)} />}
+          production={production} timeline={editableTimeline} sceneId={reviewLayout.sceneId} artifacts={worldArtifacts} again={reviewLayout.again}
+          disabled={commandsDisabled || !animatic || openScene?.sceneId !== reviewLayout.sceneId}
+          onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout.sceneId, reviewLayout.again, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
           {assemblyScene ? <>
             <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>

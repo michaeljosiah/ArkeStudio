@@ -795,6 +795,12 @@ Cut transport on the film clock without changing the open episode.
 entry (SPEC-069 R-17). The optional `timeline-assemble` digest binds the
 saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
+For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
+the full measured reads as minimum picture lengths in the same planner.
+New voice clips use a Dialogue lane that is neither muted nor temporary.
+The layout review labels temporary tracks in the proposed changes.
+The coordinator reuses `audio/performances.ts` to check selection, current
+line and voice, review and recording bytes before writing the batch.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.

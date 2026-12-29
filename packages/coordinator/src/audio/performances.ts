@@ -4,6 +4,7 @@ import { requireUnpurgedPerformance, removePartialPerformance } from "./performa
 import { randomUUID } from "node:crypto";
 import { PerformanceIdSchema, PerformanceRecordSchema, PerformanceTargetSchema, resolvePerformanceLine, SlugSchema,
   PerformanceConversionInputSchema, estimateMicroUsd,
+  performanceLineKey, type ProductionBundle,
   type ClientMessage, type PerformanceRecord, type PerformanceTarget, type ManifestModel, type Job, type TakeCost } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import type { AudioMediaTools } from "./media-tools.js";
@@ -44,6 +45,23 @@ export function currentPerformanceTarget(store: WorldStore, target: PerformanceT
     const { sceneVersion: _then, ...then } = target;
     return JSON.stringify(now) === JSON.stringify(then);
   } catch { return false; }
+}
+
+/** A single placement and an assembled scene both need the selected, current recording under the write gate. */
+export async function validateSelectedRead(store: WorldStore, latest: ProductionBundle, performance: PerformanceRecord) {
+  if (latest.performanceReview.selections[performanceLineKey(performance.target)]?.performanceId !== performance.id) throw new Error("The selected performance changed.");
+  if (!currentPerformanceTarget(store, performance.target)) throw new Error("This performance targets an earlier authored line.");
+  if (performance.kind !== "scratch") {
+    const voice = store.getBundle().sheets.find(s => s.id === performance.target.speakerSheetId)?.voice;
+    const frozen = performance.voiceAssignment;
+    if (!voice || voice.provider !== frozen.provider || voice.voiceId !== frozen.voiceId || voice.model !== frozen.model ||
+      voice.assignedAtVersion !== frozen.assignedAtVersion) throw new Error("This performance uses an earlier character voice. Review a current performance before placement.");
+  }
+  const accepted = latest.performanceReview.reviews.findLast(r => r.performanceId === performance.id);
+  if (accepted?.decision !== "accept") throw new Error("Accept the performance before placing it.");
+  const path = `productions/${latest.meta.id}/performances/${performance.id}/${performance.file}`;
+  const bytes = await readAudioBytes(await audioWorldPath(store.dir, path), store.closingSignal);
+  if (audioHash(bytes) !== performance.provenance.outputHash) throw new Error("Performance bytes changed; placement refused.");
 }
 
 export async function keepPerformanceRecording(store: WorldStore, tools: AudioMediaTools, spool: PerformanceSpool,
