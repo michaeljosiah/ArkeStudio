@@ -4,6 +4,7 @@ import {
   actionLinkChoices,
   characterLabels,
   openingFinding,
+  narrationFindings,
   turnFindings,
   planCast,
   sceneScore,
@@ -136,6 +137,7 @@ export function SceneScoreRead({
   const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
+  const narration = useMemo(() => coverage ? narrationFindings(production, scene, { coverage }) : [], [coverage, production, scene]);
   const turns = useMemo(() => new Map(coverage
     ? turnFindings(production, scene, { score, coverage }).map(note => [note.beat, note.message])
     : []), [coverage, production, scene, score]);
@@ -182,6 +184,8 @@ export function SceneScoreRead({
         )}
         {links ? (
           <div className="fy-score__coverage">
+            {narration.filter(note => note.blockId === entry.blockId).map(note =>
+              <p key={note.message}>Suggestion · {note.message}</p>)}
             {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
               <div key={shot.id}>
                 <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
