@@ -927,6 +927,9 @@ For a late single shot, only the complete slip in `returnDialogueAudition`
 can move the picture in point. `takeSound.slip` records the affected clip
 and frame count. The comparison removes that change only while the same
 shot still uses that source frame. A later manual trim needs review.
+When the clip retains a Stage choice, adjust its source window with
+trim and move commands. The Animatic inspector alone can choose a new
+blockout. Reviewing a changed pause leaves the picture in place.
 For one early line inside the original Dialogue interval, `earlyPause`
 checks the measured neighbours, clip edges and overlapping mix, effects
 and subtitles. `ReturnPauseDecision` shows the changes before it can send

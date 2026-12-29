@@ -274,6 +274,10 @@ order just the first shot. Starting at frame zero would cut off the last
 six frames of speech. Starting at frame 12 leaves a 24-frame pause before
 the unrequested reply. Starting at frame 24 restores all 36 frames.
 
+Repeat the late and early cases in `topview-dialogue` with a saved Stage
+choice on the picture clip. Verify the same choice through the slip,
+Undo and master restoration. No command may place a new pinned shot.
+
 Then try a single early line with no earlier footage. In
 `topview-return.test.tsx`, cancel, review a different measurement and
 confirm only the displayed change. In `topview-dialogue`, the line comes

@@ -171,7 +171,7 @@ export function deliveryProbe(store: WorldStore, encode = false) {
 
 /** Simulate a longer single-shot return on a copy. The filmmaker can
  * spend the spare second at the head without moving either reading. */
-async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
+async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin: boolean) {
   const { productions, artifacts } = store.getBundle();
   const productionId = "saltlight";
   const production = structuredClone(productions.find(p => p.meta.id === productionId)!);
@@ -199,10 +199,16 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   const picture = () => state.timeline.tracks.flatMap(track => track.clips).find(item => item.id === piece.clipId)!;
   picture().audio = "mute";
   const choice = () => returnVoiceChange(production, artifacts, source.id);
+  // The prior Stage choice belongs to this clip even while the selected
+  // footage is playing. A dialogue switch cannot issue a new pin.
+  const pinned = picture().source;
+  assert.ok(pinned.kind === "shot");
+  if (withPin) pinned.animaticBlockoutId = "ar_" + ulid();
   const before = structuredClone(state.timeline.tracks);
   const change = choice();
   assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
   assert.equal(change.shift, 24);
+  if (withPin) assert.ok(!change.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
   const review = topviewReturnReview(production, source, piece.shotId, artifacts)!;
   assert.deepEqual(review.sceneSpeech?.map(line => line.start), [18, 90]);
   assert.equal(review.dialogue.cues[0]!.lastWordEnd, 78);
@@ -224,6 +230,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   state.timeline = applyTimelineCommands(state.timeline, change.commands);
   assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
   assert.equal(picture().sourceInFrames, 24);
+  assert.deepEqual(picture().source, pinned);
   const cut = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(cut.ok);
   assert.deepEqual(cut.range.plan.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 1.5], [3.5, 0]]);
@@ -238,6 +245,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take) {
   picture().durationFrames++;
   const restore = choice();
   assert.ok(restore?.restorePicture);
+  if (withPin) assert.ok(!restore.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
   state.timeline = applyTimelineCommands(state.timeline, restore.commands);
   assert.deepEqual(state.timeline.tracks, before);
 
@@ -300,7 +308,7 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.equal(choice(), null, "the right words six frames early still need a conform");
   await matchWords();
   await history("undo");
-  await checkTailSlip(store, pass, segments[0]!);
+  for (const withPin of [false, true]) await checkTailSlip(store, pass, segments[0]!, withPin);
   await history("redo");
   const change = choice();
   assert.ok(change?.checked, "both timed lines match the masters");

@@ -24,7 +24,7 @@ function appliedSlips(production: ProductionBundle, timeline: ProductionTimeline
     if (!choice || !choice.slip || (takeId && choice.takeId !== takeId)) continue;
     const { clipId, frames } = choice.slip;
     const shot = picture?.clips.find(item => item.id === clipId);
-    if (shot?.source.kind === "shot" && !shot.source.animaticBlockoutId && shot.audio === "mute" &&
+    if (shot?.source.kind === "shot" && shot.audio === "mute" &&
       production.selections[shot.source.shotId]?.acceptedTakeId === choice.takeId &&
       returnSlotClip(timeline, shot.source.shotId, clipId, choice.slip.duration, frames)) slips.set(clipId, frames);
   }
@@ -102,7 +102,7 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   if (shift) {
     if (slots.length !== 1 || original.timeline?.status !== "ready") return null;
     const clip = returnSlotClip(original.timeline.timeline, shot, slots[0]!.clipId, request.durationFrames);
-    if (clip?.source.kind !== "shot" || clip.source.animaticBlockoutId || clip.audio !== "mute") return null;
+    if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
     if (audition.sourceIn === shift) slip = { clipId: clip.id, frames: shift, duration: clip.durationFrames };
@@ -192,9 +192,20 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   const picture = basePictureTrack(state.timeline);
   for (const clip of picture?.clips ?? []) {
     if (clip.id !== slip?.clipId && !restoring?.has(clip.id)) continue;
-    if (!picture || clip.source.kind !== "shot" || clip.source.animaticBlockoutId) return null;
-    commands.push({ kind: "delete", clipId: clip.id }, { kind: "place", trackId: picture.id,
-      clip: { ...clip, sourceInFrames: slip?.frames ?? 0 } });
+    if (!picture || clip.source.kind !== "shot") return null;
+    if (clip.source.animaticBlockoutId) {
+      // Only the Animatic inspector can choose a blockout. Move the source
+      // window on the existing clip without placing or clearing its pin.
+      const deltaFrames = (slip?.frames ?? 0) - clip.sourceInFrames;
+      if (!deltaFrames || Math.abs(deltaFrames) >= clip.durationFrames) return null;
+      const clipId = clip.id;
+      commands.push({ kind: "trim", clipId, edge: deltaFrames > 0 ? "start" : "end", deltaFrames },
+        { kind: "move-to-frame", clipId, startFrame: clip.startFrame + Math.max(0, -deltaFrames) },
+        { kind: "trim", clipId, edge: deltaFrames > 0 ? "end" : "start", deltaFrames });
+    } else {
+      commands.push({ kind: "delete", clipId: clip.id }, { kind: "place", trackId: picture.id,
+        clip: { ...clip, sourceInFrames: slip?.frames ?? 0 } });
+    }
   }
   const sound = checked ? "take" as const : "master" as const;
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
