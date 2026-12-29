@@ -308,6 +308,7 @@ export function SceneWorkspace({
   const [sheetOpen, setSheetOpen] = useState<false | "open" | "editing">(false);
   const heldEditor = useRef<HTMLElement | null>(null);
   const showingSheet = canPrint && sheetOpen && view === "score" && score.beats.length > 0;
+  const holdingEdit = showingSheet && sheetOpen === "editing";
   useEffect(() => {
     setSheetOpen(false);
     heldEditor.current = null;
@@ -552,7 +553,7 @@ export function SceneWorkspace({
     <div className="fy-sw__layouts" role="group" aria-label="Score view">
       {(cutTimeline !== null && sceneOnCut ? ["read", "direct", "sound"] as const : ["read", "direct"] as const).map(candidate => (
         <button key={candidate} type="button" aria-pressed={!showingSheet && scoreView === candidate}
-          disabled={showingSheet && sheetOpen === "editing" && candidate !== scoreView}
+          disabled={holdingEdit && candidate !== scoreView}
           onClick={() => {
             const editor = heldEditor.current;
             heldEditor.current = null;
@@ -721,6 +722,7 @@ export function SceneWorkspace({
                   type="button"
                   role="radio"
                   aria-checked={view === candidate}
+                  disabled={holdingEdit && candidate !== view}
                   tabIndex={view === candidate ? 0 : -1}
                   className="fy-sw__tab"
                   data-on={view === candidate ? "true" : undefined}
@@ -810,7 +812,7 @@ export function SceneWorkspace({
             </details>
           </div>
           {canPrint && scoreSwitch}
-          {showingSheet && sheetOpen === "editing" && <p role="status">
+          {holdingEdit && <p role="status">
             Sheet shows saved wording. Return to {scoreView === "direct" ? "Direct" : scoreView === "sound" ? "Sound" : "Read"} to finish your edit.
           </p>}
           {showingSheet && <Suspense fallback={<p>Preparing the direction sheet…</p>}>

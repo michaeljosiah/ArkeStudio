@@ -183,13 +183,16 @@ each appearance with its own take and time. **Recording** gives the length
 of the whole selected reading. The voice may continue into another shot.
 **Check coverage** means the link to the script needs review in Read.
 When a beat changes inside a shot, its intent and sound cue appear at
-the line where it starts. Opening Sheet pauses **Sound → Watch**.
+the line where it starts. In **Sound**, look for **Falls away** and its
+start and end times to see when the room goes quiet. Opening Sheet pauses
+**Sound → Watch**.
 When the shot uses a **Stage blockout**, Sheet shows its opening frame.
 If the camera has changed, check the shot in Stage before printing.
 
 Use **Print report** for a copy without controls or chat. Return to
 **Direct** to continue an unfinished note. Sheet leaves that draft in
-the editor and shows the last recorded wording. To print a revision,
+the editor and shows the last recorded wording. Return to the edit
+before switching to another scene view. To print a revision,
 finish the edit in Direct, leave the field and check Sheet again.
 
 ## Watch the edited scene from Preview

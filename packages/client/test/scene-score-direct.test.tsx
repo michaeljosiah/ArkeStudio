@@ -159,6 +159,10 @@ describe("the Score's Direct view", () => {
     const other = { ...first!, id: "tk_01J8F0000000000000000000B4", params: { internal: "Private field" },
       prompt: "Private prompt", dispatchedAt: "2026-08-01T14:01:12Z", completedAt: "2026-08-01T14:02:04Z" };
     production.takes.push(other);
+    production.scenes[0]!.score = { ...SCORE, spots: [
+      { id: "sp_room", lane: "room", by: "person", takeId: other.id, atSec: 0, what: "Wind in the rigging" },
+      { id: "sp_dip", lane: "room", by: "person", takeId: other.id, atSec: 0.5, endSec: 1.5, dip: true },
+    ] };
     const timeline = seedStoryPictureTimeline(production);
     const [clip, next] = timeline.tracks[0]!.clips;
     assert.ok(clip && next);
@@ -177,6 +181,7 @@ describe("the Score's Direct view", () => {
     // The storyboard frame is take 2 in the Library.
     assert.match(report.textContent!, /Take 1 · 0 s–1 s.*Take 3 · 1 s–3 s/s);
     assert.match(report.textContent!, /Shot 13.*3 s–4 s/s);
+    assert.match(report.textContent!, /Wind in the rigging.*1.5 s–2.5 s · Falls away/s);
     assert.doesNotMatch(report.textContent!, /Private|seedance|clip\.mp4|references\//);
   });
 
@@ -265,7 +270,10 @@ describe("the Score's Direct view", () => {
     const editor = q(m, ".fy-score__staveedit") as HTMLTextAreaElement;
     editor.value = "Keep this draft.";
     const before = sent.length;
-    await choose("Sheet");
+    // Linkedom does not track the textarea's autofocus.
+    Object.defineProperty(document, "activeElement", { value: editor, configurable: true });
+    try { await choose("Sheet"); }
+    finally { Reflect.deleteProperty(document, "activeElement"); }
     const sheet = q(m, 'article[aria-label="Direction sheet"]')!;
     assert.match(sheet.textContent!, /She hears it and will not say so\./);
     assert.match(sheet.textContent!, /Wait <script>quietly<\/script> & listen\./);
@@ -276,7 +284,15 @@ describe("the Score's Direct view", () => {
     assert.match(sheet.textContent!, /Check coverage/);
     assert.doesNotMatch(sheet.textContent!, /Keep this draft/);
     assert.ok(byText(m, "article button", "Print report"));
+    const otherViews = all(m, '[aria-label="View"] [role="radio"][aria-checked="false"]') as HTMLButtonElement[];
+    assert.ok(otherViews.some(tab => tab.textContent === "Storyboard"));
+    assert.ok(otherViews.some(tab => tab.textContent === "Preview"));
+    for (const tab of otherViews) {
+      assert.ok(tab.disabled, tab.textContent!);
+      await click(tab);
+    }
     await choose("Direct");
+    assert.ok(otherViews.every(tab => !tab.disabled));
     assert.equal(q(m, ".fy-score__staveedit"), editor);
     assert.equal(editor.value, "Keep this draft.");
     assert.deepEqual(sent.slice(before), []);
