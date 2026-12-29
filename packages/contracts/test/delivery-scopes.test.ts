@@ -1345,6 +1345,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(draft.direction, /<<<Audio1>>>.*2\.500.*4\.000.*sample 120000/);
     assert.match(draft.direction, /speaks off screen/);
     assert.match(draft.direction, /The gate is open/);
+    // The same recording crosses the cut by one sample on either side.
+    const edge = (shot: number, startSec: number, endSec: number) => directTake(world, value,
+      { ...range, plan: { ...range.plan, audio: [{ ...range.plan.audio[0]!, startSec, endSec }] } },
+      [range.slots[shot]!.clipId], 720);
+    const before = edge(0, 3 - 1 / 48000, 4.5);
+    assert.match(before.direction, /\[2\.999979–3\.000000s\].*from 0\.000000s to 0\.000021s \(start sample 0\)/);
+    const after = edge(1, .5, 3 + 1 / 48000);
+    assert.match(after.direction, /\[0\.000000–0\.000021s\].*from 2\.500000s to 2\.500021s \(start sample 120000\)/);
+    assert.deepEqual([before, after].map(take => {
+      const cue = take.dialogueCues![0]!;
+      return [cue.startFrame, cue.endFrame, cue.guide!.startSample, cue.guide!.endSample, cue.wholeReading];
+    }), [[71, 72, 0, 1, false], [0, 1, 120000, 120001, false]]);
+    assert.throws(() => edge(0, 3 - .25 / 48000, 4.5), /shorter than one sample.*neighbouring shot/);
     page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
     page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
     page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };

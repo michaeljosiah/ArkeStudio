@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { canRequestDialogue, creditText, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -70,17 +70,23 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       </div>;
     })}
     {score.dialogueCues?.map((cue, index) => {
+      // A saved order may predate the fix for a cue rounded to the end of a take.
+      const first = Math.min(cue.startFrame, score.durationFrames - 1);
+      const last = Math.max(first, cue.endFrame - 1);
+      const { guide } = cue;
+      const short = guide && (guide.sourceOutSec - guide.sourceInSec) * score.frameRate < 1 - 1e-9;
       // Non-neighbouring shots can be consecutive on the take clock.
-      const piece = score.pieces.find(item => item.takeStart <= cue.startFrame && cue.startFrame < item.takeEnd);
+      const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
       const slot = piece && slotFor(piece);
       return <div key={index}>
-        <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · Take frames {cue.startFrame}–{Math.max(cue.startFrame, cue.endFrame - 1)}</p>
+        <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · {short && "Less than one frame · "}
+          {first === last ? `Take frame ${first}` : `Take frames ${first}–${last}`}</p>
         <p>“{cue.text}”</p>
-        {cue.guide && <p>{cue.guide.name} · {cue.guide.sourceInSec.toFixed(3)}–{cue.guide.sourceOutSec.toFixed(3)} s
-          {cue.guide.startSample !== null && cue.guide.endSample !== null &&
-            ` · Samples ${cue.guide.startSample}–${cue.guide.endSample - 1}`}</p>}
-        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${cue.startFrame}`}
-          onClick={() => cut.onSeek((slot.startFrame + cue.startFrame - piece.takeStart) / score.frameRate)}>
+        {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
+          {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
+            (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
+        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${first}`}
+          onClick={() => cut.onSeek((slot.startFrame + first - piece.takeStart) / score.frameRate)}>
           Go to cue
         </Button>}
       </div>;

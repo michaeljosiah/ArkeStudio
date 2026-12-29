@@ -384,8 +384,12 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
-   Match the guide name, such
-   as **Audio1**, to the player below. The seconds and samples refer to
+   If you see **Less than one frame**, use **Go to cue** to see which
+   picture contains the sound. A single sample can fall just before the
+   picture changes. If the excerpt is too short to hear, try including
+   the neighbouring shot and review the new Take Score.
+   Match the guide name, such as **Audio1**, to the player below.
+   The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
    to check where the line continues. Use **Edit shot** to open the source,
    then review any changes before generating.
