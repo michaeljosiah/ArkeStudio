@@ -728,6 +728,11 @@ changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 
+Read, shot Direction and the Take Score use `takeShotCast` in contracts
+`take-direction.ts` to identify the planned on-screen cast per angle.
+Read labels only current links. Confirmed visual facts take precedence
+over mentioned and staged characters. Speaking alone adds no visible cast.
+
 In client `components/production-card-body.tsx`, scene commands compare
 `scoreCoverage` on the two scenes in the review. Match shots by ID and
 status in shot order. A changed link also shows relevant findings from
@@ -796,6 +801,15 @@ Cut transport on the film clock without changing the open episode.
 entry (SPEC-069 R-17). The optional `timeline-assemble` digest binds the
 saved Cut, scene selections and proposed batch. Coordinator
 `productions/timeline.ts` checks it again inside the write gate.
+For a reviewed first layout, contracts `scene-dialogue-assembly.ts` uses
+the full measured reads as minimum picture lengths in the same planner.
+New voice clips use a Dialogue lane that is neither muted nor temporary.
+The layout review labels temporary tracks in the proposed changes.
+The coordinator reuses `audio/performances.ts` to check selection, current
+line and voice, review and recording bytes before writing the batch.
+`cut.tsx` offers the same review from the scene notice or compact
+inspector. On phones, Details lists unplaced scenes with selected readings
+without entering the scene trim mode.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
@@ -871,8 +885,17 @@ open until a finished film replaces it.
 For dialogue, contracts `performance-words.ts` checks the recording and line
 hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
-outside the write gate. It rechecks the selected file and line under the gate
+outside the write gate. It rechecks the file, line and selection under the gate
 and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
+For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
+the selected ID or explicit null for a line with no selection. This allows a
+comparison only. Omitting the field still requires the selected recording.
+Alternate readings and separated tracks share the verified `Audition` player
+in `editor-sound-approval.tsx`. The optional `checkedReading` on
+`review-performance` binds the line selection to the audio and script hashes
+and any reviewed exception. Coordinator `audio/performance-review.ts` checks
+these in the existing transaction. Cast selection and Cut placement remain
+separate decisions.
 The animatic snapshot names any exception it used. For a matching WAV,
 `check-performance-words` with `measureTiming` appends the validated first
 and last word bounds and local engine identity to the same journal, keeping
@@ -907,6 +930,11 @@ For a room it checks `shotViewChoice`, then the plate from `attachmentFor`,
 then the single view or photo from `sheetReferencePicture`. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage
+picture explicitly. The current animatic validates the Stage pin. `directTake`
+requires a silent movie. Inspection verifies both the live file and the
+retained copy, then uses the copy. `TopviewTakes` repeats the route and file
+checks when rebuilding the request for pricing, approval and upload.
 `checkHappyWanReferences` repeats the aspect, file role, format, guide length
 and ordering checks on a saved request before the provider reads the balance,
 prices the task or uploads any file.
@@ -941,6 +969,9 @@ On disconnect, the open Take Score drops a pending price check. For a sent
 approval, it can recover the job ID from `app.jobs` by world, production,
 provider and quote ID (`idempotencyKey`). The queue owns submission and
 recovery. The client never replays the approval.
+For the acknowledged job, `editor-topview.tsx` shows its `storageWait`
+through the same `JobStorageWaitNotice` as Activity. A general low-space
+warning or a hold on another job cannot establish this take’s status.
 `PendingTakes` in `editor-animatic-review.tsx` scopes the same job summaries
 to the world, production and scene when an approval changes. It shows
 current slot ranges from the shot IDs. It needs no provider payload.

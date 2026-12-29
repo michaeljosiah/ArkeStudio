@@ -13,6 +13,17 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+The speaker can be **on screen** in one shot and **off screen** in the
+next. For example, the question can continue while the camera cuts to
+the listener. The two shots still use one reading. Open the shot’s
+**Direction** to check the line in context.
+
+The labels describe the plan. A confirmed composition decides who is
+in frame. Otherwise Studio uses the characters mentioned in the shot
+description and placed in Stage. If you see **Check speaker**, check
+the line’s character in the script. Resolve any changed or ambiguous
+link before relying on that angle.
+
 To cover an action, choose a shot under **Link a shot…**. Check its title
 and the action, then choose **Link shot**. You can repeat this for another
 angle. If one shot cites the same action twice, choose that shot and
@@ -142,6 +153,31 @@ Changing that list leaves the saved Cut in place. If the order changes
 while you’re reviewing a placement, check the new neighbours in the Cut
 or ask Arke for a fresh preview before you approve.
 
+### Lay out a new scene with its readings
+
+In a saved Cut, turn on **Animatic**. Open an unplaced scene with selected
+recordings and choose **Review layout with reads**. On a smaller screen,
+clear the clip selection and find the scene by number and title in the
+inspector. On a phone, tap **Details** to see the list. The phone keeps
+the whole film open.
+
+Check the scene name at the top of the review. Each read
+starts with its shot. A longer recording holds the picture for the extra
+frames shown. A shorter reading leaves the rest of the shot in place.
+The screenplay and source files stay as they were.
+
+Check the Dialogue track and where later scenes will start. Studio leaves
+muted and temporary tracks alone when choosing a lane for new readings.
+If necessary it adds a Dialogue track. Each spoken
+shot needs one picture slot. Its own sound stays muted even if you accept
+footage later. **Apply layout** places the shots and voice clips together.
+One **Undo** takes them back and leaves the recordings selected. You still
+need to watch and approve the animatic.
+
+For several readings on one shot, a line across a cut or a different
+start, use **Lay out** and review the readings individually on Dialogue.
+If speech already plays there, check it before placing another line.
+
 To rebuild a scene from its shots, turn on **Animatic**, open the scene
 and choose **Lay out again**. Check the before and after frames for each
 track. Temporary tracks carry their label here too. Look for recordings,
@@ -266,7 +302,25 @@ Before approval, Studio compares each recording with its line, in order.
 If there’s no transcript, choose **Check words locally**. This uses local
 speech recognition and leaves the screenplay and the edit alone.
 
-When words differ, listen from **Go to scene frame** and compare the script
+To check another recording before choosing it, open **Take Score timing**
+and expand **Other readings**. On a narrow screen, open **Details** first.
+Find the line and recording, then choose **Check words locally** if needed.
+Compare the transcript and any missing or extra words.
+Even a match leaves the selected reading and the Cut unchanged.
+
+Choose **Hear reading** to listen to the file on its own. Play it from
+start to finish at normal speed with sound on. If the words match or you
+already reviewed an exception, **Choose for this line** selects that
+recording. It leaves the cast voice and the audio on the Cut alone.
+Review the placement in **Library → Audio** before approving again.
+To go back, listen to the earlier recording and choose it for the line.
+
+When several shots cover the same line, choose its reading once. You can
+still listen to recordings from the other angles. If a shot already has a
+selection, **Other readings** names that shot. Choose an alternate there
+or clear the existing selection before choosing on another shot.
+
+When words differ on the Cut, use **Go to scene frame** and compare the script
 with the transcript. For a skipped word, a repeated line or a direction read
 aloud, choose another reading. If the transcriber misheard a name, explain
 what you heard in **Reason for exception** and choose **Keep with exception**.
@@ -400,6 +454,10 @@ WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
 Watching a Stage blockout grants no permission to send the movie. Check
 the ordered references before approving a price. A camera reference can
 change the cost even when the length of the take stays the same.
+Keep the original Stage export and the approved copy available. If either
+changes, restore it or watch and approve a fresh blockout. Muting a movie
+on the Cut still leaves its audio in the file. Only a silent Stage export
+can serve as a camera reference.
 If an input is unsupported, replace it or choose a different route. Studio
 leaves your framing and source files alone.
 
@@ -522,6 +580,22 @@ task ID. If the order may have gone through and Studio has no ID, it holds
 the job for review. Check the task and charge in your Topview account
 before approving a new order. Discarding the held job in Studio leaves
 any provider charge unresolved.
+
+### If a take is waiting for storage
+
+**Queued once** means Studio recorded your approval. Keep the Take Score
+open or find that job in **Activity**. Choose **Open Diagnostics** on a
+storage notice to see which drive needs attention.
+
+- **Not submitted** means Studio hasn’t sent this job to Topview yet.
+  Studio rechecks the destination. Leave the existing job in the queue.
+- **Result awaiting saving** means generation finished. Follow the
+  storage instructions for that result. Ordering a new take could
+  charge you again.
+- **Submitted without a storage check** means Studio could not verify
+  free space and the job went ahead. Check the destination in Diagnostics.
+
+If you disconnect, reconnect before acting on the last reported hold.
 
 ## Check what you sent
 

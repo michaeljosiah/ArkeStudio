@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
+import { validateSelectedRead } from "../audio/performances.js";
 import { join } from "node:path";
 import {
   AUDIO_TRACK_KINDS,
   animaticPictures,
   assembleSceneCommands,
+  assembleSceneWithReads,
   sceneAssemblyDigest,
   assemblyLabel,
   ProductionTimelineSchema,
@@ -181,10 +183,12 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   if (!scene) throw new TimelineCommandRefused(`${sceneId} is not a scene of this production`);
   const artifacts = store.getBundle().artifacts;
   const timeline = assemblyTimeline(production, artifacts);
-  const assembly = assembleSceneCommands({ production, timeline, sceneId, artifacts, ...(again ? { again } : {}) });
+  // Only a reviewed first layout includes readings. Ordinary Lay out stays picture-led.
+  const plan = assemblyDigest && !again ? assembleSceneWithReads : assembleSceneCommands;
+  const assembly = plan({ production, timeline, sceneId, artifacts, again });
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
   const changed = "The scene layout changed. Review the replacement again before applying it.";
-  if (assemblyDigest && (!again || assemblyDigest !== sceneAssemblyDigest(production, timeline, sceneId, assembly))) {
+  if (assemblyDigest && assemblyDigest !== sceneAssemblyDigest(production, timeline, sceneId, assembly)) {
     throw new TimelineCommandRefused(changed);
   }
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
@@ -198,9 +202,16 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
     if (assemblyDigest) {
       const artifacts = store.getBundle().artifacts;
       const timeline = assemblyTimeline(current, artifacts);
-      const latest = assembleSceneCommands({ production: current, timeline, sceneId, artifacts, again });
+      const latest = plan({ production: current, timeline, sceneId, artifacts, again });
       if ("refused" in latest || assemblyDigest !== sceneAssemblyDigest(current, timeline, sceneId, latest)) {
         throw new TimelineCommandRefused(changed);
+      }
+      for (const command of latest.commands) {
+        if (command.kind !== "place" || command.clip.source.kind !== "performance") continue;
+        const source = command.clip.source;
+        const read = current.performances.find(item => item.id === source.performanceId);
+        if (!read || read.provenance.outputHash !== source.sourceHash) throw new TimelineCommandRefused(changed);
+        await validateSelectedRead(store, current, read);
       }
     }
   });

@@ -1,9 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema, performanceLineKey, type ClientMessage, type PerformanceRecord } from "@arke-studio/contracts";
+import {
+  PerformanceReviewDecisionSchema, PerformanceSelectionsSchema, performanceLineKey, performanceWords, readingSelectionConflict,
+  type ClientMessage, type PerformanceRecord,
+} from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
 import { applySceneCommand, SceneVersionMoved } from "../productions/scene-commands.js";
-import { readPerformance, currentPerformanceTarget } from "./performances.js";
+import { readPerformance, currentPerformanceTarget, performanceTarget } from "./performances.js";
 import { audioWorldPath } from "./storage.js";
 import { readAudioBytes } from "./media-tools.js";
 import { audioHash } from "./qc.js";
@@ -58,6 +61,9 @@ export async function acceptKeptPerformance(store: WorldStore, input: { requestI
 }
 
 async function review(store: WorldStore, request: Extract<ClientMessage, { kind: "review-performance" }>, fenced: boolean) {
+  if (request.checkedReading && (request.decision !== "accept" || request.select)) {
+    throw new Error("Choose this reading for the line only.");
+  }
   return store.gateOp(async () => {
     const performance = await readPerformance(store, request.productionId, request.performanceId);
     const reviewPath = `productions/${request.productionId}/performance-reviews.jsonl`;
@@ -76,6 +82,21 @@ async function review(store: WorldStore, request: Extract<ClientMessage, { kind:
     const reviewHash = rawReviews === null ? null : sha256(rawReviews), selectionHash = rawSelections === null ? null : sha256(rawSelections);
     if (fenced && (reviewHash !== request.expectedReviewHash || selectionHash !== request.expectedSelectionHash)) throw new Error("Performance review changed. Refresh before choosing again.");
     const selections = PerformanceSelectionsSchema.parse(JSON.parse(rawSelections ?? "{}"));
+    // Animatic auditions choose a line only. The character dialog can still choose a scene voice.
+    if (request.checkedReading) {
+      const { hash, textHash, exceptionId } = request.checkedReading;
+      const production = store.getBundle().productions.find(item => item.meta.id === request.productionId);
+      const { text, scene } = performanceTarget(store, performance.target);
+      const conflict = readingSelectionConflict(scene, performance.target, selections);
+      if (conflict) throw new Error(conflict);
+      const words = performanceWords(performance, text, production?.performanceWordChecks);
+      if (!production || hash !== performance.provenance.outputHash ||
+        textHash !== performance.target.authoredTextHash ||
+        reviews.findLast(item => item.performanceId === performance.id)?.decision === "reject" ||
+        (exceptionId ? words.status !== "exception" || words.check.requestId !== exceptionId : words.status !== "match")) {
+        throw new Error("Review the current words and listen again before choosing this line.");
+      }
+    }
     if (request.decision === "accept") {
       if (!currentPerformanceTarget(store, performance.target)) throw new Error("This performance was made for an earlier authored line. Generate a current performance before selecting it.");
       if (performance.kind !== "scratch") {
