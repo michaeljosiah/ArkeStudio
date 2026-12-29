@@ -37,7 +37,7 @@ import { BenchBrief } from "../../components/bench-brief.js";
 import { Checkbox, Select } from "../../components/ui.js";
 import { Archive, FileText, ImageMark, LinkMark, Minus, More, Plus, Speaker, StickyNote, Timer, Users, VideoMark, X } from "../../components/icons.js";
 import { characterPortraitPath, locationPortraitPath, Portrait } from "../../components/portrait.js";
-import { lookTileLabel } from "../character-reference.js";
+import { lookTileLabel } from "../../lib/look-tile-label.js";
 import { lookPickerLabels } from "../production-cast.js";
 import { mentionNames, scriptWords } from "./mentions.js";
 import { BeatLineEditor } from "./beat-line-editor.js";

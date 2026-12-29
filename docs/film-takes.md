@@ -200,6 +200,12 @@ the edit. This check leaves the recording, Cut and approval alone.
    price and balance** sends settings to Topview. **Approve and generate**
    authorizes one paid job. Follow it in Activity.
 
+Studio checks each preview against the exact file in the Take Score.
+If a picture or voice guide changes or won’t play, live pricing and
+approval stay unavailable. Check the named file, then choose **Refresh
+Take Score**. Compare the updated references and listen to the guides
+before confirming permission again.
+
 ### Check a prompt you wrote
 
 Look for **Manual video prompt** beside a shot’s frame numbers. Read
@@ -631,6 +637,17 @@ the vertical excerpt, resolve it first. Each episode or range is checked
 separately. Studio leaves your mix unchanged. The missing-line check needs
 a Take Score linked to the current approval and its timed recordings. Always
 listen to the finished edit, especially for earlier scores.
+
+If a recorded performance file changed, restore the original or place a
+new reading. Even a fraction of a frame of that recording can stop the
+export. An episode or range that leaves it out can still export. The
+whole film and effects that react to sound need the full recording check.
+
+Studio checks the original Topview movie when an export uses its picture
+or sound. If the file changed, restore the original in the project or
+choose another take. This also applies to muted footage, inserts and
+sound you placed separately. You can still export a range that leaves
+the return out.
 
 ## When a mouth misses the line
 

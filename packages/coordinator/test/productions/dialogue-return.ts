@@ -198,14 +198,25 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
   assert.equal(result.status, "failed");
   assert.equal(events.findLast(event => event.type === "export.progress")?.error, blocked.error);
   assert.equal(calls(), 0);
+  // Same path, size, Cut revision and cached probe. Only the bytes changed.
+  const path = join(store.dir, review.sourcePath!);
+  const original = await readFile(path);
+  const changed = Buffer.from(original);
+  changed[changed.length - 1] = changed.at(-1)! ^ 1;
+  await writeFile(path, changed);
+  const alteredSound = await deliver(11, 12);
+  assert.equal(alteredSound?.status, "failed", "one frame of changed return audio must not reach the encoder");
+  assert.match(alteredSound.error ?? "", /Restore the original return/);
+  assert.equal(calls(), 0);
+  const next = await deliver(first.takeEnd, first.takeEnd * 2);
+  assert.equal(next?.status, "done", "the next shot uses just its own guide");
+  assert.equal(next.filmDelivery?.draftSlateFrame, first.takeEnd);
+  await writeFile(path, original);
   const lead = await deliver(0, 12);
   assert.equal(lead?.status, "done", "touching the master start is safe");
   assert.match(lead.output!, /-draft-master-/);
   assert.equal(lead.filmDelivery?.draftSlateFrame, 0);
   assert.equal((await readCompletedExports(store)).find(row => row.id === lead.exportId)?.filmDelivery?.draftSlateFrame, 0);
-  const next = await deliver(first.takeEnd, first.takeEnd * 2);
-  assert.equal(next?.status, "done", "the next shot uses just its own guide");
-  assert.equal(next.filmDelivery?.draftSlateFrame, first.takeEnd);
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.ok(reviewMix().ok, "Undo restores an approvable mix");
   const voiceTrack = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
@@ -230,7 +241,16 @@ export async function checkDeliverySound(store: WorldStore, review: NonNullable<
       { kind: "set-clip-audio", clipId: TimelineClipIdSchema.parse(first.clipId), audio: "mute" },
       { kind: "set-track", trackId: dialogue.id, muted: true },
     ] });
-  const restored = await deliver(0, 12);
+  // The same source is now on Picture only. Its last frame matters.
+  await writeFile(path, changed);
+  const alteredPicture = await deliver(first.takeEnd - 1, first.takeEnd);
+  assert.equal(alteredPicture?.status, "failed");
+  assert.equal(alteredPicture.error, alteredSound.error);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, alteredPicture.error);
+  assert.equal(calls(), 3);
+  await writeFile(path, original);
+  const restored = await deliver(first.takeEnd - 1, first.takeEnd);
   assert.equal(restored?.status, "done");
   assert.equal(restored.filmDelivery?.draftSlateFrame, undefined);
   assert.doesNotMatch(restored.output!, /-draft-/);

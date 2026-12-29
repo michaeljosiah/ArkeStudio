@@ -1,4 +1,5 @@
 import type { ChapterReview } from "@arke-studio/contracts";
+import { verifiedReviewBlob } from "./review-media.js";
 
 /** Different runs are ordered by coordinator publication, not the clocks of portable worlds. */
 export function acceptChapterReviewUpdate(previous: ChapterReview | null, next: ChapterReview | null): ChapterReview | null {
@@ -26,10 +27,8 @@ export async function readChapterReviewImage(url: string, expectedHash: string, 
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   const bytes = new Uint8Array(size); let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  signal.throwIfAborted();
-  const actual = "sha256:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-  if (actual !== expectedHash) throw new Error("Image changed since review. Refresh or review again; changed pixels are not shown as evidence.");
   const type = response.headers.get("content-type")?.split(";")[0] ?? "application/octet-stream";
-  return new Blob([bytes], { type });
+  const verified = await verifiedReviewBlob(bytes, type, expectedHash, signal);
+  if (!verified) throw new Error("Image changed since review. Refresh or review again to check the new pixels.");
+  return verified;
 }
