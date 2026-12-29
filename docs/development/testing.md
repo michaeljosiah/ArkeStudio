@@ -420,6 +420,15 @@ again. Neither suggestion should prevent approval. Run
 `test/scene-findings.test.ts` in contracts and `test/scene-score.test.tsx`
 and `test/cut-scenes.test.tsx` in the client.
 
+#### Find a held frame after animatic approval
+
+In contracts `test/delivery-scopes.test.ts`, check that a one-frame shortfall
+in the second episode points to the same Cut frame whether the source runs
+out or the filed segment stops early. Play the piece at double speed and
+then in reverse. The hold should move to the start. In client
+`test/cut-scenes.test.tsx`, seek to the first held frame and verify that
+neither seeking nor displaying **Measure media** sends a command.
+
 #### Find dialogue that prevents approval
 
 Open **Animatic → Take Score timing** for a scene after the opening scene.
