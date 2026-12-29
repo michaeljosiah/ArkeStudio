@@ -494,6 +494,11 @@ Mark the only Dialogue track temporary before laying out the scene.
 Verify the read lands on a separate track and one Undo restores both
 the original tracks and the temporary mark.
 
+Check the scene notice at desktop width and the inspector at 860 px.
+At 390 px, open **Details** on an empty Cut with Animatic on. Check the
+scene name in the review, cancel and reopen. Apply once and check that the
+phone still edits the whole film. Without Animatic the action stays hidden.
+
 For Stage playback, run `delivery-scopes` and `staging` in contracts,
 `stage-playblast` in coordinator and `cut-scenes` in client. File a playblast
 for an unfilmed shot without a drawing. Check the **Blockout** label in

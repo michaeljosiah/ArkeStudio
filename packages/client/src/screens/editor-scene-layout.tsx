@@ -60,7 +60,9 @@ export function SceneLayoutReview({ production, timeline, sceneId, artifacts, ag
   const { entry, tracks } = proposal;
   const current = entry && proposal.digest === opened;
   const verb = (before: unknown, after: unknown) => !before ? "Add" : !after ? "Remove" : "Change";
-  return <EditorDialog open title="Review scene layout" width={560} onClose={onClose}>
+  const scene = production.scenes.find(item => item.id === sceneId);
+  return <EditorDialog open title="Review scene layout" subtitle={scene ? `Scene ${scene.number} · ${scene.title}` : ""}
+    width={560} onClose={onClose}>
     {current ? <div className="fy-scene-layout" tabIndex={0} role="region" aria-label="Changes on the Cut">
         <p>{again ? "Lay out the shots in script order." :
           "Start each selected recording with its shot and mute the take on that shot. Hold the picture longer when the full recording needs it."} Check what happens to the other tracks and later scenes. Undo restores the previous layout in one step.</p>
