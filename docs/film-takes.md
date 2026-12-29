@@ -160,12 +160,20 @@ Before approval, Studio compares each recording with its line, in order.
 If there’s no transcript, choose **Check words locally**. This uses local
 speech recognition and leaves the screenplay and the edit alone.
 
-To check another recording before choosing it, open **Other readings** in
-the animatic review. Find the line and recording, then choose **Check words
-locally** if needed. Compare the transcript and any missing or extra words.
+To check another recording before choosing it, open **Take Score timing**
+and expand **Other readings**. On a narrow screen, open **Details** first.
+Find the line and recording, then choose **Check words locally** if needed.
+Compare the transcript and any missing or extra words.
 Even a match leaves the selected reading and the Cut unchanged.
 
-When words differ, listen from **Go to scene frame** and compare the script
+Choose **Hear reading** to listen to the file on its own. Play it from
+start to finish at normal speed with sound on. If the words match or you
+already reviewed an exception, **Choose for this line** selects that
+recording. It leaves the cast voice and the audio on the Cut alone.
+Review the placement in **Library → Audio** before approving again.
+To go back, listen to the earlier recording and choose it for the line.
+
+When words differ on the Cut, use **Go to scene frame** and compare the script
 with the transcript. For a skipped word, a repeated line or a direction read
 aloud, choose another reading. If the transcriber misheard a name, explain
 what you heard in **Reason for exception** and choose **Keep with exception**.

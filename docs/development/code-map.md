@@ -828,6 +828,12 @@ and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
 For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
 the selected ID or explicit null for a line with no selection. This allows a
 comparison only. Omitting the field still requires the selected recording.
+Alternate readings and separated tracks share the verified `Audition` player
+in `editor-sound-approval.tsx`. The optional `checkedReading` on
+`review-performance` binds the line selection to the audio and script hashes
+and any reviewed exception. Coordinator `audio/performance-review.ts` checks
+these in the existing transaction. Cast selection and Cut placement remain
+separate decisions.
 The animatic snapshot names any exception it used. For a matching WAV,
 `check-performance-words` with `measureTiming` appends the validated first
 and last word bounds and local engine identity to the same journal, keeping
