@@ -439,8 +439,15 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.match(sceneFootageIssue(value, range)!.reason, /Stage blockout/);
     assert.match(sceneFootageIssue(value, { ...range, slots: range.slots.slice(1) })!.reason, /provisional drawing/);
     assert.ok(animaticDecision(value, range).ok);
-    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const world = { sheets: [], props: [], referenceKits: [], artifacts: input.artifacts } as unknown as WorldBundle;
     assert.throws(() => directTake(world, value, range, [range.slots[0]!.clipId], 720), /Stage blockout.*drawing/);
+    const group = range.slots.map(slot => slot.clipId);
+    const camera = () => directTake(world, value, ok(capture()).range, group, 720, undefined, group[0]);
+    assert.throws(camera, /silent Stage blockout/, "the monitor can mute an audio track but a reference would send it");
+    movie.mediaInfo.hasAudio = false;
+    assert.deepEqual(camera().bindings.map(item => [item.role, item.shotId]), [["composition", "sh_4"], ["camera", "sh_3"]]);
+    assert.throws(() => directTake(world, value, range, group, 720, undefined, group[1]), /Stage blockout/);
+    movie.mediaInfo.hasAudio = true;
     assert.deepEqual(directTake(world, value, range, [range.slots[1]!.clipId], 720).bindings.map(b => b.path), ["artifacts/drawing.png"]);
     const plan = ok(buildAnimaticPreview(input)).plan;
     assert.equal(pictureAtSec(plan, 99 / 25)?.path, "artifacts/blockout.mp4");
@@ -500,6 +507,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(ok(capture()).range.slots[0]?.sourceId, BELLS);
     shot.staging.version++;
     assert.equal(ok(capture()).range.slots[0]?.sourceId, PLATE, "stale movie falls back to the drawing");
+    assert.throws(camera, /Stage blockout/, "the drawing fallback cannot silently become the new reference");
     shot.staging.version--;
     value.timeline.timeline = applyTimelineCommands(switched, [{ ...choose, picture: "drawing" }]);
     assert.ok(matchesAnimatic(drawing, decision().snapshot));

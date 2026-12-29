@@ -398,6 +398,11 @@ export const PRESETS: Record<ExportPreset, { width: number; height: number; fps:
  */
 export const PICTURE_SEEK_LEAD_SEC = 1;
 
+// Three ticks per microsecond represent the Cut's 24, 25 and 30 fps and common
+// 1001-based source rates exactly. At 24 fps a whole-microsecond clock can
+// round a frame on the Viewer's tolerance boundary past it (#3828).
+const PICTURE_CLOCK = "settb=expr=1/3000000";
+
 /** Issue 1252: portrait productions start with a finishing preset, at their own frame rate. */
 export function defaultExportPreset(production: { aspect?: string }): ExportPreset {
   return production.aspect === "9:16" ? "vertical-master" : "review-cut";
@@ -831,15 +836,15 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
         // a film whose time base is its frame rate) that moved a frame which starts just after a
         // sample onto it: a reversed film opened a frame late, and so did a film of frame-long
         // ticks trimmed anywhere its in-point was not a whole number of them (issue 3808).
-        // So the stamps go to microseconds first, and a frame within the Viewer's own tolerance
+        // So the stamps go to the picture clock first, and a frame within the Viewer's own tolerance
         // of the sample counts as on it. A frame that starts exactly on a sample (every other
         // one at 2x) then falls the same way in the Viewer and here (SPEC-037 R-40).
         // Its last frame is also held before the frames are counted, not only after. `fps` ends
         // its output where the source ends, rounded as every stamp is, and at 4x the last source
         // frames sit closer than the film's: the frame the film should end on was never let out,
         // and the hold after it held the frame before.
-        const retime = speed === 1 && !reverse ? `settb=expr=1/1000000,setpts=PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`
-          : `settb=expr=1/1000000,setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
+        const retime = speed === 1 && !reverse ? `${PICTURE_CLOCK},setpts=PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`
+          : `${PICTURE_CLOCK},setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
         const conform = `${retime},fps=fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},trim=end_frame=${count}`;
         const sized = `format=gbrap,${framed}scale=${rect.width}:${rect.height}:flags=bilinear,setsar=1`;
         // `reverse` holds every frame it turns round, so it takes them as the source made them,
@@ -1172,7 +1177,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
        * second of decoding and not the whole head of a long source, and the frames are chosen on
        * the clip's own clock below. A read from the file's start counts from its first frame, as
        * the compositor's does; a seek counts from where it landed, which FFmpeg measures from
-       * the file's start. The clock is in microseconds before anything is taken from it, as the
+       * the file's start. The clock changes before anything is taken from it, as the
        * compositor's is: in a film whose ticks are a frame long, taking the Viewer's tolerance
        * off a stamp moved it a whole frame, and every clip opened a frame late.
        */
@@ -1180,7 +1185,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
       if (seekSec > 0) args.push("-ss", seekSec.toFixed(6));
       if (item.outSec !== undefined) args.push("-to", String(item.outSec));
       args.push("-i", `${worldDir}/${item.path}`);
-      const clock = `settb=expr=1/1000000,${seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`}`;
+      const clock = `${PICTURE_CLOCK},${seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`}`;
       /*
        * Conformed to the shot's slot, which is what makes the slot binding (issue 450).
        *

@@ -5,7 +5,23 @@ import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { CutPreview } from "../src/screens/editor-preview.js";
 import type { PlaybackSpan } from "../src/lib/cut-playback.js";
+import { PreviewPictureLayers } from "../src/lib/preview-picture-layers.js";
 import type { Transport } from "../src/screens/editor-transport.js";
+
+it("seeks the planned frame on a retained movie inside its trim (#3828)", () => {
+  const { document } = parseHTML("<!doctype html><html><body></body></html>");
+  const layers = new PreviewPictureLayers(document.body, () => "blob:movie");
+  const span = { path: "return.mp4", mediaInSec: 100, startSec: 5, endSec: 15, label: "Return" };
+  const paint = (at: number, seek: number) => layers.paint(span, undefined, "", at, false, 0, seek, () => {});
+  paint(5, 1);
+  const video = document.querySelector("video")!;
+  Object.assign(video, { readyState: 2, paused: true, currentTime: 0, pause() {}, load() {} });
+  paint(5 + 205 / 24, 2);
+  assert.equal(video.currentTime, 108.541767);
+  paint(15, 3);
+  assert.equal(video.currentTime, 109.9999, "the next shot cannot leak through at the end");
+  layers.destroy();
+});
 
 it("mounts stills only with a source and switches them on the frame clock, before a transport render", async () => {
   const dom = parseHTML("<!doctype html><html><body></body></html>");

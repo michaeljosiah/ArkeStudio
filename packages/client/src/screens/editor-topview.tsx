@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { JobStorageWaitNotice } from "../components/job-storage-wait.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -27,6 +28,8 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
   const [submitted, setSubmitted] = useState<string>();
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
+  const storageWait = useStoreSelector(store => result?.kind === "queued" ? store.state?.app.jobs.find(job =>
+    job.id === result.jobId && job.worldId === worldId && job.productionId === productionId && job.provider === "topview")?.storageWait : undefined);
   // One quote is consumed by one approval. A queue snapshot can arrive
   // without the socket response, or before it. Never send it again.
   const landed = useStoreSelector(store => submitted && store.state?.app.jobs.find(job =>
@@ -122,7 +125,10 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, b
       Studio will not send this approval again.</p>
     <Button size="sm" variant="outline" onClick={() => openActivityPanel("inbox")}>Check Activity</Button>
   </div>;
-  if (result?.kind === "queued") return <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>;
+  if (result?.kind === "queued") return <>
+    <p role="status">Queued once · {result.jobId}. Follow this take in Activity. If the charge is uncertain, check Topview before approving another take.</p>
+    {storageWait && <JobStorageWaitNotice wait={storageWait} connected={connected} />}
+  </>;
   return <section aria-label="Topview approval">
     <p>Topview · HappyWan · Preview integration. Camera clips are unavailable. Checking sends model settings and queries your API balance. No files, prompt or credits are used for this check.</p>
     {!!audio && <label>Permission for all voice guides
