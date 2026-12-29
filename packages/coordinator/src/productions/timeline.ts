@@ -287,12 +287,14 @@ async function writeTimeline(
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
+    let laterMixEdits = 0;
     if (restore) {
       const plan = returnRestoration(production, restore.takeId, restore.shotId);
       if (effectAuthority !== "human" || command.kind !== "undo" || !plan || raw === null ||
         plan.timelineHash !== restore.timelineHash || sha256(raw) !== restore.timelineHash) {
         throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
       }
+      laterMixEdits = plan.laterMixEdits;
     }
     let dropped: string[] = [];
 
@@ -351,6 +353,15 @@ async function writeTimeline(
       const migrated = migrateLegacyCut(current, production, store.getBundle().artifacts);
       current = migrated.timeline;
       dropped = migrated.dropped;
+    }
+
+    // Only independent mix settings can follow this placement. Undo the
+    // placement itself, leaving the mix entries in order and Redo intact.
+    if (laterMixEdits) {
+      const undo = current.history.undo;
+      const index = undo.length - 1 - laterMixEdits;
+      current = { ...current, history: { ...current.history,
+        undo: [...undo.slice(0, index), ...undo.slice(index + 1), undo[index]!] } };
     }
 
     const files: CommitFileInput[] = [];

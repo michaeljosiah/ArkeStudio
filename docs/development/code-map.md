@@ -846,6 +846,11 @@ line and voice, review and recording bytes before writing the batch.
 `cut.tsx` offers the same review from the scene notice or compact
 inspector. On phones, Details lists unplaced scenes with selected readings
 without entering the scene trim mode.
+
+For SPEC-069 R-49, `episodeAnimaticProgress` in contracts `final-scene.ts`
+reads the episode list, saved Picture ranges and current animatic and final
+reviews. The inspector derives the next openable scene from those rows and
+uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 Its shot list follows the current Picture slots. A link to Takes targets the
 accepted segment after checking which pass owns the media.
@@ -928,6 +933,14 @@ current base Picture clips via `clipSceneIds` for scenes with an animatic
 approval. Black under a placed still stays eligible. The export sheet and
 Production Chat card identify the draft. The coordinator repeats the check
 for the encoder, naming the file and recording the frame in `filmDelivery`.
+`filmReviewEvidence` in `final-scene.ts` checks each approved scene used
+by that delivery once. An unreviewed scene sets `draftReviewFrame` on
+the receipt. A reviewed delivery records the matching `finalReviewIds`.
+An episode containing an approved animatic also checks every listed scene
+against base Picture. The receipt records the first absent scene by its
+one-based episode position in `draftMissingScene`. Each placed scene
+needs a current review before the episode can leave draft status.
+The Cut and Production Chat use the same evidence before export.
 `deriveProductionReadiness` keeps the receipt visible and the export check
 open until a finished film replaces it.
 
@@ -1140,7 +1153,10 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-The same entry is available to Redo. Rejection feedback remains separate.
+For **Restore previous picture** only, later changes confined to master
+mix settings can stay on Undo in their original order. The placement moves
+to Redo. A combined mix and clip edit prevents this shortcut.
+Rejection feedback remains separate.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 It compares settled frames on both sides of a local fade lasting up to

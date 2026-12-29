@@ -198,6 +198,17 @@ beginning. When a scene or episode finishes, the viewer holds its last
 picture. Press **Play** to watch again, or seek to a frame to start there.
 **Loop whole video** repeats the full Cut, including the other episodes.
 
+**Next** opens the first unfinished scene in the episode’s saved order.
+It tells you what needs attention, from placing shots to checking a changed
+edit or watching the scene for final review. To work out of order, choose
+**Open scene** beneath any entry. You can open an unplaced scene even
+though it has no frame to jump to yet. A missing scene keeps its number
+so you can check the episode list.
+
+Opening a scene leaves its clips and approvals alone. Return to the episode
+with the Cut title. The count shows how many scene reviews still match the
+edit. Check the joins and export warnings separately.
+
 Listen across the first and last cuts, especially when room tone starts
 before the scene or music continues after it. The scene plays only the
 part within its shots. To hear a sound over black at the end of the film,
@@ -881,9 +892,7 @@ Check the first and last frames and play the shot with approved sound.
 
 Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
-put and the mix plays once. **Undo** restores the picture and timing. You
-can also choose **Review restoration** on the take while this is the
-latest edit.
+put and the mix plays once. **Undo** restores the picture and timing.
 
 A different start under dialogue stays in preview. A sync review covers
 only the frames you watched. Try the planned start or keep the drawing.
@@ -905,6 +914,18 @@ If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible
 speech before delivery.
+
+### Restore a previous picture after adjusting the mix
+
+If you changed the mix after placing a return, open **Take diagnostics**
+on the selected take and choose **Review restoration**. Check every shot
+and frame range listed. **Restore previous picture** reverses the placement
+and its timing together. The take, its charge and your later mix settings
+stay in place. **Redo** puts the return back.
+
+This works for one shot or a group when the only later edits changed mix
+settings such as speech ducking or master loudness. If you trimmed a clip,
+switched a take or changed a track, review those edits on the Cut first.
 
 ## Plan the next take after placing footage
 
@@ -1014,11 +1035,22 @@ master resolution, the filename and export record identify it as a draft.
 Check the Cut frame named in **Export film** or the Production Chat card.
 Place footage or a still you want in the finished film on the base Picture
 track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Export again to update readiness. You can still export a finished episode
-while another has slates.
+Once the footage is in place, **Export draft** stays available until
+you [review the finished scene](#review-the-finished-scene). Check the
+frame named in the warning. Even a one-frame excerpt uses the review
+for that scene. Export again after confirmation to get a new file with
+the review on its record. The earlier draft keeps its label.
 
-The check applies to scenes with an approved animatic. Other scenes keep
-the existing **Export with gaps** option.
+Once you approve an animatic in an episode, **Export episode** checks
+every scene in that episode. If the draft button names a missing scene,
+open **Find a scene in this episode** in the Cut. Check the list and lay
+out that scene on Picture. Review each finished scene before exporting
+the episode again. A draft contains only the saved interval.
+
+You can export a reviewed scene on its own and finish an episode while
+others still have slates. Episodes without an animatic approval keep
+their existing export options. **Export with gaps** remains available
+for films without an animatic approval.
 
 ## When dialogue is missing or plays twice
 
