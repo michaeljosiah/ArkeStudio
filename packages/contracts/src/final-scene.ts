@@ -39,7 +39,8 @@ export function sceneFootageIssue(production: ProductionBundle, range: AnimaticR
   for (const slot of range.slots) {
     const issue = (reason: string, frame = slot.startFrame, measure?: string) =>
       ({ frame, shotId: slot.shotId, number: slot.number, reason, measure });
-    if (slot.still) return issue("Replace the provisional drawing with footage.");
+    if (slot.still && slot.finalStill) continue;
+    if (slot.still) return issue("Replace the provisional drawing with footage or keep it as a final still.");
     if (slot.path.startsWith("artifacts/")) return issue("Replace the Stage blockout with footage.");
     const source = takes.get(slot.sourceId);
     const measured = production.takeMediaInfo[slot.sourceId];
@@ -118,7 +119,11 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   const { plan } = result;
   if (plan.effectRender) plan.effectRender = animaticLayers(plan.effectRender);
   if (plan.effectRender?.issues.length) return refuse("Resolve the picture effects before final review.");
-  if (plan.items.some(item => item.type !== "clip")) return refuse("Check the missing footage on Picture.");
+  // A held image renders as a still overlay above black. Only an explicit
+  // still in this same shot slot can account for a black base item.
+  if (plan.items.some((item, index) => item.type !== "clip" && !(item.type === "black" && range.slots[index]?.finalStill))) {
+    return refuse("Check the missing footage on Picture.");
+  }
   const refusal = filmDeliveryRefusal(production, plan, artifacts);
   if (refusal) return refuse(refusal);
   // Use full measured identities, including layers beneath an insert. An

@@ -1,4 +1,5 @@
 import type { ArtifactSidecar } from "./artifact.js";
+import { activeShotFrame } from "./shot-frame.js";
 import { sha256Hex } from "./sha256.js";
 import { EffectClipSchema, EFFECT_CLIP_LIMIT, type EffectClip } from "./editor-effects.js";
 import { effectTimelineCapabilityProblem } from "./editor-effect-catalogue.js";
@@ -100,6 +101,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
       shotId: ShotIdSchema,
       /** SPEC-069 R-69. Only the chosen Stage movie can override this shot’s drawing in rehearsal. */
       animaticBlockoutId: ArtifactIdSchema.optional(),
+      /** SPEC-069 R-36. Only this selected drawing may hold for the shot in delivery. */
+      finalStillId: ArtifactIdSchema.optional(),
       /** Kept only so a later story deletion remains a labelled gap instead of blocking the edited cut. */
       sceneNumber: z.number().int().min(1),
       shotNumber: z.number().int().min(1),
@@ -643,8 +646,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
   z.object({ kind: z.literal("keep-dialogue-start"), clipId: TimelineClipIdSchema }).strict(),
-  z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout"]),
-    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema }).strict(),
+  z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout", "still"]),
+    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema.nullable() }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
   z.object({ kind: z.literal("move-to-order"), clipId: TimelineClipIdSchema, index: WholeFrameSchema }).strict(),
   z.object({ kind: z.literal("move-to-frame"), clipId: TimelineClipIdSchema, startFrame: WholeFrameSchema }).strict(),
@@ -834,6 +837,7 @@ export function describeTimelineCommand(command: TimelineCommand): string {
     case "keep-dialogue-start":
       return `Keep the recording at its original start for ${command.clipId}`;
     case "choose-animatic-picture":
+      if (command.picture === "still") return `Keep ${command.clipId} as a final still`;
       return `Rehearse ${command.clipId} with the ${command.picture}`;
     case "set-clip-gain":
       return `Set ${command.clipId} to ${command.gainDb} dB`;
@@ -2495,10 +2499,19 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
         clip.source.animaticBlockoutId === command.blockoutId)) {
         throw new TimelineOperationRefused("Choose a replacement blockout or add a drawing first");
       }
-      const { animaticBlockoutId: _previous, ...source } = clip.source;
+      const { animaticBlockoutId: _previous, finalStillId: _still, ...base } = clip.source;
+      const source: typeof clip.source = base;
+      if (command.picture === "blockout") {
+        if (!command.blockoutId) throw new TimelineOperationRefused("Choose a current blockout");
+        source.animaticBlockoutId = command.blockoutId;
+      } else if (command.picture === "still") {
+        const id = ArtifactIdSchema.safeParse(command.drawingId);
+        if (!id.success) throw new TimelineOperationRefused("Choose a current drawing");
+        source.finalStillId = id.data;
+      }
       touch(working, track.id, clip.id, clip);
       replaceTrackClips(working, track.id, ordered.map(candidate => candidate.id === clip.id
-        ? { ...clip, source: command.picture === "blockout" ? { ...source, animaticBlockoutId: command.blockoutId } : source }
+        ? { ...clip, source }
         : candidate));
       return;
     }
@@ -3347,6 +3360,8 @@ export interface ResolvedPictureEntry extends CutEntry {
   hole?: boolean;
   /** A text clip: it has no media and is not a gap (SPEC-065 R-3). */
   text?: true;
+  /** A deliberate hold uses the same image path as a still placed on Picture. */
+  finalStillId?: string;
 }
 
 /** Structurally compatible with DerivedCut so existing preview and export builders can consume it. */
@@ -3382,6 +3397,7 @@ export function resolvePictureTimeline(
     byShotId.set(entry.shot.id, candidates);
   }
   const entries: ResolvedPictureEntry[] = [];
+  let sidecars: ArtifactSidecar[] | undefined;
   let cursor = 0;
   for (const clip of clips) {
     if (clip.startFrame > cursor) {
@@ -3460,6 +3476,17 @@ export function resolvePictureTimeline(
       // Trimmed past the far side of its source, the clip has nothing left to play and is a gap.
       media = media.outSec !== undefined && inSec >= media.outSec ? null : { ...media, inSec };
     }
+    // A final still belongs to one clip. Never cover missing footage with a
+    // drawing or let a new drawing inherit the previous image's decision.
+    if (source.finalStillId && !media && !production.spine && !source.animaticBlockoutId &&
+      candidates.length === 1 && !production.selections[source.shotId]?.acceptedTakeId) {
+      sidecars ??= artifacts.filter((item): item is ArtifactSidecar => "origin" in item);
+      const image = activeShotFrame(production, sidecars, source.shotId);
+      if (image?.kind === "own" && image.id === source.finalStillId) {
+        entries.push({ ...entry, clipId: clip.id, finalStillId: image.id, durationSec });
+        continue;
+      }
+    }
     entries.push({ ...entry, clipId: clip.id, media, takeId: media === null ? null : entry.takeId, take: media === null ? null : entry.take, durationSec });
   }
   const end = base === null ? 0 : trackEndFrame(base);
@@ -3478,11 +3505,11 @@ export function resolvePictureTimeline(
       label: `EMPTY · ${formatFrames(end - cursor, frameRate)}`,
     });
   }
-  const gaps = entries.filter((entry) => entry.media === null && entry.hole !== true && entry.text !== true);
+  const gaps = entries.filter((entry) => entry.media === null && !entry.hole && !entry.text && !entry.finalStillId);
   return {
     entries,
     // Split and duplicate make more clips, not more covered shots.
-    covered: new Set(entries.filter((entry) => entry.takeId !== null && storyShots.has(shotKey(entry))).map(shotKey)).size,
+    covered: new Set(entries.filter((entry) => (entry.takeId !== null || entry.finalStillId) && storyShots.has(shotKey(entry))).map(shotKey)).size,
     gaps: gaps.length,
     totalSec: entries.reduce((total, entry) => total + entry.durationSec, 0),
     uncoveredSec: gaps.reduce((total, entry) => total + entry.durationSec, 0),

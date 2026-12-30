@@ -467,6 +467,24 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.notEqual(updated.digest, digest);
   assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");
   assert.equal(prices, 1);
+
+  // Only the other shot is ordered. Its composition is now an exact copy
+  // of the absent speaker's body reference and selected coat.
+  await writeFile(join(fixture.dir, "references", "maren-kest", "coat.png"),
+    await readFile(join(fixture.dir, "artifacts", "sh_13.png")));
+  const coat = await inspectTakeScore(fixture.store, inspection);
+  if (!coat.ok) throw new Error(coat.reason);
+  assert.deepEqual(castCompositionMatches(coat.request)[0]?.cast, [
+    { subject: speaker, role: "speaker’s body" }, { subject: speaker, role: "speaker’s wardrobe" },
+  ]);
+  assert.deepEqual(happyWanBody(coat.request, () => "handle"), body);
+  assert.notEqual(coat.digest, updated.digest);
+  const review = { ...check, digest: coat.digest };
+  assert.equal((await service.run({ ...check, digest: updated.digest })).kind, "refused");
+  assert.equal((await service.run(review)).kind, "refused");
+  assert.equal(prices, 1);
+  assert.equal((await service.run({ ...review, allowCastAsComposition: true })).kind, "quote");
+  assert.equal(prices, 2);
 });
 
 it("starts the reply over the previous picture and keeps the exact source through Undo, reopen and Take Score review (#3820)", async t => {
@@ -866,6 +884,58 @@ it("checks a missing transcript locally and keeps a misheard name only by review
   await assert.rejects(reviewPerformance(fixture.store, { ...choose, checkedReading: { ...checkedReading, exceptionId: ulid() } }), /current words/);
   await reviewPerformance(fixture.store, { ...choose, checkedReading: { ...checkedReading, exceptionId: review.requestId } });
   assert.deepEqual(production().timeline, before.timeline);
+});
+
+it("requires a fresh quote and approval for each half of an equally priced shot group (#3824, #3826)", async t => {
+  const { store, production, base, sceneId, cut, recordings } = await dialogue(t);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const jobs: EnqueueInput[] = [];
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 4000000, listMicros: 4000000, balanceMicros: 9000000 };
+    }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
+  const quote = async (clipIds: string[]) => {
+    const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
+      approvalId, clipIds, sound: "checked-return-or-master" } satisfies ClientMessage;
+    const plan = await inspectTakeScore(store, inspection);
+    if (!plan.ok) throw new Error(plan.reason);
+    const rights = { guideBasis: "authorized" as const, reviewedRightsAndLikenesses: true as const,
+      ...(castCompositionMatches(plan.request).length > 0 && { allowCastAsComposition: true as const }) };
+    const priced = await service.run({ ...inspection, ...rights, kind: "quote-topview", digest: plan.digest });
+    if (priced.kind !== "quote") throw new Error(JSON.stringify(priced));
+    const approval = { ...base, ...rights, requestId: ulid(), kind: "approve-topview-take", digest: plan.digest,
+      quoteId: priced.quote.id, payableMicros: priced.quote.payableMicros, budgetMicros: topviewBudget(plan.request, priced.quote),
+      microUsdPerCredit: 50000, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+    return { approval, request: plan.request };
+  };
+  const saved = structuredClone(production().selections);
+  const group = await quote(cut.range.slots.map(slot => slot.clipId));
+  const before = await readAudioRights(store);
+  const halves = [];
+  for (const [i, slot] of cut.range.slots.entries()) {
+    const half = await quote([slot.clipId]);
+    assert.equal(half.approval.budgetMicros, group.approval.budgetMicros);
+    assert.notEqual(half.approval.digest, group.approval.digest);
+    assert.deepEqual(half.request.inputAudios.map(a => a.digest), [sha256(recordings[i]!.bytes)]);
+    assert.deepEqual(half.request.pieces.map(p => [p.startFrame, p.takeStart]), [[slot.startFrame, 0]]);
+    const refused = await service.run({ ...half.approval, requestId: ulid(), quoteId: group.approval.quoteId });
+    assert.ok(refused.kind === "refused" && /fresh Topview price/.test(refused.reason));
+    halves.push(half);
+  }
+  assert.equal(prices, 3);
+  assert.equal(jobs.length, 0);
+  assert.deepEqual(await readAudioRights(store), before);
+  for (const half of halves) assert.equal((await service.run(half.approval)).kind, "queued");
+  assert.equal(prices, 5);
+  assert.deepEqual(jobs.map(job => TopviewDecisionSchema.parse(job.params.topviewDecision).request), halves.map(h => h.request));
+  assert.deepEqual(production().selections, saved);
+  assert.equal(latestAnimatic(production(), sceneId)?.requestId, approvalId);
 });
 
 it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {

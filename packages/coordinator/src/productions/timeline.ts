@@ -44,7 +44,7 @@ import {
   defaultExportPreset,
   PRESETS,
 } from "@arke-studio/contracts";
-import { applyTakeAcceptance } from "../takes/review.js";
+import { applyTakeAcceptance, takeRejection } from "../takes/review.js";
 import { refuseUnknownEffectAudioBindings, refuseUnsupportedEffectRender } from "./effect-bindings.js";
 import { markEditorRequestHistory, readRequestFile, requestFileInput } from "./editor-request-file.js";
 import { refuseUnpaintableText } from "./editor-text-cache.js";
@@ -85,7 +85,8 @@ export type TimelineWrite =
       sourceFingerprint: string;
     }
   | { kind: "undo" | "redo"; baseRevision: number; requestId?: string; expectedEntryDigest?: string;
-      restoreReturn?: { takeId: string; shotId: string; timelineHash: string } };
+      restoreReturn?: { takeId: string; shotId: string; timelineHash: string;
+        citation?: { sheet: string; field: "appearance"; note?: string } } };
 
 export class TimelineCommandRefused extends Error {
   constructor(readonly reason: string) {
@@ -282,8 +283,8 @@ async function writeTimeline(
     }
     if (command.kind === "commands" && command.commands.some(c =>
       (c.kind === "choose-animatic-picture" && effectAuthority !== "human") ||
-      (c.kind === "place" && c.clip.source.kind === "shot" && c.clip.source.animaticBlockoutId))) {
-      throw new TimelineCommandRefused("Choose the drawing or blockout in the Cut’s Animatic inspector.");
+      (c.kind === "place" && c.clip.source.kind === "shot" && (c.clip.source.animaticBlockoutId || c.clip.source.finalStillId)))) {
+      throw new TimelineCommandRefused("Choose the drawing, final still or blockout in the Cut’s Animatic inspector.");
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
@@ -429,7 +430,8 @@ async function writeTimeline(
           const { choices } = animaticPictures(boundedBy, store.getBundle().artifacts, next);
           for (const edit of pictures) {
             const choice = choices.get(edit.clipId);
-            if (choice?.drawingId !== edit.drawingId || choice.blockoutId !== edit.blockoutId) {
+            if (choice?.drawingId !== edit.drawingId || choice.blockoutId !== edit.blockoutId ||
+              (edit.picture === "still" && !choice.finalStill)) {
               throw new TimelineCommandRefused("The rehearsal pictures changed. Check the shot and choose again.");
             }
           }
@@ -460,8 +462,7 @@ async function writeTimeline(
           const marked = markEditorRequestHistory(file, requestId, sha256(canonical(entry)).slice("sha256:".length), command.kind, store.now());
           if (marked !== file) files.push(requestFileInput(productionId, requestsRaw, marked));
         }
-        // The selection half of a take switch travels with the entry; the review line it appended
-        // stays exactly where it is (R-17), which is why nothing here reads reviews.jsonl.
+        // Undo and Redo move the selection. Prior review decisions stay on file (R-17).
         const changes = historySelectionChanges(entry, command.kind);
         if (changes.length > 0) {
           const selectionsRaw = await readOptional(store, selectionsPath);
@@ -487,6 +488,18 @@ async function writeTimeline(
           }
           const selections = applySelectionChanges(live, changes);
           files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(selections, null, 2) + "\n"));
+          // A director can reject one segment while restoring the whole placement.
+          // Append once with the inverse, never on an ordinary Undo or Redo.
+          if (restore?.citation) {
+            const { takeId, shotId, citation } = restore;
+            const take = production.takes.find(item => item.id === takeId);
+            if (!take || !Object.hasOwn(take.provenance.sheets, citation.sheet)) {
+              throw new TimelineCommandRefused("Choose a sheet used by this take.");
+            }
+            const decision = takeRejection(store.now(), { takeId, shotId, citation, by: "user" });
+            const rawReviews = await readOptional(store, reviewsPath);
+            files.push(fileFor(reviewsPath, rawReviews, (rawReviews ?? "") + JSON.stringify(decision) + "\n"));
+          }
         }
       }
     } catch (error) {
