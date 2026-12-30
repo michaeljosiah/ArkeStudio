@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnWindows, topviewFrame,
-  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, seedEmptyPictureTimeline, undoTimelineHistory,
+  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
@@ -29,6 +29,25 @@ function savedPicture(slots: ReturnSlot[]) {
   });
   return applyTimelineCommands(timeline, clips.map(clip => ({ kind: "place", trackId: "tr_picture", clip })));
 }
+
+it("groups only a continuous, fully filed match and leaves unused tail frames out (#3827)", () => {
+  const pair = [slot("1", 0, 48, 10), slot("2", 48, 96, 58)];
+  const timeline = savedPicture(pair);
+  const preview = (slots: ReturnSlot[], cuts = [48], frames = 120) => returnPictureProposals({
+    slots, cuts, fps: 24, info: null, findings: [], dialogue: compareReturnWords([], []),
+    mapping: returnWindows(slots, scan(frames, ...cuts), 24, frames / 24),
+  });
+  const [group] = preview(pair);
+  assert.ok(group);
+  assert.deepEqual([group.sceneStart, group.sourceIn, group.sourceEnd, group.duration], [10, 0, 96, 96]);
+  assert.deepEqual(returnPictureEdits(timeline, pair, group), pair.map(({ clipId }) => ({ kind: "set-clip-audio", clipId, audio: "mute" })));
+  assert.deepEqual(preview([pair[0]!], []), []);
+  assert.deepEqual(preview([pair[0]!, { ...pair[1]!, sceneStart: 59 }]), []);
+  assert.deepEqual(preview(pair, [48, 110]), []);
+  assert.deepEqual(preview(pair, [48], 95), []);
+  assert.deepEqual(preview([pair[0]!, slot("2", 48, 96, 58, 48, 95.75)]), []);
+  assert.deepEqual(preview([pair[0]!, { ...pair[1]!, filed: null }]), []);
+});
 
 it("keeps outer frames and clip identities through one Undo and Redo (#3827)", () => {
   for (const [a, b, c] of [[15, 37, 80], [66, 120, 155], [24, 118, 126], [66, 81, 164]] as const) {

@@ -64,8 +64,9 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     }
     return change;
   };
-  const { commands, baseRevision } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
-  const label = request.sourceInFrame === undefined ? "Use proposed cuts with approved sound" : "Use slot with approved sound";
+  const { commands, baseRevision, proposal } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
+  const label = request.sourceInFrame !== undefined ? "Use slot with approved sound"
+    : proposal.moves.length ? "Use proposed cuts with approved sound" : "Use matching shots with approved sound";
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
     requestId, label, reviewedConform: true }, async (production, timeline, selections, hash) => {
     const { switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);

@@ -113,7 +113,7 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, dis
         scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
         Keep the approved sound. The return stays muted. Undo restores picture and timing together.</p>
       <Button size="sm" disabled={disabled || !connected} onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>
-        {sourceInFrame === undefined ? "Use proposed cuts muted" : "Use slot muted"}
+        {sourceInFrame !== undefined ? "Use slot muted" : change.proposal.moves.length ? "Use proposed cuts muted" : "Use all shots muted"}
       </Button>
     </>}
   </section>;

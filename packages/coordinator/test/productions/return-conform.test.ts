@@ -22,7 +22,9 @@ import { wav } from "../audio/helpers.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { hasMediaTools } from "./dialogue-return.js";
 
-it("conforms a filed pass once and reopens with one Undo for both picture and timing (#3827)", { skip: !hasMediaTools }, async t => {
+for (const early of [6, 0]) it(early
+  ? "conforms a filed pass once and reopens with one Undo for both picture and timing (#3827)"
+  : "places both shots on the approved cut and reopens with a single Undo (#3827)", { skip: !hasMediaTools }, async t => {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -96,7 +98,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
       reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true } };
   const ffmpeg = process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe = process.env.ARKE_FFPROBE ?? "ffprobe";
   const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffprobe, slateFont: "", workerPath: "" });
-  const actualCut = 3 * fps - 6;
+  const actualCut = 3 * fps - early;
   const landing = `productions/${productionId}/incoming/${quoteId}`;
   await mkdir(join(dir, landing), { recursive: true });
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
@@ -123,14 +125,25 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.deepEqual(review.cuts, [actualCut]);
   const change = returnPictureChange(production(), review, original.slots[0]!.clipId);
   assert.ok(change, JSON.stringify([review.mapping, review.picture?.samples.filter(s => s.finding), review.issues]));
+  assert.equal(change.switches.length, 2);
+  if (!early) {
+    assert.deepEqual(change.proposal.moves, []);
+    assert.ok(change.edits.every(edit => edit.kind === "set-clip-audio"));
+    const one = returnPictureChange(production(), review, change.groupId, 0);
+    assert.ok(one && one.expectedDigest !== change.expectedDigest && one.switches.length === 1);
+  }
   const message = ClientMessageSchema.parse({ ...base, kind: "apply-return-conform", sourceId: source.id, groupId: change.groupId,
     requestId: ulid(), expectedDigest: change.expectedDigest });
   assert.ok(message.kind === "apply-return-conform");
   const before = structuredClone(production());
-  const short = { shotId: "sh_12", takeId: segments[0]!.id };
-  await assert.rejects(acceptTake(store, production(), { ...short, by: "user" }), /short by 6 frames/i);
-  await assert.rejects(applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: change.baseRevision,
-    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", ...short }] }), /short by 6 frames/i);
+  if (early) {
+    const short = { shotId: "sh_12", takeId: segments[0]!.id };
+    await assert.rejects(acceptTake(store, production(), { ...short, by: "user" }), /short by 6 frames/i);
+    await assert.rejects(applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: change.baseRevision,
+      sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", ...short }] }), /short by 6 frames/i);
+  } else {
+    await assert.rejects(applyReturnConform(store, { ...message, sourceInFrame: 0 }), /changed/);
+  }
   assert.deepEqual(production().selections, before.selections);
   assert.deepEqual(production().timeline, before.timeline);
   assert.deepEqual(production().reviews, before.reviews);
@@ -174,7 +187,10 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
     if (edit === "extra cut") (movie.params.topviewCuts as { cuts: number[] }).cuts.push(5);
     if (edit === "missing selection") delete copy.selections.sh_13!.acceptedTakeId;
     if (edit === "changed mix") clips.find(item => item.id === "cl_room")!.gainDb = -4;
-    assert.equal(topviewReturnReview(copy, movie, "sh_12", store.getBundle().artifacts)?.remake, null, edit);
+    const remake = topviewReturnReview(copy, movie, "sh_12", store.getBundle().artifacts)?.remake;
+    if (!early && edit === "missing selection") {
+      assert.deepEqual(remake?.request, request, "an on-time shot can stand alone beside the approved drawing");
+    } else assert.equal(remake, null, edit);
   }
   const timeline = () => {
     const state = production().timeline;
@@ -233,6 +249,7 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
   assert.deepEqual(production().takes, before.takes);
 
+  if (!early) return;
   // Leave the short shot alone. Use three of the reaction's six spare frames.
   const latest = topviewReturnReview(production(), current, "sh_12", store.getBundle().artifacts)!;
   const groupId = original.slots[1]!.clipId, sourceInFrame = actualCut + 3;

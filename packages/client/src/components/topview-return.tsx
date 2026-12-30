@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  creditText, findingWindow, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
+  creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
   approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
@@ -149,8 +149,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const [preview, showPreview] = useState<SlotPreview | null>(null);
   const [compared, showGroup] = useState<ReturnConform | null>(null);
-  const proposals = useMemo(() => returnConforms(review.mapping?.windows ?? [],
-    review.info?.hasAudio ? review.dialogue : undefined), [review]);
+  const proposals = useMemo(() => returnPictureProposals(review), [review]);
   const group = compared && proposals.find(item => item.id === compared.id && JSON.stringify(item) === JSON.stringify(compared));
   const previewEnd = useRef<number | null>(null);
   const selected = review.mapping?.windows.find(slot => slot.clipId === preview?.clipId);
@@ -167,7 +166,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const approvedFrame = group ? group.plannedIn + frame - group.sourceIn
     : mapped ? mapped.plannedIn + frame - mapped.takeStart : sound?.returnPath ? frame - sound.sourceIn : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
-  const proposed = group && topviewFrame(group.slots, frame);
+  const proposed = group?.moves.length ? topviewFrame(group.slots, frame) : null;
   const slots = mapped ? [mapped] : group?.slots ?? review.slots;
   const interval = returnSoundRange(slots, frame, review.sourceFrames ?? 0);
   const { sourceIn, sourceEnd, sceneStart } = interval ?? {};

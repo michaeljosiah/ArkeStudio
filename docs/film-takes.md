@@ -1344,6 +1344,18 @@ Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.
 
+### Use matching shots together
+
+When a take covers consecutive shots and every cut lands on the
+approved frame, open **Take diagnostics** and choose **Play shots
+together**. Check the join between shots. Pause and choose **Use all
+shots muted** to replace the pictures in one edit. The approved mix
+continues across the cuts. **Undo** restores all the pictures together.
+
+This checks picture timing only. Review visible speech with the master
+and watch the final Cut before delivery. If you ordered shots on either
+side of a gap, preview them separately.
+
 ### Use one shot and keep both cuts
 
 Suppose the first shot ends six frames early but the reaction has six

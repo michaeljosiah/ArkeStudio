@@ -28,9 +28,11 @@ export const ReturnConformPreview = memo(function ReturnConformPreview({ proposa
   play: (proposal: ReturnConform) => void; close: () => void;
 }) {
   if (!proposals.length) return null;
+  const matched = proposals.every(proposal => !proposal.moves.length);
   return <section aria-label="Neighbouring cuts">
-    <strong>Compare neighbouring cuts</strong>
-    <p>Try a different cut at normal speed. The outside frames stay fixed. Playback is muted and leaves the edit unchanged.</p>
+    <strong>{matched ? "Picture cuts match the plan" : "Compare neighbouring cuts"}</strong>
+    <p>{matched ? "Check the shots together at the approved timing." : "Try a different cut at normal speed. The outside frames stay fixed."}
+      {" "}Playback is muted and leaves the edit unchanged.</p>
     {proposals.map(proposal => {
       const { id, slots, sceneStart, duration, moves, lines } = proposal;
       return <div key={id} style={{ marginBlock: 8 }}>
@@ -52,7 +54,7 @@ export const ReturnConformPreview = memo(function ReturnConformPreview({ proposa
                   : "Word gap " + gap.words + " frames · " + gapChange(gap.guide, gap.words)}</p>)}
             </div>)}
         </>}
-        <Button size="sm" disabled={playing} onClick={() => play(proposal)}>Play proposed cuts</Button>{" "}
+        <Button size="sm" disabled={playing} onClick={() => play(proposal)}>{matched ? "Play shots together" : "Play proposed cuts"}</Button>{" "}
         {active === id && <Button size="sm" variant="outline" onClick={close}>Return to approved plan</Button>}
       </div>;
     })}

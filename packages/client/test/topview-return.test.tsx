@@ -1326,7 +1326,9 @@ it("previews a manual source interval at the approved scene slot and restores th
   }
 });
 
-it("applies only the compared cut, with a single fenced request and no automatic retry", async () => {
+for (const cut of [40, 50]) it(cut === 50
+  ? "plays and places matching shots together, leaving the charge and sound alone (#3827)"
+  : "applies only the compared cut, with a single fenced request and no automatic retry", async () => {
   const { world, production, review, first, segment, decision, scan, probe, take, path } = returnedPass(false);
   const state = production.timeline;
   assert.ok(state?.status === "ready");
@@ -1338,8 +1340,8 @@ it("applies only the compared cut, with a single fenced request and no automatic
     Object.assign(clip, { startFrame: piece.startFrame, durationFrames: piece.takeEnd - piece.takeStart });
     production.selections[piece.shotId] = { trimInSec: 0, startFrameArtifactId: "ar_" + ulid() };
   }
-  first.segment!.outSec = segment.segment!.inSec = 40 / 24;
-  scan.cuts = [40 / 24];
+  first.segment!.outSec = segment.segment!.inSec = cut / 24;
+  scan.cuts = [cut / 24];
   const current = review();
   current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
   current.slots[0]!.picture = path;
@@ -1357,17 +1359,29 @@ it("applies only the compared cut, with a single fenced request and no automatic
     sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
   } });
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
-  const use = () => button("Use proposed cuts muted");
+  const use = () => button(cut === 50 ? "Use all shots muted" : "Use proposed cuts muted");
   try {
     await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
     const video = container.querySelector("video")!;
     Object.defineProperties(video, { readyState: { value: 1 }, paused: { value: true } });
     video.pause = () => {};
     assert.equal(use(), undefined);
-    await act(async () => button("Proposed cut · 40")!.click());
-    expectPictureFrame(video, 40);
+    if (cut === 50) {
+      assert.match(container.textContent!, /Picture cuts match the plan/);
+      assert.equal(button("Play proposed cuts"), undefined);
+      video.play = async () => { video.dispatchEvent(new window.Event("play")); };
+      await act(async () => button("Play shots together")!.click());
+      expectPictureFrame(video, 0);
+      assert.ok(video.muted);
+      assert.equal(use()!.disabled, true);
+      await act(async () => { video.currentTime = 133 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+      expectPictureFrame(video, 132);
+    } else {
+      await act(async () => button("Proposed cut · 40")!.click());
+      expectPictureFrame(video, 40);
+      await act(async () => { video.dispatchEvent(new window.Event("play")); });
+    }
     assert.match(container.textContent!, /scene frames 0–132/);
-    await act(async () => { video.dispatchEvent(new window.Event("play")); });
     assert.equal(use()!.disabled, true);
     await act(async () => { video.dispatchEvent(new window.Event("pause")); });
     assert.equal(sent.length, 0);
@@ -1384,6 +1398,18 @@ it("applies only the compared cut, with a single fenced request and no automatic
     assert.deepEqual(production, before);
     assert.equal(sent.length, 1);
     assert.equal(button("Use slot muted"), undefined);
+    if (cut === 50) {
+      await act(async () => button("Return to approved plan")!.click());
+      assert.equal(use(), undefined);
+      await act(async () => button("Play shots together")!.click());
+      await act(async () => { video.dispatchEvent(new window.Event("pause")); });
+      const held = structuredClone(current);
+      held.picture!.samples.forEach(sample => { sample.excepted = false; });
+      await act(async () => root.render(<ReturnMonitor world={world} review={held} />));
+      assert.equal(use(), undefined, "an open picture finding holds the group");
+      assert.equal(sent.length, 1);
+      return;
+    }
     await act(async () => button("Preview slot")!.click());
     await act(async () => button("Use earlier frame")!.click());
     expectPictureFrame(video, 49);

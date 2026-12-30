@@ -107,6 +107,29 @@ export function beforePictureConform(production: ProductionBundle, range: Animat
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
+/** R-32–33. A pass which cut exactly on the approved frames still belongs
+ * in one edit. Only join a complete run. Never play across an omitted shot
+ * or use the extra tail of a file to stand in for a short filed segment. */
+export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" | "cuts" | "findings" | "fps" | "info" | "dialogue">): ReturnConform[] {
+  const { slots, cuts, mapping, fps } = review;
+  if (!mapping || mapping.reason) return [];
+  const moved = returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined);
+  const first = slots[0];
+  if (moved.length || !first || slots.length < 2 || review.findings.length || cuts?.length !== slots.length - 1 ||
+    mapping.windows.length !== slots.length) return moved;
+  const parts = [];
+  for (const [i, slot] of slots.entries()) {
+    const { clipId, shotId, picture, sceneStart, takeStart, takeEnd, filed } = slot;
+    const window = mapping.windows[i]!;
+    if (sceneStart !== first.sceneStart + takeStart || window.suggestedIn !== takeStart || !filed ||
+      Math.abs(filed.inSec * fps - takeStart) > 1e-6 || Math.abs(filed.outSec * fps - takeEnd) > 1e-6) return [];
+    parts.push({ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd });
+  }
+  const duration = slots.at(-1)!.takeEnd;
+  return [{ id: first.clipId, sceneStart: first.sceneStart, duration, plannedIn: 0, sourceIn: 0, sourceEnd: duration,
+    slots: parts, moves: [], lines: null }];
+}
+
 /** Sync reviews cover the original source frames under each voice. */
 export function slotShiftsDialogue(review: Review, clipId: string, sourceInFrame: number) {
   const slot = review.mapping?.windows.find(item => item.clipId === clipId);
@@ -128,7 +151,7 @@ export function returnPictureChange(production: ProductionBundle, review: Review
   const slot = mapping.windows.find(item => item.clipId === groupId);
   if (!slot) return null;
   const proposal = sourceInFrame === undefined
-    ? returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined).find(item => item.id === groupId)
+    ? returnPictureProposals(review).find(item => item.id === groupId)
     : !slotShiftsDialogue(review, groupId, sourceInFrame) && returnSlotConform(slot, sourceInFrame);
   if (!proposal) return null;
   // A single-shot file has no segment. Only its measured video bounds apply.
