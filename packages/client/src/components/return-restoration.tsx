@@ -81,8 +81,8 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
           {plan.changes.map(({ shotId, from, to, restoreSound }) =>
             <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}
               {restoreSound && " · Restore the previous sound setting"}</li>)}
-          {plan.dialogue.map(({ clipId, startFrame, source }) =>
-            <li key={clipId}>Restore master dialogue · {source.label} · Cut frame {startFrame}
+          {plan.dialogue.map(({ clipId, startFrame, source, speaker }) =>
+            <li key={clipId}>Restore master dialogue · {speaker} · Cut frame {startFrame}
               {source.takeSound?.pauseDigest && " · Restore approved timing"}</li>)}
         </ul>
         <p>The take, review history and charge stay on file. {dialogue

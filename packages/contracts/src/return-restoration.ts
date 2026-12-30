@@ -58,16 +58,17 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   // A confirmed voice switch can follow the picture placement. Move only
   // independent mix edits out of the way, then prove its inverse restores
   // exactly this pass's masters and any linked slip. Keep both Redo steps.
+  const cues = new Map(request.dialogueCues?.map(cue => [cue.performanceId, cue]));
   const dialogue = state.timeline.tracks.flatMap(track => track.clips.flatMap(clip => {
     const read = clip.source;
-    return read.kind === "performance" && read.takeSound?.takeId === source.id
-      ? [{ clipId: clip.id, startFrame: clip.startFrame, source: read }] : [];
-  }));
+    if (read.kind !== "performance" || read.takeSound?.takeId !== source.id) return [];
+    const cue = cues.get(read.performanceId);
+    return [{ clipId: clip.id, startFrame: clip.startFrame, source: read, speaker: cue?.speaker }];
+  })).sort((a, b) => a.startFrame - b.startFrame);
   if (!!sound !== !!dialogue.length) return null;
   const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...mixes, entry] };
   let timeline = { ...state.timeline, history };
   if (sound) {
-    const cues = new Set(request.dialogueCues?.map(cue => cue.performanceId));
     if (request.sound !== "checked-return-or-master" || cues.size !== dialogue.length ||
       dialogue.some(item => item.source.takeSound?.sourceHash !== source.mediaHash || !cues.delete(item.source.performanceId))) return null;
     try {

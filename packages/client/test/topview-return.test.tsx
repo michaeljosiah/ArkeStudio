@@ -516,7 +516,7 @@ it("shows the affected shots and masters before a single fenced restoration (#38
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
     assert.match(container.textContent!, /sh_13 · Cut frames/);
     assert.match(container.textContent!, /later mix settings will stay in place/);
-    assert.match(container.textContent!, /Restore master dialogue · Question · Cut frame 300 · Restore approved timing/);
+    assert.match(container.textContent!, /Restore master dialogue · Maren · Cut frame 300 · Restore approved timing/);
     assert.match(container.textContent!, /Redo once for the picture and again for the take’s dialogue/);
     await click("Cancel");
     assert.equal(sent.length, 0);
