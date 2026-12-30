@@ -182,6 +182,13 @@ uploads. Check that the next balance and estimate calls never happen.
 Neither run should submit a task. Also withdraw during the final estimate
 to check that the last permission check still prevents submission.
 
+In `delivery-scopes.test.ts`, share one prop image between shots and
+check both state IDs. Conflicting states on one shot must block that
+order and leave a separate shot usable. In `topview-dialogue.test.ts`,
+change only the accepted reference ID after pricing. Expect refusal
+before the next price check, no upload permission and no replay after
+restoring the original. Reopen the filed pass and check the saved states.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.

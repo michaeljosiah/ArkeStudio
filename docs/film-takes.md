@@ -734,6 +734,12 @@ rebuild the score. If an approved drawing or recording is missing,
 restore the original from your backup. To use different material,
 review and approve the changed scene first.
 
+Check the prop state on each shot. A lamp can be closed in one shot and
+open in the next. Choose one state per prop on each shot. If the two
+states use the same image, the Take Score lists it once with both uses.
+Changing the accepted reference requires a fresh price and approval even
+if the picture and its name look the same.
+
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names

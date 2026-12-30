@@ -1180,6 +1180,11 @@ and location sheets behind the requested images. It checks every binding
 on a shared image. The pass and its segments keep the same dispatch record
 for cited feedback (SPEC-013 R-10). A voice guide alone supplies no
 appearance reference.
+For props, `directTake` binds the resolved prop, state and accepted reference
+IDs to each shot before grouping identical files. These local details are
+part of the request digest. `TopviewTakes` also keeps the distinct states
+in the existing dispatch provenance. The sealed request maps each state
+back to its shot. Older requests without these IDs remain readable.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
