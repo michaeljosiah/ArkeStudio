@@ -260,18 +260,22 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         // Older approvals without the retained guide cannot offer this
         // comparison. Keep their recording and overlap checks above.
         if (!decision && !latest.media.some(file => file.path === path && file.hash === input?.digest)) continue;
-        if (!decision || decision === "repair" || decision === "reopen") {
-          // The same pass can supply a cutaway, even in reverse. Only hold
-          // samples of the unresolved footage under this line.
-          const limit = Math.ceil(end * plan.frameRate - 1e-6);
-          for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
-            const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
-            if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
-            const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+        // The same pass can supply a cutaway, even in reverse. Within the
+        // watched passage, match each source frame to its place in the line.
+        const limit = Math.ceil(end * plan.frameRate - 1e-6);
+        for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
+          const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
+          if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
+          const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+          if (!decision || decision === "repair" || decision === "reopen") {
             const reason = decision === "repair" ? "needs repair" : decision === "reopen" ? "review reopened" : "needs review";
             return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
               ". Check the return with the master or choose a review cut.";
           }
+          const sceneFrame = Math.floor((frame - startFrame) * request.frameRate / plan.frameRate + 1e-6);
+          const expected = frames.sourceIn + sceneFrame - frames.sceneStart;
+          if (sample !== expected) return cue.speaker + " · Picture timing changed at Cut frame " + frame +
+            ". Restore source frame " + expected + " instead of " + sample + ", use a cutaway or choose a review cut.";
         }
       }
     }

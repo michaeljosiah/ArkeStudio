@@ -72,7 +72,8 @@ async function mount(address: string, prepare?: (state: ClientState) => void) {
   prepare?.(state);
   mounted = state;
   const base = "/w/" + state.world!.meta.worldId + "/p/saltlight";
-  await act(async () => { __setBridgeForTest(bridge); __setStateForTest(state); __connectionStatusForTest("open"); root!.render(<MemoryRouter initialEntries={[base + address]}><App /></MemoryRouter>); });
+  // The fixture already has an open connection and a snapshot. A second hello would retry during slow renders.
+  await act(async () => { __setBridgeForTest(bridge); __setStateForTest(state); root!.render(<MemoryRouter initialEntries={[base + address]}><App /></MemoryRouter>); });
 }
 afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; dom.document.body.replaceChildren(); __setBridgeForTest(null); __connectionStatusForTest("closed"); });
 

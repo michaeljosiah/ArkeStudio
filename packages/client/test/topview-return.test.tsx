@@ -478,6 +478,8 @@ it("keeps rejection alone and lets the director reject one segment with a review
     assert.equal(closed, 2);
   } finally {
     await act(async () => root.unmount());
+    // This fake bridge never answers hello. Cancel its 15 s fallback before the next test installs a bridge.
+    __connectionStatusForTest("connecting");
     __setBridgeForTest(null);
   }
 });
