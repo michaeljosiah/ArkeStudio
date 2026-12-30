@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { effectPresetDefinition } from "./editor-effect-catalogue.js";
 import { filmDialogueOverlaps, soundFrames } from "./film-delivery.js";
 import { SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
@@ -175,7 +176,22 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   for (const overlap of filmDialogueOverlaps(production, range.plan)) {
     soundIssue(overlap, "Take audio plays over its approved recording. Mute the take or its separate audio clip. Keep the selected reading on Dialogue.");
   }
-  if (range.plan.effectRender?.issues.length) issues.push({ startFrame, endFrame, reason: "Resolve the pending picture effects before approval." });
+  // Effect layers stay on the film clock. A reaction or a broken target
+  // can hold just one frame, even when the effect spans two scenes.
+  const effects = range.plan.effectRender;
+  if (effects?.issues.length) {
+    const layers = new Map(effects.effectLayers.map(layer => [layer.effect.id, layer.effect]));
+    for (const issue of effects.issues) {
+      const effect = layers.get(issue.effectId);
+      const name = effect ? effectPresetDefinition(effect.preset).label : "Picture effect";
+      const repair = issue.kind === "missing-target"
+        ? "The effect’s picture target is missing. Select the effect and choose a Visual target in the Inspector."
+        : "The animatic can’t save the audio reaction. To use the base effect, turn off React to audio in the Inspector.";
+      issues.push({ startFrame: effect ? Math.max(startFrame, effect.startFrame) : startFrame,
+        endFrame: effect ? Math.min(endFrame, effect.startFrame + effect.durationFrames) : endFrame,
+        reason: `${name} · ${repair}` });
+    }
+  }
   if (issues.length) {
     issues.sort((a, b) => a.startFrame - b.startFrame);
     return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues };

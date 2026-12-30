@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, remakeDifference, retainedMediaPath,
-  seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
+  defaultEffectClip, seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewFinalScene } from "../../src/productions/final-scene.js";
 import { finalSceneForReview, parseFinalSceneReviews } from "@arke-studio/contracts";
@@ -394,6 +394,39 @@ it("keeps the previous scene's picture only when its crossfade reaches this appr
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   assert.deepEqual(cut.range.plan.effectRender!.pictureLayers.map(p => p.path), ["artifacts/sh_07.png", "artifacts/sh_12.png"]);
+  await t.test("locates pending visual targets and audio reactions only where they reach the scene (#3823)", () => {
+    const world = structuredClone(store.getBundle());
+    const film = world.productions.find(item => item.meta.id === "saltlight")!;
+    assert.ok(film.timeline?.status === "ready");
+    const { startFrame, endFrame } = cut.range;
+    const outside = defaultEffectClip({ id: "cl_outside", lineageId: "ef_before", preset: "snow", seed: 2,
+      startFrame: startFrame - 5, durationFrames: 5, target: { kind: "picture-track", trackId: "tr_gone" } });
+    const rain = defaultEffectClip({ id: "cl_rain", lineageId: "ef_rain", preset: "rain", seed: 4,
+      startFrame: startFrame - 2, durationFrames: 6, target: { kind: "visual-clip", clipId: "cl_gone" } });
+    const smoke = defaultEffectClip({ id: "cl_smoke", lineageId: "ef_smoke", preset: "smoke", seed: 6,
+      startFrame: endFrame - 1, durationFrames: 1 });
+    smoke.audioInput = { kind: "composition-mix" };
+    smoke.reaction.enabled = true;
+    film.timeline.timeline.tracks.push({ id: "tr_fx", name: "Weather", kind: "effect", order: 9,
+      clips: [], muted: false, effects: [smoke, rain, outside] });
+    const inspect = () => {
+      const captured = captureAnimaticRange(film, world.artifacts, "sc_04");
+      if (!captured.ok) throw new Error(captured.reason);
+      return animaticDecision(film, captured.range);
+    };
+    const held = inspect();
+    assert.ok(!held.ok);
+    assert.deepEqual(held.issues.map(issue => [issue.startFrame, issue.endFrame]), [
+      [startFrame, startFrame + 4], [endFrame - 1, endFrame],
+    ]);
+    assert.match(held.issues[0]!.reason, /Rain.*Visual target/);
+    assert.match(held.issues[1]!.reason, /Smoke.*React to audio/);
+    const chat = animaticRows(world, "saltlight", "sc_04").filter(row => row.key.startsWith("check:"));
+    assert.deepEqual(chat.map(row => row.value), held.issues.map(issue => ({ kind: "check", shotId: undefined, ...issue })));
+    rain.target = { kind: "composition" };
+    smoke.reaction.enabled = false;
+    assert.ok(inspect().ok, "the earlier missing target cannot block this scene");
+  });
   const request = { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
     sceneId: "sc_04", expectedDigest: await animaticDigest(decision.snapshot), previousId: null } satisfies ClientMessage;
   const neighbour = join(dir, "artifacts", "sh_07.png");
