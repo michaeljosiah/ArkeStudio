@@ -978,8 +978,12 @@ review note stay out of the request. The fixture uses a transcriber double.
 In a copied film, leave two shots without pictures in a scene after the opening
 scene. Keep sound under a three-second gap. In the Cut, enable **Animatic** and
 open **Take Score timing**. Both shots should show their frame ranges in the
-film. **Go to shot** seeks to the start of the gap. **Open shot** opens the
-shot editor. Supply a drawing and return to the scene. Only the remaining gap
+film. **Go to shot** seeks to the start of the gap. On desktop and phone,
+choose **Draw shot** beside the second gap. Check its number and type the
+blocking. Expect no quote until **Review prompt and price**. With a provider
+double, check for one pencil quote for that shot and cancel. Both gaps,
+the playhead and the mix should remain. **Open shot** still opens the shot
+editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 

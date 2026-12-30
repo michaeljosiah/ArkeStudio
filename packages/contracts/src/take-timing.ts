@@ -99,7 +99,7 @@ export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
 }
 
 type Refusal = { ok: false; reason: string };
-type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string; replacementClipId?: string };
+type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string; replacementClipId?: string; canDraw?: boolean };
 type IncompleteLayout = {
   unplaced: { shotId: string; number: number }[];
   gaps: { startFrame: number; endFrame: number }[];
@@ -224,6 +224,9 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
         startFrame: clip.startFrame, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const ambiguous = preview.ambiguousShotIds?.has(shot.id);
+      // A missing selection needs repair. Offer a new drawing only for an empty slot.
+      const canDraw = !ambiguous && !picture?.path && !selection?.acceptedTakeId && !selection?.startFrameArtifactId &&
+        clip.source.kind === "shot" && !clip.source.animaticBlockoutId && !clip.source.finalStillId;
       const replacement = !ambiguous && !selection?.acceptedTakeId && !picture?.path && preview.choices?.get(clip.id)?.blockoutId;
       const repair = ambiguous
         ? "Another shot shares this ID. Check a backup for distinct shot IDs before choosing a picture."
@@ -234,6 +237,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
           ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
           : "Choose a drawing or footage for this shot.";
       pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: clip.startFrame, endFrame: end, repair,
+        ...(canDraw ? { canDraw } : {}),
         ...(replacement ? { replacementClipId: clip.id } : {}) });
     }
   }
