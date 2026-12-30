@@ -1061,19 +1061,21 @@ got there. A figure that fades in beside a closed car door can trigger
 shot. It cannot identify people or tell whether a door opened. Check the
 footage even if the strip is clear.
 
-When the surrounding footage finishes, you can choose **Flag impossible
-entrance** or **Flag impossible exit** on an unmarked frame. For example,
-if a passenger suddenly stands beside the car and the door stayed shut,
-flag the first sample where you see them outside. The strip labels your
-report at that frame. It holds the affected picture for review. Your
-report leaves the original scan and the Cut intact. It sends nothing.
+If a passenger suddenly stands beside a car and the door stayed shut,
+find the first frame where you see them outside. Choose **Watch change**
+for an **Abrupt picture change** or **Watch around frame** for an
+unmarked sample. After playback, choose **Flag impossible entrance**
+or **Flag impossible exit**. You can do this before recording an
+exception. The strip labels your report at that frame. **Prepare retake**
+names the problem in the new instructions. The footage stays on hold
+and the original scan and the Cut stay intact. Reporting sends nothing.
 If the footage is already on the Cut, leave it there while you review.
 You can still explain an exception or prepare a retake in **Take
 diagnostics**. Delivery waits for you to resolve the affected frames.
 
 Check **First** and **Last** for a figure visible for just one frame.
-An abrupt change there can trigger a flag when the rest of the shot
-near that edge is still. A short flash or flare can cover several frames.
+Studio also flags a sudden local change between matching still frames,
+even between two strip samples. A flash or flare keeps its own label.
 
 **Picture check unavailable** means Studio could not check the frames
 of a new Topview return. The clip and its charge stay in your records.

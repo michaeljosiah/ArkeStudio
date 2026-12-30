@@ -119,16 +119,17 @@ export function returnPicture(source: Pick<Take, "id" | "mediaHash" | "params">,
   return { width, height, sourceHash: parsed.data.sourceHash, durationSec,
     path: `productions/${productionId}/takes/${source.id}/${RETURN_STRIP_FILE}`,
     samples: samples.map(({ at, finding: measured, endSec }, index) => {
-      // A reviewer can identify an impossible entrance in a quiet interval.
-      // Keep the original scan intact and bind the report to this exact sample.
+      // A reviewer can name the fault behind a local change or flag a
+      // quiet sample. The scan still owns the exact affected interval.
       const rows = history.filter(item => item.at === at && item.finding === (measured ?? "change"));
       const first = rows[0]?.decision;
-      const reported = !measured && first?.kind === "flag" ? first.issue : undefined;
+      const reported = first?.kind === "flag" ? first.issue : undefined;
       const finding = measured ?? (reported && "change");
       const records = finding ? rows : [];
       const last = records.at(-1)?.decision;
       const window = findingWindow(at, durationSec);
       const excepted = last?.kind === "allow" && last.startSec === window.startSec && last.endSec === window.endSec;
-      return { at, endSec, index, frame: Math.floor(at * fps + 1e-6), finding, reported, records, excepted };
+      const canFlag = (!finding || finding === "change") && !records.length;
+      return { at, endSec, index, frame: Math.floor(at * fps + 1e-6), finding, reported, records, excepted, canFlag };
     }) };
 }

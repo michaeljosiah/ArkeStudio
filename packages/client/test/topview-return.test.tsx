@@ -1588,8 +1588,14 @@ it("saves only the reviewed voice and frames and requires another watch after re
   } finally { await act(async () => root.unmount()); }
 });
 
-it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
-  const { world, production, review, take, first, decision } = returnedPass(false);
+for (const measured of [false, true]) it(measured
+  ? "reports an impossible exit on a measured change without clearing the hold (#3827)"
+  : "requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
+  const { world, production, review, take, first, segment, decision } = returnedPass(false);
+  if (measured) {
+    const strip = take.params.topviewPicture as { samples: { at: number; finding?: string }[] };
+    strip.samples.find(item => item.at === 2.25)!.finding = "change";
+  }
   const image = decision.request.inputImages[0]!;
   image.bindings.push(
     { role: "face", subject: "Ade", path: image.bindings[0]!.path, shotId: "sh_12" },
@@ -1631,12 +1637,15 @@ it("requires continuous playback and a reason, including for silent footage, and
     const strip = container.querySelector('[aria-label="Picture continuity"]')!;
     assert.match(strip.textContent!, /First · 0.*Planned scene frame 0 · Cast references · Ade/);
     assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
-    await click("Frame · 54");
+    await click(measured ? "Abrupt picture change · frame 54" : "Frame · 54");
     assert.equal(button("Flag impossible entrance"), undefined);
     assert.equal(video.currentTime, 2.25);
     assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
     assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
-    await click("Watch around frame 54");
+    if (measured) {
+      const group = strip.querySelector('[aria-label="Abrupt picture change at frame 54"]')!;
+      await act(async () => [...group.querySelectorAll("button")].find(item => item.textContent === "Watch change")!.click());
+    } else await click("Watch around frame 54");
     assert.equal(video.currentTime, 1.25);
     assert.equal(video.muted, true);
     const frame = (mediaTime: number) => act(async () => {
@@ -1647,7 +1656,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(paused, false);
     await frame(3.25);
     assert.equal(paused, true, "stop on the last frame without waiting for a coarser timeupdate");
-    assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
+    if (!measured) assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
     assert.equal(sent.length, 0);
     assert.ok(button("Flag impossible entrance"));
     await click("Flag impossible exit");
@@ -1662,9 +1671,12 @@ it("requires continuous playback and a reason, including for silent footage, and
     production.findingReviews = [{ ...report, format: 1, by: "user", ts: reportedAt }];
     await render();
     assert.ok(button("Reported impossible exit · frame 54"));
+    assert.ok(!button("Flag impossible exit"));
+    assert.match(returnPictureHold(production, segment) ?? "", /picture at frame 54/);
     await click("Prepare retake");
     assert.match(container.textContent!, /without a possible exit/);
     await click("Close retake");
+    if (measured) return;
     production.findingReviews = [];
     await render();
     await click("Possible flash · frame 3");
@@ -1683,6 +1695,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     await click("Watch change");
     await end();
     assert.equal(button("Allow exception")!.disabled, true);
+    assert.equal(button("Flag impossible exit"), undefined, "a flash keeps its own finding");
     const reason = container.querySelector("textarea")!;
     await act(async () => { reason.value = "  Planned lightning.  "; reason.dispatchEvent(new window.Event("input", { bubbles: true })); });
     await click("Allow exception");

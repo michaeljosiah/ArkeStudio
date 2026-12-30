@@ -57,13 +57,17 @@ function offlineQueue(dir: string, service: TopviewTakes, ledger: LedgerEntry[],
   };
 }
 
-function pictureStrip(flashAt?: number) {
+function pictureStrip(flashAt?: number, changeAt?: number) {
   return {
     probe: async () => parseAgentMediaProbe(Buffer.from(JSON.stringify({ format: { duration: 4 },
       streams: [{ index: 0, codec_type: "video", width: 32, height: 18 }] }))),
     grayFrames: async () => ({ width: 32, height: 18, fps: 24,
       times: Array.from({ length: 96 }, (_, i) => i / 24),
-      frames: Array.from({ length: 96 }, (_, i) => new Uint8Array(32 * 18).fill(i === flashAt ? 255 : 20)) }),
+      frames: Array.from({ length: 96 }, (_, i) => {
+        const frame = new Uint8Array(32 * 18).fill(i === flashAt ? 255 : 20);
+        if (i === changeAt) frame.fill(140, 128, 192);
+        return frame;
+      }) }),
   };
 }
 
@@ -732,7 +736,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       },
       enqueue: (input: EnqueueInput): Promise<Job> => queue.enqueue(input) };
     const service = new TopviewTakes(host, () => now);
-    const pictureTools = pictureStrip(7);
+    const pictureTools = pictureStrip(7, 11);
     const options = offlineQueue(dir, service, ledger, 2050000, async (_, req) => {
       assert.ok((await readFile(journalPath, "utf8")).includes('"submitting"'));
       assert.deepEqual(req.topview?.bytes.get(sha256(drawing)), drawing);
@@ -813,6 +817,38 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(returned.picture.samples.find(sample => sample.finding === "flash")?.frame, 7);
     assert.equal(decodePng(await readFile(join(dir, returned.picture.path))).width, 320);
     const retakeFor = arrived[0]!.id;
+    await sub.test("reports a measured one-frame exit without clearing the hold or losing the flash (#3827)", async () => {
+      const sample = returned.picture!.samples.find(item => item.finding === "change")!;
+      assert.equal(sample.frame, 11);
+      const interval = findingWindow(sample.at, 4);
+      const flag = { kind: "review-return-finding", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
+        sourceId: retakeFor, sourceHash: returned.picture!.sourceHash, approvalId: saved.requestId,
+        approvalDigest: saved.digest, previousId: null, finding: "change", at: sample.at,
+        decision: { kind: "flag", issue: "exit", ...interval } } satisfies ClientMessage;
+      const before = structuredClone(production());
+      const generic = await inspectTakeScore(store, { ...inspection, retakeFor });
+      assert.ok(generic.ok && generic.request.prompt.includes("Keep people and objects continuous"));
+      await assert.rejects(reviewReturnFinding(store, { ...flag, at: 7 / 24 }), /measured strip/);
+      await reviewReturnFinding(store, flag);
+      const current = () => topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!
+        .picture!.samples.find(item => item.at === sample.at)!;
+      assert.equal(current().reported, "exit");
+      assert.equal(current().endSec, 12 / 24);
+      assert.equal(current().excepted, false);
+      const specific = await inspectTakeScore(store, { ...inspection, retakeFor });
+      assert.ok(specific.ok && specific.digest !== generic.digest);
+      assert.match(specific.request.prompt, /without a possible exit/);
+      assert.match(specific.request.prompt, /Avoid sudden flashes/);
+      await reviewReturnFinding(store, { ...flag, requestId: ulid(), previousId: flag.requestId,
+        decision: { kind: "allow", reason: "The reflection drops out as planned.", ...interval } });
+      assert.ok(current().excepted);
+      await assert.rejects(reviewReturnFinding(store, { ...flag, requestId: ulid(),
+        previousId: current().records.at(-1)!.requestId }), /measured strip/);
+      assert.deepEqual(production().takes, before.takes);
+      assert.deepEqual(production().selections, before.selections);
+      assert.deepEqual(production().timeline, before.timeline);
+      assert.equal(calls, 1);
+    });
     const retake = await inspectTakeScore(store, { ...inspection, retakeFor });
     if (!retake.ok) throw new Error(retake.reason);
     assert.match(retake.request.prompt, /Avoid sudden flashes/);
@@ -1173,7 +1209,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await store.close();
   store = await WorldStore.open(dir);
   assert.deepEqual(production().findingReviews?.map(row => row.decision.kind),
-    ["allow", "flag", "allow", "reopen", "allow", "reopen", "flag", "allow"]);
+    ["flag", "allow", "allow", "flag", "allow", "reopen", "allow", "reopen", "flag", "allow"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await rename(join(dir, copy), join(dir, copy + ".away"));

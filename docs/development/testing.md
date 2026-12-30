@@ -375,8 +375,18 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
-On the same strip, watch an unmarked sample and flag an impossible entrance
-or exit. Check the label, selection hold and retake exclusion. The report
+In `takes/return-picture.test.ts`, a figure beside a closed door appears or
+vanishes for one frame between samples. Check that the strip includes the
+native frame and that its hold ends at the next timestamp. Compare an
+ordinary moving figure and a flare over the same interval. With native
+FFmpeg, `media/agent-media-tools.test.ts` checks a faint one-frame figure.
+At 24 fps the strip must identify source frame 35 even when the decoder
+prints its time as 1.458333 seconds.
+
+Watch an unmarked sample and flag an impossible entrance or exit. Repeat
+on **Abrupt picture change** with **Watch change**. A flash, flare or
+previously reviewed change should keep its original finding. Check the
+label, selection hold and retake exclusion for the two reports. Each report
 must leave the measured strip, earlier decisions, selections and job count
 alone. Reject a duplicate report and a partial viewing interval. Allow a
 watched exception with a reason and check the history after reopening.

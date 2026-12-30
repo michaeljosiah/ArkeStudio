@@ -364,7 +364,15 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
       // Only a resampled read has a known frame count to hold the interval to.
       if (fps !== null && Math.abs(frames.length / fps - duration) > 2 / fps + .05) throw new Error("Decoded video does not cover the requested interval");
       if (!times) return { frames, width, height, fps: fps ?? native };
-      const frameTimes = Array.from(result.stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([+-]?[\d.]+(?:e[+-]?\d+)?)/g), match => Number(match[1]));
+      // showinfo rounds pts_time. At 24 fps it prints frame 35 as
+      // 1.458333, just inside frame 34. Use the filter's own tick count.
+      const bases = [...result.stderr.matchAll(/\[Parsed_showinfo_\d+ @ [^\]\r\n]+\]\s+config in time_base:\s*(\d+)\/(\d+)/g)];
+      const base = bases.length === 1 ? bases[0] : undefined;
+      const frameTimes = Array.from(result.stderr.matchAll(/\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:([+-]?[\d.]+(?:e[+-]?\d+)?)/g), match => {
+        const ticks = Number(match[1]);
+        return base && Number(base[1]) > 0 && Number(base[2]) > 0 && Number.isSafeInteger(ticks)
+          ? ticks * Number(base[1]) / Number(base[2]) : Number(match[2]);
+      });
       if (frameTimes.length !== frames.length || frameTimes.some((at, i) => !Number.isFinite(at) || i > 0 && at <= frameTimes[i - 1]!)) throw new Error("Decoded frames carry no usable times");
       return { frames, width, height, fps: native, times: frameTimes };
     },
