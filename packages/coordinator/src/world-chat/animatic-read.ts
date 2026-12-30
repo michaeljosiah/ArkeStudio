@@ -46,6 +46,9 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   if (!decision.ok) decision.issues.forEach(({ reason, shotId, startFrame, endFrame }, i) => {
     rows.push({ key: `check:${i}`, value: { kind: "check", reason, shotId, startFrame, endFrame } });
   });
+  for (const { performanceId, frames, reason } of decision.speechTrims) {
+    rows.push({ key: "speech-trim:" + performanceId, value: { kind: "speech-trim", performanceId, cutFrames: frames, reason } });
+  }
   // The Cut shows the two frames at the join. Keep the director's notes there.
   for (const { before, after, moved } of animaticContinuity(production, range)) {
     rows.push({ key: "continuity:" + after.clipId, value: { kind: "continuity", advisory: true,

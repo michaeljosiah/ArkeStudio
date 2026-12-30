@@ -29,6 +29,7 @@ import { WorldStore } from "../../src/world/store.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { carriesPreLap } from "../../src/productions/timeline-record.js";
 import { sha256 } from "../../src/world/text-files.js";
+import { animaticRows } from "../../src/world-chat/animatic-read.js";
 import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -1065,6 +1066,22 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     assert.ok(overlap.ok);
     assert.equal(overlap.readings[1]?.measured?.pauseFrames, undefined, "overlapping voices have no pause");
     assert.equal(overlap.readings[1]?.measured?.startFrame, start + Math.floor(1.25 * fps));
+    const chat = (film: ReturnType<typeof production>) => animaticRows({ ...store.getBundle(), productions: [film] },
+      film.meta.id, sceneId).filter(row => row.key.startsWith("speech-trim:")).map(row => row.value);
+    assert.deepEqual(chat(production()), []);
+    const shorter = structuredClone(production());
+    assert.ok(shorter.timeline?.status === "ready");
+    const line = shorter.timeline.timeline.tracks.flatMap(track => track.clips).find(clip =>
+      clip.source.kind === "performance" && clip.source.performanceId === recordings[0]!.id);
+    assert.ok(line?.source.kind === "performance");
+    line.sourceInFrames = fps / 2;
+    line.durationFrames = fps;
+    line.source.timing.sourceRange = { inSec: .5, outSec: 1.5 };
+    const [trim] = chat(shorter);
+    assert.deepEqual(trim, { kind: "speech-trim", performanceId: recordings[0]!.id,
+      cutFrames: [start + fps / 2, start + 1.5 * fps - 1],
+      reason: `“${blocks[0]!.text}” · Speech extends past both ends of this cue. Extend the cue or choose another reading before final review.` });
+    assert.deepEqual(chat(production()), []);
     assert.equal(measured.snapshot, decision.snapshot);
     assert.deepEqual(await inspectTakeScore(store, inspection), plan);
   });

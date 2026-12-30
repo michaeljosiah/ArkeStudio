@@ -927,6 +927,12 @@ its shot available with a warning. These checks require no upload.
 In the same fixtures, measure a matched WAV and seek to its spoken frames.
 Trim only the room before and after speech, then trim one spoken sample
 from each end in turn. Only the latter trims should flag partial speech.
+In `cut-scenes`, keep **Measure dialogue pauses** closed. A cue starting
+at frame 432 and lasting 35 frames should link a missing ending to 466.
+**Review cue** still starts at 432. Restore the source range and check
+that the warning clears. In `topview-dialogue`, trim both ends of the
+first line and compare Production Chat’s `speech-trim` row with the two
+Cut frames. A single remaining frame should have just one jump.
 Check overlapping voices in `topview-dialogue`. No pause should appear
 between them and measurement alone must leave the approval digest intact.
 

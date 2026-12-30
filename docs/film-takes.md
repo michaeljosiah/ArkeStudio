@@ -585,9 +585,16 @@ can still use the reading and judge the pause by ear.
 Choose the **Cut frames** beside a measured line to jump to its first
 word. The numbers include the last frame of speech. When every
 line has a complete measurement, Studio shows the whole frames between
-voices. Music and effects can still play there. If a trim or scene edge
-leaves speech outside the cue, choose **Review cue** and listen across
-the edit. This check leaves the recording, Cut and approval alone.
+voices. Music and effects can still play there.
+
+If a trim or scene boundary cuts into a measured line, the animatic
+review shows which end is missing, even with **Measure dialogue pauses**
+closed. Choose **Go to Cut frame** to check the first or last frame
+of the cue. For example, if you lose the end of a reply, jump to the
+last frame, then use **Review cue** under **Measure dialogue pauses**
+to listen from the start. Extend the cue, make room in the scene or
+choose another reading before final review. Checking the timing leaves
+the recording, Cut and approval alone.
 
 ## Check for speech in separated sound
 
