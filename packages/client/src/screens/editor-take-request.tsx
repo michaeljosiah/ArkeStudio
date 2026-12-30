@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { creditText, dialogueRequestIssue, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
-  type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
+  resolvePerformanceLine, sha256Hex, type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
@@ -46,12 +46,23 @@ type Cut = {
 function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldId: string; cut?: Cut; sent?: boolean }) {
   // Whereabouts are a local check against the current shot. They never
   // belong to a provider request or to the record of an earlier order.
-  const shots = useStoreSelector(store => {
+  const production = useStoreSelector(store => {
     const world = store.state?.world;
     if (sent || world?.meta.worldId !== worldId) return;
-    const scene = world.productions.find(item => item.meta.id === score.productionId)?.scenes.find(item => item.id === score.sceneId);
-    return scene && "shots" in scene ? scene.shots : undefined;
+    return world.productions.find(item => item.meta.id === score.productionId);
   });
+  const scene = production?.scenes.find(item => item.id === score.sceneId);
+  const shots = scene && "shots" in scene ? scene.shots : undefined;
+  // A reaction can show another shot and one guide file can carry several
+  // readings. Follow the recorded line only while its authoring source matches.
+  const sourceShot = (performanceId: string) => {
+    if (!cut || !scene || !("shots" in scene)) return;
+    const target = production?.performances.find(read => read.id === performanceId)?.target;
+    if (target?.sceneId !== scene.id || target.productionId !== score.productionId) return;
+    const line = resolvePerformanceLine(scene, target.shotId, target.blockId);
+    if (!line.ok || line.speakerSheetId !== target.speakerSheetId || "sha256:" + sha256Hex(line.text) !== target.authoredTextHash) return;
+    return shots?.find(shot => shot.id === target.shotId);
+  };
   const slotFor = (piece: TakeRequest["pieces"][number]) =>
     cut?.slots.find(item => item.clipId === piece.clipId && item.shotId === piece.shotId);
   return <>
@@ -94,6 +105,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       // Non-neighbouring shots can be consecutive on the take clock.
       const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
       const slot = piece && slotFor(piece);
+      const source = sourceShot(cue.performanceId);
       return <div key={index}>
         <p><strong>{cue.speaker}</strong> · {cue.wholeReading ? "Full line" : "Excerpt"} · {short && "Less than one frame · "}
           {first === last ? `Take frame ${first}` : `Take frames ${first}–${last}`}</p>
@@ -108,10 +120,15 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
           {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
             (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
-        {cut && piece && slot && <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${first}`}
-          onClick={() => cut.onSeek((slot.startFrame + first - piece.takeStart) / score.frameRate)}>
-          Go to cue
-        </Button>}
+        {cut && piece && slot && <div className="fy-taketiming__piece">
+          <Button size="sm" variant="ghost" aria-label={`Go to ${cue.speaker}’s cue at take frame ${first}`}
+            onClick={() => cut.onSeek((slot.startFrame + first - piece.takeStart) / score.frameRate)}>
+            Go to cue
+          </Button>
+          {source && <Link to={`/w/${worldId}/p/${score.productionId}/scenes/${score.sceneId}/shots/${source.id}?view=direction`}>
+            Edit direction in shot {source.number}
+          </Link>}
+        </div>}
       </div>;
     })}
   </>;

@@ -465,6 +465,24 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.notEqual(updated.digest, digest);
   assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");
   assert.equal(prices, 1);
+
+  // Only the other shot is ordered. Its composition is now an exact copy
+  // of the absent speaker's body reference and selected coat.
+  await writeFile(join(fixture.dir, "references", "maren-kest", "coat.png"),
+    await readFile(join(fixture.dir, "artifacts", "sh_13.png")));
+  const coat = await inspectTakeScore(fixture.store, inspection);
+  if (!coat.ok) throw new Error(coat.reason);
+  assert.deepEqual(castCompositionMatches(coat.request)[0]?.cast, [
+    { subject: speaker, role: "speaker’s body" }, { subject: speaker, role: "speaker’s wardrobe" },
+  ]);
+  assert.deepEqual(happyWanBody(coat.request, () => "handle"), body);
+  assert.notEqual(coat.digest, updated.digest);
+  const review = { ...check, digest: coat.digest };
+  assert.equal((await service.run({ ...check, digest: updated.digest })).kind, "refused");
+  assert.equal((await service.run(review)).kind, "refused");
+  assert.equal(prices, 1);
+  assert.equal((await service.run({ ...review, allowCastAsComposition: true })).kind, "quote");
+  assert.equal(prices, 2);
 });
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {

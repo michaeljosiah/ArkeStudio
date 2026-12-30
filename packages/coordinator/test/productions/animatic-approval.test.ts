@@ -482,6 +482,52 @@ async function silentScene(twoShots = false) {
   return { dir, root, file, id, drawing };
 }
 
+it("reviews a deliberate still through reopen and Undo with no video request (#3828)", async t => {
+  const { dir, file, drawing, id } = await silentScene();
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
+  const { timeline } = await assembleScene(store, "saltlight", "sc_04");
+  const clipId = timeline.tracks.find(track => track.kind === "picture")!.clips[0]!.id;
+  const choice = (drawingId: string) => ({ kind: "commands", baseRevision: timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()),
+    commands: [{ kind: "choose-animatic-picture", picture: "still", clipId, drawingId, blockoutId: null }] } as const);
+  await assert.rejects(applyTimelineCommand(store, "saltlight", choice(id)), /Animatic inspector/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", choice("ar_01J8G0000000000000000000ZY")), /pictures changed/);
+  await applyHumanTimelineCommand(store, "saltlight", choice(id));
+  const capture = () => {
+    const result = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+    assert.ok(result.ok);
+    return result.range;
+  };
+  const decision = animaticDecision(production(), capture());
+  assert.ok(decision.ok);
+  const scene = { worldId: store.worldId, productionId: "saltlight", sceneId: "sc_04", previousId: null };
+  await approveAnimatic(store, { kind: "approve-animatic", ...scene, requestId: ulid(), expectedDigest: await animaticDigest(decision.snapshot) });
+  const rows = () => animaticRows(store.getBundle(), "saltlight", "sc_04");
+  assert.deepEqual(rows().map(row => row.key), ["scene", "still:" + clipId]);
+  assert.match(JSON.stringify(rows()[0]?.value), /"finalReview":"needed"/);
+  const review = () => finalSceneForReview(production(), store.getBundle().artifacts, capture());
+  const first = review();
+  assert.ok(first.ok && !first.reviewed);
+  const confirm = { kind: "review-final-scene", ...scene, requestId: ulid(), expectedDigest: first.digest } as const;
+  await writeFile(file, "different image");
+  await assert.rejects(reviewFinalScene(store, confirm), /no longer matches/);
+  await writeFile(file, drawing);
+  await reviewFinalScene(store, confirm);
+  await store.close();
+  store = await WorldStore.open(dir);
+  const saved = review();
+  assert.ok(saved.ok && saved.reviewed);
+  assert.match(JSON.stringify(rows()[0]?.value), /"finalReview":"reviewed"/);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: timeline.revision + 1 });
+  assert.equal(review().ok, false);
+  assert.deepEqual(rows().map(row => row.key), ["scene", "group:0"]);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: timeline.revision + 2 });
+  const restored = review();
+  assert.ok(restored.ok && restored.reviewed);
+});
+
 it("keeps a split drawing playable but only prices a shot with one return destination (#3824, #3826)", async t => {
   const { dir } = await silentScene(true);
   const store = await WorldStore.open(dir);
@@ -622,7 +668,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     sub.after(() => queue.dispose());
     const check = { ...inspection, kind: "quote-topview" as const, digest: plan.digest, reviewedRightsAndLikenesses: true as const };
     const approve = async () => {
-      const result = await service.run(check);
+      const result = await service.run({ ...check, requestId: ulid() });
       if (result.kind !== "quote") throw new Error(JSON.stringify(result));
       return TopviewApprovalSchema.parse({ kind: "approve-topview-take", requestId: ulid(), worldId: store.worldId,
         productionId: "saltlight", quoteId: result.quote.id, digest: plan.digest, payableMicros: result.quote.payableMicros, budgetMicros: 2000000,
@@ -645,14 +691,25 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     await writeFile(join(dir, copy), "new bytes");
     assert.equal((await service.run(edited)).kind, "refused");
     await writeFile(join(dir, copy), drawing);
+    // Two panels can inspect the same score. A refresh replaces the earlier
+    // quote even when its price, balance and expiry are identical.
+    const earlier = await approve();
     const authorized = await approve();
+    assert.notEqual(earlier.quoteId, authorized.quoteId);
+    assert.equal((await service.run(earlier)).kind, "refused");
     assert.equal((await new TopviewTakes(host).run(authorized)).kind, "refused");
     assert.equal(calls, 0);
-    const outcomes = await Promise.all([service.run(authorized), service.run(authorized)]);
-    assert.deepEqual(outcomes.map(item => item.kind), ["queued", "refused"], JSON.stringify(outcomes));
+    const replayApproval = () => service.run({ ...authorized, requestId: ulid() });
+    const outcomes = await Promise.all([service.run(authorized), service.run(authorized), replayApproval()]);
+    assert.deepEqual(outcomes.map(item => item.kind), ["queued", "refused", "refused"], JSON.stringify(outcomes));
     await until(() => terminals.length > 0, "Topview terminal state");
     assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Unexpected terminal state");
     await until(() => arrived.length === 1, "Topview filing");
+    const settledPrices = prices;
+    assert.equal((await replayApproval()).kind, "refused");
+    assert.equal(prices, settledPrices);
+    assert.deepEqual(queue.listJobs().map(job => job.idempotencyKey), [authorized.quoteId]);
+    assert.deepEqual(ledger.map(row => row.jobId), [terminals[0]!.id]);
     assert.equal(calls, 1);
     assert.equal(arrived[0]!.prompt, plan.request.prompt);
     assert.equal(arrived[0]!.references[0], copy);

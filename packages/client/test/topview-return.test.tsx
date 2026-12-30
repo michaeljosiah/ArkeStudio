@@ -13,11 +13,12 @@ import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, r
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
+import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
 import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
 import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
@@ -82,15 +83,21 @@ function returnedPass(hasAudio = true) {
 
 it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
   const { production, take, first, segment, probe } = returnedPass();
-  const picker = () => renderToStaticMarkup(<TakePicker production={production} shotId="sh_12"
-    disabled={false} onSwitch={() => {}} />);
+  assert.ok(production.timeline?.status === "ready");
+  const clip = production.timeline.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_12")!;
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} artifacts={[]} clip={clip}
+    disabled={false} onCommands={() => {}} />);
   assert.match(returnPictureHold(production, first)!, /picture at frame 3/);
   assert.match(picker(), /picture at frame 3/);
   assert.match(picker(), /class="fy-takepick__use" disabled=""/);
   assert.equal(returnPictureHold(production, segment), null);
+  assert.match(returnPictureHold(production, segment, [])!, /changed since the approved edit/,
+    "the approved scene cannot be rebuilt from these artifacts");
   first.segment!.outSec = segment.segment!.inSec = .125;
   assert.equal(returnPictureHold(production, first), null);
   assert.doesNotMatch(picker(), /picture at frame/);
+  assert.match(picker(), /Short by 47 frames/);
+  assert.match(picker(), /class="fy-takepick__use" disabled=""/);
   assert.match(returnPictureHold(production, segment)!, /picture at frame 3/);
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(returnPictureHold(production, segment)!, /picture check changed/);
@@ -266,6 +273,42 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   }
 });
 
+it("switches a Take Score picture and mutes it in the same Cut edit (#3828)", async () => {
+  const pass = returnedPass();
+  const { production, world, take, decision } = pass;
+  approveSilentScene(pass);
+  take.coversShots = ["sh_12"];
+  decision.request.pieces = [{ clipId: "cl_12", shotId: "sh_12", startFrame: 420, endFrame: 516,
+    takeStart: 0, takeEnd: 96, sceneStart: 0 }];
+  decision.request.durationFrames = 96;
+  delete (take.params.topviewPicture as { samples: { finding?: string }[] }).samples[1]!.finding;
+  assert.ok(production.timeline?.status === "ready");
+  const clip = production.timeline.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_12")!;
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: unknown[] = [];
+  const show = (selected: typeof clip) => root.render(<TakePicker production={production} artifacts={world.artifacts} clip={selected}
+    disabled={false} onCommands={commands => sent.push(commands)} />);
+  try {
+    await act(async () => show(clip));
+    const use = container.querySelector<HTMLButtonElement>(".fy-takepick__use")!;
+    assert.equal(use.textContent, "Use muted");
+    assert.equal(use.disabled, false);
+    await act(async () => use.click());
+    assert.deepEqual(sent, [[{ kind: "switch-take", shotId: "sh_12", takeId: take.id },
+      { kind: "set-clip-audio", clipId: clip.id, audio: "mute" }]]);
+    await act(async () => show({ ...clip, audio: "mute" }));
+    await act(async () => use.click());
+    assert.deepEqual(sent[1], [{ kind: "switch-take", shotId: "sh_12", takeId: take.id }]);
+    await act(async () => show({ ...clip, id: "cl_other" }));
+    assert.equal(use.textContent, "Use", "the score does not control sound on a different clip");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps one return player and its frame when playing selects the current take (#3828)", async () => {
   const pass = returnedPass();
   const { production, world, take, decision } = pass;
@@ -362,6 +405,65 @@ it("keeps later mix edits separate from picture restoration and refuses a later 
     { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 },
   ]);
   assert.equal(plan(), null, "a batch that also changes picture cannot be skipped");
+});
+
+it("keeps rejection alone and lets the director reject one segment with a reviewed restoration (#3827)", async () => {
+  const { world, production, segment, timeline, hash } = switchedPass();
+  segment.provenance.sheets = { "the-vigil": 2, "maren-kest": 5 };
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, Node: window.Node, IS_REACT_ACT_ENVIRONMENT: true });
+  const root = createRoot(document.querySelector("main")!);
+  const sent: ClientMessage[] = [];
+  __setStateForTest({ ...cutLayoutFixture(), world }, { connection: "open" });
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) {
+    sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
+  } });
+  const button = (label: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === label)!;
+  const click = (label: string) => act(async () => button(label).click());
+  let closed = 0;
+  try {
+    await act(async () => root.render(<RejectTakeChoice world={world} productionId={production.meta.id} take={segment}
+      number={2} shotId="sh_13" onClose={() => { closed++; }} />));
+    await act(async () => document.querySelector<HTMLButtonElement>(".fy-reject-take__citations button:last-child")!.click());
+    await click("Review restoration");
+    assert.match(document.body.textContent!, /Reject for sh_13/);
+    assert.match(document.body.textContent!, /sh_12 · Cut frames/);
+    await click("Back");
+    await click("Review restoration");
+    await act(async () => __connectionStatusForTest("closed"));
+    assert.ok(button("Review restoration").disabled);
+    assert.ok(button("Reject and keep picture").disabled);
+    assert.equal(sent.length, 0);
+    await act(async () => __connectionStatusForTest("open"));
+    assert.equal(sent.shift()?.kind, "hello");
+    await click("Review restoration");
+    await click("Reject and restore picture");
+    assert.ok(button("Reject and keep picture").disabled);
+    assert.equal(closed, 0);
+    const command = sent[0]!;
+    assert.ok(command.kind === "restore-topview-return");
+    const citation = { sheet: "maren-kest", field: "appearance", note: "" };
+    assert.deepEqual(sent, [{ kind: "restore-topview-return", requestId: command.requestId, worldId: world.meta.worldId,
+      productionId: production.meta.id, takeId: segment.id, shotId: "sh_13", baseRevision: timeline.revision, timelineHash: hash, citation }]);
+    assert.equal(ClientMessageSchema.safeParse({ ...command, citation: { ...citation, field: "" } }).success, false);
+    const result = { type: "return-restoration.result", at: new Date().toISOString(), worldId: command.worldId,
+      requestId: command.requestId, productionId: command.productionId } as const;
+    await act(async () => emitEvent({ ...result, status: "refused", reason: "Selection changed." }));
+    assert.match(document.body.textContent!, /Selection changed/);
+    assert.equal(closed, 0);
+    await click("Reject and keep picture");
+    assert.equal(sent[1]?.kind, "reject-take");
+    assert.equal(closed, 1);
+    await click("Review restoration");
+    await click("Reject and restore picture");
+    const retry = sent[2]!;
+    assert.ok(retry.kind === "restore-topview-return");
+    await act(async () => emitEvent({ ...result, requestId: retry.requestId, status: "restored", reason: "Restored." }));
+    assert.equal(closed, 2);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {
@@ -650,6 +752,10 @@ it("compares a returned take on the approved frame clock without selecting or pl
   assert.deepEqual(review().issues, []);
   assert.deepEqual(production, before);
   assert.equal(topviewReturnReview(production, segment, "sh_12"), null);
+  segment.segment!.outSec = 132.9 / 24;
+  assert.match(returnPictureHold(production, segment, [])!, /Short by 1 frame\./);
+  assert.match(review().issues.join(" "), /Short by 1 frame at/);
+  segment.segment!.outSec = 133 / 24;
   probe.mediaInfo.durationSec = 132 / 24;
   assert.match(review().issues.join(" "), /Short by 1 frame at/);
   assert.deepEqual(review().findings, [{ frame: 50, message: "sh_13 is short by 1 frame" }]);
@@ -1594,6 +1700,16 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
   const { world, production, decision } = returnedPass();
   const scene = production.scenes.find(item => item.id === decision.request.sceneId)!;
   if (!("shots" in scene)) throw new Error("Expected a saved scene.");
+  // The reaction plays a line from shot 12. Two readings share a file.
+  const text = "Has it arrived?", authoredTextHash = "sha256:" + sha256Hex(text);
+  const target = { productionId: production.meta.id, sceneId: scene.id, shotId: "sh_12", blockId: "blk_ask",
+    sceneVersion: scene.version, speakerSheetId: "mira", authoredTextHash };
+  scene.script = { blocks: [{ id: "blk_ask", kind: "dialogue", text, speaker: "mira" }] };
+  scene.shots.find(item => item.id === "sh_12")!.covers = [{ blockId: "blk_ask", textDigest: authoredTextHash }];
+  production.performances = [
+    { id: "answer", target: { ...target, authoredTextHash: "sha256:" + sha256Hex("Old words") }, file: "shared.wav" },
+    { id: "read", target, file: "shared.wav" },
+  ] as typeof production.performances;
   scene.shots.find(item => item.id === "sh_12")!.whereabouts = { ends: "@key on the hook" };
   scene.shots.find(item => item.id === "sh_13")!.whereabouts = {
     jump: true, opens: "@key in the lock\n@mira at the door", ends: "@key in the pocket",
@@ -1650,6 +1766,10 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);
     assert.ok(Array.from(container.querySelectorAll("p")).some(p => p.textContent === "Audio2 · 0.000000–0.000021 s · Sample 0"));
     assert.equal(container.querySelectorAll("a")[1]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_13`);
+    const sources = container.querySelectorAll('a[href$="?view=direction"]');
+    assert.equal(sources.length, 1, "never point an earlier wording at today's line");
+    assert.equal(sources[0]?.getAttribute("href"), `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/sc_04/shots/sh_12?view=direction`);
+    assert.equal(sources[0]?.textContent, "Edit direction in shot 12");
     await click("Go to shot 13");
     await click("Go to cue");
     assert.deepEqual(seeks, [427 / 24, 430 / 24], "seek on the current Cut even for non-neighbours after an earlier edit");
