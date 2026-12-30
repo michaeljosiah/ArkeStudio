@@ -1105,6 +1105,10 @@ view stops that group with `shotViewRefusal`. Without a chosen angle it
 checks the plate from `attachmentFor`, then the view or photo from
 `sheetReferencePicture`. Coordinator `productions/take-request.ts` resolves
 the bytes and reports unreadable references by role and subject.
+For cast, `takeCastPictures` resolves the body reference and the shot’s
+costume. Without a shot choice, `scopedLookFor` selects the same attached
+look as `attachmentFor`. Keep each `lookId` on its local binding when
+deduplicating media. Earlier requests without these IDs still parse.
 Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
 For a route with `maxVideo: 1`, `cameraClipId` selects one approved Stage

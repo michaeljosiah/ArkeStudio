@@ -19,6 +19,8 @@ export const InspectTakeSchema = z.object({
 const binding = z.object({
   role: z.enum(["composition", "camera", "room", "face", "body", "wardrobe", "prop", "guide"]),
   subject: z.string(), shotId: z.string(), path: z.string(),
+  /** Distinct choices of build and costume can share the same file. Older scores kept only its path. */
+  lookId: z.string().min(1).optional(),
   /** Local choice behind this shot's prop. Older orders recorded only the label and file. */
   propState: PropStateProvenanceSchema.optional(),
   /** A guide's shotId identifies its recording for permissions. When the

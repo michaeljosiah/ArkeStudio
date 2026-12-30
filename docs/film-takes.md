@@ -812,6 +812,13 @@ states use the same image, the Take Score lists it once with both uses.
 Changing the accepted reference requires a fresh price and approval even
 if the picture and its name look the same.
 
+Check each person’s build and wardrobe separately. A single picture can
+serve both roles. Open **Resolved request and digest** to check the
+saved `lookId` for each role. Changing the chosen look requires a
+fresh price and approval, even when the two looks share that picture.
+If an earlier Take Score lacks the look details, review a new score
+before ordering again.
+
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names

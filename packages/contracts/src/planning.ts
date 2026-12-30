@@ -1743,21 +1743,10 @@ function acceptedAt(look: NonNullable<ReferenceKit["looks"]>[number]): number {
   return Date.parse(look.acceptedAt);
 }
 
-export function attachmentFor(
+export function scopedLookFor(
   kit: ReferenceKit | null,
-  sheet: Sheet,
-  role: "primary" | "secondary" = "primary",
-  /** `lookId` is a shot's own choice for this sheet (issue 3178), the narrowest scope of all. */
-  scope?: { productionId?: string; sceneId?: string; lookId?: string },
-  /** What the dispatch makes. Only a place reads it: a video route never takes the location sheet. */
-  capability?: ManifestModel["capability"],
-): AttachmentDecision {
-  // Chosen by pointer, like a chapter's look (SPEC-047 R-112): the look stays unattached, and one
-  // the kit no longer holds falls through to the scene's, the production's, then the main photo.
-  const shotLook = scope?.lookId === undefined ? undefined : shotLookIn(kit, scope.lookId);
-  if (role === "primary" && shotLook) {
-    return { sheetId: sheet.id, file: `references/${sheet.id}/${shotLook.file}`, mode: "scoped-look", role, staleGap: null };
-  }
+  scope?: { productionId?: string; sceneId?: string },
+) {
   const scopedLooks = (kit?.looks ?? []).filter((look) => {
     if (!look.attachedTo || !scope?.productionId) return false;
     if (look.attachedTo.productionId !== scope.productionId) return false;
@@ -1777,11 +1766,26 @@ export function attachmentFor(
    * have gone on dispatching the older appearance until somebody happened to reattach.
    */
   const narrower = (look: (typeof scopedLooks)[number]): boolean => look.attachedTo?.kind === "scene";
-  const scopedLook = scopedLooks.reduce<(typeof scopedLooks)[number] | undefined>((best, look) => {
+  return scopedLooks.reduce<(typeof scopedLooks)[number] | undefined>((best, look) => {
     if (best === undefined) return look;
     if (narrower(look) !== narrower(best)) return narrower(look) ? look : best;
     return acceptedAt(look) > acceptedAt(best) ? look : best;
   }, undefined);
+}
+
+export function attachmentFor(
+  kit: ReferenceKit | null,
+  sheet: Sheet,
+  role: "primary" | "secondary" = "primary",
+  /** `lookId` is a shot's own choice for this sheet (issue 3178), the narrowest scope of all. */
+  scope?: { productionId?: string; sceneId?: string; lookId?: string },
+  /** What the dispatch makes. Only a place reads it: a video route never takes the location sheet. */
+  capability?: ManifestModel["capability"],
+): AttachmentDecision {
+  // Chosen by pointer, like a chapter's look (SPEC-047 R-112): the look stays unattached, and one
+  // the kit no longer holds falls through to the scene's, the production's, then the main photo.
+  const shotLook = scope?.lookId === undefined ? undefined : shotLookIn(kit, scope.lookId);
+  const scopedLook = shotLook ?? scopedLookFor(kit, scope);
   if (role === "primary" && scopedLook) {
     return {
       sheetId: sheet.id,
