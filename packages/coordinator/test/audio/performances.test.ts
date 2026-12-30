@@ -4,6 +4,7 @@ import { FalClient } from "../../../providers/src/clients/fal.js";
 import { ProposalManager } from "../../src/gate/proposals.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "../../src/audio/performance-placement.js";
 import { applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
+import { readWorldMeta } from "../../src/world/scan.js";
 import { storyTimelineFingerprint, buildRenderPlan, assembleSceneWithReads, sceneAssemblyDigest } from "@arke-studio/contracts";
 import { writePerformanceBible } from "../../src/audio/performance-bible.js";
 import { saveRehearsalNote } from "../../src/audio/rehearsal-notes.js";
@@ -226,10 +227,34 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
   const rate = beforeSlots.timeline.timeline.frameRate;
   await applyTimelineCommand(store, production.meta.id, { kind: "commands", baseRevision: beforeSlots.timeline.timeline.revision, sourceFingerprint: "",
     commands: [{ kind: "trim", clipId: "cl_dialogue_picture", edge: "end", deltaFrames: rate-300 },
+      { kind: "add-track", trackId: "tr_alternate", trackKind: "dialogue", name: "Alternate voice" },
+      { kind: "place", trackId: "tr_alternate", clip: { id: "cl_alternate", startFrame: rate, durationFrames: rate, sourceInFrames: 0,
+        role: "dialogue", source: { kind: "artifact", artifactId: ordinary.id, label: ordinary.file } } },
+      { kind: "set-track", trackId: "tr_alternate", muted: true },
       { kind: "place", trackId: "tr_picture", clip: { id: "cl_dialogue_partner", startFrame: rate, durationFrames: rate, sourceInFrames: 0,
         source: { kind: "shot", shotId: partnerShot.id, sceneNumber: scene.number, shotNumber: partnerShot.number, label: partnerShot.title } } }] });
+  const beforeCrossing = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
+  if (beforeCrossing.timeline?.status !== "ready") throw new Error("timeline missing");
+  const crossing = { ...placement, requestId: ulid(), expectedTimelineRevision: beforeCrossing.timeline.timeline.revision,
+    expectedTimelineHash: beforeCrossing.timeline.hash!, expectedSelectionHash: beforeCrossing.performanceReview.selectionHash,
+    leadInSec: 0.25, timing: { postHandle: { kind: "tail" as const, durationSec: 0 }, overflow: { mode: "across-cuts" as const } } };
+  await assert.rejects(placeSelectedPerformance(store, { ...crossing, timing: { ...crossing.timing, overflow: { mode: "forbid" } } }), /exceeds its slot/);
+  assert.ok((await readWorldMeta(dir)).schemaVersion < 203);
+  await placeSelectedPerformance(store, crossing);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 203);
+  await assert.rejects(readWorldMeta(dir, { supports: 202 }), /newer Arke Studio/);
+  await store.close(); store = await WorldStore.open(dir);
+  const reopened = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
+  if (reopened.timeline?.status !== "ready") throw new Error("timeline missing");
+  const overCut = buildRenderPlan({ production: reopened, timeline: reopened.timeline, artifacts: store.getBundle().artifacts,
+    scope: { kind: "production" }, preset: "review-cut" });
+  assert.ok(overCut.ok, overCut.ok ? "" : overCut.reason);
+  assert.deepEqual(overCut.plan.audio.filter(a => a.role === "dialogue").map(a => [a.startSec, a.endSec]), [[0.25, 1.25]]);
+  await applyTimelineCommand(store, production.meta.id, { kind: "undo", baseRevision: reopened.timeline.timeline.revision });
   const beforePair = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
   if (beforePair.timeline?.status !== "ready") throw new Error("timeline missing");
+  assert.deepEqual(beforePair.timeline.timeline.tracks, beforeCrossing.timeline.timeline.tracks);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 203);
   const paired = { ...placement, requestId: ulid(), expectedTimelineRevision: beforePair.timeline.timeline.revision,
     expectedTimelineHash: beforePair.timeline.hash!, expectedSelectionHash: beforePair.performanceReview.selectionHash, leadInSec: 0.25,
     timing: { sourceRange: { inSec: 0, outSec: 1 }, postHandle: { kind: "tail" as const, durationSec: 0 }, overflow: { mode: "overlap" as const, withShotId: partnerShot.id } },

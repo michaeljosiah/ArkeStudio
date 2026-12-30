@@ -792,6 +792,9 @@ export const EDITOR_MASTER_LOUDNESS_SCHEMA_VERSION = 193;
 export const EDITOR_SOUND_ANCHOR_SCHEMA_VERSION = 194;
 /** Earlier builds reject temporary sound on tracks, in history and in editor requests. */
 export const EDITOR_TEMPORARY_TRACK_SCHEMA_VERSION = 202;
+/** SPEC-069 R-12. Older editors reject this saved intent, including Undo and Redo. */
+export const DIALOGUE_ACROSS_CUTS_SCHEMA_VERSION = 203;
+const DIALOGUE_ACROSS_CUTS_KEY = /"overflow"\s*:\s*\{\s*"mode"\s*:\s*"across-cuts"/;
 /** Older readers refuse strict measured/estimated and per-line subtitle provenance. */
 export const SUBTITLE_TIMING_SCHEMA_VERSION = 177;
 /**
@@ -1356,6 +1359,7 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesMasterLoudness(f.newContent)) ? EDITOR_MASTER_LOUDNESS_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundAnchor(f.newContent)) ? EDITOR_SOUND_ANCHOR_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTemporaryTrack(f.newContent)) ? EDITOR_TEMPORARY_TRACK_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests|cut)\.json$/.test(f.path) && f.newContent != null && DIALOGUE_ACROSS_CUTS_KEY.test(f.newContent)) ? DIALOGUE_ACROSS_CUTS_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTranscriptionTiming(f.newContent)) ? SUBTITLE_TIMING_SCHEMA_VERSION : 0,
       files.some(f => (classify(f.path).track === "production-meta" || classify(f.path).track === "scene") && f.newContent != null && CLIPS_FROM_KEY.test(f.newContent)) ? CLIPS_FROM_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "production-meta" && f.newContent != null && PRODUCTION_LOOK_KEY.test(f.newContent)) ? PRODUCTION_LOOK_SCHEMA_VERSION : 0,

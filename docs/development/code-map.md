@@ -1448,6 +1448,13 @@ in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
 floating-point noise at an exact boundary (#3820).
 The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
+contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
+scene. The saved `across-cuts` intent leaves the original recording on one clip.
+The default remains `forbid`. Overlapping speech still requires mutual approval.
+Saving this intent in a Cut, timeline or editor request raises the world to
+schema 203, including when it survives only in history. Opening an existing
+project makes no change.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
