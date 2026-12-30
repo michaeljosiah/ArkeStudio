@@ -243,6 +243,16 @@ export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">
   });
 }
 
+/** A director can flag a different picture of the same person. Exact matches
+ * stay mandatory and cannot be cleared by changing the manual list. */
+export function compositionReview(request: Pick<TakeRequest, "inputImages">, marked: readonly string[] = []) {
+  const matches = castCompositionMatches(request);
+  const choices = request.inputImages.filter(image => image.bindings.some(b => b.role === "composition") &&
+    !matches.some(match => match.name === image.name));
+  const flagged = choices.filter(image => marked.includes(image.digest)).map(image => image.digest);
+  return { matches, choices, flagged, needsOverride: matches.length > 0 || flagged.length > 0 };
+}
+
 // The rendered docs can collapse the angle brackets. The raw Omni Reference
 // examples use the exact case-sensitive name inside three brackets on each side.
 export function happyWanReference(item: Pick<TakeInput, "name">) {

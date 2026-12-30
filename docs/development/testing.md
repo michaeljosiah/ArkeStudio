@@ -475,6 +475,14 @@ checks the approved prompt through the provider double.
 reference identical bytes. Verify that a missing override prevents pricing,
 withdrawing it prevents queueing and the provider body omits the local choice.
 
+For a different pose of the same person, run client `cut-scenes.test.tsx`
+and `topview-return.test.tsx`. Mark a likeness, keep the picture and confirm
+rights. Change the mark after checking the price. The price and consent must
+clear. Check the sent record, a remake with the same picture and a retake
+with different bytes under the same label. In the eight-episode coordinator
+case, try a duplicate mark, an audio digest and an approval with a missing
+mark. Only matching choices can reach the queue.
+
 `topview-dialogue.test.ts` places two measured tones against screenplay blocks,
 approves the scene and reopens it. Doubles supply the transcripts and provider.
 Check that changed bytes stop the price lookup, a quote creates no voice grants,

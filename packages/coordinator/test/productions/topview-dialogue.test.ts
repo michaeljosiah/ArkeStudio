@@ -340,8 +340,12 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal((await service.run({ ...check, sound: undefined })).kind, "refused");
   const missing = await service.run({ ...check, acceptsGuideSilence: undefined });
   assert.ok(missing.kind === "refused" && /silence/.test(missing.reason), JSON.stringify(missing));
+  const compositionLikenesses = [plan.request.inputImages[0]!.digest];
+  for (const marks of [compositionLikenesses.concat(compositionLikenesses), [plan.request.inputAudios[0]!.digest]]) {
+    assert.equal((await service.run({ ...check, compositionLikenesses: marks })).kind, "refused");
+  }
   assert.equal(prices, 0);
-  const result = await service.run(check);
+  const result = await service.run({ ...check, compositionLikenesses });
   if (result.kind !== "quote") throw new Error(JSON.stringify(result));
   assert.deepEqual(await readAudioRights(fixture.store), before);
   await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "commands", baseRevision: saved.timeline.revision,
@@ -356,8 +360,15 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
     guideBasis: check.guideBasis, budgetMicros: topviewBudget(plan.request, result.quote), payableMicros: result.quote.payableMicros,
     microUsdPerCredit: 50000, reviewedRightsAndLikenesses: true, allowCastAsComposition: true, acceptsGuideSilence: true,
     allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
-  assert.equal((await service.run(approve)).kind, "queued");
+  const omitted = await service.run(approve);
+  assert.ok(omitted.kind === "refused" && /Composition choice changed/.test(omitted.reason));
+  assert.equal(jobs.length, 0);
+  assert.equal(prices, 1);
+  const fresh = await service.run({ ...check, requestId: ulid(), compositionLikenesses });
+  if (fresh.kind !== "quote") throw new Error(JSON.stringify(fresh));
+  assert.equal((await service.run({ ...approve, requestId: ulid(), quoteId: fresh.quote.id, compositionLikenesses })).kind, "queued");
   assert.equal(jobs.length, 1);
+  assert.deepEqual(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).approval.compositionLikenesses, compositionLikenesses);
   assert.deepEqual(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request, plan.request);
   const permit = await service.prepare({ ...jobs[0]!, id: ulid() } as Job);
   await permit.revalidate();
@@ -369,8 +380,8 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.ok(!("sound" in body));
   assert.match(body.prompt, /Shot 12[\s\S]*in the foreground, face in profile\.[\s\S]*Shot 13/);
   assert.equal(body.prompt.match(/face in profile/g)?.length, 1);
-  assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets/);
-  assert.equal(prices, 2, "approval rechecks the price");
+  assert.doesNotMatch(JSON.stringify(body), /boundarySilence|acceptsGuideSilence|promptOverrides|staleSheets|compositionLikenesses|allowCastAsComposition/);
+  assert.equal(prices, 3, "approval rechecks the fresh price");
   await writeFile(recordings[0]!.path, recordings[1]!.bytes);
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   await writeFile(recordings[0]!.path, recordings[0]!.bytes);
@@ -401,7 +412,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.doesNotMatch(revised.request.prompt, /Hold the reflection/);
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
-  assert.equal(prices, 2);
+  assert.equal(prices, 3);
   assert.equal(jobs.length, 1);
 });
 
@@ -470,6 +481,8 @@ it("names the reaction in the prompt and checks guide permission on the original
   const updated = await inspectTakeScore(fixture.store, inspection);
   if (!updated.ok) throw new Error(updated.reason);
   assert.deepEqual(castCompositionMatches(updated.request), []);
+  const flagged = await service.run({ ...check, digest: updated.digest, compositionLikenesses: [updated.request.inputImages[0]!.digest] });
+  assert.ok(flagged.kind === "refused" && /composition/.test(flagged.reason));
   assert.deepEqual(happyWanBody(updated.request, () => "handle"), body, "local comparison must not change the provider body");
   assert.notEqual(updated.digest, digest);
   assert.equal((await service.run({ ...check, allowCastAsComposition: true })).kind, "refused");

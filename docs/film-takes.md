@@ -794,8 +794,15 @@ character. A look, character sheet or main photo candidate can carry
 that warning even after you choose another image for the character.
 Check the shot before keeping an older look as a composition frame.
 
-Check each image yourself, even when there is no warning. A missing photo,
-a crop or a different image of the same person can escape this check.
+Check each image yourself. A crop or a different pose can escape the
+automatic warning. Under **Check the composition pictures**, mark any
+likeness you see by image and shot. One mark covers every use of that
+image in the request. Replace the picture or choose to keep the likeness
+before checking the price. Changing a mark clears the price and permission.
+
+**Sent Take Score** shows what you marked. A retake or **Make final** can
+show the same warning again when it reuses those exact bytes. Check the
+picture again and give fresh permission. The mark stays in Studio.
 
 Confirm you can send the prompt, pictures and likenesses to Topview. For
 voice guides, choose the permission that covers **all** the recordings.

@@ -9,6 +9,8 @@ const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSch
 const rights = {
   reviewedRightsAndLikenesses: z.literal(true),
   allowCastAsComposition: z.literal(true).optional(),
+  // Local review only, in the same order as the request's deduplicated images.
+  compositionLikenesses: z.array(hash).min(1).max(50).optional(),
   acceptsGuideSilence: z.literal(true).optional(),
   guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
 };

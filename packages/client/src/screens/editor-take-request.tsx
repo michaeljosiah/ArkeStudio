@@ -15,8 +15,9 @@ function useTakeRoute() {
   return useStoreSelector(store => store.state?.app.manifest?.takeRoutes?.[0]);
 }
 
-export function MakeFinal({ record, request, worldId, urlFor }: {
+export function MakeFinal({ record, request, worldId, urlFor, previousLikenesses }: {
   record: AnimaticApproval; request: TakeRequest; worldId: string; urlFor: (path: string) => string | null;
+  previousLikenesses?: string[] | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const connected = useConnection() === "open";
@@ -30,7 +31,7 @@ export function MakeFinal({ record, request, worldId, urlFor }: {
     {open && <>
       <p>Remake the whole {request.resolution}p take. A new generation can change the performance.
         The original stays on file. To enlarge the same frames, use Upscale where available.</p>
-      <TakeRequestPanel record={record} clipIds={request.pieces.map(piece => piece.clipId)} remake={request}
+      <TakeRequestPanel record={record} clipIds={request.pieces.map(piece => piece.clipId)} remake={request} previousLikenesses={previousLikenesses}
         worldId={worldId} urlFor={urlFor} disabled={!connected} />
     </>}
   </div>;
@@ -174,6 +175,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
     <ol aria-label="Sent references">
       {takeMediaInputs(score).map(item => <li key={item.name}>
         <strong>{item.name}</strong>{item.durationSec && <> · {item.durationSec.toFixed(3)} s</>}
+        {approval.compositionLikenesses?.includes(item.digest) && <p>Director marked and kept a likeness in this picture.</p>}
         {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
         <code>{item.digest}</code>
       </li>)}
@@ -184,10 +186,11 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 }
 
 /** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, cut }: {
+export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
   remake?: TakeRequest;
+  previousLikenesses?: string[] | undefined;
   cut?: Cut;
 }) {
   const route = useTakeRoute();
@@ -211,6 +214,8 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
   const sent = retake?.sent && matchesSentTake(retake.sent) ? retake.sent : undefined;
+  // Rebuilding the score clears authorization. Keep warnings on unchanged picture bytes.
+  const [marked, setMarked] = useState(sent?.approval.compositionLikenesses ?? previousLikenesses ?? []);
   const [inspected, remember] = useState<TakeRequest>();
   const previous = inspected ?? sent?.request;
   const lastQuote = useRef<TopviewQuote | null>(null);
@@ -324,6 +329,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
       <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId}
+        marked={marked} setMarked={setMarked}
         disabled={disabled || needsCamera || !previews.ready} lastQuote={lastQuote} sentQuote={sent?.quote} busy={waiting} setBusy={setWaiting}
         resetRemake={remake ? resetRemake : undefined} />
     </>}

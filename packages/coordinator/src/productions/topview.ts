@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
+  canonicalJson, compositionReview, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   takeMediaInputs, type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type PropStateProvenance, type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
@@ -42,8 +42,10 @@ export class TopviewTakes {
     const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" }, this.host.supportsCamera?.());
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
-    if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
-      throw new Error("Review the cast references used as composition frames before checking the price.");
+    const review = compositionReview(result.request, check.compositionLikenesses);
+    if (review.needsOverride !== !!check.allowCastAsComposition ||
+        canonicalJson(review.flagged) !== canonicalJson(check.compositionLikenesses ?? [])) {
+      throw new Error("Review the likenesses in the composition frames before checking the price.");
     }
     if (result.request.inputAudios.some(input => input.boundarySilence) !== !!check.acceptsGuideSilence) {
       throw new Error("Review the silence in the listed voice guides before checking the price.");
@@ -119,7 +121,10 @@ export class TopviewTakes {
     const { quote, request, check } = held;
     if (approval.guideBasis !== check.guideBasis) throw new Error("Voice permissions changed. Review a new quote.");
     if (approval.acceptsGuideSilence !== check.acceptsGuideSilence) throw new Error("Guide silence review changed. Review a new quote.");
-    if (approval.allowCastAsComposition !== check.allowCastAsComposition) throw new Error("Composition choice changed. Review a new quote.");
+    if (approval.allowCastAsComposition !== check.allowCastAsComposition ||
+        canonicalJson(approval.compositionLikenesses ?? []) !== canonicalJson(check.compositionLikenesses ?? [])) {
+      throw new Error("Composition choice changed. Review a new quote.");
+    }
     const budget = topviewBudget(request, quote);
     if (approval.budgetMicros !== budget) throw new Error(expired);
     const problem = topviewRefusal(request, quote, quote, this.now());

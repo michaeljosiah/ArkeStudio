@@ -965,25 +965,47 @@ it("approves only a watched scene revision and inspects an approved group withou
   const spoken = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(spoken.kind === "inspect-take-score" && spoken.sound === "checked-return-or-master");
   assert.equal(button("Check live price and balance"), undefined);
+  // A portrait can be recognisable even when its bytes differ from the cast references.
+  const drawing = { ...request.inputImages[0]!, bindings: [request.inputImages[0]!.bindings[0]!] };
+  delete drawing.guidePortraits;
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: spoken.requestId,
-    result: { ok: true, request: { ...full, sound: "checked-return-or-master", prompt: "Speak each line." }, digest: account } }));
+    result: { ok: true, request: { ...full, inputImages: [drawing], sound: "checked-return-or-master", prompt: "Speak each line." }, digest: account } }));
   await loadNewReferences();
   assert.match(find(".fy-taketiming").textContent!, /Request spoken dialogue for review/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /generating spoken dialogue/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "licensed" });
+  const flag = (checked: boolean) => change('input[name="compositionLikeness"]', { checked });
+  assert.equal(find('input[name="castComposition"]'), null);
+  await confirm();
+  await flag(true);
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12/);
+  assert.ok(rightsBox(), "marking a likeness clears rights and requires an explicit override");
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await override(true);
   await confirm();
   await click(button("Check live price and balance"));
   const spokenQuote = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(spokenQuote.kind === "quote-topview" && spokenQuote.digest === account && spokenQuote.sound === spoken.sound);
+  assert.deepEqual(spokenQuote.compositionLikenesses, [drawing.digest]);
+  assert.equal(spokenQuote.allowCastAsComposition, true);
   assert.ok(button("Rebuild with master only").hasAttribute("disabled"));
   await act(async () => emitEvent({ ...base, type: "topview.result", requestId: spokenQuote.requestId,
     result: { kind: "quote", quote: { id: ulid(), account, digest: account, listMicros: 1700000, payableMicros: 1700000,
       balanceMicros: 4000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+  assert.ok(button("Refresh price and balance"));
+  await flag(false);
+  assert.equal(button("Refresh price and balance"), undefined);
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
+  await flag(true);
   await click(button("Rebuild with master only"));
   const reverted = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(reverted.kind === "inspect-take-score" && reverted.sound === "mute-return-keep-master");
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: reverted.requestId,
+    result: { ok: true, request: { ...full, inputImages: [drawing] }, digest } }));
+  await loadNewReferences();
+  assert.ok((find('input[name="compositionLikeness"]') as HTMLInputElement).checked);
+  assert.ok(!(find('input[name="castComposition"]') as HTMLInputElement).checked);
   assert.equal(button("Refresh price and balance"), undefined);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
