@@ -112,6 +112,14 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>
       : <p>{decision.reason}</p>)}
+    {range && decision && decision.speechTrims.length > 0 && <ul aria-label="Trimmed speech">
+      {decision.speechTrims.map(({ performanceId, reason, frames }) => <li key={performanceId}>
+        {reason}{" "}
+        {frames.map(frame => <Button key={frame} size="sm" variant="ghost" onClick={() => onSeek(frame / range.plan.frameRate)}>
+          Go to Cut frame {frame}
+        </Button>)}
+      </li>)}
+    </ul>}
     {opening && range && <p>
       Suggestion · {opening.message}{" "}
       <Button size="sm" variant="ghost" onClick={() => onSeek(range.startFrame / range.plan.frameRate)}>Go to opening</Button>{" "}
@@ -167,7 +175,6 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
         {label}
         {measured ? <>
           {measured.pauseFrames !== undefined && <> · Pause before this line · {measured.pauseFrames} {measured.pauseFrames === 1 ? "frame" : "frames"}</>}
-          {measured.clipped && <> · Speech extends outside this cue. Listen across the edit or adjust the reading.</>}
           {" "}<Button size="sm" variant="ghost" onClick={() => onSeek(measured.startFrame / range.plan.frameRate)}>
             {measured.clipped ? "Review cue at frame " + measured.startFrame : `Cut frames ${measured.startFrame}–${measured.endFrame - 1}`}
           </Button>

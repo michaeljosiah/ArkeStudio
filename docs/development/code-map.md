@@ -927,6 +927,10 @@ Chat’s `get_scene_animatic` reports both shot IDs, the two-frame interval
 and the count of changes. The reminder is advisory. The read omits the
 position notes and they stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
+`animaticDecision` also reports `speechTrims` outside the signed snapshot.
+It compares measured speech to the audible source interval before rounding.
+The Cut and Production Chat use the same first or last included Cut frames.
+This keeps a jump inside the scene even when a word falls beyond it.
 `animaticScriptChanges` pairs saved screenplay blocks by ID and compares
 the order of the surviving blocks. The inspector follows their current
 citations to the Cut even when a new reading is missing. A duplicate

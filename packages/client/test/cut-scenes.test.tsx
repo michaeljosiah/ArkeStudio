@@ -1197,7 +1197,16 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   assert.equal(find('audio[aria-label="Alternate reading"]'), null);
 });
 
-it("checks a reading on the Cut and sends only a reason bound to the displayed transcript (#3819)", async () => {
+it("checks a reading and shows where the Cut trims its measured speech (#3819, #3823)", async t => {
+  const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(async () => {
+    await act(async () => { root?.unmount(); });
+    root = null;
+    globalThis.requestAnimationFrame = oldRequest;
+    globalThis.cancelAnimationFrame = oldCancel;
+  });
   const id = "pf_" + ulid(), hash = await animaticDigest("recording"), text = "Listen, Bray.";
   const textHash = await animaticDigest(text), observedText = "Listen, Ray.";
   await mount("/cut?scene=sc_04", state => {
@@ -1284,6 +1293,7 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   await act(async () => { __setStateForTest(timed); });
   const speech = button("Cut frames 438–467");
   assert.ok(speech);
+  assert.equal(find('[aria-label="Trimmed speech"]'), null);
   await click(speech);
   assert.equal(sent.length, 3, "jumping to a measured word changes no edit or approval");
   assert.ok(button("Approve animatic"));
@@ -1296,8 +1306,17 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   clip.durationFrames = 35;
   clip.source.timing.sourceRange = { inSec: 0, outSec: 35 / cut.timeline.frameRate };
   await act(async () => { __setStateForTest(trimmed); });
-  assert.match(find(".fy-taketiming").textContent!, /Speech extends outside this cue/);
+  const warning = find('[aria-label="Trimmed speech"]');
+  assert.equal(warning.closest("details"), null);
+  assert.match(warning.textContent!, /Listen, Bray.*Speech ends after this cue.*Extend the cue/);
+  assert.ok(button("Approve animatic"));
+  await click(button("Go to Cut frame 466"));
+  const playhead = () => find('[aria-label="Playhead"]').getAttribute("aria-valuetext");
+  assert.equal(playhead(), "00:00:19:10");
   await click(button("Review cue at frame 432"));
+  assert.equal(playhead(), "00:00:18:00");
+  await act(async () => { __setStateForTest(timed); });
+  assert.equal(find('[aria-label="Trimmed speech"]'), null);
   assert.equal(sent.length, 3);
 });
 

@@ -58,24 +58,34 @@ interface SpokenInterval {
 }
 
 // Check source time before rounding to frames. A trim may remove a single
-// sample without moving the visible frame. For a partial line seek to its cue.
+// sample without moving the visible frame. Seek inside the cue, even if
+// the missing words would fall outside the scene.
 function spokenInterval(range: AnimaticRange, cue: AnimaticRange["plan"]["audio"][number],
-  speech: { startSec: number; endSec: number }): SpokenInterval {
+  speech: { startSec: number; endSec: number }) {
   const offset = cue.startSec - cue.sourceInSec;
-  const clipped = speech.startSec + offset < cue.startSec - 1e-8 || speech.endSec + offset > cue.endSec + 1e-8;
-  const first = clipped ? cue.startSec : speech.startSec + offset;
-  const after = clipped ? cue.endSec : speech.endSec + offset;
-  const fps = range.plan.frameRate;
-  return { startFrame: range.startFrame + Math.floor(first * fps + 1e-6),
-    endFrame: range.startFrame + Math.ceil(after * fps - 1e-6), clipped };
+  const head = speech.startSec + offset < cue.startSec - 1e-8;
+  const tail = speech.endSec + offset > cue.endSec + 1e-8;
+  const clipped = head || tail;
+  const { start, end } = soundFrames(clipped ? cue : {
+    startSec: speech.startSec + offset, endSec: speech.endSec + offset,
+  }, range.plan.frameRate);
+  const measured: SpokenInterval = { startFrame: range.startFrame + start, endFrame: range.startFrame + end, clipped };
+  if (!clipped) return { measured };
+  const frames: number[] = [];
+  if (head) frames.push(measured.startFrame);
+  if (tail && frames[0] !== measured.endFrame - 1) frames.push(measured.endFrame - 1);
+  const edge = head && tail ? "extends past both ends of" : head ? "starts before" : "ends after";
+  return { measured, trim: { frames, edge } };
 }
 
 /** SPEC-069 R-21, R-66. The reviewed choices come from the saved scene and the
  * audible edit. No second approval is needed for a chosen read or picture. */
 export function animaticDecision(production: ProductionBundle, range: AnimaticRange) {
+  // Optional measurements can arrive after approval. Keep them out of the signed edit.
+  const speechTrims: { performanceId: string; frames: number[]; reason: string }[] = [];
   const scene = production.scenes.find(item => item.id === range.sceneId);
   if (!scene || !scene.version || range.productionId !== production.meta.id || range.sceneVersion !== scene.version) {
-    return { ok: false as const, reason: "Reopen the saved scene before reviewing it.", issues: [] as AnimaticIssue[] };
+    return { ok: false as const, reason: "Reopen the saved scene before reviewing it.", issues: [] as AnimaticIssue[], speechTrims };
   }
   const shots = orderedShots(scene);
   const issues: AnimaticIssue[] = [];
@@ -160,7 +170,10 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     } else if (words.status === "exception") {
       wordExceptions.push(words.check.requestId);
     } else if (read.file.endsWith(".wav")) {
-      readings.push({ ...target, label, measured: words.speech && spokenInterval(range, cue, words.speech) });
+      const span = words.speech && spokenInterval(range, cue, words.speech);
+      if (span?.trim) speechTrims.push({ performanceId: read.id, frames: span.trim.frames,
+        reason: `“${label}” · Speech ${span.trim.edge} this cue. Extend the cue or choose another reading before final review.` });
+      readings.push({ ...target, label, measured: span?.measured });
     }
   }
   for (const cue of voices) {
@@ -194,7 +207,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   }
   if (issues.length) {
     issues.sort((a, b) => a.startFrame - b.startFrame);
-    return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues };
+    return { ok: false as const, reason: [...new Set(issues.map(issue => issue.reason))].join(" "), issues, speechTrims };
   }
 
   // A missing measurement or a partial line could fill an apparent pause.
@@ -215,7 +228,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     screenplay: shots.map(shot => ({ id: shot.id, description: shot.description, audio: shot.audio, covers: shot.covers })),
     sources: [...range.sources].sort((a, b) => a.id < b.id ? -1 : a.id === b.id ? 0 : 1),
   });
-  return { ok: true as const, snapshot, reads: [...reads], wordExceptions, readings };
+  return { ok: true as const, snapshot, reads: [...reads], wordExceptions, readings, speechTrims };
 }
 
 // Keep the signed snapshot and its original place in the film intact. Only the
