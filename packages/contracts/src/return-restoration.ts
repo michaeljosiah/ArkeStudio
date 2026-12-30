@@ -1,6 +1,7 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
+import { clipTakeClock } from "./score-sound.js";
 import { masterTracks } from "./return-voices.js";
 import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type ProductionTimeline, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
@@ -105,6 +106,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   const flow = linearizeSceneFlow(scene);
   if (flow.kind === "invalid") return null;
   const shots = flow.shots.map(item => item.shot);
+  const priorSelections: ProductionBundle["selections"] = {};
   const switched = new Set<string>();
   const references = new Set<string>();
   const camera = request.inputVideos?.[0]?.bindings[0];
@@ -116,6 +118,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if (!after || seen.has(id) || !same(production.selections[id], after) ||
       after.startFrameArtifactId !== before?.startFrameArtifactId) return null;
     seen.add(id);
+    if (before) priorSelections[id] = before;
     if (after.startFrameTakeId !== before?.startFrameTakeId) {
       if (after.startFrameTakeId !== source.id) return null;
       continuity.add(id);
@@ -139,6 +142,15 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if (!prior || !switched.has(prior.id)) return null;
   }
 
+  // A clip trim starts at zero inside a filed segment. Review the same
+  // movie frame as the player, using each side's own selection and trim.
+  function preview(clip: TimelineClip, selections: ProductionBundle["selections"]) {
+    const rate = timeline.frameRate;
+    const clock = clipTakeClock(clip, { takes: production.takes, selections }, rate);
+    const start = clock && clock.speed === 1 && !clip.loop ? clock.inSec * rate : null;
+    const sourceFrame = start !== null && Math.abs(start - Math.round(start)) < 1e-6 ? Math.round(start) : null;
+    return { ...timing(clip), sourceFrame };
+  }
   const changes = [];
   for (const { before, after, trackId } of entry.clips) {
     if (!before || !after) return null;
@@ -177,7 +189,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
       !same(base.clips.find(clip => clip.id === after.id), after)) return null;
     const actual = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === after.id);
     if (!actual) return null;
-    changes.push({ shotId: id, from: timing(actual), to: timing(before),
+    changes.push({ shotId: id, from: preview(actual, production.selections), to: preview(before, priorSelections),
       ...(before.audio !== after.audio ? { restoreSound: true } : {}) });
   }
   // A switch over an already muted drawing may have no picture command.
@@ -187,7 +199,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     const original = base.clips.find(clip => clip.id === slip.clipId);
     const actual = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === slip.clipId);
     if (original?.source.kind !== "shot" || original.source.shotId !== shotId || !actual) return null;
-    changes.push({ shotId, from: timing(actual), to: timing(original) });
+    changes.push({ shotId, from: preview(actual, production.selections), to: preview(original, priorSelections) });
   }
   if (replaced.size || !same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
   return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: mixes.length, changes,

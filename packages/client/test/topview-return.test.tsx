@@ -441,7 +441,9 @@ it("keeps rejection alone and lets the director reject one segment with a review
     await act(async () => document.querySelector<HTMLButtonElement>(".fy-reject-take__citations button:last-child")!.click());
     await click("Review restoration");
     assert.match(document.body.textContent!, /Reject for sh_13/);
-    assert.match(document.body.textContent!, /sh_12 · Cut frames/);
+    const rows = Array.from(document.querySelectorAll("li"), row => row.textContent);
+    assert.ok(rows.includes("sh_12 · Cut frames 420–523 → 420–515 · Current take from source frame 0"));
+    assert.ok(rows.includes("sh_13 · Cut frames 524–659 → 516–659 · Current take from source frame 58"));
     await click("Back");
     await click("Review restoration");
     await act(async () => __connectionStatusForTest("closed"));
@@ -481,7 +483,8 @@ it("keeps rejection alone and lets the director reject one segment with a review
 });
 
 it("shows the affected shots and masters before a single fenced restoration (#3827)", async () => {
-  const { world, production, segment, timeline: placed, hash, take, decision } = switchedPass();
+  const { world, production, segment, timeline: placed, hash, take, decision, prior } = switchedPass();
+  production.takes.push({ ...take, id: prior.acceptedTakeId, coversShots: ["sh_13"] });
   const before = { id: "cl_read", startFrame: 300, durationFrames: 48, sourceInFrames: 0, source:
     { kind: "performance", performanceId: "pf_" + ulid(), shotId: "sh_12", label: "Question", sourceHash: hash, leadInSec: 0,
       timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } } as const;
@@ -519,7 +522,8 @@ it("shows the affected shots and masters before a single fenced restoration (#38
     await click("Review restoration");
     assert.match(container.textContent!, /sh_12 · Previous picture/);
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
-    assert.match(container.textContent!, /sh_13 · Cut frames/);
+    const reply = Array.from(container.querySelectorAll("li")).find(row => row.textContent?.startsWith("sh_13 · Cut frames"));
+    assert.match(reply!.textContent!, /Current take from source frame 58 · Previous take from source frame 6$/);
     assert.match(container.textContent!, /later mix settings will stay in place/);
     assert.match(container.textContent!, /Restore master dialogue · Maren · Cut frame 300 · Restore approved timing/);
     assert.match(container.textContent!, /Redo once for the picture and again for the take’s dialogue/);

@@ -323,6 +323,8 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   const inverse = returnRestoration(production(), shots[1].id, "sh_13");
   assert.ok(inverse?.combined && inverse.dialogue.length === 1 && inverse.selections.length === 1);
+  assert.deepEqual(inverse.changes.map(({ from, to }) => [from.sourceInFrames, from.sourceFrame, to.sourceFrame]),
+    [[0, 48, null]], "the untrimmed reply starts at movie frame 48 and restores a drawing");
   const feedbackBefore = production().reviews.length;
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", requestId: ulid(), baseRevision: timeline().revision,
     restoreReturn: { takeId: shots[1].id, shotId: "sh_13", timelineHash: inverse.timelineHash, citation } });
