@@ -1242,6 +1242,102 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   }
 });
 
+it("hears a reply one second early on its approved frame without playing the skipped reaction (#3827)", async () => {
+  const { world, production, decision, review, first, segment, scan } = returnedPass();
+  const record = production.animaticApprovals![0]!;
+  const { request } = decision;
+  first.segment!.outSec = segment.segment!.inSec = scan.cuts[0] = 26 / 24;
+  const path = "productions/film/performances/reply/line.wav", room = "artifacts/room.wav";
+  const digest = "sha256:" + "1".repeat(64);
+  record.media.push({ path, hash: digest, file: "1".repeat(64) + ".wav" },
+    { path: room, hash: "sha256:" + "2".repeat(64), file: "2".repeat(64) + ".wav" });
+  record.snapshot = JSON.stringify({ cues: { cl_reply: { sourceId: "reply" } }, plan: {
+    frameRate: 24, totalSec: 9, items: [], overlays: [], speech: [], mix: DEFAULT_MIX, subtitles: null,
+    audio: [
+      { role: "dialogue", clipId: "cl_reply", path, startSec: 5.5, endSec: 7.5, sourceInSec: 0, gainDb: -3 },
+      { role: "ambience", clipId: "cl_room", path: room, startSec: 0, endSec: 9, sourceInSec: 0, gainDb: -6 },
+    ],
+  } });
+  request.inputAudios.push({ name: "Audio1", digest, bindings: [{ role: "guide", subject: "Ade", shotId: "sh_13",
+    path: `productions/${record.productionId}/animatics/${"1".repeat(64)}.wav` }] });
+  request.dialogueCues = [
+    { performanceId: "question", speaker: "Ife", text: "Stay?", startFrame: 0, endFrame: 24, wholeReading: true },
+    { performanceId: "reply", speaker: "Ade", text: "Wait here", startFrame: 62, endFrame: 110, wholeReading: true,
+      guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } },
+  ];
+  const current = review();
+  current.remake = { record, request };
+  current.mapping = returnWindows(current.slots, scan, current.fps, scan.durationSec);
+  current.dialogue = compareReturnWords(request.dialogueCues, [
+    { text: "Stay", frame: 3, endFrame: 17, probability: .95 },
+    { text: "Wait", frame: 44, endFrame: 56, probability: .95 }, { text: "here", frame: 68, endFrame: 81, probability: .95 },
+  ]);
+  current.dialogue.cues[1]!.master = { firstWordFrame: 68, lastWordEnd: 105 };
+  const before = structuredClone(production);
+  const preview = { clipId: "two", start: 26 };
+  assert.equal(returnDialogueAudition(current), null, "the two shots omit a reaction");
+  assert.equal(returnDialogueAudition(current, { ...preview, start: 27 }), null);
+  assert.equal(returnDialogueAudition(current, { ...preview, clipId: "missing" }), null);
+  const mix = returnDialogueAudition(current, preview);
+  assert.ok(mix);
+  assert.deepEqual([mix.sourceIn, mix.sourceEnd], [26, 109]);
+  assert.deepEqual(mix.mix.audio.map(item => [item.path, item.startSec, Math.round(item.sourceInSec * 48000), item.gainDb]),
+    [[current.sourcePath, .5, 76000, -3], [room, 0, 240000, -6]]);
+  for (const edit of ["short", "overlap", "uncertain", "crossing", "end", "guide", "unmeasured"]) {
+    const copy = structuredClone(current);
+    if (edit === "short") copy.mapping!.windows[1]!.sourceIn++;
+    if (edit === "overlap") copy.dialogue.cues[0]!.lastWordEnd = 27;
+    if (edit === "uncertain") copy.dialogue.heard[1]!.probability = .4;
+    if (edit === "crossing") copy.dialogue.cues[1]!.startFrame = 49;
+    if (edit === "end") copy.dialogue.cues[1]!.lastWordEnd = 82;
+    if (edit === "guide") copy.remake!.request.inputAudios[0]!.digest = "sha256:" + "3".repeat(64);
+    if (edit === "unmeasured") delete copy.dialogue.cues[1]!.master;
+    assert.equal(returnDialogueAudition(copy, preview), null, edit);
+  }
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: string[] = [];
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) { sent.push(raw); } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
+  const click = (label: string) => act(async () => button(label)!.click());
+  const listen = "Try slot dialogue in mix · Start at source frame 26";
+  try {
+    await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
+    const video = container.querySelector("video")!;
+    let paused = true;
+    Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
+    assert.equal(button(listen), undefined);
+    await click("Compare first word with master");
+    await click("Show last frame");
+    await click(listen);
+    expectPictureFrame(video, 26);
+    assert.equal(video.muted, true);
+    assert.match(container.textContent!, /Source frame 26 · sh_13 · Scene frame 120 · Slot preview/);
+    const advance = (frame: number) => act(async () => {
+      video.currentTime = frame / 24;
+      video.dispatchEvent(new window.Event("timeupdate"));
+    });
+    await advance(44);
+    assert.match(container.textContent!, /Source frame 44 · sh_13 · Scene frame 138 · Slot preview/);
+    await advance(109);
+    assert.ok(paused);
+    expectPictureFrame(video, 108);
+    await click("Use later frame");
+    assert.equal(button(listen), undefined);
+    await click("Restore plan");
+    assert.equal(button(listen), undefined);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(production, before);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
 it("previews a manual source interval at the approved scene slot and restores the plan without making an edit", async () => {
   const { world, review, production, scan, probe } = returnedPass(false);
   const approval = production.animaticApprovals![0]!;

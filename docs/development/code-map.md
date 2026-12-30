@@ -1262,6 +1262,14 @@ window. Offset the movie’s picture and dialogue by that amount. Keep
 the approved scene clock, gain and other tracks. The player
 resolves the movie only for this comparison and `watchSync` rejects it
 as evidence for a review with the master.
+
+For a first-word preview, `returnDialogueAudition` also accepts the shot
+clip ID and proposed source frame. It checks `returnCueSlip` again and
+requires both measured edges of each complete line to agree. Guide
+positions are relative to the planned shot start. The movie voice uses
+the actual source start and the bed uses the scene start. This preview
+does not authorize a partial placement.
+
 For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
 frames. `components/return-slot-preview.tsx` compares suggested or manual
