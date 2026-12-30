@@ -295,6 +295,34 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(state.timeline.tracks, before);
   for (const word of speech.words) { word.startSec -= 2 / 24; word.endSec -= 2 / 24; }
   assert.equal(choice(), null, "the dialogue clip would lose the first spoken frame");
+
+  // Six frames late with no spare picture at the end. The final word
+  // still fits, but we must ask before shortening the following pause.
+  const strip = ReturnPictureSchema.parse(source.params.topviewPicture);
+  strip.durationSec = 3;
+  speech.endSec = 3;
+  production.takeMediaInfo[source.id]!.mediaInfo.durationSec = 3;
+  strip.samples = strip.samples.filter(sample => sample.at < 3);
+  strip.samples.push({ at: 3 - 1 / 24 });
+  source.params.topviewPicture = strip;
+  source.params.topviewCuts = { ...scan, durationSec: 3 };
+  const move = (18 + 6) / 24 - speech.words[0]!.startSec;
+  for (const word of speech.words) { word.startSec += move; word.endSec += move; }
+  const late = choice();
+  assert.ok(late?.checked?.pause, "a complete late line can be reviewed without a tail");
+  assert.equal(late.groupId, "dialogue-pause");
+  assert.equal(late.checked.pause.shift, 6);
+  assert.deepEqual(late.checked.pause.changes, [{ side: "after", master: 36, words: 30 }]);
+  assert.deepEqual(state.timeline.tracks, before);
+  state.timeline = applyTimelineCommands(state.timeline, late.commands);
+  assert.equal(picture().sourceInFrames, 0);
+  const played = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(played.ok);
+  assert.equal(filmDeliveryRefusal(production, { ...played.range.plan, preset: "master" }, artifacts), null);
+  state.timeline = undoTimelineHistory(state.timeline);
+  assert.deepEqual(state.timeline.tracks, before);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.equal(choice(), null, "the dialogue clip would lose the last spoken frame");
 }
 
 async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
@@ -330,15 +358,19 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const strip = ReturnPictureSchema.parse(source.params.topviewPicture);
   source.params.topviewPicture = strip;
   const artifacts = store.getBundle().artifacts;
-  const current = () => topviewReturnReview(firstOnly, segments[0]!, target.shotId, artifacts)!.changedScene;
-  assert.equal(current(), null);
+  const current = () => topviewReturnReview(firstOnly, segments[0]!, target.shotId, artifacts)!;
+  assert.equal(current().changedScene, null);
   const boundary = strip.samples.find(sample => sample.at === segments[1]!.segment!.inSec)!;
   boundary.finding = "change";
   assert.match(returnPictureHold(firstOnly, segments[1]!, artifacts)!, /picture at frame/);
-  assert.equal(current(), null, "a finding in the next segment cannot invalidate the clean selection");
+  assert.ok(current().remake, "a finding in the next segment cannot invalidate the clean selection");
   assert.equal(returnPictureHold(firstOnly, segments[0]!, artifacts), null);
   strip.samples[0]!.finding = "flash";
-  assert.equal(current(), score.sceneId, "a finding inside the selected segment still blocks reconstruction");
+  assert.match(returnPictureHold(firstOnly, segments[0]!, artifacts)!, /picture at frame 0/);
+  const flagged = current();
+  assert.equal(flagged.mapping, null);
+  assert.equal(flagged.remake, null, "a finding inside the selected segment still blocks reconstruction");
+  assert.equal(flagged.retake?.sourceId, pass.id, "the reported movie can still be reviewed for a retake");
   await history("undo");
   await placePictures(2);
   const before = structuredClone(timeline().tracks);

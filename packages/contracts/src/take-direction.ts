@@ -153,9 +153,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   };
   const pieces = selected.map(({ piece, shot, props, people, places }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
-    const add = (role: TakeBinding["role"], subject: string, path?: string | null) => {
+    const add = (role: TakeBinding["role"], subject: string, path?: string | null, propState?: TakeBinding["propState"]) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
-      else bindings.push({ role, subject, shotId, path });
+      else bindings.push({ role, subject, shotId, path, ...(propState && { propState }) });
     };
     if (clipId === cameraClipId) {
       // The approved range already requires current Stage timing, framing and lens.
@@ -193,7 +193,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         add(role, subject, file && `references/${id}/${file}`);
       }
     }
-    for (const prop of props) add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile);
+    for (const prop of props) {
+      const { propId, stateId, referenceId, resolutionSource, overrideSource } = prop;
+      if (stateId && shot.propStates?.some(item => item.propId === propId && item.stateId !== stateId)) {
+        problems.add(`Shot ${shot.number} needs one state for ${prop.propName}. Choose it before building this take.`);
+      }
+      add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile,
+        { propId, stateId, referenceId, resolutionSource, overrideSource });
+    }
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
     const placement = { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
     const boundary = `[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}.`;

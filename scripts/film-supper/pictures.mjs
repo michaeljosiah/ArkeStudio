@@ -7,8 +7,8 @@ const smooth = x => {
 };
 const night = "#122436", shadow = "#271e32", peach = "#ef9966", gold = "#ffcf80", wood = "#813c35";
 
-export function supperPicture(shot, frame) {
-  const canvas = createCanvas(960, 540), c = canvas.getContext("2d");
+export function supperPicture(shot, frame, camera) {
+  const canvas = createCanvas(camera ? 540 : 960, 540), c = canvas.getContext("2d");
   function fill(color, d) {
     c.fillStyle = color;
     c.fill(new Path2D(d));
@@ -24,8 +24,8 @@ export function supperPicture(shot, frame) {
     c.fill();
   }
   // Wide, reaction, latch, reply. Keep Niko on the right of the line.
-  const [x, y, zoom] = [[480, 270, 1], [662, 222, 1.72], [610, 380, 3.5], [697, 206, 2.03]][shot];
-  c.translate(480, 270);
+  const [x, y, zoom] = camera ?? [[480, 270, 1], [662, 222, 1.72], [610, 380, 3.5], [697, 206, 2.03]][shot];
+  c.translate(canvas.width / 2, canvas.height / 2);
   c.scale(zoom, zoom);
   c.translate(-x, -y);
   rect("#423048", 0, 0, 960, 540);

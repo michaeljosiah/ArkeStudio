@@ -815,8 +815,10 @@ page inert while a native modal is open.
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
-exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
-temporary copy so the practice profile opens on the drawings.
+exports. Its sibling `readings.mts` uses the local performance, selection and
+placement commands. With `--check-words`, `cut.mts` also checks the approval,
+retained media and Take Score across replacement and Undo. These edits run
+in a temporary copy so the practice profile opens on the drawings.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
@@ -899,7 +901,9 @@ manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
-shot. These findings are derived from the preview and never saved in an approval.
+shot. When a chosen blockout has a usable replacement and no drawing, the
+gap identifies the exact clip for the existing Picture inspector. These
+findings come from the preview and are never saved in an approval.
 `animaticPictures` flags shared shot IDs while it resolves the drawing or
 blockout. In older films a clip can name its scene while the picture selection
 is still shared. Keep the gap and explain the conflict before another selection.
@@ -913,8 +917,10 @@ the film playhead. A missing picture can prevent a new capture without
 changing the position of the scene. Pass no match outside its range.
 `animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
-The reminder uses Cut frames and links to the opening shot. These notes
-stay out of the provider prompt.
+The reminder uses Cut frames and links to the opening shot. Production
+Chat’s `get_scene_animatic` reports both shot IDs, the two-frame interval
+and the count of changes. The reminder is advisory. The read omits the
+position notes and they stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
 `animaticScriptChanges` pairs saved screenplay blocks by ID and compares
 the order of the surviving blocks. The inspector follows their current
@@ -1107,6 +1113,11 @@ binding, path, prompt text or provider field. The approval panel flags
 the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
+For a composition filed as a character picture, inspection checks the
+selected artifact ID and digest. The binding keeps the sheet ID as
+`characterReference` for the same warning, even after a kit change.
+Location views and unrelated filings of the same file do not establish
+that origin.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
 size or reopens the original group from a current return in Take diagnostics.
 Contracts `remakeDifference` compares the fresh request with the saved one before
@@ -1180,6 +1191,11 @@ and location sheets behind the requested images. It checks every binding
 on a shared image. The pass and its segments keep the same dispatch record
 for cited feedback (SPEC-013 R-10). A voice guide alone supplies no
 appearance reference.
+For props, `directTake` binds the resolved prop, state and accepted reference
+IDs to each shot before grouping identical files. These local details are
+part of the request digest. `TopviewTakes` also keeps the distinct states
+in the existing dispatch provenance. The sealed request maps each state
+back to its shot. Older requests without these IDs remain readable.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
@@ -1272,9 +1288,11 @@ shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
 blockout. Reviewing a changed pause leaves the picture in place.
-For one early line inside the original Dialogue interval, `earlyPause`
+For one early or late line inside the original Dialogue interval, `changedPause`
 checks the measured neighbours, clip edges and overlapping mix, effects
-and subtitles. `ReturnPauseDecision` shows the changes before it can send
+and subtitles. A late line uses a whole-picture slip first. Only a verified
+shortage of spare frames can send it to pause review.
+`ReturnPauseDecision` shows the changes before it can send
 the `dialogue-pause` group through the human-only conform command. The
 ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
 binds the decision to the measured edges, pauses, take and approval.
@@ -1310,7 +1328,10 @@ When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.
-Contracts `return-picture.ts` checks its source hash and duration. Client
+For new Topview videos, `takes/arrival.ts` records a failed scan as
+`topviewPicture: null` on the original take. An absent field preserves
+the behaviour of older footage. Contracts `return-picture.ts` checks
+the source hash and duration of a saved scan. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
 and possible flashes, flares or abrupt changes. For the endpoints and selected
 sample, `topviewFrame` maps source time to the planned slot. Show only the
@@ -1320,7 +1341,13 @@ muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
-checks playback locally. Only the reviewer can judge the picture.
+checks playback locally. After watching an unmarked sample, a reviewer
+can report an impossible entrance or exit. `returnPicture` combines this
+report with the original strip at read time. The same selection, delivery,
+exception and retake checks apply. Only the reviewer can judge the picture.
+When that return already occupies the original slot, `approvedTakeRange`
+can compare it for review or a retake of that source alone. Ordinary requests,
+placement and final review still require a clear strip.
 
 Contracts `returnPictureHold` checks the original strip over the selected
 segment. The Cut and Takes show the same reason as coordinator
@@ -1436,6 +1463,10 @@ The default remains `forbid`. Overlapping speech still requires mutual approval.
 Saving this intent in a Cut, timeline or editor request raises the world to
 schema 203, including when it survives only in history. Opening an existing
 project makes no change.
+For a take segment on Dialogue, `segmentSoundWindow` in `timeline.ts`
+limits the collision check and the mix to the same audible source range.
+`return-restoration.ts` reports whether restoring the picture will also
+restore the clip’s sound setting.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.

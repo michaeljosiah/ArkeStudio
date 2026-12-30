@@ -23,7 +23,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
       const capture = captureAnimaticRange(production, world.artifacts, sceneId);
       if (!capture.ok) throw new Error(capture.reason);
-      const current = approvedTakeRange(production, world.artifacts, capture.range, approved);
+      const current = approvedTakeRange(production, world.artifacts, capture.range, approved, undefined, inspection.retakeFor);
       if (!current || approved.digest !== sha256(approved.snapshot)) {
         throw new Error("The scene changed. Compare it with the approved animatic first.");
       }
@@ -69,6 +69,18 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         }
         if (pinned && !approved.media.some(item => item.path === binding.path && item.hash === digest)) {
           throw new Error("Approved media changed on disk. Restore it before planning.");
+        }
+        if (binding.role === "composition") {
+          // A look can leave the kit while its picture stays on the Cut.
+          // Match the selected record, never another filing of the same bytes.
+          const slot = range.slots.find(item => item.shotId === binding.shotId);
+          const origin = world.artifacts.find(item => item.id === slot?.sourceId && item.hash === digest)?.generation;
+          if (origin?.source === "character-reference" &&
+            (origin.workflow === "character-look" || origin.workflow === "character-sheet" ||
+             origin.workflow === "main-photo-candidate" || (origin.workflow === "reference-tile" &&
+               world.sheets.some(item => item.id === origin.sheetId && item.type === "character")))) {
+            binding.characterReference = origin.sheetId;
+          }
         }
         const durationSec = durations.get(binding.path);
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });

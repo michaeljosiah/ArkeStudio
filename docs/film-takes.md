@@ -301,7 +301,9 @@ to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
 your choice for that clip. **Undo** and **Redo** work after reopening.
 After changing the camera, staging, lens or aspect, export a new playblast
 and choose it again. Until then the Cut shows the drawing when available.
-If the drawing is gone, select the clip and choose **Use new blockout**.
+If the drawing is gone, open **Take Score timing** and choose **Select
+Picture clip** beside the gap. Playback pauses at the first missing frame.
+Check the shot in the inspector and choose **Use new blockout** to replace it.
 The gap stays visible until you choose the replacement.
 
 Review the scene again after changing its picture. The previous approval
@@ -405,6 +407,10 @@ When you build a **Take Score**, look under each shot’s frame numbers for
 on each visit to the gate. The notes show where people and props start
 and finish, including intentional jumps. Use **Edit shot** to change them.
 These notes stay out of the generation prompt and the Sent Take Score.
+
+In Production Chat, ask “Which cuts need a continuity check?” Chat can
+point to both shots and the frame on each side of the cut. Read the
+position notes together in **Take Score timing**.
 
 ## Move a reaction earlier or later
 
@@ -766,6 +772,12 @@ rebuild the score. If an approved drawing or recording is missing,
 restore the original from your backup. To use different material,
 review and approve the changed scene first.
 
+Check the prop state on each shot. A lamp can be closed in one shot and
+open in the next. Choose one state per prop on each shot. If the two
+states use the same image, the Take Score lists it once with both uses.
+Changing the accepted reference requires a fresh price and approval even
+if the picture and its name look the same.
+
 Check the people in every composition frame. A model may copy a face, build
 or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
@@ -776,6 +788,12 @@ speaker’s main photo, body reference and wardrobe for the shot where the
 line starts. **Speaker’s wardrobe** means the composition already contains
 an exact copy of that costume picture. Studio compares available files
 locally. It adds no cast picture to the request.
+
+**Character reference** means the selected picture was made for a
+character. A look, character sheet or main photo candidate can carry
+that warning even after you choose another image for the character.
+Check the shot before keeping an older look as a composition frame.
+
 Check each image yourself, even when there is no warning. A missing photo,
 a crop or a different image of the same person can escape this check.
 
@@ -967,9 +985,25 @@ got there. A figure that fades in beside a closed car door can trigger
 shot. It cannot identify people or tell whether a door opened. Check the
 footage even if the strip is clear.
 
+When the surrounding footage finishes, you can choose **Flag impossible
+entrance** or **Flag impossible exit** on an unmarked frame. For example,
+if a passenger suddenly stands beside the car and the door stayed shut,
+flag the first sample where you see them outside. The strip labels your
+report at that frame. It holds the affected picture for review. Your
+report leaves the original scan and the Cut intact. It sends nothing.
+If the footage is already on the Cut, leave it there while you review.
+You can still explain an exception or prepare a retake in **Take
+diagnostics**. Delivery waits for you to resolve the affected frames.
+
 Check **First** and **Last** for a figure visible for just one frame.
 An abrupt change there can trigger a flag when the rest of the shot
 near that edge is still. A short flash or flare can cover several frames.
+
+**Picture check unavailable** means Studio could not check the frames
+of a new Topview return. The clip and its charge stay in your records.
+Keep your current picture or choose another checked take. If the clip
+appears in an insert, **Review cut** warns you and the master waits
+until you replace or remove it. Checking the return never orders a retry.
 
 In **Take diagnostics** on the host, choose **Watch change**. If the change
 belongs in the shot, watch the full interval, explain why and choose
@@ -1114,6 +1148,8 @@ On the Cut, select the picture clip named in the Take Score. In **Takes**,
 choose **Use muted**. On a phone, open **Trim** and the take picker first.
 The picture changes and the master keeps playing. **Undo** restores the
 previous picture and its sound setting together. Repeat for each shot.
+When you preview restoring a take, check the listed frames. Studio also
+tells you if the clip’s previous sound setting will return.
 
 To use the checked voices instead, leave **Own sound** muted. In
 **Take diagnostics**, choose **Use checked take dialogue**.
@@ -1144,15 +1180,17 @@ If you chose a Stage blockout before placing the return, Studio keeps
 that choice on the shot. A slip changes where the footage starts.
 Restoring the master reverses that slip while the shot is unchanged.
 
-If a single line starts early and there is no earlier footage, choose
-**Review pause change**. Read how much shorter or longer each pause
-would be. Listen with **Try return dialogue in mix**. **Cancel** leaves
+If a single line starts early or late and there isn’t enough spare footage
+to align it, choose **Review pause change**. Check each pause in frames.
+For example, if the reply comes six frames late, the pause before it grows
+by six frames and the pause after it shrinks by six.
+Listen with **Try return dialogue in mix**. **Cancel** leaves
 the Cut alone. **Confirm timing and use take dialogue** keeps the picture
-and plays the early line once in place of its recording. Other lines stay
+and plays the returned line once in place of its recording. Other lines stay
 on their approved frames.
 
 This choice needs the whole line to fit inside its Dialogue clip, with
-the first and last words early by the same number of frames. Keep the
+the first and last words shifted by the same number of frames. Keep the
 master if the change would cut off speech, overlap another voice, affect
 a sound cue, effect or subtitle, or change a second take’s timing in the
 same scene. If the measurements change, review the line again.

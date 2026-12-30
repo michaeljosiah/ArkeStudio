@@ -98,7 +98,8 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);
     if (!piece || before.durationFrames !== piece.takeEnd - piece.takeStart ||
       !same(base.clips.find(clip => clip.id === after.id), after)) return null;
-    changes.push({ shotId: id, from: timing(after), to: timing(before) });
+    changes.push({ shotId: id, from: timing(after), to: timing(before),
+      ...(before.audio !== after.audio ? { restoreSound: true } : {}) });
   }
   if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
   return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits, changes,

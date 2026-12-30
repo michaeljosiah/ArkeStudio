@@ -739,16 +739,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(!blocked.ok && /change sound/.test(blocked.reason));
     assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
     assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
-    // Finish the same Cut with silent local footage. Preview drawings never count as delivery media.
+    // Finish the same Cut with local footage. Preview drawings never count as delivery media.
     value.takes = shots.map((shot, i) => take(TAKE_A.slice(0, -1) + (i + 1), shot.id));
     for (const item of value.takes) {
       value.selections[item.coversShots[0]!]!.acceptedTakeId = item.id;
       value.takeMediaInfo[item.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 3, hasAudio: false } };
     }
-    const delivery = ok(buildRenderPlan(input)).plan;
+    const returned = value.takes[1]!;
+    value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = true;
+    assert.ok(ok(buildRenderPlan(input)).plan.audio.some(item => item.role === "picture" && item.clipId === ids[1]));
+    const reactionClip = timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === ids[1])!;
+    const muted = applyTimelineCommands(timeline, [{ kind: "set-clip-audio", clipId: reactionClip.id, audio: "mute" }]);
+    const delivery = ok(buildRenderPlan({ ...input, timeline: { ...input.timeline, timeline: muted } })).plan;
     assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = false;
     // An imported voice moved in after placement must meet the same overlap rule.
     const later: typeof timeline.tracks[number] = { id: "tr_later", name: "Imported reply", kind: "dialogue", order: 4, muted: false,
       clips: [{ id: "cl_later", startFrame: 107, durationFrames: 12, sourceInFrames: 0,
@@ -763,6 +769,21 @@ describe("one timeline, three delivery scopes (#682)", () => {
     later.muted = false;
     later.clips[0]!.startFrame = 108;
     assert.ok(buildRenderPlan(input).ok);
+    // The clip extends under the question, but its filed sound ends exactly at frame 12.
+    const precedingTake = { ...take(TAKE_A.slice(0, -1) + "9", "sh_1"),
+      segment: { passTakeId: returned.id, inSec: 1, outSec: 2 } };
+    value.takes.push(precedingTake);
+    later.clips[0] = { id: "cl_excerpt", startFrame: 0, durationFrames: 48, sourceInFrames: 6,
+      source: { kind: "take", label: "Prior exchange", takeId: precedingTake.id, offsetSec: 0.25 } };
+    for (const result of [buildAnimaticPreview(input), buildRenderPlan(input)]) {
+      const audio = ok(result).plan.audio.find(item => item.clipId === "cl_excerpt");
+      assert.equal(audio?.endSec, 12 / 24);
+    }
+    precedingTake.segment.outSec += 1 / 48000;
+    const overlap = buildRenderPlan(input);
+    assert.ok(!overlap.ok);
+    assert.match(overlap.reason, /Dialogue already plays/);
+    value.takes.pop();
     timeline.tracks.pop();
 
     // Two segments of one returned movie cut six frames away from the
@@ -1102,6 +1123,34 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(take(reverse).includes(text), true, "another shot's stale link does not block this angle");
     page.shots[1]!.covers!.push(cover);
     assert.throws(() => take(reverse), /ambiguous.*shot 2/i);
+  });
+
+  it("keeps prop choices distinct when their labels and pictures match and refuses a conflicting shot (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    const propId = "prop_" + ulid();
+    const states = ["one", "two"].map(id => ({ id: "pst_" + ulid(), name: "Sealed",
+      reference: { id, file: "seal.png", acceptedAt: AT } }));
+    const world = { sheets: [], referenceKits: [], props: [{ id: propId, name: "Letter", states }] } as unknown as WorldBundle;
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const [i, shot] of page.shots.entries()) {
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.propStates = [{ propId, stateId: states[i]!.id }];
+    }
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(item => item.clipId);
+    const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
+    const first = inspect([ids[0]!]);
+    const bindings = inspect().bindings.filter(item => item.role === "prop");
+    const inputs = takeInputs(bindings.map(binding => ({ binding, digest: board.hash })));
+    assert.equal(inputs.inputImages.length, 1);
+    assert.deepEqual(inputs.inputImages[0]!.bindings.map(item => [item.shotId, item.propState?.stateId, item.propState?.referenceId]),
+      states.map((state, i) => [page.shots[i]!.id, state.id, state.reference.id]));
+    states[1]!.reference.id = "later";
+    assert.notDeepEqual(inspect().bindings.filter(item => item.role === "prop"), bindings);
+    page.shots[1]!.propStates!.push({ propId, stateId: states[0]!.id });
+    assert.throws(() => inspect(), /shot 2.*one state.*Letter/i);
+    assert.deepEqual(inspect([ids[0]!]), first);
   });
 
   it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {

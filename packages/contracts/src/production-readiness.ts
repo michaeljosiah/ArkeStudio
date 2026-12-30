@@ -135,7 +135,7 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
   const slots = dialogueSlots(production);
   const placements = timeline ? audio.filter(clip=>clip.source.kind === "performance").map(clip=>({clip,result:performanceClipTiming(clip,production.performances,slots,timeline.frameRate)})) : [];
   const timingsValid = dialogueTimingProblems(placements.flatMap(p=>p.result.ok ? [p.result.timing] : []),slots,
-    Math.max(0,...slots.map(s=>s.endSec)), timeline ? { tracks, frameRate: timeline.frameRate } : undefined).length === 0;
+    Math.max(0,...slots.map(s=>s.endSec)), timeline ? { tracks, frameRate: timeline.frameRate, takes: production.takes } : undefined).length === 0;
   const media = {takes:new Map(production.takes.map(take => [take.id, take])), artifacts:new Map(world.artifacts.map(artifact => [artifact.id, artifact])),
     superseded:new Set(world.artifacts.flatMap(artifact => artifact.supersedes ? [artifact.supersedes] : []))};
   const frame = (id: string) => activeShotFrame(production, world.artifacts, id, media);

@@ -47,14 +47,14 @@ function originalMix(production: ProductionBundle) {
   return { ...production, timeline: { ...state, timeline } };
 }
 
-/** R-32. For a single early line with no head handle, the approved
+/** R-32. For a single shifted line with no spare footage, the approved
  * Dialogue window can still contain every word. Leave a linked mix,
  * subtitles or another changed pause for a wider conform. */
-function earlyPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
   approved: AnimaticRange, takeId: string, shift: number, shotStart: number) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[0];
-  if (!cue || dialogue.cues.length !== 1 || !sceneSpeech || shift >= 0) return null;
+  if (!cue || dialogue.cues.length !== 1 || !sceneSpeech) return null;
   const changes = returnScenePauses(sceneSpeech, slots, dialogue);
   if (!changes?.length || changes.some(item => item.words < 0)) return null;
   // The saved mix is scene-local. Check subtitles and effects on today's
@@ -98,7 +98,7 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   if (timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + shift)) return null;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
-  let pause: ReturnType<typeof earlyPause> = null;
+  let pause: ReturnType<typeof changedPause> = null;
   if (shift) {
     if (slots.length !== 1 || original.timeline?.status !== "ready") return null;
     const clip = returnSlotClip(original.timeline.timeline, shot, slots[0]!.clipId, request.durationFrames);
@@ -107,7 +107,10 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
     if (!audition) return null;
     if (audition.sourceIn === shift) slip = { clipId: clip.id, frames: shift, duration: clip.durationFrames };
     else {
-      pause = earlyPause(state.timeline, review, approved, takeId, shift, clip.startFrame);
+      // Only a shortage can explain a failed slip here. Missing or
+      // conflicting cut evidence still needs a picture review.
+      if (shift > 0 && (!review.mapping?.windows.length || range.sourceEnd + shift <= review.sourceFrames)) return null;
+      pause = changedPause(state.timeline, review, approved, takeId, shift, clip.startFrame);
       if (!pause) return null;
     }
   }

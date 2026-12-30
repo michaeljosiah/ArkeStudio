@@ -14,10 +14,12 @@ const exclusions = {
   flash: "Avoid sudden flashes or single bright frames.",
   flare: "Avoid brief patches of glare or lens flare.",
   change: "Keep people and objects continuous. Do not make anyone or anything appear or vanish abruptly.",
+  entrance: "Show how each person enters. Do not make anyone appear without a possible entrance.",
+  exit: "Show how each person leaves. Do not make anyone disappear without a possible exit.",
 };
 
-export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined; excepted?: boolean }[]) {
-  return [...new Set(samples.flatMap(sample => sample.finding && !sample.excepted ? [exclusions[sample.finding]] : []))];
+export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined; reported?: "entrance" | "exit"; excepted?: boolean }[]) {
+  return [...new Set(samples.flatMap(sample => sample.finding && !sample.excepted ? [exclusions[sample.reported ?? sample.finding]] : []))];
 }
 
 // SPEC-069 R-68. Review one second either side of the native finding, bounded
@@ -32,6 +34,8 @@ const review = {
   approvalId: UlidSchema, approvalDigest: digest, previousId: UlidSchema.nullable(),
   at: z.number().finite().nonnegative(), finding,
   decision: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("flag"), issue: z.enum(["entrance", "exit"]),
+      startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive() }).strict(),
     z.object({ kind: z.literal("allow"), reason: z.string().trim().min(1).max(500),
       startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive() }).strict(),
     z.object({ kind: z.literal("reopen") }).strict(),
@@ -58,10 +62,11 @@ export function parseFindingReviews(raw: string, productionId: string): FindingR
     const prior = latest.get(key);
     if (record.productionId !== productionId || seen.has(requestId) ||
       record.previousId !== (prior?.requestId ?? null) ||
+      (decision.kind === "flag" && (prior || finding !== "change")) ||
       (decision.kind === "reopen") !== (prior?.decision.kind === "allow")) {
       throw new Error("Invalid return review history.");
     }
-    if (decision.kind === "allow") {
+    if (decision.kind !== "reopen") {
       // Only the source can confirm a clipped end. Check the outer bounds here.
       const bounds = findingWindow(at, Infinity);
       if (decision.startSec !== bounds.startSec || decision.endSec <= at || decision.endSec > bounds.endSec) {
@@ -113,11 +118,17 @@ export function returnPicture(source: Pick<Take, "id" | "mediaHash" | "params">,
     item.sourceHash === source.mediaHash && item.approvalId === approval?.approvalId && item.approvalDigest === approval.approvalDigest);
   return { width, height, sourceHash: parsed.data.sourceHash, durationSec,
     path: `productions/${productionId}/takes/${source.id}/${RETURN_STRIP_FILE}`,
-    samples: samples.map(({ at, finding, endSec }, index) => {
-      const records = finding ? history.filter(item => item.at === at && item.finding === finding) : [];
+    samples: samples.map(({ at, finding: measured, endSec }, index) => {
+      // A reviewer can identify an impossible entrance in a quiet interval.
+      // Keep the original scan intact and bind the report to this exact sample.
+      const rows = history.filter(item => item.at === at && item.finding === (measured ?? "change"));
+      const first = rows[0]?.decision;
+      const reported = !measured && first?.kind === "flag" ? first.issue : undefined;
+      const finding = measured ?? (reported && "change");
+      const records = finding ? rows : [];
       const last = records.at(-1)?.decision;
       const window = findingWindow(at, durationSec);
       const excepted = last?.kind === "allow" && last.startSec === window.startSec && last.endSec === window.endSec;
-      return { at, endSec, index, frame: Math.floor(at * fps + 1e-6), finding, records, excepted };
+      return { at, endSec, index, frame: Math.floor(at * fps + 1e-6), finding, reported, records, excepted };
     }) };
 }

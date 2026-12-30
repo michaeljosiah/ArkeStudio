@@ -136,6 +136,14 @@ it("checks only flagged frames used in the export, including a reversed insert (
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(held(33)!, /picture check changed/);
   assert.equal(held(40), null, "another range needs no review of this insert");
+  const source = production.takes.find(item => item.id === first.segment!.passTakeId)!;
+  source.params.topviewPicture = null;
+  assert.match(held(33)!, /picture check.*unavailable.*Cut frame 33/i);
+  assert.equal(held(40), null);
+  assert.match(filmReturnWarning(production, review)!, /picture check.*unavailable/i);
+  assert.equal(filmDeliveryRefusal(production, review), null);
+  delete source.params.topviewPicture;
+  assert.equal(held(33), null, "earlier footage predating the picture check keeps its treatment");
 });
 
 it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
@@ -539,6 +547,13 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 1 frame early/);
     await click("Confirm timing and use take dialogue");
+    assert.deepEqual(confirmed, [1]);
+    await draw(-6);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 6 frames late/);
+    assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 97 frames · 6 frames longer/);
+    assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 48 frames · 6 frames shorter/);
+    await click("Cancel");
     assert.deepEqual(confirmed, [1]);
   } finally {
     await act(async () => root.unmount());
@@ -1488,6 +1503,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.match(strip.textContent!, /First · 0.*Planned scene frame 0 · Cast references · Ade/);
     assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
     await click("Frame · 54");
+    assert.equal(button("Flag impossible entrance"), undefined);
     assert.equal(video.currentTime, 2.25);
     assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
     assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
@@ -1504,6 +1520,24 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(paused, true, "stop on the last frame without waiting for a coarser timeupdate");
     assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
     assert.equal(sent.length, 0);
+    assert.ok(button("Flag impossible entrance"));
+    await click("Flag impossible exit");
+    const flag = sent.pop()!;
+    assert.ok(flag.kind === "review-return-finding" && flag.finding === "change");
+    assert.equal(flag.at, 2.25);
+    assert.deepEqual(flag.decision, { kind: "flag", issue: "exit", startSec: 1.25, endSec: 3.25 });
+    const { kind: _flag, worldId: flaggedWorld, ...report } = flag;
+    const reportedAt = new Date().toISOString();
+    await act(async () => emitEvent({ type: "return-finding.result", at: reportedAt, worldId: flaggedWorld,
+      requestId: flag.requestId, productionId: record.productionId, status: "saved", reason: "Picture held for review." }));
+    production.findingReviews = [{ ...report, format: 1, by: "user", ts: reportedAt }];
+    await render();
+    assert.ok(button("Reported impossible exit · frame 54"));
+    await click("Prepare retake");
+    assert.match(container.textContent!, /without a possible exit/);
+    await click("Close retake");
+    production.findingReviews = [];
+    await render();
     await click("Possible flash · frame 3");
     assert.equal(button("Allow exception"), undefined);
     await click("Watch change");

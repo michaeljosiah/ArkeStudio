@@ -44,9 +44,11 @@ export function ReturnPauseDecision({ pause, confirm, connected }: {
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
+  const frames = Math.abs(pause.shift);
   return <>
-    <p>{pause.speaker} starts {-pause.shift} {pause.shift === -1 ? "frame" : "frames"} early.
-      There is no earlier footage. Try return dialogue in mix and listen to the whole line.
+    <p>{pause.speaker} starts {frames} {frames === 1 ? "frame" : "frames"} {pause.shift < 0 ? "early" : "late"}.
+      {pause.shift < 0 ? " There is no earlier footage." : " There is too little footage at the end to align the line."}
+      {" "}Try return dialogue in mix and listen to the whole line.
       Keeping this voice changes the pause. The picture and the other lines stay in place.</p>
     {pause.changes.map(({ side, master, words }) => <p key={side}>
       {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
