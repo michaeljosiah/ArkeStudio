@@ -1356,17 +1356,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }], props: [] } as unknown as WorldBundle;
     const kit = world.referenceKits[0]!;
     const rooms = () => directTake(world, value, range, [range.slots[0]!.clipId], 720)
-      .bindings.filter(binding => binding.role === "room").map(binding => binding.path);
-    assert.deepEqual(rooms(), ["references/kitchen/door.png"], "no compilation required");
+      .bindings.filter(binding => binding.role === "room").map(({ path, viewId, lookId }) => [path, viewId, lookId]);
+    assert.deepEqual(rooms(), [["references/kitchen/door.png", "door", undefined]], "no compilation required");
     kit.looks = [{ id: "night", kind: "view", prompt: "Night", file: "night.png", acceptedAt: AT,
       attachedTo: { kind: "scene", productionId: value.meta.id, sceneId: page.id } }];
-    assert.deepEqual(rooms(), ["references/kitchen/night.png"]);
+    assert.deepEqual(rooms(), [["references/kitchen/night.png", undefined, "night"]]);
     shot.view = { location: "kitchen", viewId: "hob" };
-    assert.deepEqual(rooms(), ["references/kitchen/hob.png"]);
+    assert.deepEqual(rooms(), [["references/kitchen/hob.png", "hob", undefined]]);
+    kit.looks[0]!.id = "different-plate";
+    assert.deepEqual(rooms(), [["references/kitchen/hob.png", "hob", undefined]], "an unused plate has no effect");
     kit.locationViews![0]!.status = "superseded";
     assert.throws(rooms, /shot 1's view "hob" of Kitchen was replaced.*choose its view again/);
     shot.view = { location: "gate", viewId: "outside" };
-    assert.deepEqual(rooms(), ["references/kitchen/night.png"], "a shot no longer at the gate keeps its current plate");
+    assert.deepEqual(rooms(), [["references/kitchen/night.png", undefined, "different-plate"]], "a shot no longer at the gate keeps its current plate");
     delete kit.looks;
     delete kit.locationViews;
     delete kit.establishingViewId;
@@ -1374,7 +1376,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
       compiledAt: AT, source: "local", accepted: true });
     assert.throws(rooms, /room image/);
     kit.mainPhoto = { file: "original.jpg", source: "legacy" };
-    assert.deepEqual(rooms(), ["references/kitchen/original.jpg"]);
+    assert.deepEqual(rooms(), [["references/kitchen/original.jpg", undefined, undefined]]);
   });
 
   it("keeps a final review on its scene through a ripple but rechecks the visible fade, voice mix and footage (#3828)", () => {

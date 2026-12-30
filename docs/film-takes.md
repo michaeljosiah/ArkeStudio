@@ -821,6 +821,13 @@ view without building a location sheet. If a chosen view was replaced
 or removed, open the named shot, choose its angle again and rebuild
 the Take Score. You can still build a take with the other shots.
 
+If two shots use the same room photo, check the **Plate** or **View**
+beside each shot in the Take Score. The picture appears once. Each
+shot keeps its own reference ID, including in **Sent Take Score**.
+Switching to a different plate or view requires a fresh price and
+approval even when the photo stays the same. Older orders may show
+only the room and shot.
+
 If Studio can’t read a face, build or costume image, check the named
 person’s references. Restore the file or choose another image and
 rebuild the score. If an approved drawing or recording is missing,

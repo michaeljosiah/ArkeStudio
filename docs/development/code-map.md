@@ -1113,8 +1113,11 @@ without repeating the prompt. `ScoreTiming` shows these notices locally.
 `happyWanBody` sends the reviewed text and excludes the notices.
 For a room, `directTake` checks `shotViewChoice`. A replaced or missing
 view stops that group with `shotViewRefusal`. Without a chosen angle it
-checks the plate from `attachmentFor`, then the view or photo from
-`sheetReferencePicture`. Coordinator `productions/take-request.ts` resolves
+uses `scopedLookFor` for the plate, then the first of `orderedLocationViews`,
+then `mainPhotoFor`. Each room binding keeps the selected plate’s `lookId`
+or the angle’s `viewId` through deduplication and review. The local
+request digest includes that choice. The provider receives the same
+image handles and prompt. Coordinator `productions/take-request.ts` resolves
 the bytes and reports unreadable references by role and subject.
 For cast, `takeCastPictures` resolves the body reference and the shot’s
 costume. Without a shot choice, `scopedLookFor` selects the same attached
