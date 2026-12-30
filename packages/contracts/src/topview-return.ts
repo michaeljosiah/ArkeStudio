@@ -4,10 +4,10 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
-import { returnConforms, type ReturnConform } from "./return-conform.js";
+import { returnConforms, returnSlotConform, type ReturnConform } from "./return-conform.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison, type PauseRevision } from "./return-voices.js";
-import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
+import { returnCueSlip, returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import { beforePictureConform, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
@@ -137,6 +137,22 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
   const { slots, scan } = comparison ?? comparePass(production, source, request, undefined, durationSec);
   if (!scan || scan.cuts.length !== slots.length - 1) return null;
   const { windows } = returnWindows(slots, scan, request.frameRate, durationSec);
+  // An independent reply can use the extra head of its own segment
+  // without shortening the preceding shot. Rebuild that one interval
+  // from the current words and scan, never from a saved preview.
+  const selected = slots.filter(slot => slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId);
+  if (slots.length > 1 && selected.length === 1) {
+    const slot = selected[0]!, window = windows.find(item => item.clipId === slot.clipId);
+    if (!window || !slot.filed || production.selections[slot.shotId]?.trimInSec) return null;
+    const cue = returnCueSlip(window, returnDialogue(production, source, request, slots));
+    if (cue?.kind !== "fits" || !cue.measured || !cue.shift) return null;
+    const skip = cue.start - slot.filed.inSec * request.frameRate;
+    if (skip < -1e-6 || Math.abs(skip - Math.round(skip)) > 1e-6 ||
+      cue.start + window.duration > slot.filed.outSec * request.frameRate + 1e-6) return null;
+    const clip = returnSlotClip(state.timeline, slot.shotId, slot.clipId, window.duration, Math.round(skip));
+    if (clip?.audio !== "mute" || clip.startFrame !== sceneStart + slot.sceneStart) return null;
+    return returnSlotConform(window, cue.start);
+  }
   const [proposal] = returnConforms(windows);
   if (!proposal || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
   for (const [i, part] of proposal.slots.entries()) {
@@ -209,16 +225,17 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       !request.inputVideos?.[0]?.bindings.some(item => item.role === "camera" && item.shotId === slot.shotId && item.path === piece.picture)) return null;
     if (frames < request.durationFrames || !pass.scan || Math.abs(pass.scan.durationSec - durationSec) > .025) return null;
     if (pass.findings.length) {
-      // Only an exact measured redistribution of a whole pass can account
-      // for a short shot and a moved cut. Keep the findings for diagnostics.
+      // Verify the actual selected frames, including an isolated reply.
+      // Keep the unplaced short neighbour on its previous picture.
       if (!conforms.has(source.id)) {
         const proposal = placedReturnConform(production, source, request, range.startFrame, pass);
-        if (!proposal || pass.slots.some(item => !references.has(item.clipId))) return null;
+        if (!proposal || proposal.slots.some(item => !references.has(item.clipId))) return null;
         const prior = beforePictureConform(production, range, source.id, pass.slots, proposal);
         if (!prior) return null;
         production = prior;
         conforms.set(source.id, proposal);
       }
+      if (!conforms.get(source.id)!.slots.some(item => item.clipId === slot.clipId)) return null;
     } else if (Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6 ||
       (take.segment ? piece.segmentId !== take.id || !piece.filed ||
         Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1)) return null;

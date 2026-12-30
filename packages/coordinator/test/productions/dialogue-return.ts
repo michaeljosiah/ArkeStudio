@@ -35,13 +35,13 @@ const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffp
 
 /** An offline provider double. Keep the two-second guides on their
  * original clock even when the picture cuts to the reaction early. */
-export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3) {
+export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3, starts = [500, 3500]) {
   const out = join(dir, "return-" + cut + ".mp4");
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
     "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
     "-f", "lavfi", "-i", "smptebars=size=320x180:rate=" + fps + ":duration=" + (6 - cut),
     ...recordings.flatMap(read => ["-i", read.path]),
-    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]adelay=500[a];[3:a]adelay=3500[b];[a][b]amix=normalize=0,apad=whole_dur=6[s]",
+    "-filter_complex", `[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]adelay=${starts[0]}[a];[3:a]adelay=${starts[1]}[b];[a][b]amix=normalize=0,apad=whole_dur=6[s]`,
     "-map", "[v]", "-map", "[s]", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac", out],
   { windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, String(result.stderr));
@@ -52,13 +52,16 @@ export async function dialogueReturn(dir: string, recordings: { path: string }[]
  * approved voice windows and both word checks stay on the same clock. */
 export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: { path: string }[], lines: string[]) {
   const productionId = "saltlight", sceneId = "sc_04";
-  const { production, timeline, coordinator } = deliveryProbe(store);
-  const landing = "productions/saltlight/incoming/" + ulid();
-  await mkdir(join(store.dir, landing), { recursive: true });
-  await writeFile(join(store.dir, landing, "pass.mp4"), await dialogueReturn(store.dir, recordings, 24, 2.25));
-  const [pass, ...segments] = await recordTakesFromJob(store, { ...job, id: "jb_" + ulid(),
-    landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"] }, 0,
-    { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
+  const { production, timeline, coordinator, deliver } = deliveryProbe(store, true);
+  async function fileCut(cut: number, starts?: number[]) {
+    const landing = "productions/saltlight/incoming/" + ulid();
+    await mkdir(join(store.dir, landing), { recursive: true });
+    await writeFile(join(store.dir, landing, "pass.mp4"), await dialogueReturn(store.dir, recordings, 24, cut, starts));
+    return recordTakesFromJob(store, { ...job, id: "jb_" + ulid(),
+      landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"] }, 0,
+      { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
+  }
+  const [pass, ...segments] = await fileCut(2.25);
   assert.ok(pass);
   assert.deepEqual(segments.map(take => take.segment?.inSec), [0, 2.25]);
   const artifacts = store.getBundle().artifacts;
@@ -145,8 +148,8 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 54/);
   mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
   assert.match(checkMix()!, /needs review at Cut frame 12/);
-  async function checkWords(questionFrame: number, replyFrame: number) {
-    for (const take of segments) {
+  async function checkWords(questionFrame: number, replyFrame: number, shots = segments) {
+    for (const take of shots) {
       const { inSec, outSec } = take.segment!;
       const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
         const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
@@ -257,6 +260,98 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   for (let i = 0; i < 4; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
+  // This return cuts a whole second early. Keep the first drawing and
+  // its master. Use only the reply from the longer, measured segment.
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  assert.deepEqual(timeline().mix, original.plan.mix);
+  const [early, ...shots] = await fileCut(2, [0, 2500]);
+  assert.ok(early && shots[1]?.segment);
+  assert.equal(shots[1].segment.inSec, 2);
+  await checkWords(6, 66, shots);
+  const clipId = original.slots[1]!.clipId;
+  const preview = { clipId, start: 48 };
+  const proposal = () => returnPictureAndVoices(production(), artifacts, early.id, preview);
+  const compared = () => topviewReturnReview(production(), early, "sh_13", artifacts)!;
+  const partial = proposal();
+  assert.ok(partial, JSON.stringify([compared().dialogue, compared().findings]));
+  assert.equal(partial.switches.length, 1);
+  assert.equal(partial.checked.voices.size, 1);
+  assert.deepEqual(partial.checked.pauses, []);
+  const use = { ...base, sourceId: early.id, requestId: ulid(), sound: "picture-and-take",
+    groupId: clipId, sourceInFrame: preview.start, expectedDigest: partial.expectedDigest } satisfies ClientMessage;
+  assert.ok(ClientMessageSchema.safeParse(use).success);
+  await assert.rejects(applyReturnConform(store, { ...use, sourceInFrame: 49 }), /changed/);
+  await assert.rejects(applyReturnConform(store, { ...use, groupId: original.slots[0]!.clipId }), /changed/);
+  assert.deepEqual(production().selections, originalSelections);
+  const beforeReply = structuredClone(timeline().tracks);
+  await applyReturnConform(store, use);
+  await store.reload();
+  assert.equal(timeline().revision, partial.baseRevision + 1);
+  assert.deepEqual(production().selections.sh_12, originalSelections.sh_12);
+  assert.equal(production().selections.sh_13?.acceptedTakeId, shots[1].id);
+  const aligned = capture();
+  assert.deepEqual(aligned.slots[0], original.slots[0]);
+  assert.deepEqual(aligned.plan.audio[0], original.plan.audio[0]);
+  assert.deepEqual(aligned.slots.map(item => item.startFrame), [0, 72]);
+  assert.equal(aligned.slots[1]!.sourceInSec, 2);
+  assert.equal(aligned.plan.audio.length, 2);
+  assert.deepEqual(aligned.plan.audio.slice(1).map(item => [item.path, item.startSec, item.sourceInSec, item.endSec]),
+    [[partial.sourcePath, 3.5, 2.5, 5.5]]);
+  assert.equal(filmDeliveryRefusal(production(), { ...aligned.plan, preset: "master" }, artifacts), null);
+  const manual = structuredClone(production());
+  assert.ok(manual.timeline?.status === "ready");
+  manual.timeline.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === clipId)!.sourceInFrames++;
+  assert.match(filmDeliveryRefusal(manual, { ...aligned.plan, preset: "master" }, artifacts)!, /restore the master/);
+  const pcm = await tools.dialoguePcm!(aligned.plan, aligned.plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);
+  assert.equal(pcm.length, 6 * 16000);
+  assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001));
+  for (const [index, start] of [8000, 56000].entries()) {
+    const tone = pcm.subarray(start, start + 32000);
+    const rises = tone.filter((sample, i) => i && tone[i - 1]! <= .02 && sample > .02);
+    assert.ok(Math.abs(rises.length - 96000 / (2 * Math.PI * (9 + index))) < 4);
+  }
+  assert.deepEqual(returnSyncIntervals(compared()).map(({ interval }) =>
+    [interval.clipId, interval.sourceIn, interval.sourceEnd]), [[clipId, 60, 108]]);
+  const restore = returnVoiceChange(production(), artifacts, early.id);
+  assert.equal(restore?.sound, "master");
+  await applyReturnConform(store, { ...base, sourceId: early.id, requestId: ulid(), groupId: restore.groupId,
+    sound: restore.sound, expectedDigest: restore.expectedDigest });
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(capture().slots, aligned.slots);
+  assert.match(filmDeliveryRefusal(production(), { ...capture().plan, preset: "master" }, artifacts)!, /needs review at Cut frame 84/);
+  assert.ok(returnRestoration(production(), shots[1].id, "sh_13"));
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  const inverse = returnRestoration(production(), shots[1].id, "sh_13");
+  assert.ok(inverse?.combined && inverse.dialogue.length === 1 && inverse.selections.length === 1);
+  const feedbackBefore = production().reviews.length;
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", requestId: ulid(), baseRevision: timeline().revision,
+    restoreReturn: { takeId: shots[1].id, shotId: "sh_13", timelineHash: inverse.timelineHash, citation } });
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(timeline().tracks, beforeReply);
+  await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+  await store.reload();
+  assert.deepEqual(capture().plan.audio, aligned.plan.audio);
+  assert.deepEqual(capture().slots, aligned.slots);
+  assert.equal(production().reviews.length, feedbackBefore + 1);
+  assert.equal(production().reviews.at(-1)?.takeId, shots[1].id);
+  assert.equal(production().takes.find(item => item.id === early.id)?.cost.actualMicroUsd, 0);
+  const exported = await deliver(72, 144);
+  assert.ok(exported?.status === "done" && exported.output, exported?.error ?? "Expected a three-second reply");
+  const file = join(store.dir, exported.output);
+  const frames = spawnSync(ffprobe, ["-v", "error", "-select_streams", "v:0", "-count_frames",
+    "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", file], { windowsHide: true, timeout: 30000 });
+  assert.equal(Number(frames.stdout), 72, String(frames.stderr));
+  const decoded = spawnSync(ffmpeg, ["-nostdin", "-v", "error", "-i", file, "-vn", "-af",
+    "pan=mono|c0=0.5*c0+0.5*c1,aresample=16000", "-f", "f32le", "pipe:1"], { windowsHide: true, timeout: 30000 });
+  assert.equal(decoded.status, 0, String(decoded.stderr));
+  assert.ok(decoded.stdout.length >= 48000 * 4);
+  let signal = 0, noise = 0;
+  for (let i = 0; i < 48000; i++) {
+    const x = pcm[48000 + i]!;
+    signal += x * x;
+    noise += (decoded.stdout.readFloatLE(i * 4) - x) ** 2;
+  }
+  assert.ok(noise < signal * .02, "one reply at its original level and frame, including both pauses");
   await coordinator["changeLog"].drain();
 }
 

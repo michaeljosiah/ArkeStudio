@@ -73,7 +73,7 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
   if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
   const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
   return mapping.windows.flatMap((window, i) => {
-    const part = review.conform?.slots[i];
+    const part = review.conform?.slots.find(item => item.clipId === window.clipId);
     if (!part && window.suggestedIn !== window.plannedIn) return [];
     const slot = part ? { ...part, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart } : window;
     const takeId = slots.length === 1 ? retake.sourceId : slots[i]?.segmentId;

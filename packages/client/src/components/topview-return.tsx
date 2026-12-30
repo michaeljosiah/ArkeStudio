@@ -146,6 +146,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const length = review.info ? Math.ceil(review.info.durationSec * review.fps - 1e-6) : 0;
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const [preview, showPreview] = useState<SlotPreview | null>(null);
+  const placed = review.conform?.slots.length === 1 ? review.conform.slots[0] : undefined;
   const [compared, showGroup] = useState<ReturnConform | null>(null);
   const proposals = useMemo(() => returnPictureProposals(review), [review]);
   const group = compared && proposals.find(item => item.id === compared.id && JSON.stringify(item) === JSON.stringify(compared));
@@ -255,10 +256,16 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     setCursor(end - 1);
     return true;
   }, [review.fps, finishSync]);
+  const seekPassage = (at: number) => {
+    seek(at);
+    if (placed && placed.takeStart <= at && at < placed.takeEnd) {
+      showPreview({ clipId: placed.clipId, start: placed.takeStart, origin: "First word" });
+    }
+  };
   const playPassage = (item: Passage) => {
     if (!video.current?.paused || watching.current || previewEnd.current !== null) return;
     const mix = approvedReturnSound(review.remake?.record, review.fps, item.interval);
-    seek(item.interval.sourceIn);
+    seekPassage(item.interval.sourceIn);
     sync.current = mix && watchSync(item, mix);
     if (!mix || !sync.current) { setMixFailed(true); return; }
     video.current.scrollIntoView?.({ block: "nearest" });
@@ -418,6 +425,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       {review.cuts?.map((at, i) => <Button key={i} size="sm" variant="outline" disabled={at >= length}
         onClick={() => seek(at)}>Detected · {at}</Button>)}
     </div>
+    {placed && <p>The Cut uses {placed.shotId} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
+      {" "}Both cuts stay in place.</p>}
     {review.conform?.moves.map(move => <p key={move.clipId}>The Cut uses the measured transition at scene frame {move.sceneStart}.
       {" "}The approved Take Score keeps frame {move.approvedStart}.</p>)}
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
@@ -431,12 +440,13 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
-      worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing}
+      worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
       repairs={({ interval, latest }) => {
         const slot = review.mapping?.windows.find(window => window.clipId === interval.clipId);
         return <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
           {slot && !review.mapping?.reason && <Button size="sm" variant="outline" disabled={playing || preparing} onClick={() => {
-            compare(preview?.clipId === slot.clipId ? preview : { clipId: slot.clipId, start: slot.plannedIn, origin: "Suggested" });
+            if (placed?.clipId === slot.clipId) seekPassage(placed.takeStart);
+            else compare(preview?.clipId === slot.clipId ? preview : { clipId: slot.clipId, start: slot.plannedIn, origin: "Suggested" });
             slotButtons.current.get(slot.clipId)?.focus();
           }}>Go to slot preview</Button>}
           {latest && <Link to={`/w/${world.meta.worldId}/p/${productionId}/cut?scene=${review.decision.request.sceneId}&syncReview=${latest.requestId}`}>
@@ -450,11 +460,11 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       compare={compareGroup} play={playGroup} close={closeGroup} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} slotButtons={slotButtons.current} />}
     {!failed && !review.conform && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
-      sourceInFrame={mapped?.takeStart} disabled={playing || preparing} />}
+      sourceInFrame={mapped?.takeStart} firstWord={preview?.origin === "First word"} disabled={playing || preparing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} retakeButton={retakeButton}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
-    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} sourceIn={mapped ? null : dialogueMix?.sourceIn ?? 0} seek={seek} />
+    <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} sourceIn={mapped || placed ? null : dialogueMix?.sourceIn ?? 0} seek={seek} />
   </section>;
 }
 

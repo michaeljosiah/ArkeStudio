@@ -212,9 +212,10 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     // A verified conform splits sync review at the measured cut. Do not
     // carry a decision across a different division of the same line.
     const startFrame = Math.round(sceneStart * plan.frameRate);
-    const moved = request.pieces.some(piece => positions.get(piece.clipId) !== startFrame + piece.sceneStart);
-    const conform = moved ? placedReturnConform(production, pass, request, startFrame) : null;
-    const pieces = conform?.slots ?? request.pieces;
+    // A single reply may have slipped inside its segment without a moved cut.
+    const conform = request.pieces.length > 1 ? placedReturnConform(production, pass, request, startFrame) : null;
+    const pieces = conform ? request.pieces.map(piece => conform.slots.find(part => part.clipId === piece.clipId) ?? piece)
+      : request.pieces;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {

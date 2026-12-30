@@ -53,11 +53,15 @@ async function applyVoices(store: WorldStore, request: Request) {
 export async function applyReturnConform(store: WorldStore, request: Request) {
   const { productionId, sourceId, groupId, requestId, expectedDigest } = request;
   if (request.worldId !== store.worldId) throw new Error("Reopen the return’s world.");
-  if (request.sound && request.sourceInFrame !== undefined) throw new Error("Review the picture slot separately from the dialogue.");
+  if (request.sound && request.sourceInFrame !== undefined &&
+    (request.sound !== "picture-and-take" || groupId === "dialogue" || groupId === "dialogue-pause")) {
+    throw new Error("Review the picture slot separately from the dialogue.");
+  }
   if (request.sound === "take" || request.sound === "master") return applyVoices(store, request);
   const current = (production?: ProductionBundle) => {
     if (request.sound === "picture-and-take") {
-      const pair = production && returnPictureAndVoices(production, store.getBundle().artifacts, sourceId);
+      const slot = request.sourceInFrame === undefined ? undefined : { clipId: groupId, start: request.sourceInFrame };
+      const pair = production && returnPictureAndVoices(production, store.getBundle().artifacts, sourceId, slot);
       if (!pair || pair.groupId !== groupId || pair.expectedDigest !== expectedDigest) {
         throw new Error("The Cut, words or take changed. Compare the picture and dialogue again.");
       }
