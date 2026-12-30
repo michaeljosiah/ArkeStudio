@@ -574,7 +574,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await click("Review pause change");
     await draw(1);
     assert.doesNotMatch(container.textContent!, /Confirm timing/);
-    assert.deepEqual(confirmed, []);
+    assert.equal(confirmed.length, 0);
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 1 frame early/);
     await click("Confirm timing and use take dialogue");
