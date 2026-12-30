@@ -95,6 +95,16 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
   });
 }
 
+/** A previous scene can change length without changing this reviewed passage. */
+export function syncRepairFrame(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  history: readonly ReturnSyncReview[], requestId: string, clip: { id: string; startFrame: number; durationFrames: number }) {
+  const slot = review.mapping?.windows.find(item => item.clipId === clip.id);
+  if (!slot || slot.duration !== clip.durationFrames) return null;
+  const passage = returnSyncIntervals(review, history).find(item => item.interval.clipId === clip.id &&
+    item.latest?.requestId === requestId && item.latest.decision.kind === "repair");
+  return passage ? clip.startFrame + passage.interval.sceneStart - slot.sceneStart : null;
+}
+
 /** Only approved words belong in a new prompt. Local transcripts and
  * the director's notes stay here, even when they describe the fault. */
 export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewReturnReview>>,

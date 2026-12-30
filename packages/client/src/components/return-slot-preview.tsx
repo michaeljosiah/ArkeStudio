@@ -9,9 +9,10 @@ function frames(n: number) {
 }
 
 /** Only preview intervals. The separate apply action owns the edit. */
-export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, preview, compare, play, playing }: {
+export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, preview, compare, play, playing, slotButtons }: {
   review: Review; preview: SlotPreview | null; compare: (value: SlotPreview | null, last?: boolean) => void;
   play: () => void; playing: boolean;
+  slotButtons?: Map<string, HTMLButtonElement>;
 }) {
   const { mapping, dialogue } = review;
   if (!mapping) return <p>Slot preview needs a current approved scene and measured return.</p>;
@@ -29,7 +30,10 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
         <p>{active?.origin ?? "Suggested"} source frames {start}–{start + duration - 1}
           {" · "}{frames(start - sourceIn)} spare before · {frames(sourceEnd - start - duration)} after</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-          <Button size="sm" variant="outline" onClick={() => compare({ clipId, start, origin: active?.origin ?? "Suggested" })}>
+          <Button size="sm" variant="outline" ref={button => {
+            if (button) slotButtons?.set(clipId, button);
+            else slotButtons?.delete(clipId);
+          }} onClick={() => compare({ clipId, start, origin: active?.origin ?? "Suggested" })}>
             {active ? "Show first frame" : "Preview slot"}
           </Button>
           {active && <>

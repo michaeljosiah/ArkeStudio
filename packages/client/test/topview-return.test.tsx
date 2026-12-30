@@ -17,7 +17,7 @@ import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
 import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
-import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, type ClientMessage } from "@arke-studio/contracts";
+import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, syncRepairFrame, type ClientMessage } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
@@ -1487,6 +1487,30 @@ it("saves only the reviewed voice and frames and requires another watch after re
       decision: reopen.decision, previousId: reopen.previousId });
     await render();
     assert.equal(button("Matched"), undefined);
+    const repairId = ulid();
+    production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: repairId,
+      decision: { kind: "repair" }, previousId: reopen.requestId });
+    const clip = { id: "two", startFrame: 427, durationFrames: 83 };
+    assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, clip), 427, "earlier scene grew by seven frames");
+    assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, { ...clip, durationFrames: 82 }), null);
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor review={current} world={world} /></MemoryRouter>));
+    container.querySelector("video")!.pause = () => {};
+    const link = container.querySelector('[aria-label="Review sync with the master"] a')!;
+    assert.equal(link.getAttribute("href"), `/w/${worldId}/p/${production.meta.id}/cut?scene=sc_04&syncReview=${repairId}`);
+    const previews = [...container.querySelectorAll("button")].filter(item => item.textContent === "Preview slot");
+    assert.equal(previews.length, 2);
+    let focused = "";
+    previews[1]!.focus = () => { focused = "second slot"; };
+    button("Prepare retake")!.focus = () => { focused = "retake"; };
+    await click("Go to slot preview");
+    assert.equal(focused, "second slot");
+    assert.equal(previews[1]!.textContent, "Show first frame");
+    await click("Go to retake");
+    assert.equal(focused, "retake");
+    assert.ok(button("Prepare retake"), "the jump leaves the retake closed");
+    production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: ulid(),
+      decision: { kind: "reopen" }, previousId: repairId });
+    assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, clip), null);
     assert.equal(sent.length, 2);
   } finally { await act(async () => root.unmount()); }
 });

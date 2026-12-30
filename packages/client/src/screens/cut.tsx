@@ -9,6 +9,8 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import {
   CLIP_DEFAULT_SEC,
   deriveCut,
+  syncRepairFrame,
+  topviewReturnReview,
   MEDIA_CANVAS_HEADROOM_SEC,
   type MediaDestination,
   productionFrameRate,
@@ -1441,6 +1443,25 @@ function CutEditorScreen() {
     // Zoomed in, the use can sit past the canvas edge; a locate that leaves it there is a no-op to the eye.
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-clip="${clipId}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" }));
   };
+  // A sync review names a passage in scene time. Recheck it on arrival so
+  // moving an earlier scene is safe and an old link cannot select a new edit.
+  const syncRequest = searchParams.get("syncReview");
+  useEffect(() => {
+    if (!syncRequest || !production || !worldArtifacts || !pictureTrack) return;
+    const reviews = production.returnSyncReviews;
+    const row = reviews?.find(item => item.requestId === syncRequest && item.decision.kind === "repair");
+    const clip = row && pictureTrack.clips.find(item => item.id === row.interval.clipId);
+    const take = row && production.takes.find(item => item.id === row.interval.takeId);
+    const review = take && clip?.source.kind === "shot" && topviewReturnReview(production, take, clip.source.shotId, worldArtifacts);
+    if (review && clip && reviews && review.decision.request.sceneId === searchParams.get("scene")) {
+      const frame = syncRepairFrame(review, reviews, syncRequest, clip);
+      if (frame !== null) {
+        transport.setPlaying(false);
+        locateClip(clip.id, frame);
+      }
+    }
+    setSearchParams(params => { params.delete("syncReview"); return params; }, { replace: true });
+  }, [syncRequest, production, worldArtifacts, pictureTrack]);
   /** A check's Show: the playhead to the clip it is about, on whichever track that is. Nothing is selected or written. */
   const showCheckedClip = (clipId: string) => {
     const clip = editableTimeline?.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);

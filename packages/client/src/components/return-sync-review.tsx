@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   canonicalJson, ulid, type AnimaticRange, type ApprovedSound, type RenderAudioItem, type returnSyncIntervals, type ReturnSyncReview,
 } from "@arke-studio/contracts";
@@ -49,9 +49,10 @@ export function watchSync(passage: Passage, sound: ApprovedSound) {
   };
 }
 
-export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, watch, watched, playing }: {
+export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, watch, watched, playing, repairs }: {
   passages: Passage[]; worldId: string; productionId: string; seek: (frame: number) => void;
   watch: (item: Passage) => void; watched: string | null; playing: boolean;
+  repairs?: (item: Passage) => ReactNode;
 }) {
   const connected = useConnection() === "open";
   const pending = useRef<string | null>(null);
@@ -105,7 +106,7 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, w
             onClick={() => { if (!playing && !saving) watch(item); }}>Watch with master</Button>
           {!open && <Button size="sm" disabled={disabled} variant="ghost" onClick={() => decide(item, { kind: "reopen" })}>Reopen sync review</Button>}
         </div>
-        {decision?.kind === "repair" && <p>Try a trim in Preview slot, cut to a reaction on the Cut or review a retake below.</p>}
+        {decision?.kind === "repair" && repairs?.(item)}
         {open && watched === key && <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBlock: 6 }}>
             {(["matched", "repair", "offscreen"] as const).map(kind =>
