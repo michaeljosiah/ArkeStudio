@@ -213,6 +213,28 @@ where you are in the film. **Loop scene** repeats only this scene.
 If a sound file fails, playback stops. Check the file on the Cut, then
 close and reopen the saved preview to try again.
 
+## Let the listener react before the speaker finishes
+
+1. In a film or series, lay out the speaking shot and the reaction back to
+   back in the same scene. Save the Cut.
+2. Open **Library → Audio**, select the line’s chosen reading and choose
+   **Review placement**. Set **Lead-in (seconds)** from the start of the
+   speaking shot. Check the start and end frames before choosing **Place
+   selected read**. **Cancel** leaves the Cut alone.
+3. Turn on **Animatic** and play through the cut. For example, at 24 fps a
+   four-second read starting half a second into the first shot runs from
+   frame 12 up to frame 108. Cut to the listener at frame 72 or 66 and the
+   same words continue. The pause still starts at 108.
+
+Keep the picture continuous through the last word. If the reading runs
+past the scene, shorten the lead-in or extend the picture. If another
+voice is already there, review the overlap in the Cut. Use **Undo** to
+remove the placement. The selected recording stays available.
+
+If you share this world, update Studio on the other computers before
+saving a line across cuts. Even after **Undo**, the history retains the
+placement for **Redo**.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.
@@ -557,8 +579,11 @@ the original recordings and the selected voices alone.
    Match the guide name, such as **Audio1**, to the player below.
    The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
-   to check where the line continues. Use **Edit shot** to open the source,
-   then review any changes before generating.
+   to check where the line continues. **Go to cue** shows the picture at
+   that moment. **Edit direction in shot** opens the shot that supplied
+   the reading, even if you only ordered the reaction. If the words or
+   speaker changed, check the line in the scene and rebuild the Take Score.
+   Use **Edit shot** to change the picture. Review changes before generating.
 4. Check the pictures, voices, prompt, timing and sound plan. HappyWan
    starts at frame 0 and takes whole seconds. At 24 fps, a 133-frame
    edit needs a six-second request. Keep frames 0–132 and trim 133–143.
@@ -832,6 +857,12 @@ approved with the clip’s current position. If the same shot appears twice,
 the order follows the clip you chose. **Current range unavailable** means
 the clip is missing or an older order cannot identify which use you meant.
 
+If the picture, edit or mix has changed since you ordered a take, you
+can still compare the return in **Take diagnostics**. **Use** and
+**Accept** wait for the approved edit. Undo an unwanted edit to check
+the take again. If you keep the change, review the new animatic before
+ordering more footage.
+
 **Approve animatic** never cancels an earlier order. If you see **Check
 outcome and charge**, open **Activity** and check the Topview account
 before ordering again. A cancellation can leave the charge unresolved.
@@ -1051,8 +1082,13 @@ If you requested spoken dialogue, check the words in each returned shot.
 Listen to the whole take for the right speakers, off-screen lines, extra
 voices and background noise. A transcript cannot tell you who spoke.
 
-Place the complete returned picture at the approved cuts. Leave **Own
-sound** muted. In **Take diagnostics**, choose **Use checked take dialogue**.
+On the Cut, select the picture clip named in the Take Score. In **Takes**,
+choose **Use muted**. On a phone, open **Trim** and the take picker first.
+The picture changes and the master keeps playing. **Undo** restores the
+previous picture and its sound setting together. Repeat for each shot.
+
+To use the checked voices instead, leave **Own sound** muted. In
+**Take diagnostics**, choose **Use checked take dialogue**.
 The Cut plays the movie only during the approved readings. The same
 Dialogue clips keep their level, fades and timing. No full soundtrack
 plays underneath. Check the pause and both sides of each picture cut.
@@ -1120,7 +1156,8 @@ This review leaves your edit, original voice and delivery approval alone.
 ### Use one shot and keep both cuts
 
 Suppose the first shot ends six frames early but the reaction has six
-frames to spare. Leave the first drawing in place. Choose **Preview slot**
+frames to spare. **Use** and **Accept** show how many frames are missing
+and keep the current picture. To change just the reaction, choose **Preview slot**
 on the reaction, then **Use earlier frame** to try a different start.
 Check the first and last frames and play the shot with approved sound.
 

@@ -493,12 +493,12 @@ it("starts the reply over the previous picture and keeps the exact source throug
   await assert.rejects(move(-3 - 1 / 48000), /previous shot/);
   await assert.rejects(move(-.5 - 1 / 48000), /mutual approval/);
   assert.equal(saved().hash, original);
-  assert.ok((await readWorldMeta(dir)).schemaVersion < 203);
+  assert.ok((await readWorldMeta(dir)).schemaVersion < 204);
   await move(-.25);
   assert.equal(reply().startFrame, 66);
   assert.equal(reply().durationFrames, 48);
-  assert.equal((await readWorldMeta(dir)).schemaVersion, 203);
-  await assert.rejects(readWorldMeta(dir, { supports: 202 }), /newer Arke Studio/);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 204);
+  await assert.rejects(readWorldMeta(dir, { supports: 203 }), /newer Arke Studio/);
   await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: saved().timeline.revision });
   assert.equal(reply().startFrame, 84);
   assert.ok(carriesPreLap(JSON.stringify(saved().timeline.history.redo)));
