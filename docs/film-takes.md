@@ -1073,6 +1073,17 @@ If the footage is already on the Cut, leave it there while you review.
 You can still explain an exception or prepare a retake in **Take
 diagnostics**. Delivery waits for you to resolve the affected frames.
 
+**If a listener mouths someone else’s line**, select a frame during the
+line. **Expected speaker** names the person in the Take Score. Studio
+shows **Returned word timing** when it can confidently match the words,
+or **Planned timing** for the original cue. A speaker can be off screen.
+Seeing the listener during a line is fine.
+
+Watch the muted interval and choose **Flag wrong speaker** if the wrong
+person mouths the words. The strip marks that frame and holds the footage
+even when every word matches. **Prepare retake** asks for only the assigned
+speaker to mouth the line. Check the new price before approving a retake.
+
 Check **First** and **Last** for a figure visible for just one frame.
 Studio also flags a sudden local change between matching still frames,
 even between two strip samples. A flash or flare keeps its own label.

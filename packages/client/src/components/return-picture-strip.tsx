@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type Ref } from "react";
-import { findingWindow, retakeExclusions, RETURN_STRIP_COLUMNS, topviewFrame, ulid, type topviewReturnReview,
+import { findingWindow, retakeExclusions, RETURN_STRIP_COLUMNS, returnSpeakerCue, topviewFrame, ulid, type topviewReturnReview,
   type ReturnPictureFinding, type ReturnSyncReview } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -16,8 +16,12 @@ type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
 type Sample = NonNullable<Review["picture"]>["samples"][number];
 
+function reportLabel(issue: NonNullable<Sample["reported"]>) {
+  return issue === "wrong-speaker" ? "Reported wrong speaker" : "Reported impossible " + issue;
+}
+
 function findingLabel(item: Sample) {
-  return item.reported ? "Reported impossible " + item.reported : item.finding ? label[item.finding] : "Frame";
+  return item.reported ? reportLabel(item.reported) : item.finding ? label[item.finding] : "Frame";
 }
 
 // The sent plan supplies comparison labels only. A voice guide can belong to
@@ -64,7 +68,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     }
   }, [connected]);
   if (!picture) return <p>Continuity strip unavailable. People and light changes are unchecked.</p>;
-  const decide = (item: Sample, issue?: "entrance" | "exit") => {
+  const decide = (item: Sample, issue?: Sample["reported"]) => {
     const target = item.excepted ? review.reopenFinding : retake;
     if (!target || !connected || pending.current || isRemoteSession()) return;
     if (issue ? !item.canFlag : !item.finding) return;
@@ -86,14 +90,23 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   };
   const { samples, width, height } = picture;
   const selected = samples.find(item => item.at === selectedAt);
+  const expected = selected && returnSpeakerCue(review.dialogue, selected.frame);
   const findings = samples.filter(sample => sample.finding);
   const exclusions = retakeExclusions(review, syncReviews);
   const url = mediaUrl(slug, picture.path);
-  const flag = (item: Sample) => item.canFlag && retake && !isRemoteSession() && watchedAt === item.at && <div>
-    <p>Did someone appear or vanish without a way in or out? Flag this frame to hold the picture for review.</p>
-    <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "entrance")}>Flag impossible entrance</Button>{" "}
-    <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "exit")}>Flag impossible exit</Button>
-  </div>;
+  const flag = (item: Sample) => {
+    if (!item.canFlag || !retake || isRemoteSession() || watchedAt !== item.at) return null;
+    const cue = returnSpeakerCue(review.dialogue, item.frame);
+    return <div>
+      {cue && <>
+        <p>Flag this frame if someone else mouths the line. The speaker can be off screen.</p>
+        <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "wrong-speaker")}>Flag wrong speaker</Button>
+      </>}
+      <p>Did someone appear or vanish without a way in or out? Flag this frame to hold the picture for review.</p>
+      <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "entrance")}>Flag impossible entrance</Button>{" "}
+      <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "exit")}>Flag impossible exit</Button>
+    </div>;
+  };
   const tile = (item: typeof samples[number], title: string) => {
     const { index, frame, at, finding } = item;
     return <button key={index} type="button" aria-label={title + " · frame " + frame}
@@ -124,6 +137,8 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     </div>
     {selected && <div style={{ overflowWrap: "anywhere" }}>
       <p role="status">Selected source frame {selected.frame} · {plannedCast(review, selected.frame)}</p>
+      {expected && <p>Expected speaker · {expected.speaker} · {expected.text} · {expected.measured
+        ? "Returned word timing" : "Planned timing"}</p>}
       {!selected.finding && <Button size="sm" variant="ghost" disabled={!watch || saving}
         onClick={() => watch?.(selected.at)}>Watch around frame {selected.frame}</Button>}
       {!selected.finding && flag(selected)}
@@ -136,12 +151,12 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
           <Button size="sm" variant="outline" onClick={() => { select(item.at); seek(item.frame, item.at); }}>
             {findingLabel(item)} · frame {item.frame}
           </Button>{" "}
-          <Button size="sm" variant="ghost" disabled={!watch || saving} onClick={() => watch?.(item.at)}>Watch change</Button>
+          <Button size="sm" variant="ghost" disabled={!watch || saving} onClick={() => { select(item.at); watch?.(item.at); }}>Watch change</Button>
           {flag(item)}
           {item.excepted && latest?.kind === "allow" && <p>Exception allowed · {latest.reason}</p>}
           {item.records.length > 1 && <details><summary>Decision history</summary>
             {item.records.map(row => <p key={row.requestId}>{row.ts} · {row.decision.kind === "allow"
-              ? "Allowed · " + row.decision.reason : row.decision.kind === "flag" ? "Reported impossible " + row.decision.issue : "Reopened"}</p>)}
+              ? "Allowed · " + row.decision.reason : row.decision.kind === "flag" ? reportLabel(row.decision.issue) : "Reopened"}</p>)}
           </details>}
           {!isRemoteSession() && (item.excepted ?
             review.reopenFinding && <Button size="sm" disabled={!connected || saving} onClick={() => decide(item)}>Reopen finding</Button>

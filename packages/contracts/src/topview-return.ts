@@ -159,7 +159,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     conforms: Map<string, ReturnConform> } | null {
   let pauses: PauseRevision[] = [];
   if (!decision.ok) {
-    const original = masterComparison(production, artifacts, range);
+    const original = masterComparison(production, artifacts, range, retakeFor);
     if (!original) return null;
     const captured = captureAnimaticRange(original.production, artifacts, range.sceneId);
     if (!captured.ok) return null;
@@ -321,7 +321,8 @@ export function topviewSentTake(production: ProductionBundle, take: Take, shotId
 
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
  * speech or alignment. Report the sent plan, even after the Cut moves on. */
-export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[]) {
+export function topviewReturnReview(production: ProductionBundle, take: Take, shotId: string, artifacts?: readonly ArtifactSidecar[],
+  comparingForRetake?: string) {
   const sent = topviewSentTake(production, take, shotId);
   if (!sent) return null;
   const { source, decision, piece } = sent;
@@ -336,7 +337,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
-  const matches = current && artifacts && currentScene(production, artifacts, request, latest);
+  const matches = current && artifacts && currentScene(production, artifacts, request, latest, comparingForRetake);
   const picture = info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null;
   const reviewable = matches || (current && artifacts && picture?.samples.some(item => item.finding && !item.excepted) &&
     currentScene(production, artifacts, request, latest, source.id));

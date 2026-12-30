@@ -395,6 +395,16 @@ must stop final review and ordinary orders. Check the same source can still
 be reviewed or requested again with the reported exclusion. A changed mix
 must stop that retake. After an exception the same edit should be playable.
 
+For a reaction shot, check the expected speaker against the sent line.
+The listener can be on screen while the speaker is off screen. In
+`topview-return.test.tsx`, watch the interval before reporting the
+listener mouthing the line. Check a pause and overlapping lines in
+`return-mapping.test.ts`. In `topview-dialogue.test.ts`, keep both
+transcripts correct, flag the wrong speaker and try Redo. Allow a watched
+exception, redo the joint picture and dialogue placement, then reopen
+the finding. Check that delivery stops, the Cut stays intact and the
+same take can still be reviewed or prepared for a retake.
+
 In client `test/topview-return.test.tsx`, build the retake with a different
 picture, prompt and resolution. Check the first inspection against Sent.
 Use the provider double to compare the first live price and balance with
