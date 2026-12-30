@@ -29,7 +29,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const result = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, choice.leadInSec, choice.timing);
     if (!result.ok) throw new Error(result.reason);
     const t = { ...result.timing, blockId: performance.target.blockId };
-    if (t.intent.overflow.mode === "across-cuts" && slots[0]!.sceneId !== performance.target.sceneId) throw new Error("Place the read in its original scene.");
+    if ((choice.leadInSec < 0 || t.intent.overflow.mode === "across-cuts") && slots[0]!.sceneId !== performance.target.sceneId) throw new Error("Place the read in its original scene.");
     placements.push({ performance, calculated: t, leadInSec: choice.leadInSec, timing: choice.timing });
     const current = timeline.tracks.flatMap(track => track.clips.filter(({ source }) => {
       if (source.kind !== "performance" || source.shotId !== performance.target.shotId) return false;

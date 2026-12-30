@@ -1467,6 +1467,12 @@ For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
+It also checks a signed lead-in against adjacent Picture clips in one scene.
+Cut Library’s `editor-selected-read.tsx` previews the start. The existing
+`place-selected-performance` command verifies the selection and collisions
+in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending
+editor command raises the world to schema 204 on write. Shot plans keep
+their original slot fields. Duration proposals and Chat keep nonnegative inputs.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
 Episode order and each episode's scene list precede unassigned scenes in story order.

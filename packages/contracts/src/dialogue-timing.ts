@@ -10,7 +10,11 @@ import type { PerformanceRecord } from "./performance.js";
 
 // Adding measured seconds and a frame offset can straddle the same edge by a fraction of a nanosecond.
 const edgeTolerance = 1e-9;
-export type DialogueSlot = { shotId: string; sceneId?: string | undefined; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip" };
+export type DialogueSlot = {
+  shotId: string; sceneId?: string | undefined; startSec: number; endSec: number; source: "shot-duration" | "spine-anchor" | "timeline-clip";
+  /** Earliest pre-lap over the adjacent picture in this scene, on the saved Cut only. */
+  previousStartSec?: number;
+};
 
 /** Saved editor placement wins. A missing/duplicate picture placement is not an inferred slot. */
 export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
@@ -21,11 +25,18 @@ export function dialogueSlots(production: ProductionBundle): DialogueSlot[] {
     const shape = productionShape(production.meta);
     const scenes = shape.medium === "video" && (shape.kind === "film" || shape.kind === "series") && !production.spine
       ? clipSceneIds(production, timeline) : null;
-    return orderedTrackClips(track).flatMap(clip => clip.source.kind === "shot" ? [{
-      sceneId: scenes?.get(clip.id),
-      shotId: clip.source.shotId, startSec: framesToSeconds(clip.startFrame, timeline.frameRate),
-      endSec: framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate), source: "timeline-clip" as const,
-    }] : []);
+    return orderedTrackClips(track).flatMap((clip, index, clips) => {
+      if (clip.source.kind !== "shot") return [];
+      const shotId = clip.source.shotId, previous = clips[index - 1];
+      const sceneId = scenes?.get(clip.id);
+      const adjacent = previous?.source.kind === "shot" && previous.startFrame + previous.durationFrames === clip.startFrame &&
+        sceneId && sceneId === scenes?.get(previous.id);
+      return [{
+        shotId, sceneId, startSec: framesToSeconds(clip.startFrame, timeline.frameRate),
+        endSec: framesToSeconds(clip.startFrame + clip.durationFrames, timeline.frameRate), source: "timeline-clip" as const,
+        ...(adjacent ? { previousStartSec: framesToSeconds(previous.startFrame, timeline.frameRate) } : {}),
+      }];
+    });
   }
   if (production.timeline?.status === "invalid") return [];
   if (production.spine) return Object.entries(production.spine.anchors).map(([shotId, a]) => ({ shotId, ...a, source: "spine-anchor" as const })).sort((a,b) => a.startSec-b.startSec);
@@ -46,7 +57,11 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
   intent: DialogueTimingIntent = DialogueTimingIntentSchema.parse({})):
   { ok: true; timing: DialogueTiming } | { ok: false; reason: string } {
   if (measuredSec === null || !Number.isFinite(measuredSec) || measuredSec <= 0) return { ok: false, reason: "The performance needs a measured duration." };
-  if (!Number.isFinite(leadInSec) || leadInSec < 0) return { ok: false, reason: "Lead-in must be a nonnegative number of seconds." };
+  if (!Number.isFinite(leadInSec)) return { ok: false, reason: "Enter a lead-in in seconds." };
+  if (leadInSec < 0 && (slot.source !== "timeline-clip" || slot.previousStartSec === undefined ||
+    slot.startSec + leadInSec < slot.previousStartSec - edgeTolerance || slot.startSec + leadInSec < 0)) {
+    return { ok: false, reason: "Start the read within the previous shot in this scene or use a lead-in of zero or more." };
+  }
   const parsed = DialogueTimingIntentSchema.safeParse(intent);
   if (!parsed.success) return { ok: false, reason: parsed.error.message };
   intent = parsed.data;
@@ -94,7 +109,7 @@ export function performanceClipTiming(clip: TimelineClip, performances: readonly
   if (!performance || performance.target.shotId !== source.shotId || performance.provenance.outputHash !== source.sourceHash) return { ok: false, reason: `${clip.id}: performance identity is missing or changed` };
   const slot = slots.filter(s => s.shotId === source.shotId);
   if (slot.length !== 1) return { ok: false, reason: `${clip.id}: choose one picture slot for this dialogue` };
-  if (source.timing.overflow.mode === "across-cuts" && slot[0]!.sceneId !== performance.target.sceneId) {
+  if ((source.leadInSec < 0 || source.timing.overflow.mode === "across-cuts") && slot[0]!.sceneId !== performance.target.sceneId) {
     return { ok: false, reason: "Check the scene for this reading before playing it across cuts." };
   }
   const calculated = calculateDialogueTiming(slot[0]!, performance.provenance.outputTechnical.durationSec, source.leadInSec, source.timing);

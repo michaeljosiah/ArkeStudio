@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticPictureChanges, audioAtSec, buildAnimaticPreview, retainedMediaPath,
+  animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
@@ -26,6 +26,8 @@ import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { WorldStore } from "../../src/world/store.js";
+import { readWorldMeta } from "../../src/world/scan.js";
+import { carriesPreLap } from "../../src/productions/timeline-record.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
@@ -531,6 +533,63 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.equal(place.digest, updated.digest);
   assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "refused");
   assert.equal(prices, 3);
+});
+
+it("starts the reply over the previous picture and keeps the exact source through Undo, reopen and Take Score review (#3820)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, productionId, production, recordings, dir } = fixture;
+  function saved() {
+    const state = production().timeline;
+    if (state?.status !== "ready") throw new Error("No saved Cut");
+    return state;
+  }
+  const move = (leadInSec: number, index = 1) => {
+    const request = ClientMessageSchema.parse({ ...base,
+      kind: "place-selected-performance", requestId: ulid(), performanceId: recordings[index]!.id,
+      expectedTimelineRevision: saved().timeline.revision, expectedTimelineHash: saved().hash!,
+      expectedSelectionHash: production().performanceReview.selectionHash,
+      leadInSec, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+    assert.ok(request.kind === "place-selected-performance");
+    return placeSelectedPerformance(fixture.store, request);
+  };
+  const reply = () => saved().timeline.tracks.flatMap(track => track.clips)
+    .find(item => item.source.kind === "performance" && item.source.performanceId === recordings[1]!.id)!;
+  const original = saved().hash;
+  await assert.rejects(move(-.25, 0), /previous shot/);
+  await assert.rejects(move(-3 - 1 / 48000), /previous shot/);
+  await assert.rejects(move(-.5 - 1 / 48000), /mutual approval/);
+  assert.equal(saved().hash, original);
+  assert.ok((await readWorldMeta(dir)).schemaVersion < 204);
+  await move(-.25);
+  assert.equal(reply().startFrame, 66);
+  assert.equal(reply().durationFrames, 48);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 204);
+  await assert.rejects(readWorldMeta(dir, { supports: 203 }), /newer Arke Studio/);
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: saved().timeline.revision });
+  assert.equal(reply().startFrame, 84);
+  assert.ok(carriesPreLap(JSON.stringify(saved().timeline.history.redo)));
+  await fixture.reopen();
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "redo", baseRevision: saved().timeline.revision });
+  assert.equal(reply().startFrame, 66);
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const both = await inspectTakeScore(fixture.store, inspection);
+  if (!both.ok) throw new Error(both.reason);
+  assert.deepEqual(both.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[12, 60], [66, 114]]);
+  const binding = both.request.inputAudios[1]!.bindings[0]!;
+  assert.equal(binding.shotId, "sh_13");
+  assert.deepEqual(binding.playsIn, ["sh_12", "sh_13"]);
+  const last = await inspectTakeScore(fixture.store, { ...inspection, clipIds: [inspection.clipIds[1]!] });
+  if (!last.ok) throw new Error(last.reason);
+  assert.equal(last.request.dialogueCues?.[0]?.guide?.startSample, 12000);
 });
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {

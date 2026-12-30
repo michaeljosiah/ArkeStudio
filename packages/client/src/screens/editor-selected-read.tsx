@@ -20,7 +20,8 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
     return source.kind === "performance" && source.shotId === performance.target.shotId &&
       sameShotReading(production, source.performanceId, performance) === "same" ? [{ track, clip, source }] : [];
   }))[0];
-  const blocked = (why: string) => ({ why, previous: previous?.clip, request: undefined });
+  const canStartEarly = slots[0]!.previousStartSec !== undefined && slots[0]!.sceneId === performance.target.sceneId;
+  const blocked = (why: string) => ({ why, previous: previous?.clip, request: undefined, canStartEarly });
   if (previous) {
     const { track, clip, source } = previous;
     const prior = performanceClipTiming(clip, production.performances, slots, timeline.frameRate);
@@ -43,6 +44,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
     }
     leadInSec = source.leadInSec;
   }
+  if (leadInSec < 0 && !canStartEarly) return blocked("Start the read over an adjacent picture in its original scene.");
   const calculated = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, leadInSec);
   if (!calculated.ok) return blocked(calculated.reason);
   const timing = calculated.timing;
@@ -79,7 +81,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
     }
   }
   return {
-    startFrame, endFrame, previous: previous?.clip, timing,
+    startFrame, endFrame, previous: previous?.clip, timing, canStartEarly,
     request: { productionId: production.meta.id, performanceId: performance.id,
       expectedTimelineRevision: timeline.revision, expectedTimelineHash: state.hash,
       expectedSelectionHash: production.performanceReview.selectionHash, leadInSec, timing: timing.intent },
@@ -124,8 +126,13 @@ export function SelectedReadPlacement({ production, performance, worldId }: {
     }
   };
   return <>
-    {!proposal.previous && <label className="fy-artrow__lead">Lead-in (seconds) <input type="number" min="0" step="any" value={lead}
+    {!proposal.previous && <label className="fy-artrow__lead">Lead-in (seconds) <input type="number" min={proposal.canStartEarly ? undefined : 0} step="any" value={lead}
       disabled={busy} onChange={event => setLead(event.currentTarget.value)} /></label>}
+    {!proposal.previous && proposal.canStartEarly && <span className="fy-artrow__why">
+      {proposal.request && proposal.request.leadInSec < 0
+        ? `Starts ${-proposal.request.leadInSec}s before the shot. Saving this edit requires a version of Studio that supports pre-laps, even after Undo.`
+        : "Use a negative lead-in to start over the previous shot."}
+    </span>}
     <span className="fy-artrow__why" role="status">{proposal.request
       ? proposal.previous
         ? `Replace the reading at Cut frames ${proposal.startFrame}–${proposal.startFrame + proposal.previous.durationFrames - 1} ` +
