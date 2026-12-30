@@ -1402,6 +1402,11 @@ well as display updates so even a one-frame cue can be observed. Both
 paths require a running, unmuted source near its planned position.
 A seek, interrupted voice or different
 decision invalidates the watch. Only a person can judge the mouth movement.
+For a saved repair, `components/topview-return.tsx` connects the passage to
+its slot preview and retake control. A Cut link carries the scene and sync
+review ID. On arrival `screens/cut.tsx` resolves the current interval with
+`syncRepairFrame` and locates it relative to the current picture clip.
+Reopened or superseded decisions cannot seek to an obsolete passage.
 When the current approval and the edit differ, `topview-return.ts` reports
 the changed scene. Take diagnostics links a speaking passage back to the
 scene on the Cut. The link leaves playback evidence and decisions alone.

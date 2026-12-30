@@ -1273,6 +1273,17 @@ After uninterrupted playback, choose **Matched**, **Needs repair** or
 and choose **Allow sync exception**. The reason stays with those frames.
 If the voice stops, check the saved files and watch the passage again.
 
+After **Needs repair**, choose a next step for that passage.
+
+- **Go to slot preview** shows the shot. If spare frames are available,
+  try an earlier or later source frame. The master stays in place.
+- **Open passage on the Cut for a cutaway** selects the picture clip
+  at the start of the passage. Look for a reaction to cover the mismatch.
+- **Go to retake** takes you to the retake control when available. Review
+  the exclusions before building a new Take Score.
+
+These shortcuts leave the edit unchanged and start no generation.
+
 Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.

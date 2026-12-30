@@ -5,6 +5,7 @@ import {
   approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
+import { isRemoteSession } from "../lib/remote-session.js";
 import { pictureSeekSec } from "../lib/cut-playback.js";
 import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
@@ -127,6 +128,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const productionId = review.remake?.record.productionId;
   const reviews = world?.productions?.find(item => item.meta.id === productionId)?.returnSyncReviews;
   const passages = useMemo(() => returnSyncIntervals(review, reviews), [review, reviews]);
+  const slotButtons = useRef(new Map<string, HTMLButtonElement>());
+  const retakeButton = useRef<HTMLButtonElement>(null);
   const sync = useRef<ReturnType<typeof watchSync>>(null);
   const [syncKey, setSyncKey] = useState<string | null>(null);
   const [syncInterrupted, setSyncInterrupted] = useState(false);
@@ -423,13 +426,27 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
-      worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing} />}
+      worldId={world.meta.worldId} productionId={productionId} seek={seek} watch={playPassage} watched={syncKey} playing={playing || preparing}
+      repairs={({ interval, latest }) => {
+        const slot = review.mapping?.windows.find(window => window.clipId === interval.clipId);
+        return <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+          {slot && !review.mapping?.reason && <Button size="sm" variant="outline" disabled={playing || preparing} onClick={() => {
+            compare(preview?.clipId === slot.clipId ? preview : { clipId: slot.clipId, start: slot.plannedIn, origin: "Suggested" });
+            slotButtons.current.get(slot.clipId)?.focus();
+          }}>Go to slot preview</Button>}
+          {latest && <Link to={`/w/${world.meta.worldId}/p/${productionId}/cut?scene=${review.decision.request.sceneId}&syncReview=${latest.requestId}`}>
+            Open passage on the Cut for a cutaway
+          </Link>}
+          {review.picture && !isRemoteSession() && <Button size="sm" variant="outline" disabled={playing || preparing}
+            onClick={() => retakeButton.current?.focus()}>Go to retake</Button>}
+        </div>;
+      }} />}
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
-    {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} />}
+    {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} slotButtons={slotButtons.current} />}
     {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
       sourceInFrame={mapped?.takeStart} disabled={playing || preparing} />}
-    <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
+    <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} retakeButton={retakeButton}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
       watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
     <ReturnSpeech review={review} frame={frame} guideFrame={approvedFrame} sourceIn={dialogueMix?.sourceIn ?? 0} seek={seek} />

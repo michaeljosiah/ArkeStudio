@@ -1014,6 +1014,12 @@ watch is needed. Repeat on a narrow screen and with the retained WAV
 unavailable. Delay the WAV response. The picture should wait at the start
 of the passage. **Cancel watch** must keep it paused when the WAV arrives.
 
+Mark the second shot **Needs repair**. Jump to its own slot preview and
+retake control. Check that neither starts a job or applies an edit. Open
+the passage for a cutaway and verify the selected clip and playhead at
+the same scene frame after moving an earlier scene. Reopen the review
+and retry the old link. It must no longer select that passage.
+
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file

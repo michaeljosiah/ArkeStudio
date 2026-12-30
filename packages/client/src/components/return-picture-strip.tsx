@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type Ref } from "react";
 import { findingWindow, retakeExclusions, RETURN_STRIP_COLUMNS, topviewFrame, ulid, type topviewReturnReview,
   type ReturnPictureFinding, type ReturnSyncReview } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
@@ -34,10 +34,11 @@ function plannedCast(review: Review, frame: number) {
   return `Planned scene frame ${planned.sceneFrame} · ` + (names.size ? "Cast references · " + [...names].join(", ") : "No cast references");
 }
 
-export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt, syncReviews }: {
+export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slug, worldId, seek, watch, watchedAt, syncReviews, retakeButton }: {
   review: Review; slug: string; worldId: string; seek: (frame: number, seconds: number) => void;
   watch?: ((at: number) => void) | undefined; watchedAt?: number | null;
   syncReviews?: readonly ReturnSyncReview[] | undefined;
+  retakeButton?: Ref<HTMLButtonElement>;
 }) {
   const [failed, setFailed] = useState(false);
   const [selectedAt, select] = useState<number | null>(null);
@@ -157,7 +158,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
       {isRemoteSession() ? <p>Open Studio on the host to record a decision or prepare a retake.</p> : !retake ?
         <p>Check the approved edit before allowing an exception or preparing a retake.</p> : exclusions.length > 0 && <>
         {findings.every(item => item.excepted) && <p>Review the dialogue before requesting another performance.</p>}
-        <Button size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
+        <Button ref={retakeButton} size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
           {preparing ? "Close retake" : "Prepare retake"}
         </Button>
         {preparing && <div className="fy-taketiming">
