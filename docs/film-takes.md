@@ -1348,6 +1348,10 @@ placement keeps the question inside its own shot, review
 [how to let the reading cross the cut](#let-the-listener-react-before-the-speaker-finishes)
 before moving the picture. Studio keeps your placement choice.
 
+Changing the mix can require a new approval. While the measured pictures
+stay in place, Studio still checks the passages on both sides of that
+cut. An earlier viewing of the whole question cannot cover the reaction.
+
 For a take ordered with dialogue, check the words and listen to the
 return in the mix before switching voices. **Undo** reverses the sound
 choice first. A second **Undo** restores the pictures and cut together.

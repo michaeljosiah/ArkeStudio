@@ -104,6 +104,20 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
       previousId: null, interval, decision: { kind: "matched" } });
   }
   assert.equal(warning(), null);
+  // A mix revision reopens approval. It cannot change the reaction that
+  // was watched or let an old review of the unsplit question cover it.
+  const mixed = structuredClone(production());
+  if (mixed.timeline?.status !== "ready") throw new Error("Expected the measured cut");
+  mixed.timeline.timeline.mix.duckingDb = -12;
+  const changed = captureAnimaticRange(mixed, artifacts, sceneId);
+  assert.ok(changed.ok);
+  assert.equal(topviewReturnReview(mixed, pass, "sh_12", artifacts)?.remake, null);
+  const checkMix = () => filmDeliveryRefusal(mixed, { ...changed.range.plan, preset: "master" }, artifacts);
+  assert.equal(checkMix(), null);
+  mixed.returnSyncReviews = mixed.returnSyncReviews!.filter(row => row.interval.sourceIn !== 54);
+  assert.match(checkMix()!, /needs review at Cut frame 54/);
+  mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
+  assert.match(checkMix()!, /needs review at Cut frame 12/);
   for (const [index, take] of segments.entries()) {
     const text = lines[index]!, start = index ? 1.5 : .75;
     await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {

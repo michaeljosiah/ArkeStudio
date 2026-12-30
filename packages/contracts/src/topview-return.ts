@@ -9,7 +9,7 @@ import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison, type PauseRevision } from "./return-voices.js";
 import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
-import { beforePictureConform } from "./return-picture-edit.js";
+import { beforePictureConform, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
@@ -124,6 +124,32 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
 }
 
+/** R-32, R-35. A mix edit can reopen the approval without changing which
+ * pictures the director watched. Verify the whole placement on its own. */
+export function placedReturnConform(production: ProductionBundle, source: Take, request: TakeRequest, sceneStart: number,
+  comparison?: ReturnType<typeof comparePass>) {
+  const state = production.timeline;
+  const measured = production.takeMediaInfo[source.id];
+  if (state?.status !== "ready" || !source.mediaHash || measured?.sourceHash !== source.mediaHash ||
+    !measured.mediaInfo.hasVideo || request.frameRate !== state.timeline.frameRate) return null;
+  const { durationSec } = measured.mediaInfo;
+  const { slots, scan } = comparison ?? comparePass(production, source, request, undefined, durationSec);
+  if (!scan || scan.cuts.length !== slots.length - 1) return null;
+  const { windows } = returnWindows(slots, scan, request.frameRate, durationSec);
+  const [proposal] = returnConforms(windows);
+  if (!proposal || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
+  for (const [i, part] of proposal.slots.entries()) {
+    const { filed, segmentId } = slots[i]!;
+    const selected = production.selections[part.shotId];
+    const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart);
+    if (!clip || clip.audio !== "mute" || clip.startFrame !== sceneStart + part.sceneStart ||
+      !filed || !segmentId || selected?.acceptedTakeId !== segmentId || selected.trimInSec ||
+      Math.abs(filed.inSec * request.frameRate - part.takeStart) > 1e-6 ||
+      Math.abs(filed.outSec * request.frameRate - part.takeEnd) > 1e-6) return null;
+  }
+  return proposal;
+}
+
 /** SPEC-069 R-21. Play the actual Cut, but plan from its approved pictures.
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
@@ -185,10 +211,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       // Only an exact measured redistribution of a whole pass can account
       // for a short shot and a moved cut. Keep the findings for diagnostics.
       if (!conforms.has(source.id)) {
-        if (pass.scan.cuts.length !== pass.slots.length - 1 || pass.slots.some(item => !references.has(item.clipId))) return null;
-        const mapping = returnWindows(pass.slots, pass.scan, request.frameRate, durationSec);
-        const [proposal] = returnConforms(mapping.windows);
-        if (!proposal) return null;
+        const proposal = placedReturnConform(production, source, request, range.startFrame, pass);
+        if (!proposal || pass.slots.some(item => !references.has(item.clipId))) return null;
         const prior = beforePictureConform(production, range, source.id, pass.slots, proposal);
         if (!prior) return null;
         production = prior;

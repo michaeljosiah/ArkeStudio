@@ -1300,7 +1300,9 @@ picture clips and source intervals before reconstructing the original
 timing in memory. The rebuilt mix and approved snapshot must still match.
 The Take Score uses that comparison. Final review uses the working Cut.
 `returnSyncIntervals` and `filmReturnWarning` split master review at the
-same measured transitions. The original findings stay in diagnostics.
+same measured transitions. Delivery uses `placedReturnConform` to verify
+the picture independently. An unrelated mix edit can reopen approval
+without changing which passages need sync review.
 
 For checked dialogue, `return-voices.ts` compares the complete selected
 pass against its order and the saved mix with original voices. The same

@@ -78,24 +78,17 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
   return [...shrink, ...left, ...right.reverse(), ...grow, ...holds];
 }
 
-/** R-32–33. Reconstruct the approved timing for comparison only. Every
- * selected segment must still play its entire measured interval on the
- * original source clock. Never infer a conform from a history label. */
+/** R-32–33. Reconstruct the approved timing for comparison only. */
 export function beforePictureConform(production: ProductionBundle, range: AnimaticRange, sourceId: string,
   slots: ReturnSlot[], proposal: ReturnConform): ProductionBundle | null {
   const state = production.timeline;
-  if (state?.status !== "ready" || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
+  if (state?.status !== "ready") return null;
   const { timeline } = state;
   const timing = new Map<string, { startFrame: number; durationFrames: number }>();
   for (const [i, part] of proposal.slots.entries()) {
     const slot = slots[i]!;
-    const clip = returnSlotClip(timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart);
     const played = range.slots.find(item => item.clipId === part.clipId);
-    if (!clip || clip.audio !== "mute" || clip.startFrame !== range.startFrame + part.sceneStart ||
-      played?.sourceId !== sourceId || Math.abs(played.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6 ||
-      !slot.filed || !slot.segmentId || production.selections[part.shotId]?.acceptedTakeId !== slot.segmentId ||
-      Math.abs(slot.filed.inSec * timeline.frameRate - part.takeStart) > 1e-6 ||
-      Math.abs(slot.filed.outSec * timeline.frameRate - part.takeEnd) > 1e-6) return null;
+    if (played?.sourceId !== sourceId || Math.abs(played.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6) return null;
     timing.set(part.clipId, { startFrame: range.startFrame + slot.sceneStart, durationFrames: slot.takeEnd - slot.takeStart });
   }
   try {

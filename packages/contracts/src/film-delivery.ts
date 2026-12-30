@@ -8,7 +8,7 @@ import { UlidSchema } from "./ids.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
-import { topviewReturnReview } from "./topview-return.js";
+import { placedReturnConform } from "./topview-return.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
@@ -235,10 +235,10 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     const origin = sceneStart - plan.range.startSec;
     // A verified conform splits sync review at the measured cut. Do not
     // carry a decision across a different division of the same line.
-    const moved = request.pieces.some(piece => positions.get(piece.clipId) !==
-      Math.round(sceneStart * plan.frameRate) + piece.sceneStart);
-    const conform = moved && pass.coversShots[0] && topviewReturnReview(production, pass, pass.coversShots[0], artifacts)?.conform;
-    const pieces = conform ? conform.slots : request.pieces;
+    const startFrame = Math.round(sceneStart * plan.frameRate);
+    const moved = request.pieces.some(piece => positions.get(piece.clipId) !== startFrame + piece.sceneStart);
+    const conform = moved ? placedReturnConform(production, pass, request, startFrame) : null;
+    const pieces = conform?.slots ?? request.pieces;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {
