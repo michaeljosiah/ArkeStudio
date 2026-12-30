@@ -15,6 +15,7 @@ import { applyHumanTimelineCommand, assembleTimelineScene } from "../../src/prod
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
+import { acceptTake } from "../../src/takes/review.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
@@ -126,6 +127,13 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
     requestId: ulid(), expectedDigest: change.expectedDigest });
   assert.ok(message.kind === "apply-return-conform");
   const before = structuredClone(production());
+  const short = { shotId: "sh_12", takeId: segments[0]!.id };
+  await assert.rejects(acceptTake(store, production(), { ...short, by: "user" }), /short by 6 frames/i);
+  await assert.rejects(applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: change.baseRevision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", ...short }] }), /short by 6 frames/i);
+  assert.deepEqual(production().selections, before.selections);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(production().reviews, before.reviews);
   await assert.rejects(applyReturnConform(store, { ...message, expectedDigest: sha256("stale") }), /changed/);
   const path = join(dir, change.sourcePath), bytes = await readFile(path);
   await writeFile(path, "changed");

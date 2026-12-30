@@ -165,6 +165,10 @@ manual prompt for the reaction. Only the automatic shot should keep
 the line’s acting notes. Run `topview-return.test.tsx` for both the
 current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
 check that the Episode 2 request omits the overridden direction.
+In the client test, share a recording between two reads and change one
+line. **Go to cue** must seek the reaction. Only the still-matching read
+links back to its source shot’s Direction view. Neither action should
+ask for a price. Check the shot route in `shot-direction.test.tsx`.
 
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
@@ -369,8 +373,10 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
-In `return-conform`, place two shots with a changed internal cut, change
-ducking and speech priority, then reopen. Restore the two shots together.
+In `return-conform`, try Accept and Use on the shot that ends six frames
+early. Check that the picture, reviews and timeline stay unchanged.
+Apply the reviewed pair with a changed internal cut, change ducking
+and speech priority, then reopen. Restore the two shots together.
 Check the original timing and both mix entries after reopen and Redo.
 In `topview-return`, a later trim must disable this shortcut.
 
@@ -391,6 +397,19 @@ original selection remains available. Approve a new version of this scene
 and try the older take from both the Cut and Takes. Check that neither
 action changes the selection, reviews, charges or timeline. With a manual
 recut, only the unique current segment is eligible.
+
+In the native two-shot `topview-dialogue` case, change the gain on one
+reading before reapproval. Diagnostics should still show the footage.
+Accept and Use should leave selections, reviews and the Cut unchanged.
+Undo the gain change and use the first segment. Flag the first frame
+of the second segment. Only that segment should be held. A finding
+inside the selected segment should still block a new choice. In
+`return-conform`, Redo of a previous choice must preserve later mix edits.
+
+In `topview-return`, choose **Use muted** on the clip in the Take Score.
+Verify one command batch for the picture switch and mute. Repeat on a
+muted clip and expect only the switch. Another clip keeps its own sound
+setting. Run `timeline-editing` for the ordinary **Use** action.
 
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
@@ -1087,6 +1106,14 @@ and decode four 9.5-second review MP4s in temporary folders. All media is genera
 locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
+
+The test compares imported sound with selected performances, checks the
+animatic approval and the source offset for a reaction-only Take Score,
+then exports with those performances. For the placement command and its
+Library review, run `node --import tsx --test packages/coordinator/test/audio/performances.test.ts`
+from the root and `node --import tsx --test test/library.test.tsx` from
+`packages/client`. The coordinator test reopens a temporary world and
+undoes the placement before exercising separately approved overlapping voices.
 
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply

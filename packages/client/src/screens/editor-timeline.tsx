@@ -14,6 +14,7 @@ import {
   orderedTrackClips,
   returnPictureHold,
   rippledEdit,
+  topviewSentTake,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
@@ -23,6 +24,7 @@ import {
   type TimelineClip,
   type TimelineClipCommand,
   type TimelineClipId,
+  type TimelineCommand,
 } from "@arke-studio/contracts";
 import { Portrait } from "../components/portrait.js";
 import { cx } from "../components/ui.js";
@@ -794,15 +796,19 @@ function TimingRow({
 /** The immutable candidates for one shot, with their append-only review state (SPEC-039 R-22). */
 export function TakePicker({
   production,
-  shotId,
+  artifacts,
+  clip,
   disabled,
-  onSwitch,
+  onCommands,
 }: {
   production: ProductionBundle;
-  shotId: string;
+  artifacts: readonly ArtifactSidecar[];
+  clip: TimelineClip;
   disabled: boolean;
-  onSwitch: (takeId: string) => void;
+  onCommands: (commands: TimelineCommand[], label: string) => void;
 }) {
+  if (clip.source.kind !== "shot") return null;
+  const { shotId } = clip.source;
   const current = production.selections[shotId]?.acceptedTakeId ?? null;
   const reviewable = reviewableTakesForShot(production, shotId);
   const candidates = production.takes.filter(
@@ -822,7 +828,15 @@ export function TakePicker({
       {candidates.length === 0 && <p className="fy-cutinspect__note">No footage covers this shot yet.</p>}
       {candidates.map((take) => {
         const inUse = take.id === current;
-        const hold = returnPictureHold(production, take);
+        const hold = returnPictureHold(production, take, artifacts);
+        // A checked voice can replace its master later. Never introduce
+        // the whole soundtrack over the approved mix on this first switch.
+        const muted = topviewSentTake(production, take, shotId)?.piece.clipId === clip.id;
+        const select = () => {
+          const commands: TimelineCommand[] = [{ kind: "switch-take", shotId, takeId: take.id }];
+          if (muted && clip.audio !== "mute") commands.push({ kind: "set-clip-audio", clipId: clip.id, audio: "mute" });
+          onCommands(commands, muted ? "Use muted take" : "Switch take");
+        };
         const decision = decisionFor(take.id);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (
@@ -839,9 +853,9 @@ export function TakePicker({
               className="fy-takepick__use"
               disabled={disabled || inUse || !!hold}
               aria-pressed={inUse}
-              onClick={() => onSwitch(take.id)}
+              onClick={select}
             >
-              {inUse ? "In use" : "Use"}
+              {inUse ? "In use" : muted ? "Use muted" : "Use"}
             </button>
             {hold && <span className="fy-takepick__hold">{hold}</span>}
           </div>

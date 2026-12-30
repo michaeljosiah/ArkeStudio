@@ -3194,7 +3194,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   };
   for (const slot of slots) {
     if (byShot.has(slot.shotId)) timingProblems.push(`${shotLabel(slot.shotId)} · placed twice on the Cut · fix the timing first`);
-    // The previous picture only constrains dialogue placement. Keep existing shot plans identical.
+    // Placement metadata must not change an existing shot plan.
     const { shotId, startSec, endSec, source } = slot;
     byShot.set(shotId, { shotId, startSec, endSec, source });
   }

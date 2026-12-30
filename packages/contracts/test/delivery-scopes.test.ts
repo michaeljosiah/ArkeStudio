@@ -6,6 +6,7 @@ import { supperScene } from "./supper-scene.js";
 import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
+  AudioTranscriptComparisonSchema,
   buildAnimaticPreview,
   draftSlateFrame,
   basePictureTrack,
@@ -575,7 +576,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
   for (const cut of [72, 66] as const) it(`holds the first voice across a reaction at frame ${cut} (#3816, #3822)`, () => {
     const { lengths, cues, fps } = supperScene(cut);
     const shots = lengths.map((frames, i) => ({ id: `sh_${i + 1}`, durationSec: frames / fps }));
-    const value = production({ scenes: [scene("sc_a", 1, shots)], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
+    const page = scene("sc_a", 1, shots);
+    const value = production({ scenes: [page], episodes: [episode("ep_one", 1, ["sc_a"])], selections: {} });
+    value.meta.kind = "series";
     value.meta.frameRate = 24;
     const drawings = shots.map((shot, i) => {
       const id = PLATE.slice(0, -1) + (i + 1);
@@ -641,11 +644,38 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(takeTiming(pinned, [ids[0]!, ids[0]!]).ok, false);
     assert.equal(takeTiming(pinned, [...ids].reverse()).ok, false);
     assert.equal(captureAnimaticRange(value, input.artifacts.slice(1), "sc_a").ok, false);
+    // Imported audio above exercises catalogue identity. Now use the actual selected-read
+    // sources through approval, the Take Score, picture replacement and decoded export.
+    for (const [index, speaker, text, leadInSec] of [[0, "ade", "Has the letter arrived?", 0.5], [3, "ife", "It has.", 0.25]] as const) {
+      const shot = page.shots[index]!;
+      shot.audio = { kind: "vo", speaker, line: text };
+      const clip = timeline.tracks.find(track => track.id === "tr_" + speaker)!.clips[0]!;
+      const id = "pf_01J8G0000000000000000000P" + index;
+      const target = { productionId: value.meta.id, sceneId: "sc_a", sceneVersion: 1, shotId: shot.id,
+        speakerSheetId: speaker, authoredTextHash: "sha256:" + sha256Hex(text) };
+      value.performances.push({ id, target, kind: "scratch", file: speaker + ".wav",
+        transcript: AudioTranscriptComparisonSchema.parse({ status: "compared", observedText: text, audioHash: board.hash, targetTextHash: target.authoredTextHash,
+          transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact",
+          differences: [], boundaryAlignment: "unavailable" }),
+        provenance: { outputHash: board.hash, outputTechnical: { durationSec: clip.durationFrames / 24, sampleRateHz: 48000 } },
+      } as ProductionBundle["performances"][number]);
+      value.performanceReview.selections["sc_a/" + shot.id + "/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+      clip.source = { kind: "performance", performanceId: id, shotId: shot.id, sourceHash: board.hash, label: speaker, leadInSec,
+        timing: DialogueTimingIntentSchema.parse(index === 0 ? { overflow: { mode: "across-cuts" } } : {}) };
+    }
+    const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
+    assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const request = directTake(world, value, selected, ids.slice(1, 2), 720);
+    assert.equal(request.dialogueCues?.[0]?.endFrame, 108 - cut);
+    assert.ok(request.direction.includes("sample " + (cut === 72 ? 120000 : 108000)));
+    const times = (plan: RenderPlan) => plan.audio.map(({ clipId, startSec, endSec, sourceInSec }) => [clipId, startSec, endSec, sourceInSec]);
+    assert.deepEqual(times(selected.plan), times(preview));
     value.selections.sh_1!.acceptedTakeId = TAKE_A;
     const mixed = ok(buildAnimaticPreview(input)).plan;
     assert.match(pictureAtSec(mixed, 0)!.path!, /clip\.mp4$/);
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
-    assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
+    assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), selected.plan.audio);
     assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
     value.takeMediaInfo[TAKE_A]!.mediaInfo.durationSec = 4;
     const audible = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
@@ -660,9 +690,25 @@ describe("one timeline, three delivery scopes (#682)", () => {
       value.takeMediaInfo[item.id] = { ...value.takeMediaInfo[TAKE_A]!, mediaInfo: { durationSec: 3, hasAudio: false } };
     }
     const delivery = ok(buildRenderPlan(input)).plan;
-    assert.deepEqual(delivery.audio, preview.audio);
+    assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
     if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    // An imported voice moved in after placement must meet the same overlap rule.
+    const later: typeof timeline.tracks[number] = { id: "tr_later", name: "Imported reply", kind: "dialogue", order: 4, muted: false,
+      clips: [{ id: "cl_later", startFrame: 107, durationFrames: 12, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: sources[2]!.id, label: "Reply" } }] };
+    timeline.tracks.push(later);
+    for (const result of [buildAnimaticPreview(input), buildRenderPlan(input)]) {
+      assert.ok(!result.ok);
+      assert.match(result.reason, /Dialogue already plays/);
+    }
+    later.muted = true;
+    assert.deepEqual(ok(buildRenderPlan(input)).plan.audio, delivery.audio);
+    later.muted = false;
+    later.clips[0]!.startFrame = 108;
+    assert.ok(buildRenderPlan(input).ok);
+    timeline.tracks.pop();
+
     // Two segments of one returned movie cut six frames away from the
     // approved drawings. Keep the spoken line, click and reply in place.
     const actual = cut === 72 ? 66 : 72;
@@ -687,7 +733,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(commands);
     const next = applyTimelineCommands(timeline, commands, { selections, sourceLength: sourceLengthFramesFor(mapped, input.artifacts) });
     const applied = ok(buildRenderPlan({ ...input, production: mapped, timeline: { status: "ready", timeline: next } })).plan;
-    assert.deepEqual(applied.audio, preview.audio);
+    assert.deepEqual(applied.audio, selected.plan.audio);
     assert.equal(applied.totalSec, preview.totalSec);
     const movie = `productions/bell-watch/takes/${pass.id}/clip.mp4`;
     assert.deepEqual(applied.items.slice(0, 2).map(item => item.type === "clip" && item.path), [movie, movie]);
@@ -1716,6 +1762,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const timeline = seedStoryPictureTimeline(value);
     value.timeline = { status: "ready", timeline };
     const early = (shotId: string) => calculateDialogueTiming(dialogueSlots(value).find(s => s.shotId === shotId)!, 1, -.25);
+    assert.equal(early("sh_2").ok, false, "leave the microdrama workflow unchanged");
+    value.meta.kind = "series";
     assert.equal(early("sh_1").ok, false);
     assert.equal(early("sh_2").ok, true);
     assert.equal(early("sh_3").ok, false, "different episode");

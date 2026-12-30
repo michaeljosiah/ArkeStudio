@@ -1048,6 +1048,11 @@ For each cue, `directTake` uses the same Playing, Body, Eyes and Listener
 notes for the prompt and `TakeDialogueCue.direction`. The listed shots
 exclude video overrides. `ScoreTiming` renders these notes from the request
 in both the current and Sent Take Score. Older orders omit the field.
+In the working Score, **Go to cue** uses the current picture slot.
+**Edit direction in shot** follows the cue’s performance ID and checks
+the scene, speaker and authored words with `resolvePerformanceLine`
+before linking to the source shot’s existing Direction view. A shared
+guide file cannot select a different line. Sent remains read-only.
 Before assigning roles, `directTake` collects the distinct characters
 visible or heard in the chosen clips. Only names that collide within this
 set get their `@sheet-id` on picture bindings, camera direction, dialogue
@@ -1199,8 +1204,11 @@ For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
 frames. `components/return-slot-preview.tsx` compares suggested or manual
 source in points with the original scene slot at normal speed. A short shot
-keeps its previous picture. The preview reports the missing frames and leaves
-other scene positions alone. First-word comparisons and gaps between lines
+keeps its previous picture. In `topview-return.ts`, diagnostics and
+`returnPictureHold` count whole frames up to the earlier of the segment
+end and the measured movie end. Only the reviewed conform in coordinator
+`productions/return-conform.ts` can validate new slot lengths in the same
+transaction as a switch. First-word comparisons and gaps between lines
 are timing evidence only. `return-dialogue.ts` resolves the original performance
 ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
@@ -1388,6 +1396,14 @@ the approval stays in the range for the full comparison.
 Only an unchanged approval and audible mix can use
 that range for planning. The Cut keeps the footage. The coordinator
 verifies each replacement file before resolving the request.
+Before a new selection, `returnPictureHold` uses the current scene
+comparison from Take diagnostics. The Cut and Takes screens show the
+same reason that `takes/review.ts` enforces for Use and Accept. Redo
+checks the recorded decision and picture findings while preserving later
+mix edits. For a Take Score return on its original clip, the desktop and
+compact inspectors share `TakePicker` in `editor-timeline.tsx`. It submits
+the take switch and any required picture mute in one Cut edit. Dialogue
+replacement remains a separate reviewed choice.
 
 The layer renderer reports image and video load errors in the affected viewer.
 Changing files or decoding the source clears that layer’s warning without moving the
@@ -1402,6 +1418,13 @@ in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
 floating-point noise at an exact boundary (#3820).
 The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
+contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
+scene. The saved `across-cuts` intent leaves the original recording on one clip.
+The default remains `forbid`. Overlapping speech still requires mutual approval.
+Saving this intent in a Cut, timeline or editor request raises the world to
+schema 203, including when it survives only in history. Opening an existing
+project makes no change.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
@@ -1410,7 +1433,7 @@ It also checks a signed lead-in against adjacent Picture clips in one scene.
 Cut Library’s `editor-selected-read.tsx` previews the start. The existing
 `place-selected-performance` command verifies the selection and collisions
 in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending
-editor command raises the world to schema 203 on write. Shot plans keep
+editor command raises the world to schema 204 on write. Shot plans keep
 their original slot fields. Duration proposals and Chat keep nonnegative inputs.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
