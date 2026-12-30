@@ -100,13 +100,14 @@ button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offs
 .fy-taketiming__baseline { position: relative; display: block; height: 220px; }
 .fy-taketiming__baseline:empty { display: none; }
 .fy-taketiming__review p { margin: 0; }
-.fy-taketiming__positions p { white-space: pre-line; }
+.fy-taketiming__acting { display: grid; gap: 3px; margin-block: 8px; padding-inline-start: 10px; border-inline-start: 2px solid var(--border); }
+.fy-taketiming__positions p, .fy-taketiming__acting p { white-space: pre-line; }
 .fy-taketiming__review li { overflow-wrap: anywhere; }
 .fy-taketiming__review input { max-width: 100%; }
 .fy-taketiming__review pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .fy-taketiming__review audio { width: 100%; }
 .fy-taketiming__review figure { margin: 0; padding: 8px 0; border-top: 1px solid var(--border); }
-.fy-taketiming__piece { justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--border); }
+.fy-taketiming__piece { justify-content: space-between; flex-wrap: wrap; padding: 5px 0; border-top: 1px solid var(--border); }
 
 /* ---------- Open in Cut, on a scene's page (293f) ---------- */
 .fy-sw__opencut { gap: 6px; }

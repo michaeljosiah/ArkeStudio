@@ -160,6 +160,16 @@ Diagnostics link, then distinguish a submission advisory from a finished
 result waiting to save. A different job’s hold must stay off the score.
 Clear the hold and verify the same job ID and one approval.
 
+In `delivery-scopes.test.ts`, carry a line across a cut and write a
+manual prompt for the reaction. Only the automatic shot should keep
+the line’s acting notes. Run `topview-return.test.tsx` for both the
+current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
+check that the Episode 2 request omits the overridden direction.
+In the client test, share a recording between two reads and change one
+line. **Go to cue** must seek the reaction. Only the still-matching read
+links back to its source shot’s Direction view. Neither action should
+ask for a price. Check the shot route in `shot-direction.test.tsx`.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
@@ -175,6 +185,13 @@ to check that the last permission check still prevents submission.
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+For #3826, run coordinator `arke-actions/human-decision-parity.test.ts`
+and `productions/animatic-approval.test.ts`. Check that Production Chat
+cannot request a live price or submit an approval. Refresh a quote from
+a second screen, retry the earlier quote, double-click the current approval
+and replay it with another request ID. Expect one job and one ledger row.
+After settlement, a replay must make no new pricing call.
 
 `animatic-approval.test.ts` also reopens copies of the Take Score journal
 immediately before and after the remote task ID is recorded. Without the ID,
@@ -236,7 +253,10 @@ leave the approval intact and send no command.
 Client `cut-scenes` changes an approved scene with a running job and an
 uncertain cancellation. Verify that only this scene’s jobs appear, each
 shot uses its current film frames and a settled cancellation clears the
-warning. The contracts `job-summary` test covers omitted provider payloads.
+warning. Order only the second use of a shot and move the scene. Compare
+the original frames with that clip’s new range, then remove it. Neither
+the first use nor an ambiguous legacy order should supply a match.
+The contracts `job-summary` test covers omitted provider payloads.
 
 Run client `topview-return.test.tsx` and `score-sent.test.tsx`. Change
 the current direction and remove the scene approval from the fixture.
@@ -308,7 +328,11 @@ In `animatic-approval.test.ts`, run the chosen Stage picture case. Check
 the reopened scene with and without an explicit camera choice. Disable the
 route before pricing, replace the original with same-size bytes between
 quote and approval, then change the retained copy before upload. Each
-change must stop the next step. The fake queue admits one current decision.
+change must stop the next step. Approve twice and check the real queue
+with an offline provider. Expect one job, the reviewed request with one
+camera clip and no duplicate drawing, and one ledger entry. Quote three
+credits and settle at 2.4. The take must keep the settled cost after
+reopening the Cut and restoring the Stage picture.
 `delivery-scopes.test.ts` covers a stale movie falling back to its drawing
 and a movie carrying sound, which can play muted but cannot be sent.
 
@@ -349,8 +373,10 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
-In `return-conform`, place two shots with a changed internal cut, change
-ducking and speech priority, then reopen. Restore the two shots together.
+In `return-conform`, try Accept and Use on the shot that ends six frames
+early. Check that the picture, reviews and timeline stay unchanged.
+Apply the reviewed pair with a changed internal cut, change ducking
+and speech priority, then reopen. Restore the two shots together.
 Check the original timing and both mix entries after reopen and Redo.
 In `topview-return`, a later trim must disable this shortcut.
 
@@ -358,16 +384,32 @@ With native media tools enabled, run coordinator `media/agent-media-tools`
 and `takes/return-picture`. The 25 fps source flashes at 0.36 seconds.
 The 24 fps half-second export holds it on frames 9 through 11 when the
 segment ends at 0.40 seconds. An out-point of 0.36 excludes the flash.
-In the door fixture a figure fades in over frames 5–7 and out over
-frames 17–19 at 25 fps. Expect one finding per change. Keep the sample
+The same source has a flare from 0.68 up to 0.80 seconds. Expect one
+finding covering all three bright frames. In the door fixture, check the
+isolated first and last frames as well as the fade in over frames 5–7
+and out over frames 17–19 at 25 fps. Expect four findings. Keep the sample
 at 0.24 seconds. Run client `topview-return.test.tsx` to check a trim at
-0.28 seconds still needs review and one at 0.32 seconds is clear.
+0.28 seconds still needs review and one at 0.32 seconds is clear for
+a fade, flash or flare across the same interval.
 
 In the same return tests, approve another scene and verify that the
 original selection remains available. Approve a new version of this scene
 and try the older take from both the Cut and Takes. Check that neither
 action changes the selection, reviews, charges or timeline. With a manual
 recut, only the unique current segment is eligible.
+
+In the native two-shot `topview-dialogue` case, change the gain on one
+reading before reapproval. Diagnostics should still show the footage.
+Accept and Use should leave selections, reviews and the Cut unchanged.
+Undo the gain change and use the first segment. Flag the first frame
+of the second segment. Only that segment should be held. A finding
+inside the selected segment should still block a new choice. In
+`return-conform`, Redo of a previous choice must preserve later mix edits.
+
+In `topview-return`, choose **Use muted** on the clip in the Take Score.
+Verify one command batch for the picture switch and mute. Repeat on a
+muted clip and expect only the switch. Another clip keeps its own sound
+setting. Run `timeline-editing` for the ordinary **Use** action.
 
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
@@ -377,6 +419,12 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+The two-shot `topview-dialogue` test also shares one image between a
+drawing and a face. Check the version of the pictured character on the
+job, pass and both segments after reopening. The other speaker has no
+picture reference. Cited feedback should leave every take and selection
+unchanged.
 
 Step one frame into the second segment before its words arrive. The old
 player must stop. Check the new player shows source frame 51 and seeks to
@@ -398,8 +446,11 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
-In the eight-episode case, place scenes out of order with drawings missing
-elsewhere. Approve and quote Episode 2, scene 5. Insert seven frames before
+In the eight-episode case, place scenes out of order. Leave the last shot
+before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
+scene 4 and reopen. Only scene 5 should have an approval. Try using it
+for scene 4 and for a group spanning both scenes. Neither attempt should
+reach pricing or queue a job. Quote scene 5. Insert seven frames before
 the episode and reopen. The Cut should move both voices and pictures together.
 The complete request and digest must match. Only explicit approval may queue
 the job. Replacing a recording must still stop pricing.
@@ -578,7 +629,11 @@ For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should
 work before compilation. A labelled sheet alone cannot supply a room
-picture for a video request.
+picture for a video request. In `topview-dialogue.test.ts`, remove the
+face image after inspection. Pricing must stop and identify the shot,
+role and person without exposing a local path. Restoring the same bytes
+must recover the same request. In `animatic-approval.test.ts`, check that
+losing the retained drawing still blocks planning with the original on disk.
 
 For continuity at a picture cut, run contracts `delivery-scopes` and
 `before-shot` and client `cut-scenes`. Reverse two shots and compare the
@@ -959,6 +1014,18 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Printing scene direction
+
+From `packages/client`, run
+`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+In a film scene, start a note under **Score → Direct**. With the cursor still in
+the field, click **Sheet**. Check the saved note, scene version, selected
+shot and silence. Open **Print report** at desktop and phone widths.
+Preview the pages without the app controls, chat, provider fields or
+unfinished note. Return to Direct and check the draft and selection.
+Finish the edit and confirm the new wording appears on Sheet. Undo and
+check both views. Change the chosen recording and check its length.
+
 ### Dialogue across a picture cut
 
 For **Export scene**, run the client’s `cut-scenes` and `exports` tests and
@@ -1025,6 +1092,14 @@ locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
 
+The test compares imported sound with selected performances, checks the
+animatic approval and the source offset for a reaction-only Take Score,
+then exports with those performances. For the placement command and its
+Library review, run `node --import tsx --test packages/coordinator/test/audio/performances.test.ts`
+from the root and `node --import tsx --test test/library.test.tsx` from
+`packages/client`. The coordinator test reopens a temporary world and
+undoes the placement before exercising separately approved overlapping voices.
+
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
@@ -1056,14 +1131,35 @@ undoes, reopens and compares the drawings, selections and sound. It saves all fo
 switches and the two trims as Cut edits. Both exports must match the source pictures
 at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
-known local waveforms, including the pause. Live provider verification remains
-separate in #3816.
+known local waveforms, including the pause. Both voices are selected performances
+placed with the editor command. Without recognition, both word checks stay open.
 
 For a local transcript of each exported line, run
 `node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
 requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
 `whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
 `ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+With this flag the script checks the original performances locally. A temporary
+copy approves the scene and inspects a single Take Score with both guides, the
+box in shots 1 and 3 and 12 tail frames. Check the cast by shot.
+Mira speaks in frame in the wide shot
+and continues off screen over Niko. The insert uses no cast reference.
+Each diner’s seated silhouette doubles as a body and costume reference.
+After selecting the verified return, reopen and check all seven retained
+files and the original request digest. Undo and reopen, then check both
+again. Planning still uses the approved drawings. No live price or upload
+is involved. The practice profile itself keeps the readings and no approval.
+
+The copy also requests just the opening 72 frames through `TopviewTakes` and
+`JobQueue` with an offline double. The guide crosses the end of that shot.
+Replace the open box with the closed one under the same filename, then
+change the simulated price on a second attempt. Both decisions must fail
+before submission. A double press on a fresh decision yields one simulated
+charge. The double returns the local wide shot. After filing and reopening,
+check the picture scan, missing audio stream and unchanged selections.
+Both exports must use the filed take ID after the switch and Undo exercise.
+The test wallet, permissions and queue belong only to the disposable copy.
+
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 162–221 separately with the script using `compareReturnWords`. One transcription
 of the whole film missed the reply in both edits during rehearsal. Review
@@ -1076,7 +1172,8 @@ local transcription tools. The script selects the two Kokoro performances,
 checks their words and places each once on Dialogue. Only the click stays an
 audio artifact. The wide shot covers the entire first reading. The reaction
 starts at 114 or 108, with the same sound cues as the 72 and 66 cuts.
-In the disposable copy, approve the drawings, use the silent wide take,
+The same offline queue now receives the 114-frame opening and the whole
+question. In the disposable copy, use the returned silent wide shot,
 reopen and compare frame 24 against the retained drawing. Undo, reopen and
 check the approval, selected readings and original mix again. Both movies
 also pass through the export and transcript checks above. The profile for

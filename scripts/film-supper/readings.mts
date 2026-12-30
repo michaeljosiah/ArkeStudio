@@ -12,7 +12,7 @@ import { supperScene } from "../../packages/contracts/test/supper-scene.js";
 
 // Both the voice and its timing come from the practice screenplay. Keep
 // the real local output and measure its WAV, just as the editor does.
-export async function placeReadings(store: WorldStore, recordings: ReadonlyMap<string, Buffer>, transcriber: AudioTranscriber) {
+export async function placeReadings(store: WorldStore, recordings: Map<string, Buffer>, transcriber?: AudioTranscriber) {
   const { fps, lines, cues } = supperScene(72);
   const model = SHIPPED_MANIFEST.models.find(item => item.id === "kokoro-82m")!;
   const production = () => store.getBundle().productions[0]!;
@@ -33,7 +33,7 @@ export async function placeReadings(store: WorldStore, recordings: ReadonlyMap<s
     const performanceId = read.id;
     await reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(), decision: "accept", performanceId,
       expectedSelectionHash: review.selectionHash, expectedReviewHash: review.reviewHash });
-    await checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(),
+    if (transcriber) await checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(),
       performanceId, expectedHash: read.provenance.outputHash, expectedTextHash: read.target.authoredTextHash }, transcriber);
     const state = production().timeline;
     assert.ok(state?.status === "ready" && state.hash);
@@ -42,6 +42,6 @@ export async function placeReadings(store: WorldStore, recordings: ReadonlyMap<s
       expectedTimelineRevision: state.timeline.revision, expectedTimelineHash: state.hash,
       expectedSelectionHash: production().performanceReview.selectionHash, leadInSec: (start - shot.startFrame) / fps,
       timing: { postHandle: { kind: "tail", durationSec: 0 },
-        overflow: { mode: "forbid" } } });
+        overflow: { mode: end > shot.startFrame + shot.durationFrames ? "across-cuts" : "forbid" } } });
   }
 }

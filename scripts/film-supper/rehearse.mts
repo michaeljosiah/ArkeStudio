@@ -61,6 +61,15 @@ for (const person of lines) {
     "updated: " + JSON.stringify(at.slice(0, 10)), "---", "", "## Essence",
     person.shot === 0 ? "Mira wants an answer before supper ends." : "Niko has kept the letter safe all day.", ""];
   await writeFile(join(world, "characters", person.speaker + ".md"), sheet.join("\n"), { flag: "wx" });
+  // Two local silhouette views per diner. One seated view intentionally
+  // serves as both the body and wardrobe reference for the same costume.
+  const kit = join(world, "references", person.speaker);
+  await mkdir(kit, { recursive: true });
+  const x = person.shot === 0 ? 187 : 738;
+  await writeFile(join(kit, "profile.png"), supperPicture(0, 0, [x, 176, 2.55]), { flag: "wx" });
+  await writeFile(join(kit, "seated.png"), supperPicture(0, 0, [x, 233, 1.55]), { flag: "wx" });
+  await save(join(kit, "kit.json"), { sheetId: person.speaker, tiles: [], anchor: "profile.png", bodyReference: "seated",
+    looks: [{ id: "seated", kind: "costume", file: "seated.png", prompt: person.name + " at supper", acceptedAt: at }] });
 }
 const propId = newId("prop"), stateId = newId("pst");
 const box = join(world, "references", propId);
@@ -73,7 +82,11 @@ await save(join(box, "prop.json"), PropSchema.parse({ id: propId, name: "Letter 
 const blocks = lines.map(({ speaker, text }) => ({ id: "blk_" + speaker, kind: "dialogue", speaker, text }));
 const story = shots.map(([title, description], i) => {
   const block = blocks[lines.findIndex(line => line.shot === i)];
+  const cast = i === 0 ? ["mira", "niko"] : i === 2 ? [] : ["niko"];
   return { id: "sh_" + (i + 1), number: i + 1, title, description, durationSec: lengths[i]! / fps,
+    visualFacts: { confirmedAt: at, composition: i === 0 ? "two-shot" : i === 2 ? "other" : "single",
+      onScreenCharacters: cast.map(characterId => ({ characterId, presentation: "face-profile", depth: "foreground" })) },
+    looks: cast.map(sheetId => ({ sheetId, lookId: "seated" })),
     camera: ["Wide", "Close reaction", "Insert", "Close reply"][i],
     ...(i === 0 || i === 2 ? { propStates: [{ propId, stateId }] } : {}),
     ...(i === 1 ? { performance: "Keep your hand on the lid. Listen to Mira, look down on ‘morning’ and wait before you close it." } : {}),
@@ -100,8 +113,9 @@ from engines import Kokoro
 voice = Kokoro(Path(sys.argv[2]), Path(sys.argv[3]))
 sys.stdout.buffer.write(voice.synthesize(sys.argv[4], sys.argv[5], float(sys.argv[6])))
 `;
-const sounds: string[] = [];
 const recordings = new Map<string, Buffer>();
+let latch: string;
+const check = masters || process.argv.includes("--check-words");
 const originals: Buffer[] = [];
 for (const [i, [name, start, end]] of cues.entries()) {
   const line = lines.find(item => item.cue === i);
@@ -121,8 +135,8 @@ for (const [i, [name, start, end]] of cues.entries()) {
   originals.push(pcm);
   run(["-f", "s16le", "-ar", "48000", "-ac", "1", "-i", "pipe:0", join(profile, file)], pcm);
   const bytes = await readFile(join(profile, file));
-  if (masters && line) recordings.set(line.speaker, bytes);
-  else sounds[i] = await artifact(file, bytes, end - start);
+  if (line) recordings.set(line.speaker, bytes);
+  else latch = await artifact(file, bytes, end - start);
 }
 const selections: Record<string, unknown> = {};
 const localTakes: string[] = [];
@@ -159,29 +173,26 @@ try {
   const timeline = seedStoryPictureTimeline(production());
   // The reaction has six frames of headroom. Use them when pulling the cut earlier.
   timeline.tracks.find(track => track.kind === "picture")!.clips[1]!.sourceInFrames = 6;
-  if (masters) timeline.tracks.push({ id: "tr_dialogue", name: "Dialogue", kind: "dialogue", order: 1, muted: false, clips: [] });
-  for (const [i, [name, start, end]] of cues.entries()) {
-    if (masters && name !== "click") continue;
-    const label = lines.find(line => line.cue === i)?.name ?? "Latch";
-    timeline.tracks.push({ id: `tr_${name}`, name: label, kind: name === "click" ? "audio" : "dialogue", order: i + 1, muted: false,
-      clips: [{ id: `cl_${name}`, startFrame: start, durationFrames: end - start, sourceInFrames: 0,
-        source: { kind: "artifact", artifactId: sounds[i]!, label } }] });
-  }
+  const [, start, end] = cues[1];
+  timeline.tracks.push({ id: "tr_dialogue", name: "Dialogue", kind: "dialogue", order: 1, muted: false, clips: [] });
+  timeline.tracks.push({ id: "tr_click", name: "Latch", kind: "audio", order: 2, muted: false,
+    clips: [{ id: "cl_click", startFrame: start, durationFrames: end - start, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: latch!, label: "Latch" } }] });
   await store.gateOp(() => store.commitUnserialised({ kind: "edit-timeline", source: "system", files: [{
     path: "productions/" + productionId + "/timeline.json", baseHash: null, action: "create",
     content: JSON.stringify(ProductionTimelineSchema.parse(timeline), null, 2) + "\n" }] }));
-  if (masters) await placeReadings(store, recordings, {
+  await placeReadings(store, recordings, check ? {
     id: "whisper.cpp", version: "base.en", async transcribe(bytes) {
       return hear(run(["-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"], Buffer.from(bytes))).text;
     },
-  });
+  } : undefined);
   await store.close();
   store = await WorldStore.open(world);
   const bundle = WorldBundleSchema.parse(store.getBundle());
   assert.deepEqual(bundle.problems, []);
   assert.deepEqual(bundle.sheets.map(sheet => sheet.id).sort(), ["mira", "niko"]);
-  assert.equal(bundle.artifacts.filter(item => item.kind === "audio").length, masters ? 1 : 3);
-  assert.equal(production().performances.length, masters ? 2 : 0);
+  assert.equal(bundle.artifacts.filter(item => item.kind === "audio").length, 1);
+  assert.equal(production().performances.length, 2);
   assert.equal(production().animaticApprovals?.length ?? 0, 0);
   assert.equal(bundle.artifacts.filter(item => item.kind === "image").length, 4);
   const p = production();
@@ -200,11 +211,11 @@ try {
   await store.close();
 }
 
-await rehearseCut(world, firstCut, (plan, copy, cut) => {
+await rehearseCut(world, firstCut, { ffmpeg, ffprobe }, (plan, copy, cut) => {
   const path = join(profile, "supper-" + cut + ".mp4");
   run(buildFfmpegArgs(plan, copy, path, "", []));
   verify(path, cut);
-  if (masters || process.argv.includes("--check-words")) checkWords(path);
+  if (check) checkWords(path);
   console.log("Verified 228 pictures and three sound cues", path);
 });
 

@@ -89,7 +89,7 @@ export const ReturnPictureSchema = z.object({
   samples.length >= 2 && samples[0]!.at <= .05 && durationSec - samples.at(-1)!.at <= .125 &&
   samples.every(({ at, endSec, finding }, i) => at < durationSec &&
     (endSec === undefined || (endSec > at && endSec <= durationSec &&
-      (endSec <= (samples[i + 1]?.at ?? durationSec) || (finding === "change" && endSec - at <= .200001)))) && (!i ||
+      (endSec <= (samples[i + 1]?.at ?? durationSec) || (finding && endSec - at <= .200001)))) && (!i ||
     (at > samples[i - 1]!.at && at - samples[i - 1]!.at <= .375))));
 export type ReturnPicture = z.infer<typeof ReturnPictureSchema>;
 
