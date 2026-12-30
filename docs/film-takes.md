@@ -1436,11 +1436,17 @@ put and the mix plays once. **Undo** restores the picture and timing.
 
 If the reply came a second early, the movie may already have the extra
 second you need before it. Choose **Compare first word with master** on
-that shot and **Try slot dialogue in mix**. Check the speaker, first and
-last words and the picture on either side of the line.
+that shot. Check the speaker, first and last words and the picture on
+either side of the line.
 
-When the whole reading fits the filed shot and its timing matches,
-choose **Use this shot and checked dialogue**. Studio starts the footage
+If the actor finishes early or you prefer the original reading, choose
+**Use this shot with master dialogue**. The movie stays muted and both
+cuts stay put. Use **Watch with master** to check sync on the new frames
+before delivery. **Undo** restores the drawing or blockout.
+
+When the whole reading fits the filed shot and its timing matches, use
+**Try slot dialogue in mix** to listen. To keep it, choose
+**Use this shot and checked dialogue**. Studio starts the footage
 and its voice together. The earlier shot keeps its picture and master.
 Both cuts stay put. One **Undo** restores the previous picture and voice.
 To reject that shot, open **Review restoration** on its selected take.

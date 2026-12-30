@@ -113,6 +113,7 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
   const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
   const production = world.productions.find(item => item.meta.id === productionId);
   const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
+  const master = firstWord && change && change.shiftedMaster && !isRemoteSession() ? change : null;
   const sourceId = review.retake?.sourceId;
   const pair = useMemo(() => firstWord && groupId && sourceInFrame !== undefined && production && sourceId && !isRemoteSession() &&
     returnPictureAndVoices(production, world.artifacts, sourceId, { clipId: groupId, start: sourceInFrame }),
@@ -120,14 +121,24 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}
-    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair ? <>
-      <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
-        The checked dialogue replaces the master in this shot. Other shots and approved pauses stay in place.
-        Undo restores the picture and recording together.</p>
-      <Button size="sm" disabled={disabled || !connected}
-        onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
-        Use this shot and checked dialogue
-      </Button>
+    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair || master ? <>
+      {pair && <>
+        <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
+          The checked dialogue replaces the master in this shot. Other shots and approved pauses stay in place.
+          Undo restores the picture and recording together.</p>
+        <Button size="sm" disabled={disabled || !connected}
+          onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
+          Use this shot and checked dialogue
+        </Button>
+      </>}
+      {master && <>
+        <p>Use source frames {master.proposal.sourceIn}–{master.proposal.sourceEnd - 1} with the original recording.
+          The movie stays muted. Watch with master to check sync before delivery.</p>
+        <Button size="sm" variant="outline" disabled={disabled || !connected}
+          onClick={() => apply(master.sourceId, master.expectedDigest, master.groupId)}>
+          Use this shot with master dialogue
+        </Button>
+      </>}
     </> :
       sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame) ?
       <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :

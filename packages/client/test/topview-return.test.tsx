@@ -1581,6 +1581,32 @@ for (const cut of [40, 50]) it(cut === 50
     assert.match(container.textContent!, /measured transition at scene frame 40.*approved Take Score keeps frame 50/);
     assert.equal(button("Use slot muted"), undefined);
     assert.equal(sent.length, 2);
+    const dialogue = compareReturnWords([
+      { performanceId: "one", speaker: "Ife", text: "Wait.", startFrame: 60, endFrame: 100, wholeReading: true },
+    ], [{ frame: 56, endFrame: 65, text: "Wait", probability: .95 }]);
+    dialogue.cues[0]!.master = { firstWordFrame: 66, lastWordEnd: 77 };
+    const approved = { ...record, snapshot: JSON.stringify({
+      plan: { audio: [{ role: "dialogue", startSec: 60 / 24, endSec: 100 / 24 }] },
+    }) };
+    const signed = structuredClone(current.decision);
+    signed.quote.digest = signed.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(signed.request));
+    const reply = { ...current, dialogue, decision: signed, info: { ...current.info!, hasAudio: true },
+      retake: { ...current.retake!, record: approved } };
+    await act(async () => root.render(<ReturnMonitor world={world} review={reply} />));
+    const master = () => button("Use this shot with master dialogue");
+    assert.equal(master(), undefined);
+    await act(async () => button("Compare first word with master")!.click());
+    expectPictureFrame(video, 40);
+    assert.equal(button("Use this shot and checked dialogue"), undefined);
+    await act(async () => { video.dispatchEvent(new window.Event("play")); });
+    assert.ok(master()!.disabled);
+    await act(async () => { video.dispatchEvent(new window.Event("pause")); });
+    await act(async () => { master()!.click(); master()!.click(); });
+    assert.equal(sent.length, 3);
+    const keep = sent[2]!;
+    assert.ok(keep.kind === "apply-return-conform");
+    assert.deepEqual(keep, { ...one, requestId: keep.requestId, sourceInFrame: 40, expectedDigest: keep.expectedDigest });
+    assert.deepEqual(production, before);
   } finally {
     await act(async () => root.unmount());
     __setBridgeForTest(null);
