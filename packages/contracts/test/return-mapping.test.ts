@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnWindows, topviewFrame,
+  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
@@ -27,6 +27,10 @@ it("names the expected speaker on returned word frames, leaving pauses and ambig
   assert.equal(returnSpeakerCue(measured, 72), undefined);
   assert.equal(returnSpeakerCue(measured, 89)?.speaker, "Ade");
   assert.equal(returnSpeakerCue(measured, 90), undefined);
+  measured.cues[0]!.master = { firstWordFrame: 72, lastWordEnd: 78 };
+  assert.equal(returnTiming(measured, 0, 108), null, "a slip still needs a consistent reference");
+  assert.deepEqual(returnSpeakerCue(measured, 84), { speaker: "Ade", text: "Yes", measured: true },
+    "a missing guide measurement cannot change which returned line is playing");
   measured.heard[0]!.probability = .3;
   assert.equal(returnSpeakerCue(measured, 66), undefined);
   assert.equal(returnSpeakerCue(measured, 72)?.measured, false);

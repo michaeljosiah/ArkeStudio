@@ -120,10 +120,10 @@ export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEn
 /** R-31. Follow the ordered words across cuts, even for a speaker off
  * screen. Never infer a speaker from the cast or pick between two lines. */
 export function returnSpeakerCue(dialogue: ReturnDialogue, frame: number) {
-  const timing = returnTiming(dialogue, 0, Infinity);
-  const measured = timing?.lines.length === dialogue.cues.length;
+  const timing = timedLines(dialogue, 0, Infinity);
+  const measured = timing?.length === dialogue.cues.length;
   const lines = dialogue.cues.filter((cue, i) => {
-    const words = measured && timing?.lines[i];
+    const words = measured && timing?.[i];
     return words ? words.firstWordFrame <= frame && frame < words.lastWordEnd
       : cue.startFrame <= frame && frame < cue.endFrame;
   });
@@ -132,9 +132,8 @@ export function returnSpeakerCue(dialogue: ReturnDialogue, frame: number) {
   return { speaker, text, measured };
 }
 
-/** R-32. A file edge and a measured onset are different clocks. Compare
- * all the lines to the same reference, both for one shot and across cuts. */
-export function returnTiming(dialogue: ReturnDialogue | undefined, from: number, end: number) {
+// Returned words can be timed even when a guide has no measured onset.
+function timedLines(dialogue: ReturnDialogue | undefined, from: number, end: number) {
   if (!dialogue || dialogue.unavailable || dialogue.differences.length ||
     dialogue.heard.some(word => word.probability < .5)) return null;
   const lines = [];
@@ -147,6 +146,14 @@ export function returnTiming(dialogue: ReturnDialogue | undefined, from: number,
     lines.push({ startFrame, endFrame, firstWordFrame, lastWordEnd, speaker, master,
       offset: firstWordFrame - (master?.firstWordFrame ?? startFrame) });
   }
+  return lines;
+}
+
+/** R-32. A file edge and a measured onset are different clocks. Compare
+ * all the lines to the same reference, both for one shot and across cuts. */
+export function returnTiming(dialogue: ReturnDialogue | undefined, from: number, end: number) {
+  const lines = timedLines(dialogue, from, end);
+  if (!lines) return null;
   const measured = lines.some(line => line.master);
   if (measured && lines.some(line => !line.master)) return null;
   const shift = lines[0]?.offset;
