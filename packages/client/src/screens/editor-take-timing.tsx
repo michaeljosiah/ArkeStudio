@@ -13,6 +13,7 @@ import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 
 type Props = {
+  previewError: string | null;
   slug: string | undefined;
   pauseCut: () => void;
   worldId: string;
@@ -26,15 +27,19 @@ type Props = {
   readLabels: ReadonlyMap<string, string>;
   onSeek: (seconds: number) => void;
   onInspectPicture: (clipId: string) => void;
+  onReviewLayout: () => void;
   onCommands: (commands: TimelineClipCommand[], label: string) => void;
 };
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onInspectPicture, onCommands, ...review }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, previewError, readLabels, onSeek, onInspectPicture, onReviewLayout, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const [watch, setWatch] = useState<string | null>(null);
-  const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
-    [open, production, sceneId, artifacts]);
+  const capture = useMemo<ReturnType<typeof captureAnimaticRange> | null>(() => {
+    if (!open) return null;
+    const result = captureAnimaticRange(production, artifacts, sceneId);
+    return previewError && result.ok ? { ok: false, reason: previewError } : result;
+  }, [open, production, sceneId, artifacts, previewError]);
   const approval = latestAnimatic(production, sceneId);
   const decision = useMemo(() => capture?.ok ? animaticDecision(production, capture.range) : null, [production, capture]);
   const current = useMemo(() => approval && capture?.ok && decision
@@ -49,7 +54,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
-      {open && !watching && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+      {open && !watching && !previewError && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+        incompleteAudio={capture?.ok ? undefined : capture?.temporary}
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
       {approval && capture?.ok && <div aria-label="Scene footage" role="group">
         {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
@@ -72,6 +78,24 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
       {capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
         <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
           artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
+      {capture && !capture.ok && capture.layout && <div role="group" aria-label="Shot placement">
+        <p>{capture.reason}</p>
+        {capture.layout.unplaced.map(shot => <p key={shot.shotId}>
+          Shot {shot.number} is not on Picture.{" "}
+          <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${shot.shotId}`}>Open shot {shot.number}</Link>
+        </p>)}
+        {capture.layout.gaps.map(({ startFrame, endFrame }) => <p key={startFrame}>
+          Picture is empty at {endFrame === startFrame + 1 ? `Cut frame ${startFrame}` : `Cut frames ${startFrame}–${endFrame - 1}`}.{" "}
+          <Button size="sm" variant="ghost" onClick={() => onSeek(startFrame / productionFrameRate(production.meta))}>
+            Go to Cut frame {startFrame}
+          </Button>
+        </p>)}
+        <p>Adjust Picture by hand or review a new layout in script order before applying it.</p>
+        <Button size="sm" variant="outline" disabled={review.disabled} onClick={() => {
+          review.pauseCut();
+          onReviewLayout();
+        }}>Review scene layout</Button>
+      </div>}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : "")).join("/")} range={capture.range} onSeek={onSeek}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
@@ -92,7 +116,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
               onInspectPicture(gap.replacementClipId!);
             }}>Select Picture clip</Button>}{" "}
             <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
-          </li>)}</ul> : <p role="status">{capture.reason}</p>)}
+          </li>)}</ul> : !capture.layout && <p role="status">{capture.reason}</p>)}
     </div>
   );
 }

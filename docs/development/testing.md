@@ -959,6 +959,19 @@ shot editor. Supply a drawing and return to the scene. Only the remaining gap
 should be listed. Verify the sound still plays at the same time and approval
 stays unavailable until the gaps are resolved.
 
+In a partially placed scene, add a shot to the storyboard and leave
+one empty frame between existing clips. Also remove one drawing.
+In **Take Score timing**, check for all three findings. Only the two
+timed gaps have seek controls. Check the shot ID and frame interval
+separately in Production Chat. Mark an audible track temporary and
+check its clip times in both views. Choose **Review scene layout**, check
+the proposed changes and cancel. The saved Cut should be identical.
+Repeat from **Details** at 390 px. See `cut-scenes.test.tsx` and
+`delivery-scopes.test.ts` for the one-frame case. Let a reading cross
+that empty frame. Preview and export should stop. The frame and
+layout review must remain reachable without offering approval or
+generation.
+
 From `packages/coordinator`, run
 `node --import tsx --test --test-name-pattern="three-second picture repair|reports every missing scene" test/productions/topview-dialogue.test.ts ../contracts/test/delivery-scopes.test.ts`.
 In Episode 2, scene 5, check both readings during the gap. Replacing the
