@@ -355,7 +355,7 @@ async function writeTimeline(
 
     // Rebuild the reviewed inverse from the saved Cut. The intermediate
     // master mix is never published on its own.
-    let sound: TimelineChangeHistoryEntry | undefined;
+    let soundUndos: TimelineChangeHistoryEntry[] = [];
     if (restore) {
       const plan = returnRestoration({ ...production, timeline: { status: "ready", hash: restore.timelineHash, timeline: current } },
         restore.takeId, restore.shotId);
@@ -366,7 +366,7 @@ async function writeTimeline(
         await validateSelectedRead(store, production, read);
       }
       current = plan.pictureUndo;
-      sound = plan.sound;
+      soundUndos = plan.soundUndos;
     }
 
     const files: CommitFileInput[] = [];
@@ -466,7 +466,7 @@ async function writeTimeline(
          * R-36), durably: the redo stack is transient — the next edit clears it — so the mark
          * lives on the record, in the same commit as the history move (round eight).
          */
-        const requests = [sound, entry].flatMap(item => item?.kind === "change" && item.requestId !== undefined
+        const requests = [...soundUndos, entry].flatMap(item => item.kind === "change" && item.requestId !== undefined
           ? [{ requestId: item.requestId, digest: sha256(canonical(item)).slice("sha256:".length) }] : []);
         if (requests.length) {
           const { raw: requestsRaw, file } = await readRequestFile(store, productionId);
@@ -527,7 +527,7 @@ async function writeTimeline(
     ProductionTimelineSchema.parse(next);
 
     const historyEntry = command.kind === "undo" || command.kind === "redo" ? current.history[command.kind].at(-1) : null;
-    const historyDigest = historyEntry ? sha256(canonical(sound ? [sound, historyEntry] : historyEntry)) : undefined;
+    const historyDigest = historyEntry ? sha256(canonical(soundUndos.length ? [...soundUndos, historyEntry] : historyEntry)) : undefined;
     if ((command.kind === "undo" || command.kind === "redo") && command.expectedEntryDigest && command.expectedEntryDigest !== historyDigest) {
       throw new TimelineCommandRefused("the approved history entry changed; prepare a fresh inverse");
     }

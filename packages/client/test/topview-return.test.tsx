@@ -409,6 +409,11 @@ it("keeps later mix edits separate from picture restoration and refuses a later 
   assert.equal(plan()?.laterMixEdits, 1);
   production.timeline.timeline = applyTimelineCommands(mixed, [{ kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 }]);
   assert.equal(plan(), null, "a later trim is never part of the picture shortcut");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, [
+    { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: 1 },
+  ], { sourceLength: () => 480 });
+  assert.deepEqual(production.timeline.timeline.tracks, mixed.tracks);
+  assert.equal(plan(), null, "equal endpoints cannot hide two manual edits");
   production.timeline.timeline = applyTimelineCommands(timeline, [
     { kind: "set-mix", mix: { speechFirst: false } },
     { kind: "trim", clipId: "cl_13", edge: "end", deltaFrames: -1 },
@@ -520,7 +525,20 @@ it("shows the affected shots and masters before a single fenced restoration (#38
     assert.match(container.textContent!, /Redo once for the picture and again for the take’s dialogue/);
     await click("Cancel");
     assert.equal(sent.length, 0);
+    const choose = (clip: typeof before | typeof after) => {
+      timeline.history.undo.push({ kind: "change", label: "Dialogue", clips: [{
+        trackId: "tr_test", before: clip === before ? after : before, after: clip,
+      }], selections: [], tracks: [], cues: [] });
+      timeline.tracks.find(track => track.id === "tr_test")!.clips = [clip];
+    };
+    choose(before);
     await click("Review restoration");
+    assert.match(container.textContent!, /picture first, then your 2 dialogue choices in order/);
+    assert.doesNotMatch(container.textContent!, /Restore master dialogue/);
+    await click("Cancel");
+    choose(after);
+    await click("Review restoration");
+    assert.match(container.textContent!, /picture first, then your 3 dialogue choices in order/);
     await click("Restore previous picture and dialogue");
     assert.equal(sent.length, 1);
     const command = sent[0]!;

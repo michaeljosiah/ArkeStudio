@@ -1071,6 +1071,15 @@ must leave the note available. Also try **Reject and keep picture**.
 Use Enter at compact and desktop widths with unavailable portraits and
 check that every cited sheet and frame range remains readable.
 
+In the measured reaction case in `topview-dialogue.test.ts`, switch
+to the returned voices, back to the masters and again to the return.
+After each change, check that the restoration preview lists only the
+voices it would change. Reject once and reopen. Expect one new revision
+and one citation. Redo the picture, then the three dialogue choices.
+The mix and charge stay put. In `topview-return.test.tsx`, shorten
+the picture and lengthen it again by the same frame. Both edits must
+stay protected even though the final frames match.
+
 In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
 and file a measured return. Change the blockout bytes before applying.
 Expect no switch. Restore the file, place the return muted, reopen and

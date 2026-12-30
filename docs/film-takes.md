@@ -1389,11 +1389,13 @@ If you switched to the take’s dialogue after placing it, check each master
 recording and its Cut frame in the preview. **Restore previous picture
 and dialogue** puts the pictures, readings and any changed pause back in
 one step. If the voice choice used spare footage, check the source frame
-change too. **Redo** once to bring the picture back with the masters.
-**Redo** again to hear the take’s dialogue.
+change too. If you already switched back to the masters, the preview
+offers **Restore previous picture** and the masters stay on the Cut.
 
-This works for one placement followed by one dialogue choice for the
-same take and any mix settings such as speech ducking or master loudness.
+You can switch between the take and the masters several times before
+restoring the picture. **Redo** once to bring the footage back with the
+masters. Each further **Redo** replays one dialogue choice in order.
+Later mix settings such as speech ducking or master loudness stay in place.
 If you trimmed a clip, switched a take or changed a track, review those
 edits on the Cut first.
 
