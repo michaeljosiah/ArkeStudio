@@ -74,7 +74,7 @@ export function animaticContinuity(production: ProductionBundle, range: Animatic
 }
 
 type Refusal = { ok: false; reason: string };
-type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string };
+type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string; replacementClipId?: string };
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
 // The compositor keeps the entire film on its original clock. A scene owns only
@@ -179,15 +179,18 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
         ...(picture.still && preview.choices?.get(clip.id)?.finalStill ? { finalStill: true } : {}),
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
-      const repair = preview.ambiguousShotIds?.has(shot.id)
+      const ambiguous = preview.ambiguousShotIds?.has(shot.id);
+      const replacement = !ambiguous && !selection?.acceptedTakeId && !picture?.path && preview.choices?.get(clip.id)?.blockoutId;
+      const repair = ambiguous
         ? "Another shot shares this ID. Check a backup for distinct shot IDs before choosing a picture."
         : selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
         : picture?.path ? "Check the selected picture source."
-        : preview.choices?.get(clip.id)?.blockoutId ? "Select the Picture clip and choose Use new blockout."
+        : replacement ? "The blockout changed. Check the shot before choosing Use new blockout."
         : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))
           ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
           : "Choose a drawing or footage for this shot.";
-      pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair });
+      pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair,
+        ...(replacement ? { replacementClipId: clip.id } : {}) });
     }
     next = end;
   }

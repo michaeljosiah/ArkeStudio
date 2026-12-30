@@ -182,6 +182,13 @@ uploads. Check that the next balance and estimate calls never happen.
 Neither run should submit a task. Also withdraw during the final estimate
 to check that the last permission check still prevents submission.
 
+In `delivery-scopes.test.ts`, share one prop image between shots and
+check both state IDs. Conflicting states on one shot must block that
+order and leave a separate shot usable. In `topview-dialogue.test.ts`,
+change only the accepted reference ID after pricing. Expect refusal
+before the next price check, no upload permission and no replay after
+restoring the original. Reopen the filed pass and check the saved states.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
@@ -283,6 +290,12 @@ Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
 
+In the Stage and drawing case in `animatic-approval.test.ts`, compare
+the last frame before the cut and the first after it. Check the advisory
+row in `get_scene_animatic`, the next page of suggested takes and the
+unchanged approval. Mark a jump. The reminder should disappear and
+the previous page cursor should expire.
+
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
@@ -355,12 +368,28 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+On the same strip, watch an unmarked sample and flag an impossible entrance
+or exit. Check the label, selection hold and retake exclusion. The report
+must leave the measured strip, earlier decisions, selections and job count
+alone. Reject a duplicate report and a partial viewing interval. Allow a
+watched exception with a reason and check the history after reopening.
+Repeat on an exact replacement already on the Cut. The unresolved report
+must stop final review and ordinary orders. Check the same source can still
+be reviewed or requested again with the reported exclusion. A changed mix
+must stop that retake. After an exception the same edit should be playable.
+
 In client `test/topview-return.test.tsx`, build the retake with a different
 picture, prompt and resolution. Check the first inspection against Sent.
 Use the provider double to compare the first live price and balance with
 the original quote, then refresh and compare with the first live check.
 The saved quote cannot enable generation. Change the saved prompt without
 updating its digest and reopen. The panel must withhold the comparison.
+
+In `animatic-approval`, let the duration probe and cut scan succeed but
+fail frame decoding. Reopen the paid candidate. Its cost and media must
+remain available while Use and Accept leave the previous selection alone.
+In `topview-return`, check that an affected insert blocks a master and
+warns on a review copy. Check an unrelated range and an older take too.
 
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
@@ -527,7 +556,11 @@ Undo and master restoration. No command may place a new pinned shot.
 Then try a single early line with no earlier footage. In
 `topview-return.test.tsx`, cancel, review a different measurement and
 confirm only the displayed change. In `topview-dialogue`, the line comes
-six frames early. The following pause grows from 36 to 42. A normal
+six frames early. The following pause grows from 36 to 42. With a
+three-second return and no spare tail, the same line six frames late
+shortens that pause to 30. Check that the picture stays at frame zero
+and Undo restores the original tracks. A seventh frame would clip
+the final word and must keep the master. A normal
 voice switch or stale confirmation must fail. Check the exact subtitle
 boundary, a clipped word, Undo, altered timing at delivery and restoring
 the master after a new measurement.
@@ -587,6 +620,13 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+Check a pre-lap in `library.test.tsx` and `topview-dialogue.test.ts`.
+With two three-second drawings at 24 fps, enter `-0.25` on the reply.
+Check Cut frame 66, Undo, reopen, Redo and approve. The second shot alone
+must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
+one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
+check both a gap and an episode boundary refuse the early start.
+
 For a replacement next to a fixed sound, run the whole-reading case in
 `library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
 At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
@@ -630,6 +670,12 @@ director confirms that use. The provider body should still have one
 picture and no extra face role. Replace the main photo at the same path.
 The warning should clear and the old digest should fail before pricing
 even though the provider body stays identical.
+
+After replacing both active kit pictures, reopen the same reaction
+with a composition filed as a character look, main photo candidate,
+character sheet or older character tile. Keep the cast warning in each
+case. Switch to a location view and verify that the stale permission
+cannot trigger a price check.
 
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
@@ -709,8 +755,10 @@ picture → Blockout**. Check that only this clip changes. **Edit Stage** should
 open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
 approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
-Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
-the gap. Check **Use new blockout**, then undo back to the gap after reopening.
+Clear the drawing and replace the chosen movie. In **Take Score timing**, use
+**Select Picture clip** beside the gap. Check the first missing frame and
+the inspector’s **Edit Stage** link. The gap should remain until you choose
+**Use new blockout**. Reopen the Cut and undo back to the gap.
 A blockout can replace its shot’s composition image only as an explicitly
 selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
 separately.
@@ -1108,10 +1156,21 @@ locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
 
+The test compares imported sound with selected performances, checks the
+animatic approval and the source offset for a reaction-only Take Score,
+then exports with those performances. For the placement command and its
+Library review, run `node --import tsx --test packages/coordinator/test/audio/performances.test.ts`
+from the root and `node --import tsx --test test/library.test.tsx` from
+`packages/client`. The coordinator test reopens a temporary world and
+undoes the placement before exercising separately approved overlapping voices.
+
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. Each version also runs with two segments from a single movie whose
+the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+checks it would play with the picture, then mutes the clip's own sound for
+export. The dialogue stays in place and the pause stays quiet.
+Each version also runs with two segments from a single movie whose
 actual cut is six frames earlier or later. The movie's own continuous tone must
 stay muted. Check that Undo restores the exact original tracks. These checks
 exercise the Cut commands and export graph offline. They cannot establish lip
@@ -1139,14 +1198,23 @@ undoes, reopens and compares the drawings, selections and sound. It saves all fo
 switches and the two trims as Cut edits. Both exports must match the source pictures
 at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
-known local waveforms, including the pause. Selected performance approval, retained
-comparison and live provider verification remain separate checks in #3853 and #3816.
+known local waveforms, including the pause. Both voices are selected performances
+placed with the editor command. Without recognition, both word checks stay open.
 
 For a local transcript of each exported line, run
 `node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
 requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
 `whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
 `ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+With this flag the script checks the original performances locally. A temporary
+copy approves the scene and inspects a single Take Score with both guides, the
+box in shots 1 and 3 and 12 tail frames. Replacing one drawing must invalidate
+the request. Check the cast by shot. Mira speaks in frame in the wide shot
+and continues off screen over Niko. The insert uses no cast reference.
+Each diner’s seated silhouette doubles as a body and costume reference.
+Check all seven retained files after reopening, then Undo and
+reopen again. The same request digest must return. No live price or upload
+is involved. The practice profile itself keeps the readings and no approval.
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 162–221 separately with the script using `compareReturnWords`. One transcription
 of the whole film missed the reply in both edits during rehearsal. Review

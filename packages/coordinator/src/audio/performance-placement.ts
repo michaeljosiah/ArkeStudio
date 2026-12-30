@@ -1,7 +1,7 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceClipFrames, secondsToFrames,
+import { audibleTracks, calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceClipFrames, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle,
   type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -29,6 +29,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const result = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, choice.leadInSec, choice.timing);
     if (!result.ok) throw new Error(result.reason);
     const t = { ...result.timing, blockId: performance.target.blockId };
+    if ((choice.leadInSec < 0 || t.intent.overflow.mode === "across-cuts") && slots[0]!.sceneId !== performance.target.sceneId) throw new Error("Place the read in its original scene.");
     placements.push({ performance, calculated: t, leadInSec: choice.leadInSec, timing: choice.timing });
     const current = timeline.tracks.flatMap(track => track.clips.filter(({ source }) => {
       if (source.kind !== "performance" || source.shotId !== performance.target.shotId) return false;
@@ -79,7 +80,8 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed =>
       placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const allSlots = dialogueSlots(latest);
-    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)));
+    const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),
+      { tracks: audibleTracks(timeline), frameRate: timeline.frameRate, takes: latest.takes });
     if (problems.length) throw new Error(problems.join(" "));
   });
 }

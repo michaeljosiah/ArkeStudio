@@ -25,11 +25,12 @@ type Props = {
   artifacts: readonly ArtifactSidecar[];
   readLabels: ReadonlyMap<string, string>;
   onSeek: (seconds: number) => void;
+  onInspectPicture: (clipId: string) => void;
   onCommands: (commands: TimelineClipCommand[], label: string) => void;
 };
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onCommands, ...review }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onInspectPicture, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const [watch, setWatch] = useState<string | null>(null);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
@@ -85,6 +86,11 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
             </Button>{" "}
             Cut frames {gap.startFrame}–{gap.endFrame - 1} ·{" "}
             {gap.repair}{" "}
+            {gap.replacementClipId && <Button size="sm" variant="outline" onClick={() => {
+              review.pauseCut();
+              onSeek(gap.startFrame / productionFrameRate(production.meta));
+              onInspectPicture(gap.replacementClipId!);
+            }}>Select Picture clip</Button>}{" "}
             <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
           </li>)}</ul> : <p role="status">{capture.reason}</p>)}
     </div>

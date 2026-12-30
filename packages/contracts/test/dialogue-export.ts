@@ -33,11 +33,16 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
         continue;
       }
       mkdirSync(join(world, dirname(item.path)), { recursive: true });
-      run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, item.path);
+      // A guide-only return can still contain speech. This unwanted tone
+      // would play both over the question and through the held pause.
+      const ownSound = i === 1 ? ["-f", "lavfi", "-i", "sine=frequency=2880:sample_rate=48000:duration=3"] : [];
+      run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=3`, ...ownSound, item.path);
     }
-    mkdirSync(join(world, "artifacts"));
     for (const [i, [name, start, end]] of cues.entries()) {
-      run("-f", "lavfi", "-i", `sine=frequency=${tones[i]}:sample_rate=48000`, "-t", String((end - start) / 24), `artifacts/${name}.wav`);
+      const path = plan.audio.find(item => item.clipId === "cl_" + name)!.path;
+      assert.match(path, /^(productions\/bell-watch\/performances\/pf_\w+\/(ade|ife)|artifacts\/click)\.wav$/);
+      mkdirSync(join(world, dirname(path)), { recursive: true });
+      run("-f", "lavfi", "-i", `sine=frequency=${tones[i]}:sample_rate=48000`, "-t", String((end - start) / 24), path);
     }
     const file = join(world, "supper.mp4");
     run(...buildFfmpegArgs(plan, world, file, "", []));

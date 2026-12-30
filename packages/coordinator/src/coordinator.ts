@@ -8656,7 +8656,8 @@ export class Coordinator {
         await reviewReturnFinding(store, msg);
         await this.refreshWorldSnapshot(worldId);
         this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
-          status: "saved", reason: msg.decision.kind === "allow" ? "Exception recorded." : "Finding reopened." });
+          status: "saved", reason: msg.decision.kind === "flag" ? "Picture held for review." :
+            msg.decision.kind === "allow" ? "Exception recorded." : "Finding reopened." });
       } catch (error) {
         this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });

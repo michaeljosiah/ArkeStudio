@@ -41,16 +41,17 @@ export async function reviewReturnFinding(store: WorldStore, input: Request) {
       target.record.requestId !== request.approvalId || target.record.digest !== request.approvalDigest) {
       throw new Error("The source or approved scene changed. Review the current take.");
     }
-    const sample = review.picture.samples.find(item => item.at === request.at && item.finding === request.finding);
+    const { decision } = request;
+    const sample = review.picture.samples.find(item => item.at === request.at && (decision.kind === "flag"
+      ? request.finding === "change" && !item.finding : item.finding === request.finding));
     if (!sample) throw new Error("This finding is no longer on the measured strip.");
     if ((sample.records.at(-1)?.requestId ?? null) !== request.previousId) {
       throw new Error("Another decision was recorded. Review the latest finding.");
     }
-    const { decision } = request;
-    if (decision.kind === "allow") {
+    if (decision.kind !== "reopen") {
       const window = findingWindow(sample.at, review.picture.durationSec);
       if (sample.excepted || decision.startSec !== window.startSec || decision.endSec !== window.endSec) {
-        throw new Error("Watch the full finding before allowing an exception.");
+        throw new Error("Watch the full interval before recording a decision.");
       }
     } else if (!sample.excepted) throw new Error("This finding is already open.");
     await store.commitUnserialised({ kind: "review-return-finding", source: "user", requestId: request.requestId,

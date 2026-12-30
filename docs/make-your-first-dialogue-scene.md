@@ -24,8 +24,10 @@ second earlier. Listen for the same two voices and one click at the same times.
 You can stop here without a sign-in, upload or purchase.
 
 If Studio’s local English Whisper model is installed, add `--check-words`
-to the command to see what it heard in each exported line. Listen to the film
-if the transcript differs. A recognizer can mishear a name or miss a reply.
+to compare each selected reading and both exports with the screenplay.
+This also rehearses approval and Undo on a temporary copy. Your practice
+scene opens on the drawings, ready for your own review. A recognizer can
+mishear a name or miss a reply, so listen if the transcript differs.
 
 To try the edit, keep this terminal open. Set the root to the **new practice
 folder** printed above, replacing the example suffix. Use a fresh terminal if
@@ -57,10 +59,9 @@ Open **1 · Supper → Score**. The screenplay has two lines.
 Choose **Storyboard**. Four drawings show the wide shot, Niko listening,
 the latch and his answer.
 The wide shot and insert share the **Letter box → Open** reference. Check
-the red lid and brass latch in both. The two WAV files are local readings
-on the Cut. You can finish the exercise with these clips. A formal
-animatic approval requires selected master performances, so skip approval
-in this practice project.
+the red lid and brass latch in both. Open **Library → Audio** to find the
+two selected readings. They already play on Dialogue. Keep the latch
+on its own track.
 
 ## Direct the pause
 
@@ -96,12 +97,28 @@ Keep both cameras on the same side of the line between the diners. If a
 camera-side warning appears, check that Mira looks right and Niko looks
 left before changing the angle. Staging is optional.
 
+## Save a comparison
+
+In the scene’s Cut, open **Take Score timing**. If you skipped the word
+check, choose **Check words locally** for each line when local recognition
+is available. You can also skip approval and go straight to the sample clips.
+
+After watching the scene and checking the words, choose **Approve animatic**.
+Select all four shots and choose **Build Take Score** at 720p. This step
+works offline. Check that the request keeps 228 frames and trims 12.
+Find both voices and the open box for shots 1 and 3. The practice cast
+uses separate silhouette views. Open **Generation prompt**. Mira is in
+frame for shot 1 and speaks off screen over shot 2. Niko is in frame
+when he answers in shot 4. Stop before live pricing or generation.
+
 ## Try footage locally
 
 1. Select **Supper** on the Picture lane. In **Inspector → Takes**, choose
    **Use** beside the sample clip. On a narrow screen open **Choose take**.
-   The first picture moves. The voices stay on their own lanes.
-2. Reopen the Cut and check the wide shot. **Undo** returns to the drawing.
+   The first picture moves. The voices stay on Dialogue.
+2. Reopen the Cut and check the wide shot. If you saved the animatic,
+   choose **Compare a previous approval… → Version 1** and **Play approval**.
+   Compare the opening drawing with the moving shot. **Undo** returns to the drawing.
    Use the sample again, then choose the sample on each remaining shot.
 3. To try a separate import, choose **Import to Library** and pick
    `wide.mp4` from the practice folder. Leave this extra copy in the Library.

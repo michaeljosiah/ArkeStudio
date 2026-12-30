@@ -93,7 +93,8 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
       slip: z.object({ clipId: TimelineClipIdSchema, frames: WholeFrameSchema.positive(),
         duration: WholeFrameSchema.positive() }).strict().optional(),
     }).strict().optional(),
-    leadInSec: z.number().finite().nonnegative(), timing: DialogueTimingIntentSchema }).strict(),
+    // SPEC-069 R-12. A negative offset starts the reading over the previous shot.
+    leadInSec: z.number().finite(), timing: DialogueTimingIntentSchema }).strict(),
   z
     .object({
       kind: z.literal("shot"),
@@ -3217,6 +3218,12 @@ export function redoTimelineHistory(timeline: ProductionTimeline): ProductionTim
 /** The first slice's names, kept for its callers. */
 export const undoPictureMove = undoTimelineHistory;
 export const redoPictureMove = redoTimelineHistory;
+
+/** A filed segment's remaining slot is silence, never the next shot in its parent file. */
+export function segmentSoundWindow<T extends { startSec: number; endSec: number }>(item: T, sourceInSec: number, sourceOutSec?: number): T[] {
+  const endSec = sourceOutSec === undefined ? item.endSec : Math.min(item.endSec, item.startSec + Math.max(0, sourceOutSec - sourceInSec));
+  return endSec > item.startSec ? [{ ...item, endSec }] : [];
+}
 
 /**
  * The source lengths a production knows (SPEC-013 R-5a): a pass segment's planned range, a
