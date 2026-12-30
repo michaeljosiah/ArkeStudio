@@ -550,7 +550,11 @@ Undo and master restoration. No command may place a new pinned shot.
 Then try a single early line with no earlier footage. In
 `topview-return.test.tsx`, cancel, review a different measurement and
 confirm only the displayed change. In `topview-dialogue`, the line comes
-six frames early. The following pause grows from 36 to 42. A normal
+six frames early. The following pause grows from 36 to 42. With a
+three-second return and no spare tail, the same line six frames late
+shortens that pause to 30. Check that the picture stays at frame zero
+and Undo restores the original tracks. A seventh frame would clip
+the final word and must keep the master. A normal
 voice switch or stale confirmation must fail. Check the exact subtitle
 boundary, a clipped word, Undo, altered timing at delivery and restoring
 the master after a new measurement.
