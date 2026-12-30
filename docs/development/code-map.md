@@ -936,7 +936,10 @@ window, level, role, processing and mix. The inspector adds the current
 scene offset only when seeking. Only the existing approval checks
 determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
-readings, extra dialogue and unmeasured sources. The inspector seeks to those
+readings, extra dialogue and unmeasured sources. When a take occupies a
+reading’s clip, match the saved `takeSound` binding to the audible source to
+locate the repair. Only `approvedTakeRange` can verify that replacement
+against the approved guide. The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.

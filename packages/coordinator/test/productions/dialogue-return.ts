@@ -560,7 +560,12 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const incomplete = { ...production(), takeChecks: {} };
   const missing = animaticRows({ ...store.getBundle(), productions: [incomplete] }, productionId, score.sceneId);
   assert.match(JSON.stringify(missing[0]?.value), /"status":"changed"/);
-  assert.ok(missing.some(row => row.key.startsWith("check:")), "missing evidence still needs repair");
+  const repair = animaticDecision(incomplete, captured.range);
+  assert.ok(!repair.ok);
+  assert.deepEqual(repair.issues.map(item => [item.startFrame, item.endFrame]), [[12, 60], [84, 132]]);
+  const checks = missing.filter(row => row.key.startsWith("check:"));
+  assert.equal(checks.length, 2, "one repair per line, without an extra placement");
+  for (const { value } of checks) assert.match(JSON.stringify(value), /Take diagnostics or restore the master/);
   assert.match(filmDeliveryRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
   assert.equal(returnVoiceChange(incomplete, store.getBundle().artifacts, pass.id)?.sound, "master");
   const pcm = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);

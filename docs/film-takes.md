@@ -1260,6 +1260,11 @@ the whole pass together until you choose which sound to use. The original
 files and selections stay in place. A new Take Score still uses the recordings
 you approved. Neither switch sends files or orders a generation.
 
+If Animatic asks you to check take dialogue, jump to the indicated Cut
+frames. The reading already has a clip. In **Take diagnostics**, check
+the take or restore the master before placing another reading. Production
+Chat reports the same passage.
+
 ### Review a voice against the muted picture
 
 In **Review sync with the master**, choose **Go to frame** to inspect a

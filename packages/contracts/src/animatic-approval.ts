@@ -87,6 +87,17 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
   const reads = new Set<string>();
   const wordExceptions: string[] = [];
   const voices = range.plan.audio.filter(item => item.role === "dialogue");
+  // A take can occupy the selected reading's clip. Follow that binding for
+  // repairs only. approvedTakeRange must still verify it against the master.
+  const takeReadings = new Map<string, string>();
+  if (production.timeline?.status === "ready") {
+    for (const track of production.timeline.timeline.tracks) for (const { id, source } of track.clips) {
+      if (source.kind === "performance" && source.takeSound && range.cues[id]?.sourceId === source.takeSound.takeId) {
+        takeReadings.set(id, source.performanceId);
+      }
+    }
+  }
+  const readingId = ({ clipId }: typeof voices[number]) => clipId && (takeReadings.get(clipId) ?? range.cues[clipId]?.sourceId);
   const lines = scene.script?.blocks.length
     ? scene.script.blocks.filter(block => block.kind === "dialogue").map(block => ({
       blockId: block.id, speaker: block.speaker, text: block.text,
@@ -114,7 +125,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       continue;
     }
     reads.add(read.id);
-    const played = voices.filter(item => item.clipId && range.cues[item.clipId]?.sourceId === read.id);
+    const played = voices.filter(item => readingId(item) === read.id);
     // A selected alternate may need its first word check before it can replace a clip.
     // Keep a reviewed exception tied to listening on the Cut.
     const words = performanceWords(read, line.text, production.performanceWordChecks);
@@ -133,6 +144,10 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
     if (played.length !== 1) continue;
     const cue = played[0]!;
+    if (cue.clipId && takeReadings.has(cue.clipId)) {
+      soundIssue(cue, `Check the take dialogue for “${label}” in Take diagnostics or restore the master there.`);
+      continue;
+    }
     if (words.status === "stale" || production.performanceReview.reviews.findLast(item => item.performanceId === read.id)?.decision === "reject") {
       issues.push({ ...placement, reason: `Choose a current, accepted reading for “${label}”.` });
     } else if (words.status === "unchecked") {
@@ -148,7 +163,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
     }
   }
   for (const cue of voices) {
-    const id = cue.clipId && range.cues[cue.clipId]?.sourceId;
+    const id = readingId(cue);
     if (!id || !reads.has(id)) {
       const name = cue.clipId && range.cues[cue.clipId]?.label || "Dialogue";
       soundIssue(cue, lines.length
