@@ -24,6 +24,8 @@ const binding = z.object({
   /** A guide's shotId identifies its recording for permissions. When the
    * picture changes, also name the shots over which the guide plays. */
   playsIn: z.array(z.string().min(1)).min(1).max(512).optional(),
+  /** The selected composition was filed as a character image. Local review only. */
+  characterReference: z.string().min(1).optional(),
 }).strict();
 export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
@@ -220,6 +222,8 @@ export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">
     const compositions = bindings.filter(item => item.role === "composition");
     const cast = [
       ...bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe"),
+      ...compositions.flatMap(item => item.characterReference
+        ? [{ subject: item.characterReference, role: "character reference" }] : []),
       ...(guidePortraits ?? []).map(({ subject, role }) => ({ subject, role: "speaker’s " + (role ?? "main photo") })),
     ];
     return compositions.length && cast.length ? [{ name, compositions, cast }] : [];

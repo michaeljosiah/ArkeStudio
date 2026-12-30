@@ -644,6 +644,12 @@ picture and no extra face role. Replace the main photo at the same path.
 The warning should clear and the old digest should fail before pricing
 even though the provider body stays identical.
 
+After replacing both active kit pictures, reopen the same reaction
+with a composition filed as a character look, main photo candidate,
+character sheet or older character tile. Keep the cast warning in each
+case. Switch to a location view and verify that the stale permission
+cannot trigger a price check.
+
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
 a change of location and the scene plate. The establishing view should

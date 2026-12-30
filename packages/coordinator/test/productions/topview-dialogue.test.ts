@@ -490,6 +490,47 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.equal(prices, 1);
   assert.equal((await service.run({ ...review, allowCastAsComposition: true })).kind, "quote");
   assert.equal(prices, 2);
+
+  // Neither current kit file matches. The chosen picture itself was
+  // filed as a character reference, even after a different look won.
+  await writeFile(join(fixture.dir, "references", "maren-kest", "coat.png"),
+    encodePng(solidImage(64, 36, [42, 50, 80, 255])));
+  const path = join(fixture.dir, "artifacts", "sh_13.png.json");
+  const board = JSON.parse(await readFile(path, "utf8"));
+  const generation = { source: "character-reference", jobId: "jb_" + ulid(), sheetId: "maren-kest",
+    sourceFile: "references/maren-kest/earlier.png", prompt: "Earlier coat",
+    references: [], provider: "local", model: "test", params: {}, estimatedMicroUsd: 0, costMicroUsd: 0,
+    provenance: { canonRevision: 7, sheets: { "maren-kest": 2 }, artDirectionVersion: 1 } };
+  const fileReference = async (workflow: string) => {
+    await fixture.store.commit({ kind: "artifact-file", source: "test", files: [
+      { path: "artifacts/sh_13.png.json", action: "replace", baseHash: sha256(await readFile(path)),
+        content: JSON.stringify({ ...board, generation: { ...generation, workflow } }) },
+    ] });
+    await fixture.reopen();
+  };
+  await fileReference("character-look");
+  const earlier = await inspectTakeScore(fixture.store, inspection);
+  if (!earlier.ok) throw new Error(earlier.reason);
+  assert.deepEqual(castCompositionMatches(earlier.request)[0]?.cast, [{ subject: "maren-kest", role: "character reference" }]);
+  assert.notEqual(earlier.digest, updated.digest);
+  assert.deepEqual(happyWanBody(earlier.request, () => "handle"), body);
+  assert.equal((await service.run({ ...check, digest: earlier.digest })).kind, "refused");
+  assert.equal(prices, 2);
+  assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "quote");
+  assert.equal(prices, 3);
+  for (const workflow of ["character-sheet", "main-photo-candidate", "reference-tile"]) {
+    await fileReference(workflow);
+    const picture = await inspectTakeScore(fixture.store, inspection);
+    if (!picture.ok) throw new Error(picture.reason);
+    assert.deepEqual(castCompositionMatches(picture.request), castCompositionMatches(earlier.request), workflow);
+  }
+  await fileReference("location-view-candidate");
+  const place = await inspectTakeScore(fixture.store, inspection);
+  if (!place.ok) throw new Error(place.reason);
+  assert.deepEqual(castCompositionMatches(place.request), []);
+  assert.equal(place.digest, updated.digest);
+  assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "refused");
+  assert.equal(prices, 3);
 });
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {

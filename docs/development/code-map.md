@@ -1107,6 +1107,11 @@ binding, path, prompt text or provider field. The approval panel flags
 the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
+For a composition filed as a character picture, inspection checks the
+selected artifact ID and digest. The binding keeps the sheet ID as
+`characterReference` for the same warning, even after a kit change.
+Location views and unrelated filings of the same file do not establish
+that origin.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
 size or reopens the original group from a current return in Take diagnostics.
 Contracts `remakeDifference` compares the fresh request with the saved one before
