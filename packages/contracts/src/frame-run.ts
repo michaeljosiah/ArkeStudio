@@ -11,7 +11,7 @@ import {
 } from "./ids.js";
 import { JobFailureClassSchema, JobStatusSchema, JobTargetSchema } from "./job.js";
 import { JobEngineIdentitySchema, RecipeIdentitySchema } from "./comfyui.js";
-import { parseAspect } from "./manifest.js";
+import { parseAspect, promptedShapeLine, type ManifestModel } from "./manifest.js";
 
 const ImageOutputSchema = z
   .object({
@@ -394,6 +394,18 @@ export const FrameRunStateSchema = z
   .strict();
 export type FrameRunState = z.infer<typeof FrameRunStateSchema>;
 
+/** The director supplies only blocking for this drawing. Never seed it from a cast or costume prompt. */
+export const PencilLayoutSchema = z.string().trim().min(1).max(1500);
+
+export function pencilCompositionPrompt(layout: string, model: ManifestModel, aspect: string) {
+  return [
+    promptedShapeLine(model, aspect),
+    "Draw one storyboard frame in pencil on white paper for composition only. No text or panels.",
+    PencilLayoutSchema.parse(layout),
+    "Draw everyone, including background groups, as featureless pencil figures. Show pose, facing and placement. Omit faces, body build, hair and clothing detail.",
+  ].filter(Boolean).join("\n");
+}
+
 export const FrameRunQuoteSchema = z.object({
   requestId: UlidSchema,
   quoteId: UlidSchema,
@@ -406,6 +418,7 @@ export const FrameRunQuoteSchema = z.object({
   modelId: z.string().min(1),
   scope: z.enum(["missing", "all"]),
   shotId: ShotIdSchema.optional(),
+  pencilLayout: PencilLayoutSchema.optional(),
   includedCount: z.number().int().min(0),
   steps: z.array(z.object({
     label: z.string().min(1),

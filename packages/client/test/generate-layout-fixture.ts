@@ -121,12 +121,13 @@ export function generateQuote(message: Extract<ClientMessage, { kind: "frame-run
     modelId: message.modelId,
     scope: message.scope,
     ...(message.shotId === undefined ? {} : { shotId: message.shotId }),
+    ...(message.pencilLayout === undefined ? {} : { pencilLayout: message.pencilLayout }),
     includedCount: blockedReason === null ? shotIds.length : 0,
     steps: blockedReason === null ? [{
       label: message.shotId === undefined ? "Board A" : `Shot ${message.shotId.replace(/^sh_0*/, "")}`,
       requestShotIds: shotIds,
       updateShotIds: shotIds,
-      references: shotIds.includes("sh_12")
+      references: !message.pencilLayout && shotIds.includes("sh_12")
         ? [{ sheetId: "maren-kest", version: 4, path: "references/maren-kest/model-sheet-v4.png" }]
         : [],
       estimatedMicroUsd,

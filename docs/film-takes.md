@@ -235,6 +235,28 @@ If you share this world, update Studio on the other computers before
 saving a line across cuts. Even after **Undo**, the history retains the
 placement for **Redo**.
 
+## Draw an acting shot
+
+For an acting shot or a group, open **Generate frame** on that shot.
+Choose **Draw a pencil composition**. Describe the framing and where
+everyone stands, looks and moves. Include background people and props
+you need to see. For example, “Two people face each other across a table.
+Three wait by the door. The nearer person reaches for the latch.”
+
+Leave out names, faces, build and clothing. Studio asks for featureless
+figures using your text alone. It leaves out the usual shot prompt,
+cast pictures and other references. For a room, an object or hands alone,
+you can keep the usual photographic treatment.
+
+Choose **Review prompt and price**. Check the full wording and the image
+model before generating. A redraw has its own price. Editing the layout
+clears that price. The returned picture takes the frame slot if your
+selection is unchanged. Earlier takes stay in **Variants**.
+
+Check the drawing against its neighbours before approving the animatic.
+A model can still draw a recognisable person. Replace the picture or
+mark the likeness when you review the Take Score.
+
 ## Watch a scene in its episode
 
 On desktop, open the Cut title, choose the episode and turn on **Animatic**.

@@ -290,6 +290,13 @@ Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
 
+For an acting drawing, run client `test/frame-run.test.tsx` and coordinator
+`test/productions/frame-run.test.ts`. In one shot choose **Draw a pencil
+composition**, describe a group and review the prompt and price. Change the
+layout and verify the previous quote cannot start work. Verify the stored
+step carries the reviewed prompt, one shot and zero references. Check that
+a scene-wide request and a board both refuse the single-shot option.
+
 In the Stage and drawing case in `animatic-approval.test.ts`, compare
 the last frame before the cut and the first after it. Check the advisory
 row in `get_scene_animatic`, the next page of suggested takes and the

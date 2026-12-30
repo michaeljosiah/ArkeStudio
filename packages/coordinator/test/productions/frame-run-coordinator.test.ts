@@ -93,6 +93,16 @@ describe("frame-run coordinator acknowledgements", () => {
       });
       const send = (message: ClientMessage) =>
         coordinator.dispatch(message);
+      const layout = "Three figures wait by the door.";
+      const sketch = { worldId: WORLD_ID, productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12",
+        mode: "per-shot", modelId: image.id, scope: "all", pencilLayout: layout } as const;
+      const sketchId = ulid();
+      await send({ ...sketch, kind: "frame-run-quote", requestId: sketchId });
+      const preview = events.find(event => event.type === "production.frame-run-quote" && event.quote.requestId === sketchId);
+      assert.ok(preview?.type === "production.frame-run-quote");
+      assert.equal(preview.quote.pencilLayout, layout);
+      assert.deepEqual(preview.quote.steps.map(step => step.references), [[]]);
+      assert.equal(preview.quote.estimatedMicroUsd, 1000);
       const requestId = ulid();
       await send({
       kind: "frame-run-quote",
@@ -104,7 +114,7 @@ describe("frame-run coordinator acknowledgements", () => {
       modelId: image.id,
       scope: "all",
       });
-      const quoted = events.find((event) => event.type === "production.frame-run-quote");
+      const quoted = events.find((event) => event.type === "production.frame-run-quote" && event.quote.requestId === requestId);
       assert.ok(quoted?.type === "production.frame-run-quote");
       assert.equal(quoted.quote.blockedReason, null);
       await send({
