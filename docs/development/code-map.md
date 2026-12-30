@@ -1291,7 +1291,12 @@ shows each changed cut and the differences between guide and transcript
 timing. The return monitor plays the proposed interval muted with the
 approved picture at the same scene frame. This comparison cannot apply
 a conform, change a selection or grant delivery approval.
-Contracts `return-picture-edit.ts` translates a measured proposal into
+In contracts `return-picture-edit.ts`, `returnPictureProposals` serves
+the monitor and the writer. When no timing change is proposed, a complete
+pass with matching cuts can replace consecutive pictures in one edit.
+Require exact filed boundaries as well as full measured coverage. Exclude
+any unused tail and keep nonconsecutive shots separate.
+`returnPictureEdits` translates a measured proposal into
 ordinary Cut commands. Shorten before moving and lengthen last to keep
 neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.

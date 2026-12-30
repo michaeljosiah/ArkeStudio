@@ -1081,7 +1081,13 @@ between them.
 
 With FFmpeg and FFprobe available, run
 `node --import tsx --test test/productions/return-conform.test.ts test/productions/timeline-selection.test.ts`
-in `packages/coordinator`. The offline return cuts six frames early.
+in `packages/coordinator`. Run both offline cases. One return cuts on
+the approved frame and the other cuts six frames early. For the match,
+choose **Play shots together**, pause and double-click **Use all shots
+muted**. Expect a single request. Check that a request for the first
+shot alone cannot reuse the group digest. In contracts
+`return-mapping.test.ts`, check a missing frame, a gap between shots,
+an extra cut and an unfiled tail.
 The following shot uses a Stage movie without a drawing. Both the full
 pass and the single segment must leave that shot’s selection absent.
 Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.
