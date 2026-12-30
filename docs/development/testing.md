@@ -1100,6 +1100,16 @@ Move the scanned cut and the spoken interval four frames later. The
 preview starts at source frame 4 with scene frame 24. Pausing returns
 to scene frame 28. Remove one required handle frame, change the cut or
 move just the end of a line and check that the slip is no longer offered.
+
+In `topview-return`, try a reply 24 frames early after a skipped reaction.
+**Compare first word with master** and **Try slot dialogue in mix** should
+start source frame 26 at scene frame 120. The first word at source frame
+44 lands on scene frame 138. At 48 kHz the movie voice begins reading at
+sample 76,000 and the bed at 240,000. Playback stops after frame 108.
+Remove one head frame, overlap the previous line or change the guide
+and verify that the slot audition is unavailable. Check that the preview
+sends no commands.
+
 In the native `topview-dialogue` fixture, decode both dialogue windows
 with FFmpeg and check the two distinct tones and the quiet interval
 between them.

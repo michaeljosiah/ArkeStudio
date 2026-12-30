@@ -1240,12 +1240,21 @@ later in the file, the comparison includes that trim. If any reading lacks
 timing, overlaps another or is incomplete, listen to the scene to judge
 the pauses. This comparison makes no edit.
 
-If a reply starts late, try **Compare first word with master** in **Slot
+If a reply starts early or late, try **Compare first word with master** in **Slot
 preview**. Studio uses the first spoken frame, so five frames of silence at
 the start of a guide do not shift an on-time performance. If no master has
 word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
+
+When both ends of the speech line up and the shot has enough spare
+frames, choose **Try slot dialogue in mix**. For example, if the reply
+comes a second early at 24 fps, Studio can start the shot 24 frames
+earlier in the movie. The voice follows the picture. Room tone stays
+on the scene clock. You hear only this shot, even if the order skipped
+a reaction. Listen again with **Play with approved sound** to compare
+the original recording. **Restore plan** leaves the preview. Both options
+leave the Cut unchanged. A sync review still requires its own viewing.
 
 ### Use the take’s own dialogue
 
