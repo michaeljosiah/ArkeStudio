@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
-  assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
+  assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
@@ -1080,6 +1080,14 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       await checkPerformanceWords(store, measure, local);
       await checkPerformanceWords(store, measure, local);
       assert.equal(calls, 2);
+      const saved = production().performanceWordChecks![i]!;
+      assert.deepEqual(saved.speech?.wordStartsSec, text.split(" ").map((_, n) => .25 + n * .25));
+      const old = structuredClone(saved);
+      delete old.speech!.wordStartsSec;
+      assert.deepEqual(PerformanceWordCheckSchema.parse(old), old);
+      for (const starts of [[0, .5], [.25, .25], [.25, .75, .5], [.25, 2]]) {
+        assert.ok(!PerformanceWordCheckSchema.safeParse({ ...saved, speech: { ...saved.speech, wordStartsSec: starts } }).success);
+      }
       await assert.rejects(checkPerformanceWords(store, { ...measure, requestId: ulid() }, local), /unmeasured/);
     }
     const measured = animaticDecision(production(), cut.range);

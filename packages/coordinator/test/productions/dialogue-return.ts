@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
@@ -272,6 +272,14 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   const preview = { clipId, start: 48 };
   const proposal = () => returnPictureAndVoices(production(), artifacts, early.id, preview);
   const compared = () => topviewReturnReview(production(), early, "sh_13", artifacts)!;
+  assert.deepEqual(compared().dialogue.cues[1]!.master?.wordStarts, [90, 96, 102, 108]);
+  assert.equal(returnCadence(compared().dialogue).size, 0, "a one-second slip keeps the pace");
+  const rushed = structuredClone(production());
+  const checked = rushed.takeChecks![shots[1].id]!.returnSpeech!;
+  checked.words[0]!.endSec -= 2 / 24;
+  checked.words[1]!.startSec -= 2 / 24;
+  const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
+  assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
   const partial = proposal();
   assert.ok(partial, JSON.stringify([compared().dialogue, compared().findings]));
   assert.equal(partial.switches.length, 1);

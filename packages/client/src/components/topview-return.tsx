@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
+  creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCadence, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
   approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
@@ -28,12 +28,24 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
   review: Review; frame: number; guideFrame: number; sourceIn: number | null; seek: (at: number) => void;
 }) {
   const { cues, heard, differences, unavailable } = review.dialogue;
+  const cadence = useMemo(() => review.info?.hasAudio ? returnCadence(review.dialogue) : null, [review]);
   const gaps = useMemo(() => review.info?.hasAudio ? returnLineGaps(review.slots, review.dialogue) : [], [review]);
   const pauses = useMemo(() => sourceIn === null ? null : returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, sourceIn), [review, sourceIn]);
   const jump = (at: number, label: string) =>
     <Button size="sm" variant="outline" disabled={at >= (review.sourceFrames ?? 0)} onClick={() => seek(at)}>{label} · {at}</Button>;
   const active = heard.filter(word => frame >= word.frame && frame < word.endFrame);
   const count = (n: number) => n + (n === 1 ? " frame" : " frames");
+  const pace = (index: number) => {
+    const change = cadence?.get(index);
+    if (!change) return null;
+    const { durationDelta, word } = change;
+    return <> · <strong>Check pace</strong>
+      {durationDelta !== 0 && <> · {count(Math.abs(durationDelta))} {durationDelta > 0 ? "longer" : "shorter"} than the master{" "}
+        {jump(cues[index]!.lastWordEnd! - 1, "Last spoken frame")}</>}
+      {word && <> · {jump(word.frame, "“" + word.text + "”")} starts {count(Math.abs(word.delta))}{" "}
+        {word.delta > 0 ? "later" : "earlier"} when the first words align</>}
+    </>;
+  };
   return <section aria-label="Return dialogue">
     <strong>Dialogue · source frames</strong>
     {unavailable && <p>{unavailable} Word comparison unavailable.</p>}
@@ -47,6 +59,7 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
           {master ? <> · Master starts at {master.firstWordFrame}</>
             : firstWordFrame !== startFrame && <> · {count(Math.abs(firstWordFrame - startFrame))} {firstWordFrame < startFrame ? "before" : "after"} cue start</>}</>}
         {lastWordEnd !== undefined && lastWordEnd > endFrame && <> · Speech runs {count(lastWordEnd - endFrame)} past the cue</>}
+        {pace(i)}
       </p>)}
     {gaps.length > 0 && <>
       <strong>Between lines</strong>

@@ -1262,6 +1262,17 @@ If you requested spoken dialogue, check the words in each returned shot.
 Listen to the whole take for the right speakers, off-screen lines, extra
 voices and background noise. A transcript cannot tell you who spoke.
 
+Look for **Check pace** beside a line in **Take diagnostics**. Select
+**Last spoken frame** to see where a longer or shorter line ends.
+When Studio has individual word times, it also shows the word that moved
+most after lining up the first words. Select that word to jump to it.
+For example, a reply can start a second early and still have the same
+pace. If the speaker rushes one word, you can check it even when the
+line ends on time.
+
+These jumps leave the Cut alone. Older measurements may cover only the
+start and end of the line. Review uncertain words before judging timing.
+
 While the drawings or Stage pictures are still on the Cut, open
 **Take diagnostics** and choose **Try return dialogue in mix**. Check
 the shots, any moved cuts and the source frame where playback starts.

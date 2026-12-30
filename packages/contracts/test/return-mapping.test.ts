@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
+  compareReturnWords, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
@@ -19,6 +19,22 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("distinguishes a changed pace from a shifted start and follows repeated words (#3827)", () => {
+  const cues = [guide(0), { ...guide(36, "Wait, wait here"), endFrame: 60 }];
+  const dialogue = compareReturnWords(cues, [word(0), word(12), word(20), word(24, "here")]);
+  const master = dialogue.cues[1]!.master = { firstWordFrame: 36, lastWordEnd: 54, wordStarts: [36, 42, 48] };
+  assert.deepEqual([...returnCadence(dialogue)], [[1, { durationDelta: 0, word: { text: "Wait", frame: 20, delta: 2 } }]]);
+  master.wordStarts[1] = 44;
+  assert.equal(returnCadence(dialogue).size, 0, "the whole reply is early");
+  dialogue.cues[1]!.master = { firstWordFrame: 36, lastWordEnd: 55 };
+  assert.equal(returnCadence(dialogue).get(1)?.durationDelta, -1, "earlier masters retain the outside edges");
+  dialogue.heard[2]!.probability = .49;
+  assert.equal(returnCadence(dialogue).size, 0);
+  dialogue.heard[2]!.probability = .95;
+  dialogue.differences.push({ kind: "extra", text: "now", frame: 32 });
+  assert.equal(returnCadence(dialogue).size, 0);
+});
 
 it("names the expected speaker on returned word frames, leaving pauses and ambiguous frames alone (#3827)", () => {
   const cues = [guide(72), { ...guide(90, "Yes"), speaker: "Ade" }];

@@ -1438,6 +1438,9 @@ it("previews a manual source interval at the approved scene slot and restores th
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible }} />));
     assert.match(container.textContent!, /Master pause 30 frames · Return pause 26 frames · 4 frames shorter/);
     assert.match(container.textContent!, /Master starts at 61/);
+    assert.match(container.textContent!, /Check pace · 3 frames longer than the master/);
+    await click("Last spoken frame · 101");
+    expectPictureFrame(video, 101);
     assert.match(container.textContent!, /One slip cannot align them all/);
     assert.doesNotMatch(container.textContent!, /First word source frames/);
     assert.equal(button("Compare first word at cue"), undefined);
@@ -1448,6 +1451,14 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.match(container.textContent!, /First word source frames 54–136/);
     await click("Next line · 95");
     expectPictureFrame(video, 95);
+    const early = talkingPass().review().dialogue;
+    early.cues[0]!.master = { firstWordFrame: 45, lastWordEnd: 86, wordStarts: [45, 75, 83] };
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...audible, dialogue: early }} />));
+    assert.match(container.textContent!, /“the” · 53 starts 2 frames later when the first words align/);
+    await click("“the” · 53");
+    expectPictureFrame(video, 53);
+    assert.match(container.textContent!, /Heard here · the/);
+    assert.equal(button("Last spoken frame · 61"), undefined);
     assert.equal(button("Restore plan"), undefined);
     assert.deepEqual(production, before);
     assert.deepEqual(sent, []);

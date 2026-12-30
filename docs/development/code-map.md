@@ -1045,7 +1045,9 @@ separate decisions.
 The animatic snapshot names any exception it used. For a matching WAV,
 `check-performance-words` with `measureTiming` appends the validated first
 and last word bounds and local engine identity to the same journal, keeping
-the prior comparison. These optional measurements stay outside the snapshot,
+the prior comparison. New checks also retain optional `wordStartsSec` for
+one-to-one matches between measured and spoken words. Keep older bounds
+readable without inferring the words in between. These measurements stay outside the snapshot,
 Take Score and provider request.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
@@ -1283,7 +1285,11 @@ are timing evidence only. `return-dialogue.ts` resolves the original performance
 ID, guide digest and script hash for each full reading. When both readings have
 measured boundaries, `returnLineGaps` can compare the two speech pauses.
 Otherwise the monitor labels the guide gap separately, since a guide can
-contain silence. No preview writes a trim, moves a pause or changes the mix.
+contain silence. `returnCadence` compares each line after subtracting the
+first-word offset. It reports the difference in duration and the largest
+change in word onset on the movie clock. Take diagnostics seeks to that
+word or the last included speech frame. No preview writes a trim, moves
+a pause or changes the mix.
 `approvedTakeRange` also returns scene-local word edges from the matching
 animatic decision when every reading is measured and complete. In Take
 diagnostics, `returnScenePauses` compares the previous and next lines
