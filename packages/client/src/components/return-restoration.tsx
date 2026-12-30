@@ -5,8 +5,8 @@ import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { Button } from "./ui.js";
 
-function range(value: { startFrame: number; durationFrames: number; sourceInFrames: number }) {
-  return value.startFrame + "–" + (value.startFrame + value.durationFrames - 1) + " from source frame " + value.sourceInFrames;
+function range(value: { startFrame: number; durationFrames: number }) {
+  return value.startFrame + "–" + (value.startFrame + value.durationFrames - 1);
 }
 
 /** The rejection sheet can include feedback with the reviewed restoration.
@@ -79,7 +79,10 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
             {continuity && " · Restore continuity frame"}
           </li>)}
           {plan.changes.map(({ shotId, from, to, restoreSound }) =>
-            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}
+            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)}
+              {range(from) !== range(to) && " → " + range(to)}
+              {from.sourceFrame !== null && " · Current take from source frame " + from.sourceFrame}
+              {to.sourceFrame !== null && " · Previous take from source frame " + to.sourceFrame}
               {restoreSound && " · Restore the previous sound setting"}</li>)}
           {plan.dialogue.map(({ clipId, startFrame, source, speaker }) =>
             <li key={clipId}>Restore master dialogue · {speaker} · Cut frame {startFrame}

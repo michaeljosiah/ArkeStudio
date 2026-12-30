@@ -1515,7 +1515,9 @@ Pick the sheet it drifted from and add a note if helpful. **Reject and
 keep picture** saves the feedback without changing the Cut.
 
 To put the earlier picture back, choose **Review restoration** on the
-host. Check the shots, trims and frame ranges. If you placed a pair
+host. Check the shots, trims and frame ranges. Source frames count from
+the start of the movie. For example, an untrimmed reply that starts two
+seconds into a 24 fps take starts at source frame 48. If you placed a pair
 together, both shots and their shared cut go back together. Choose
 **Reject and restore picture** to record feedback for the selected shot
 only and reverse the whole placement. When the preview also lists the
