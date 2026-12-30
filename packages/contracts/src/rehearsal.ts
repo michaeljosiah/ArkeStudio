@@ -2,6 +2,7 @@ import { z } from "zod";
 import { IsoDateTimeSchema, SceneIdSchema, prefixedIdSchema } from "./ids.js";
 import { FullSha256Schema } from "./audio.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
+import { scoreCoverage } from "./arke-score.js";
 import { resolvePerformanceLine, performanceLineKey } from "./performance.js";
 import type { Sheet } from "./world.js";
 import { sceneBeats } from "./beats.js";
@@ -18,18 +19,51 @@ export interface RehearsalLine { id: string; shotId: string; blockId?: string; s
   /** Read by the narrator rather than a character (turn 174); only when asked for with `narration`. */
   narration?: true }
 
-/** SPEC-069 R-9. A pending, older or unselected reading deserves inspection before another is ordered. */
-export function unrecordedFilmLines(production: ProductionBundle, sceneId: string, lines: readonly RehearsalLine[]) {
+function recordedFilmShots(production: ProductionBundle, sceneId: string) {
   const shape = productionShape(production.meta);
-  if (production.spine || (shape.kind !== "film" && !shape.isEpisodic)) return [];
-  const recorded = new Set<string>();
+  if (production.spine || (shape.kind !== "film" && !shape.isEpisodic)) return;
+  const recorded = new Map<string, string>();
   for (const { target } of production.performances) {
-    if (target.sceneId === sceneId) recorded.add(target.blockId ?? target.shotId);
+    if (target.sceneId === sceneId) recorded.set(target.blockId ?? target.shotId, target.shotId);
   }
   for (const { target, performanceId } of Object.values(production.performanceReview.selections)) {
-    if (performanceId && target.sceneId === sceneId) recorded.add(target.blockId ?? target.shotId);
+    if (performanceId && target.sceneId === sceneId) recorded.set(target.blockId ?? target.shotId, target.shotId);
   }
+  return recorded;
+}
+
+/** SPEC-069 R-9. A pending, older or unselected reading deserves inspection before another is ordered. */
+export function unrecordedFilmLines(production: ProductionBundle, sceneId: string, lines: readonly RehearsalLine[]) {
+  const recorded = recordedFilmShots(production, sceneId);
+  if (!recorded) return [];
   return lines.filter(line => !line.reason && line.text.trim() && !recorded.has(line.blockId ?? line.shotId));
+}
+
+/** SPEC-069 R-9–R-11. Retake one occurrence, on the selected angle if there is one.
+ * Never treat an earlier performance as permission to record or order its replacement. */
+export function filmReadingPlan(production: ProductionBundle, scene: SceneRecord, sheets: readonly Pick<Sheet, "id" | "type" | "retired">[]) {
+  const missing = new Map<string, RehearsalLine>(), retakes: RehearsalLine[] = [];
+  const recorded = recordedFilmShots(production, scene.id);
+  if (!recorded) return { missing, retakes };
+  const coverage = scoreCoverage(scene);
+  for (const line of deriveRehearsalLines(scene, sheets)) {
+    if (line.reason || !line.text.trim() || (!line.blockId && scene.script?.blocks.length)) continue;
+    const links = line.blockId ? coverage.get(line.blockId) : undefined;
+    if (links?.some(link => link.status !== "fresh")) continue;
+    const prior = recorded.get(line.blockId ?? line.shotId);
+    if (!prior) {
+      missing.set(line.id, line);
+      continue;
+    }
+    const key = (id: string) => performanceLineKey({ sceneId: scene.id, shotId: id, blockId: line.blockId });
+    // A previous selection can outlive its coverage. Only current angles can own this retake.
+    const selected = links?.filter(({ shot }) => production.performanceReview.selections[key(shot.id)]?.performanceId) ?? [];
+    if (selected.length > 1) continue;
+    const shotId = selected[0]?.shot.id ?? links?.find(link => link.shot.id === prior)?.shot.id ?? line.shotId;
+    if (shotId === line.shotId) retakes.push(line);
+    else if (resolvePerformanceLine(scene, shotId, line.blockId).ok) retakes.push({ ...line, id: key(shotId), shotId });
+  }
+  return { missing, retakes };
 }
 
 /**

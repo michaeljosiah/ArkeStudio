@@ -23,6 +23,7 @@ import {
   finalSceneForReview,
   episodeAnimaticProgress,
   filmReviewEvidence,
+  filmReadingPlan,
   filmDraftReason,
   FilmDeliveryReviewSchema,
   filmDeliveryOptions,
@@ -331,6 +332,38 @@ function production(over: Partial<ProductionBundle> = {}): ProductionBundle {
     ...over,
   };
 }
+
+it("keeps a retake on one current angle and a first reading on its own occurrence (#3819)", () => {
+  const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);
+  const value = production({ scenes: [page] });
+  const speaker = { id: "ife", type: "character" as const };
+  const text = "It has.", textDigest = "sha256:" + sha256Hex(text);
+  const blockId = "blk_answer";
+  page.script = { blocks: [blockId, "blk_again"].map(id => ({ id, kind: "dialogue", speaker: speaker.id, text })) };
+  const first = page.shots[0]!, second = page.shots[1]!;
+  first.covers = [{ blockId, textDigest }, { blockId: "blk_again", textDigest }];
+  second.covers = [{ blockId, textDigest }];
+  const select = (shotId: string) => {
+    const target = { productionId: value.meta.id, sceneId: page.id, sceneVersion: 1, shotId,
+      speakerSheetId: speaker.id, authoredTextHash: textDigest, blockId };
+    value.performanceReview.selections["sc_a/" + shotId + "/" + blockId] = {
+      target, performanceId: "pf_" + ulid(), selectedAt: AT, selectedBy: "user",
+    };
+  };
+  const plan = () => filmReadingPlan(value, page, [speaker]);
+  select(second.id);
+  assert.deepEqual([...plan().missing.keys()], ["sc_a/sh_1/blk_again"]);
+  assert.deepEqual(plan().retakes.map(line => line.id), ["sc_a/sh_2/blk_answer"]);
+  assert.deepEqual(filmReadingPlan(value, page, []).retakes, []);
+  assert.deepEqual(filmReadingPlan({ ...value, meta: { ...value.meta, kind: "music-video" } }, page, [speaker]).retakes, []);
+  first.covers.push({ blockId, textDigest });
+  assert.deepEqual(plan().retakes, [], "ambiguous coverage");
+  first.covers.pop();
+  select(first.id);
+  assert.deepEqual(plan().retakes, [], "two live selections need resolving");
+  first.covers.shift();
+  assert.deepEqual(plan().retakes.map(line => line.shotId), [second.id], "ignore a shot that no longer covers this block");
+});
 
 function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
   assert.equal(result.ok, true, "reason" in result ? String((result as { reason?: string }).reason) : "");

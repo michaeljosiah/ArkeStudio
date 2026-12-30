@@ -542,9 +542,22 @@ line can use the same recording.
   Close to leave without ordering.
 
 Open **Other readings** to check the words and hear the recording before
-choosing it. If the line already has a recording, start there. To record
-another take or use **Next unrecorded line**, open the character in the
-scene. **Keep** there also selects the reading and sets the scene voice.
+choosing it. If the line already has a recording, start there.
+
+If you hear a repeated line, a missing word or a direction read aloud,
+close the audition and open **Retake a line** in **Take Score timing**.
+Find the speaker, shot and words. When two angles cover one line, the
+retake follows the shot with the selected reading.
+
+- Choose **Record again** and **Save for review** to try another delivery.
+- With an assigned reader, choose **Generate again** and request a fresh
+  **Quote**. Check the price and any request to send a recording before
+  deciding whether to continue.
+
+Review the new version in **Other readings**. Your earlier recording,
+selection, cast and Cut stay unchanged. To use **Next unrecorded line**,
+open the character in the scene. **Keep** there also selects the reading
+and sets the scene voice.
 
 For two lines in one shot, open **Cut → Library → Audio**. Use **Line 1**
 and **Line 2** to tell repeated words apart. Choose **Review placement** for
@@ -594,8 +607,10 @@ more frames at the same start. These lengths cover the whole recordings.
 Check trims and room before the next cue in **Review placement**.
 If Studio shows **Length unknown**, check the recording first.
 Choose **Check words locally** if needed.
-Compare the transcript and any missing or extra words.
-Even a match leaves the selected reading and the Cut unchanged.
+Compare the transcript and any missing or extra words. Recognition can
+miss a repeated line. Even when the transcript matches, listen for each
+word once, in order. If you hear a repeat, close the audition and choose
+**Retake a line**. A transcript alone never selects a reading.
 
 Choose **Hear reading** to listen to the file on its own. Play it from
 start to finish at normal speed with sound on. If the words match or you
