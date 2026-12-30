@@ -11,6 +11,7 @@ import { VoiceService } from "../../src/voice/service.js";
 import { preparePerformanceGeneration, validatePerformanceGeneration, finalizeGeneratedPerformance, readPerformanceGenerationQuote, generatedVoiceCloudBasis, performanceGenerationJob } from "../../src/audio/performance-generation.js";
 import { analyzePcmWav, audioHash } from "../../src/audio/qc.js";
 import { appendAudioRights } from "../../src/audio/rights.js";
+import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { SHIPPED_MANIFEST } from "../../../providers/src/manifest-data.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { wav } from "./helpers.js";
@@ -85,8 +86,16 @@ it("quotes exact decorated wording and keeps paid output with unknown duration t
   assert.deepEqual(await readFile(join(dir, `productions/${production.meta.id}/performances/${id}/${record.file}`)), Buffer.from(bytes));
   const current = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
   assert.deepEqual(current.selections, production.selections); assert.deepEqual(current.performanceReview.reviews, []);
-  await store.close(); store = await WorldStore.open(dir);
+  const check = { kind: "check-performance-words" as const, requestId: ulid(), worldId: store.worldId,
+    productionId: production.meta.id, performanceId: id, alternateFor: null, expectedHash: record.provenance.outputHash,
+    expectedTextHash: record.target.authoredTextHash };
+  await assert.rejects(checkPerformanceWords(store, check), /Start local/);
+  // Reassigning the same voice keeps the file but retires this alternate (#3819).
+  await store.close();
+  await writeFile(sheetPath, (await readFile(sheetPath, "utf8")).replace("assignedAtVersion: 4", "assignedAtVersion: 5"));
+  store = await WorldStore.open(dir);
   assert.deepEqual(store.getBundle().productions.find(p => p.meta.id === production.meta.id)!.performances.find(p => p.id === id), record);
+  await assert.rejects(checkPerformanceWords(store, check), /earlier voice assignment/);
 });
 
 it("holds a sealed quote fresh for a day by the store's clock, to the millisecond", async t => {

@@ -42,19 +42,22 @@ npm run dev:coordinator
 ```
 
 In a second terminal in the checkout, run `npm run dev`. Open the private
-**Arke session** link it prints. Choose **Supper · Practice → The Letter**.
+**Arke session** link it prints. Choose **Continue Locally** on first use.
+Open **Supper · Practice**, then **The Letter**. With a keyboard, Tab to
+the world card and press Enter. Archive is a separate button.
 To reset, stop both commands with Ctrl+C, close those terminals and start again.
 Every run makes a new folder and leaves earlier edits in place.
 
 ## Write and prepare
 
-Open the **Supper** scene. The screenplay has two lines.
+Open **1 · Supper → Score**. The screenplay has two lines.
 
 > **Mira**   Niko, did my letter arrive this morning?
 >
 > **Niko**   It came just before supper.
 
-Four drawings show the wide shot, Niko listening, the latch and his answer.
+Choose **Storyboard**. Four drawings show the wide shot, Niko listening,
+the latch and his answer.
 The wide shot and insert share the **Letter box → Open** reference. Check
 the red lid and brass latch in both. Open **Library → Audio** to find the
 two selected readings. They already play on Dialogue. Keep the latch
@@ -62,7 +65,15 @@ on its own track.
 
 ## Direct the pause
 
-Open the **Cut**, choose **1 · Supper** and switch on **Animatic**. Press Play.
+In **Storyboard**, open shot 2, **The listener**. On the **Shot** tab,
+find **Performance** above **Notes**. The shot already carries this note.
+
+> Keep your hand on the lid. Listen to Mira, look down on ‘morning’ and
+> wait before you close it.
+
+Return to **Scene 1 · Supper** and choose **Open in Cut**. If you came
+through **Cut** on desktop, open **The cut → 1 · Supper** above the picture.
+Switch on **Animatic** and press Play.
 On a narrow screen use the play button below the picture. You can also focus
 **Animatic** with Tab and press Enter. The ordinary Cut still reports missing
 footage while it holds drawings for the rehearsal.
@@ -75,8 +86,12 @@ footage while it holds drawings for the rehearsal.
 | 156 | Return to Niko. Hold six frames before his reply starts at 162. |
 | 222 | The answer ends. Hold the look through frame 227. |
 
-Try this performance note in **Direction**. “Keep your hand on the lid.
-Listen to Mira, look down on ‘morning’ and wait before you close it.”
+To try the earlier reaction on desktop, open **Take Score timing** and
+choose **Move a picture cut**. Under **Start of shot**, choose **Shot 2 ·
+The listener**. Change **Scene frame** from 72 to 66 and choose **Move cut**.
+Check that Mira finishes at 108. Use **Undo** to
+return to 72 before comparing your export with the first movie.
+
 For another plan, use **Stage** to try matched views over each shoulder.
 Keep both cameras on the same side of the line between the diners. If a
 camera-side warning appears, check that Mira looks right and Niko looks
@@ -111,18 +126,24 @@ when he answers in shot 4. Stop before live pricing or generation.
 
 ## Generate only on a project you intend to send
 
-Skip this step for the practice film. For a project with selected performances,
-review **Take Score timing** on the scene and approve the animatic when ready.
-Check the shots in order, the reference pictures, the exact words and the sound
-plan. A wrong prop or repeated line needs a correction before you proceed.
+For the practice film, [go straight to Finish](#finish). The silent sample
+clips were made locally.
 
-A **Draft** tries the acting. **Make final** generates another performance
-at a larger size. **Upscale** enlarges an existing eligible take.
-[Compare the choices and review costs](film-takes.md). A live price and
-balance check contacts Topview. **Approve and generate** sends the reviewed
-material and authorizes a paid job. Inspect the return in **Take diagnostics**.
-If words repeat, a face changes or a cut lands early, leave that candidate
-out of the Cut. Review corrections and the new price before any retake.
+1. On a film with selected performances, watch the scene under **Animatic →
+   Take Score timing**. Approve the animatic when ready. Choose a group and
+   **Draft · 480p** to inspect a local estimate. Check the ordered pictures,
+   voice guides, exact words and sound plan. If a prop is wrong, stop here.
+2. **Check live price and balance** sends settings to Topview. Your files
+   stay local. Compare the credit budget with the API balance. Only choose
+   **Approve and generate** if you intend to send those references and pay
+   for that request.
+3. In **Take diagnostics**, listen for repeated words. Check the faces,
+   cuts and pause. Leave a faulty candidate out of the Cut. Review any
+   corrections and the new price before a retake.
+
+A draft tries the acting. **Make final** generates another performance at
+a larger size. **Upscale** enlarges an existing eligible take.
+[Compare the choices and review costs](film-takes.md).
 
 ## Finish
 

@@ -1,33 +1,21 @@
 import type { ReturnDialogue } from "./return-dialogue.js";
-import { returnCueSlip, type ReturnWindow } from "./return-mapping.js";
+import { previewReturnSlot, returnCueSlip, returnTiming, type ReturnWindow } from "./return-mapping.js";
 
-function timingEvidence(dialogue: ReturnDialogue | undefined, from: number, end: number) {
-  if (!dialogue || dialogue.unavailable || dialogue.differences.length ||
-    dialogue.heard.some(word => word.probability < .5)) return null;
-  const lines = [];
-  for (const cue of dialogue.cues) {
-    const { startFrame, endFrame, firstWordFrame, lastWordEnd, speaker } = cue;
-    if (startFrame >= end || endFrame <= from) continue;
-    if (!cue.wholeReading || startFrame < from || endFrame > end ||
-      firstWordFrame === undefined || lastWordEnd === undefined ||
-      firstWordFrame >= lastWordEnd || firstWordFrame < 0) return null;
-    lines.push({ startFrame, endFrame, firstWordFrame, lastWordEnd, speaker });
-  }
-  return lines;
-}
-
-type Lines = NonNullable<ReturnType<typeof timingEvidence>>;
+type Lines = NonNullable<ReturnType<typeof returnTiming>>["lines"];
 
 function compareLines(lines: Lines, sceneStart: number, plannedIn: number, sourceIn: number) {
   return lines.map((line, i) => {
     const prev = lines[i - 1];
     const guideFrame = sceneStart + line.startFrame - plannedIn;
+    const masterFrame = line.master && sceneStart + line.master.firstWordFrame - plannedIn;
     const wordFrame = sceneStart + line.firstWordFrame - sourceIn;
     const gap = prev ? {
       guide: line.startFrame - prev.endFrame,
+      ...(line.master && prev.master ? { master: line.master.firstWordFrame - prev.master.lastWordEnd } : {}),
       words: line.firstWordFrame - prev.lastWordEnd,
     } : null;
-    return { speaker: line.speaker, guideFrame, wordFrame, delta: wordFrame - guideFrame, gap };
+    return { speaker: line.speaker, guideFrame, ...(masterFrame !== undefined ? { masterFrame } : {}),
+      wordFrame, delta: wordFrame - (masterFrame ?? guideFrame), gap };
   });
 }
 
@@ -47,7 +35,8 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
   if (max < min) return null;
 
   const short = group.some(slot => slot.missing > 0);
-  const lines = timingEvidence(dialogue, plannedIn, end);
+  const timing = returnTiming(dialogue, plannedIn, end);
+  const lines = timing?.lines;
   const fitsSpeech = (start: number) => lines && dialogue && lines.every(line =>
     line.firstWordFrame >= start && line.lastWordEnd <= start + duration) &&
     !dialogue.cues.some(cue => (cue.endFrame <= plannedIn || cue.startFrame >= end) &&
@@ -58,11 +47,9 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
   // or late line may move it only when every measured line agrees.
   let sourceIn = Math.min(max, Math.max(min, plannedIn));
   let aligned = false;
-  if (lines?.length) {
-    const shift = lines[0]!.firstWordFrame - lines[0]!.startFrame;
-    const target = plannedIn + shift;
-    if (target >= min && target <= max && lines.every(line => line.firstWordFrame - line.startFrame === shift) &&
-      fitsSpeech(target)) {
+  if (timing?.shift !== undefined) {
+    const target = plannedIn + timing.shift;
+    if (target >= min && target <= max && fitsSpeech(target)) {
       sourceIn = target;
       aligned = true;
     }
@@ -83,6 +70,15 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
 }
 
 export type ReturnConform = NonNullable<ReturnType<typeof propose>>;
+
+/** Fit one preview without changing either cut or consuming a neighbour. */
+export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnConform | null {
+  const mapped = previewReturnSlot(slot, sourceIn);
+  if (!mapped) return null;
+  const { clipId, shotId, picture, sceneStart, duration, plannedIn, takeStart, takeEnd } = mapped;
+  return { id: clipId, sceneStart, duration, plannedIn, sourceIn, sourceEnd: takeEnd, moves: [], lines: null,
+    slots: [{ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd }] };
+}
 
 /** Input is the verified mapping from returnWindows. Never bridge a
  * skipped scene interval, unmatched cut or partially covered frame. */

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SlugSchema, UlidSchema } from "./ids.js";
-import { happyWanPublishedMicros, InspectTakeSchema, TakeRequestSchema, type TakeRequest } from "./take-request.js";
+import { happyWanPublishedMicros, InspectTakeSchema, TakeRequestSchema, takeRequestMaterial, type TakeRequest } from "./take-request.js";
+import { sha256Hex } from "./sha256.js";
 
 const amount = z.number().int().nonnegative().safe();
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -8,6 +9,7 @@ const base = { requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSch
 const rights = {
   reviewedRightsAndLikenesses: z.literal(true),
   allowCastAsComposition: z.literal(true).optional(),
+  acceptsGuideSilence: z.literal(true).optional(),
   guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
 };
 export const TopviewCheckSchema = InspectTakeSchema.extend({
@@ -31,6 +33,14 @@ export const TopviewDecisionSchema = z.object({
   approval: TopviewApprovalSchema.partial({ budgetMicros: true }),
 }).strict();
 export type TopviewDecision = z.infer<typeof TopviewDecisionSchema>;
+
+/** Historical comparison only. A matching record grants no new permission. */
+export function matchesSentTake({ request, quote, approval }: TopviewDecision) {
+  return quote.id === approval.quoteId && quote.digest === approval.digest &&
+    request.productionId === approval.productionId && quote.payableMicros === approval.payableMicros &&
+    quote.digest === "sha256:" + sha256Hex(takeRequestMaterial(request));
+}
+
 export const TopviewResultSchema = z.object({ ...base, type: z.literal("topview.result"), at: z.string(),
   result: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("quote"), quote: TopviewQuoteSchema }).strict(),
@@ -80,7 +90,7 @@ export function topviewLedgerCost(micros: number, microUsdPerCredit: number): nu
 
 // 720p returned 0.40 credits/s even immediately before billing 0.50. Keep
 // the raw estimate for change detection even when the published rate is higher.
-export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration">, terms: Pick<TopviewTerms, "payableMicros">) {
+export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration" | "inputVideos">, terms: Pick<TopviewTerms, "payableMicros">) {
   return Math.max(happyWanPublishedMicros(request), terms.payableMicros);
 }
 

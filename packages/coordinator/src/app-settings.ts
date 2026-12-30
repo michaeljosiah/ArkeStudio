@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { NEW_ONBOARDING, type OnboardingPlan } from "@arke-studio/contracts";
 import {
   AppSettingsSchema,
@@ -110,7 +111,7 @@ export class AppSettingsFile {
     await atomicWriteFile(this.path, JSON.stringify(settings, null, 2) + "\n");
   }
 
-  async setOnboarding(onboarding: OnboardingPlan, writingModel?: string): Promise<AppSettings> {
+  async setOnboarding(onboarding: OnboardingPlan, writingModel?: string, acceptedEndpoint?: string): Promise<AppSettings> {
     return this.mutate(current => {
       // Ordinary writing roles inherit this choice. Pinning every role here prevents later
       // Story writer changes from reaching them; existing explicit choices remain untouched.
@@ -120,6 +121,39 @@ export class AppSettingsFile {
       }
       const settings: AppSettings = { ...current, onboarding, agents,
         harness: onboarding.writing === "none" ? current.harness : { ...current.harness, engine: onboarding.harness } };
+      if (acceptedEndpoint && onboarding.writing === "local" && onboarding.modelId && onboarding.harness === "opencode") {
+        settings.onboardingWriter = { id: randomUUID(), modelId: onboarding.modelId,
+          endpoint: current.ollama.engineUrl === null ? null : acceptedEndpoint, checking: false };
+      } else if (onboarding.writing !== "local" || onboarding.harness !== "opencode" ||
+        onboarding.modelId !== current.onboardingWriter?.modelId || onboarding.step !== "done") {
+        delete settings.onboardingWriter;
+      }
+      return { settings, value: settings };
+    });
+  }
+
+  /** Claim once under the settings write lock. An interrupted probe must never replay on startup. */
+  async claimOnboardingWriter(id: string, valid: () => boolean): Promise<boolean> {
+    return this.mutate(current => {
+      const request = current.onboardingWriter;
+      if (!request || request.id !== id || request.checking || current.harness.engine !== "opencode" ||
+        current.onboarding?.writing !== "local" || current.onboarding.modelId !== request.modelId || !valid()) return { value: false };
+      return { settings: { ...current, onboardingWriter: { ...request, checking: true } }, value: true };
+    });
+  }
+
+  /** Recheck consent and explicit overrides in the same mutation that applies the inherited choice. */
+  async finishOnboardingWriter(id: string, model: string | undefined, valid: () => boolean): Promise<AppSettings | null> {
+    return this.mutate<AppSettings | null>(current => {
+      const request = current.onboardingWriter;
+      if (!request?.checking || request.id !== id) return { value: null };
+      const settings = { ...current };
+      delete settings.onboardingWriter;
+      if (!valid() || current.harness.engine !== "opencode" || current.onboarding?.writing !== "local" ||
+        current.onboarding.modelId !== request.modelId) return { settings, value: null };
+      if (model && !current.agents["story-writer"]?.model) {
+        settings.agents = { ...current.agents, "story-writer": { ...current.agents["story-writer"], model } };
+      }
       return { settings, value: settings };
     });
   }
@@ -232,6 +266,7 @@ export class AppSettingsFile {
       if (next.model === undefined && next.brief === undefined) delete agents[agent];
       else agents[agent] = next;
       const settings: AppSettings = { ...current, agents };
+      if (agent === "story-writer" && patch.model !== undefined) delete settings.onboardingWriter;
       return { settings, value: settings };
     });
   }
@@ -293,6 +328,7 @@ export class AppSettingsFile {
   async setHarnessEngine(engine: HarnessEngine): Promise<AppSettings> {
     return this.mutate((current) => {
       const settings: AppSettings = { ...current, harness: { ...current.harness, engine } };
+      if (engine !== current.harness.engine) delete settings.onboardingWriter;
       return { settings, value: settings };
     });
   }
@@ -374,6 +410,7 @@ export class AppSettingsFile {
     return this.mutate((current) => {
       const ollama = OllamaSettingsSchema.parse({ ...current.ollama, ...patch });
       const settings: AppSettings = { ...current, ollama };
+      if (ollama.engineUrl !== current.ollama.engineUrl || ollama.modelsDir !== current.ollama.modelsDir) delete settings.onboardingWriter;
       return { settings, value: settings };
     });
   }

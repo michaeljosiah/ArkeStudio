@@ -279,6 +279,25 @@ export class GlobalChatController {
     this.setValue(this.snapshot.selected!.key, "draft", text);
     return "ready";
   }
+  /** Read addresses the scene even if the page is focused on one shot. Never replace another draft. */
+  stageSceneDraft(page: ChatSurface, text: string, latest?: string): "ready" | "replace-required" | "busy" {
+    const { entry, worldId, key } = page;
+    if (entry.kind !== "scene" || page.props?.subject?.kind !== "scene" || page.props.subject.sceneId !== entry.sceneId ||
+      this.snapshot.phase !== "idle" || this.opening() || this.snapshot.switching) return "busy";
+    // A choice from history or a new composer takes precedence over the last scene visit.
+    const current = this.snapshot.selected;
+    const active = current?.worldId === worldId && current.entry.kind === "scene" &&
+      current.entry.productionId === entry.productionId && current.entry.sceneId === entry.sceneId ? current : null;
+    const conversationId = active?.newThread ? undefined : active?.conversationId ?? this.conversationIds.get(key) ?? latest;
+    if (this.value(key, "draft", "") || (conversationId && this.values.get(`${worldId}:conversation:${conversationId}`)?.get("draft"))) {
+      return "replace-required";
+    }
+    if (conversationId) this.open({ ...page, conversationId, newThread: false });
+    // Keep the model and attachments already chosen for a new scene conversation.
+    else this.changed({ open: true, selected: { ...page, conversationId: undefined, newThread: true } });
+    this.setValue(key, "draft", text);
+    return "ready";
+  }
   close() { this.pending = null; this.changed({ open: false, stopCapture: this.snapshot.stopCapture + 1, switching: false }); }
   stopDictation() { this.changed({ stopCapture: this.snapshot.stopCapture + 1 }); }
   reconcileConversations(worldId: string, ids: ReadonlySet<string>, loadedId?: string | null) {

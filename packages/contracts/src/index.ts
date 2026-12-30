@@ -154,10 +154,14 @@ export * from "./topview.js";
 export * from "./topview-return.js";
 export * from "./spoken-words.js";
 export * from "./return-dialogue.js";
+export * from "./return-sound.js";
 export * from "./return-mapping.js";
 export * from "./return-conform.js";
+export * from "./return-picture-edit.js";
+export * from "./return-voices.js";
 export * from "./return-restoration.js";
 export * from "./return-picture.js";
+export * from "./return-sync.js";
 export * from "./take-direction.js";
 export * from "./timeline-migration.js";
 export * from "./subtitles.js";
@@ -205,6 +209,7 @@ export * from "./rehearsal.js";
 export * from "./performance-bible.js";
 
 export * from "./dialogue-timing.js";
+export * from "./scene-dialogue-assembly.js";
 
 export * from "./prompt-review.js";
 
@@ -273,6 +278,7 @@ export * from "./turn-action-sequencing.js";
 export * from "./human-decision.js";
 export * from "./production-readiness.js";
 export * from "./film-delivery.js";
+export * from "./final-scene.js";
 export * from "./production-card-preview.js";
 export * from "./own-card-rule.js";
 export { audiblePerformanceBrief, characterPerformanceDirection, compileAudiobookPerformance, renderPerformancePassage, type PerformancePassage, type PerformanceState } from "./audiobook-performance.js";

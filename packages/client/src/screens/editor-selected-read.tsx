@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  audibleTracks, calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
+  calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
+  audibleTracks, performanceClipFrames, performanceClipTiming, performanceWords, resolvePerformanceLine, sameShotReading,
   type PerformanceRecord, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
 
-/** SPEC-069 R-17. Add one whole, selected read. Replacing an edit or approving
- * overlap requires a separate decision through the existing placement tools. */
+/** SPEC-069 R-12, R-14. Only offer the ordinary placement command for an intact read.
+ * Its delete and place would otherwise drop trims, mix edits or a paired overlap. */
 function proposeRead(production: ProductionBundle, performance: PerformanceRecord, leadInSec: number) {
   const state = production.timeline;
   if (state?.status !== "ready" || !state.hash) return { why: "Save the Cut before placing dialogue." };
@@ -14,12 +15,42 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   const picture = dialogueSlots(production);
   const slots = picture.filter(slot => slot.shotId === performance.target.shotId);
   if (slots.length !== 1) return { why: "Place this shot once on Picture before adding the read." };
+  const previous = timeline.tracks.flatMap(track => track.clips.flatMap(clip => {
+    const source = clip.source;
+    return source.kind === "performance" && source.shotId === performance.target.shotId &&
+      sameShotReading(production, source.performanceId, performance) === "same" ? [{ track, clip, source }] : [];
+  }))[0];
+  const blocked = (why: string) => ({ why, previous: previous?.clip, request: undefined });
+  if (previous) {
+    const { track, clip, source } = previous;
+    const prior = performanceClipTiming(clip, production.performances, slots, timeline.frameRate);
+    const scene = production.scenes.find(item => item.id === performance.target.sceneId);
+    const line = scene && resolvePerformanceLine(scene, performance.target.shotId, performance.target.blockId);
+    const defaultLabel = source.label === "Performance " + source.performanceId ||
+      (line?.ok && source.label === `${line.speakerSheetId} · ${line.text}`);
+    if (!prior.ok || source.performanceId === performance.id || source.takeSound || !defaultLabel ||
+      clip.startFrame !== secondsToFrames(prior.timing.speechStartSec, timeline.frameRate) ||
+      clip.durationFrames !== performanceClipFrames(prior.timing.spokenSec, timeline.frameRate) ||
+      clip.sourceInFrames || source.timing.sourceRange || source.timing.overflow.mode === "overlap" ||
+      source.timing.postHandle.kind !== "tail" || source.timing.postHandle.durationSec ||
+      clip.gainDb || clip.soundFade || clip.soundGate || clip.soundTame || clip.loop || clip.linkedClipId ||
+      clip.performanceSourceClipId || clip.anchor || track.temporary || !audibleTracks(timeline).includes(track)) {
+      return blocked("Review the existing edit in the Cut before replacing this reading.");
+    }
+    const words = line?.ok && performanceWords(performance, line.text, production.performanceWordChecks);
+    if (!words || (words.status !== "match" && words.status !== "exception")) {
+      return blocked("Check the selected reading against the script in Animatic before replacing the audio.");
+    }
+    leadInSec = source.leadInSec;
+  }
   const calculated = calculateDialogueTiming(slots[0]!, performance.provenance.outputTechnical.durationSec, leadInSec);
-  if (!calculated.ok) return { why: calculated.reason };
+  if (!calculated.ok) return blocked(calculated.reason);
   const timing = calculated.timing;
+  const startFrame = secondsToFrames(timing.speechStartSec, timeline.frameRate);
+  const endFrame = startFrame + performanceClipFrames(timing.spokenSec, timeline.frameRate);
   if (timing.audioOverflowSec > 0) {
     if (slots[0]!.sceneId !== performance.target.sceneId || !continuousDialoguePicture(timing, picture)) {
-      return { why: "The read runs past this shot. Adjust the lead-in or extend Picture first." };
+      return blocked(previous ? "The new reading runs past this shot. Extend Picture first." : "The read runs past this shot. Adjust the lead-in or extend Picture first.");
     }
     timing.intent.overflow = { mode: "across-cuts" };
   }
@@ -28,20 +59,27 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   const audible = new Set(audibleTracks(timeline));
   for (const track of timeline.tracks) {
     for (const clip of track.clips) {
-      if (clip.source.kind === "performance" && (clip.source.shotId === performance.target.shotId || clip.source.performanceId === performance.id)) {
-        return { why: "This shot already has a performance. Review its placement in the Cut." };
+      if (clip === previous?.clip) continue;
+      if (previous && clip.performanceSourceClipId === previous.clip.id) {
+        return blocked("Review the existing edit. A picture clip uses this recording for master playback.");
+      }
+      if (previous?.track === track && clip.startFrame < endFrame && clip.startFrame + clip.durationFrames > startFrame) {
+        return blocked("The new reading would run into another clip on this lane. Review the edit in the Cut.");
+      }
+      if (clip.source.kind === "performance" && (clip.source.performanceId === performance.id ||
+        (clip.source.shotId === performance.target.shotId && sameShotReading(production, clip.source.performanceId, performance) !== "different"))) {
+        return blocked("This shot already has a performance. Review its placement in the Cut.");
       }
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
-        return { why: "A voice take for this shot is already on the Cut. Review it before adding another read." };
+        return blocked("A voice take for this shot is already on the Cut. Review it before adding another read.");
       }
       if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing)) {
-        return { why: "Dialogue already plays here. Review the overlap in the Cut." };
+        return blocked("Dialogue already plays here. Review the overlap in the Cut.");
       }
     }
   }
   return {
-    startFrame: secondsToFrames(timing.speechStartSec, timeline.frameRate),
-    endFrame: secondsToFrames(timing.speechEndSec, timeline.frameRate), timing,
+    startFrame, endFrame, previous: previous?.clip, timing,
     request: { productionId: production.meta.id, performanceId: performance.id,
       expectedTimelineRevision: timeline.revision, expectedTimelineHash: state.hash,
       expectedSelectionHash: production.performanceReview.selectionHash, leadInSec, timing: timing.intent },
@@ -86,15 +124,23 @@ export function SelectedReadPlacement({ production, performance, worldId }: {
     }
   };
   return <>
-    <label className="fy-artrow__lead">Lead-in (seconds) <input type="number" min="0" step="any" value={lead}
-      disabled={busy} onChange={event => setLead(event.currentTarget.value)} /></label>
+    {!proposal.previous && <label className="fy-artrow__lead">Lead-in (seconds) <input type="number" min="0" step="any" value={lead}
+      disabled={busy} onChange={event => setLead(event.currentTarget.value)} /></label>}
     <span className="fy-artrow__why" role="status">{proposal.request
-      ? `Dialogue · Cut frame ${proposal.startFrame} · ${proposal.timing.spokenSec.toFixed(3)}s. ` +
-        (proposal.timing.intent.overflow.mode === "across-cuts"
-          ? `Continues across Picture to frame ${proposal.endFrame}. `
-          : "") + "Existing sound stays on."
+      ? proposal.previous
+        ? `Replace the reading at Cut frames ${proposal.startFrame}–${proposal.startFrame + proposal.previous.durationFrames - 1} ` +
+          `with the selected reading at ${proposal.startFrame}–${proposal.endFrame - 1}. Other lines stay in place. Review the pause again.`
+        : `Dialogue · Cut frame ${proposal.startFrame} · ${proposal.timing.spokenSec.toFixed(3)}s. ` +
+          (proposal.timing.intent.overflow.mode === "across-cuts"
+            ? `Continues across Picture to frame ${proposal.endFrame}. `
+            : "") + "Existing sound stays on."
       : proposal.why}</span>
-    <button className="fy-tlbtn fy-tlbtn--text" type="button" disabled={busy || !proposal.request} onClick={place}>Place selected read</button>
+    {proposal.request?.timing.overflow.mode === "across-cuts" && <span className="fy-artrow__why">
+      Saving requires a version of Studio that supports dialogue across cuts, even after Undo.
+    </span>}
+    <button className="fy-tlbtn fy-tlbtn--text" type="button" disabled={busy || !proposal.request} onClick={place}>
+      {proposal.previous ? "Replace reading on Cut" : "Place selected read"}
+    </button>
     <button className="fy-tlbtn fy-tlbtn--text" type="button" disabled={busy} onClick={() => setReview(null)}>Cancel</button>
     {notice && <span role="status" className="fy-artrow__why">{notice}</span>}
   </>;

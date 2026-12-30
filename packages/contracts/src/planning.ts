@@ -1539,8 +1539,9 @@ export function imageConstraintSuffix(
  *
  * An author who already wrote a sentence keeps it. A list becomes one.
  */
-function asExclusion(keepOut: string): string {
-  const trimmed = keepOut.replace(/\s+/g, " ").trim();
+export function shotExclusion(shot: Shot): string | null {
+  const trimmed = shot.continuity?.keepOut?.replace(/\s+/g, " ").trim();
+  if (!trimmed) return null;
   // Already an instruction: "No wristwatch", "Never show the harbour", "Avoid lens flare."
   if (/^(no\b|none\b|never\b|avoid\b|without\b|exclude\b|keep out\b)/i.test(trimmed)) {
     return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
@@ -1589,8 +1590,8 @@ export function derivedNegatives(input: NegativeInput): string | null {
    * rule should be the last word.
    */
   for (const shot of input.shots ?? (input.shot ? [input.shot] : [])) {
-    const keepOut = shot.continuity?.keepOut?.trim();
-    if (keepOut) parts.push(asExclusion(keepOut));
+    const exclusion = shotExclusion(shot);
+    if (exclusion) parts.push(exclusion);
   }
   // Standing failure modes last, after the audio direction: they are the world's accumulated
   // "this keeps going wrong", and a model reading in order should meet the specific request, then
@@ -3193,7 +3194,9 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   };
   for (const slot of slots) {
     if (byShot.has(slot.shotId)) timingProblems.push(`${shotLabel(slot.shotId)} · placed twice on the Cut · fix the timing first`);
-    byShot.set(slot.shotId,slot);
+    // Placement metadata must not change an existing shot plan.
+    const { shotId, startSec, endSec, source } = slot;
+    byShot.set(shotId, { shotId, startSec, endSec, source });
   }
   if (timingProduction?.timeline?.status === "invalid") timingProblems.push("the Cut is invalid · repair it first");
   for (const shot of authored) if (hasClock && !byShot.has(shot.id)) timing.push({ shotId: shot.id, number: shot.number, kind: "unanchored", durationSec: resolvedAuthoredDuration(shot) });

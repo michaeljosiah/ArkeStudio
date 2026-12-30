@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { applyTimelineCommands, seedStoryPictureTimeline, DialogueTimingIntentSchema, orderedShots, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { CutScreen } from "../src/screens/cut.js";
+import { dialogueLabels } from "../src/screens/editor-audio.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 /**
@@ -582,6 +583,139 @@ async function settleWording() { await act(async () => { await new Promise(resol
 const lineRow = (screen: Mounted) => screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12"]')!;
 
 describe("Library saved performances (#2100)", () => {
+  it("names the placed recording in Dialogue and the Inspector after the script changes (#3820)", async () => {
+    const state = stateWithPerformance(), world = state.world!, production = world.productions[0]!;
+    const read = production.performances[0]!;
+    if (read.kind !== "generated-tts" || production.timeline?.status !== "ready") throw new Error("fixture recording");
+    const timeline = production.timeline.timeline;
+    const clip = timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+    const source = clip.source;
+    if (source.kind !== "performance") throw new Error("fixture clip");
+    const labels = () => dialogueLabels(timeline, production, world.sheets);
+    assert.equal(labels().has(clip.id), false, "keep a custom name");
+    source.label = "Performance " + read.id;
+    const original = read.provenance.outputHash;
+    source.sourceHash = "sha256:" + "2".repeat(64);
+    assert.equal(labels().has(clip.id), false, "never name a different recording");
+    source.sourceHash = original;
+    const speaker = world.sheets.find(sheet => sheet.id === read.target.speakerSheetId)?.name ?? read.target.speakerSheetId;
+    const expected = speaker + " · " + read.authoredText;
+    const shot = orderedShots(production.scenes.find(value => value.id === "sc_04")!).find(value => value.id === read.target.shotId)!;
+    shot.audio!.line = "A rewrite for tomorrow.";
+    const saved = structuredClone(timeline);
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      const button = screen.container.querySelector<HTMLButtonElement>('[data-clip="cl_performance"]')!;
+      assert.equal(button.querySelector(".fy-typedclip__name")?.textContent, expected);
+      assert.ok(button.getAttribute("aria-label")?.startsWith(expected + ", "));
+      await act(async () => button.click());
+      assert.equal(screen.container.querySelector(".fy-cutinspect h2")?.textContent, expected);
+      assert.ok(screen.container.querySelector(".fy-cutinspect")?.textContent?.includes(read.id));
+      assert.deepEqual(timeline, saved);
+      assert.equal(commandsSent(screen).length, 0);
+    } finally { await close(screen); }
+  });
+
+  it("locates and places separate screenplay lines with the same words and speaker on one shot (#3820)", async () => {
+    const state = stateWithPerformance(), production = state.world!.productions[0]!;
+    const scene = production.scenes.find(value => value.id === "sc_04")!;
+    const shot = orderedShots(scene).find(value => value.id === "sh_12")!;
+    const first = production.performances[0]!;
+    const second = structuredClone(first);
+    second.id = "pf_01J8E0000000000000000000P2";
+    first.target.blockId = "blk_first";
+    second.target.blockId = "blk_again";
+    production.performances.push(second);
+    const review = production.performanceReview;
+    review.reviews.push({ ...review.reviews[0]!, performanceId: second.id, target: second.target });
+    const original = review.selections["sc_04/sh_12/legacy"]!;
+    review.selections = Object.fromEntries([first, second].map(read => [
+      "sc_04/sh_12/" + read.target.blockId, { ...original, performanceId: read.id, target: read.target },
+    ]));
+    scene.script = { blocks: [first, second].map(read => ({ id: read.target.blockId!, kind: "dialogue",
+      speaker: read.target.speakerSheetId, text: shot.audio!.line! })) };
+    shot.covers = scene.script.blocks.map(block => ({ blockId: block.id, textDigest: first.target.authoredTextHash }));
+    delete shot.audio;
+    if (production.timeline?.status !== "ready") throw new Error("fixture timeline");
+    production.timeline.timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!.startFrame = 0;
+    production.timeline.hash = "saved-cut";
+    review.selectionHash = "selected-source";
+    const screen = await mount(state, "?library=audio");
+    try {
+      await settleWording();
+      assert.deepEqual(rows(screen).filter(key => key.startsWith("line:")), ["line:sh_12:blk_first", "line:sh_12:blk_again"]);
+      await act(async () => rowButton(screen, "line:sh_12:blk_first").click());
+      assert.ok(action(screen, "Locate in timeline"));
+      await act(async () => rowButton(screen, "line:sh_12:blk_again").click());
+      const row = screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12:blk_again"]')!;
+      assert.match(row.textContent!, /Line 2/);
+      await act(async () => action(screen, "Review placement")!.click());
+      assert.match(row.textContent!, /Dialogue already plays here/);
+      assert.ok(action(screen, "Place selected read")!.disabled);
+      await typeInto(row.querySelector<HTMLInputElement>('input[type="number"]')!, "2");
+      await act(async () => action(screen, "Place selected read")!.click());
+      const messages = screen.sent.filter(message => message.kind === "place-selected-performance");
+      assert.deepEqual(messages.map(message => [message.performanceId, message.leadInSec]), [[second.id, 2]]);
+    } finally { await close(screen); }
+  });
+
+  it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
+    for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none", "exact"]) {
+      const state = stateWithPerformance(), production = state.world!.productions[0]!;
+      const saved = production.timeline, original = production.performances[0]!;
+      if (saved?.status !== "ready" || original.kind !== "generated-tts") throw new Error("fixture timeline");
+      const lane = saved.timeline.tracks.find(track => track.id === "tr_performance")!;
+      const clip = lane.clips[0]!;
+      if (clip.source.kind !== "performance") throw new Error("fixture dialogue");
+      clip.source.label = "Performance " + original.id;
+      clip.source.leadInSec = .25;
+      clip.startFrame = 6;
+      if (edit === "trim") clip.durationFrames--;
+      if (edit === "gain") clip.gainDb = -3;
+      if (edit === "checked take") clip.source.takeSound = { takeId: "tk_01J8F0000000000000000000B2", sourceHash: original.provenance.outputHash, offsetSec: 0 };
+      if (edit === "overlap") clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_13" };
+      const atBell = edit === "collision" || edit === "exact";
+      if (atBell) lane.clips.push({ id: "cl_bell", startFrame: 56, durationFrames: 6, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: state.world!.artifacts[0]!.id, label: "Bell" }, role: "ambience" });
+      const hash = "sha256:" + "2".repeat(64);
+      const next = { ...original, id: "pf_01J8E0000000000000000000P2",
+        provenance: { ...original.provenance, outputHash: hash,
+          outputTechnical: { ...original.provenance.outputTechnical, durationSec: atBell ? (edit === "exact" ? 100000 : 100001) / 48000 : 1.5 } },
+        transcript: edit === "unchecked" ? undefined : { status: "compared" as const, audioHash: hash, targetTextHash: original.target.authoredTextHash,
+          observedText: original.authoredText, result: "exact" as const, differences: [], boundaryAlignment: "unavailable" as const,
+          transcriber: { id: "test", version: "1", normalizationVersion: 1 } } };
+      production.performances.push(next);
+      const review = production.performanceReview;
+      review.reviews.push({ ...review.reviews[0]!, performanceId: next.id });
+      review.selections["sc_04/sh_12/legacy"]!.performanceId = next.id;
+      review.selectionHash = "new-selection";
+      saved.hash = "saved-cut";
+      const screen = await mount(state, "?library=audio");
+      try {
+        await settleWording();
+        await act(async () => rowButton(screen, "line:sh_12").click());
+        await act(async () => action(screen, "Review placement")!.click());
+        const sent = () => screen.sent.filter(message => message.kind === "place-selected-performance");
+        assert.deepEqual(sent(), []);
+        if (edit !== "none" && edit !== "exact") {
+          assert.match(lineRow(screen).textContent!, edit === "collision" ? /another clip on this lane/ :
+            edit === "unchecked" ? /Check the selected reading/ : /Review the existing edit/);
+          assert.ok(action(screen, "Replace reading on Cut")!.disabled);
+          assert.equal(lineRow(screen).querySelector('input[type="number"]'), null);
+          continue;
+        }
+        assert.match(lineRow(screen).textContent!, edit === "exact" ? /Cut frames 6–53.*6–55/ : /Cut frames 6–53.*6–41/);
+        await act(async () => action(screen, "Cancel")!.click());
+        assert.deepEqual(sent(), []);
+        await act(async () => action(screen, "Review placement")!.click());
+        await act(async () => action(screen, "Replace reading on Cut")!.click());
+        assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.expectedTimelineHash, m.expectedSelectionHash]),
+          [[next.id, .25, "saved-cut", "new-selection"]]);
+      } finally { await close(screen); }
+    }
+  });
+
   it("reviews a measured read at its Picture slot and sends the selected source once (#3822)", async () => {
     const state = stateWithPerformance(), production = state.world!.productions[0]!;
     const saved = production.timeline;

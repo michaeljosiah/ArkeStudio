@@ -1,14 +1,30 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MEASURED_WORD_TIMING_ENGINE, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
+import {
+  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
+  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  applyTimelineCommands, returnPictureHold, ReturnPictureSchema, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
+  type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
+} from "@arke-studio/contracts";
+import { Coordinator } from "../../src/coordinator.js";
+import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
+import { applyReturnConform } from "../../src/productions/return-conform.js";
+import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
-import { createNodeMediaHost } from "../../src/media/node-media-host.js";
+import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/node-media-host.js";
+import { reviewReturnSync } from "../../src/productions/return-sync.js";
+import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { acceptTake } from "../../src/takes/review.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
-import type { WorldStore } from "../../src/world/store.js";
+import { WorldStore } from "../../src/world/store.js";
+import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { receiptBinding } from "../world-chat/production-context-fixtures.js";
+import { readCompletedExports } from "../../src/productions/export-receipts.js";
 
 const ffmpeg = process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe = process.env.ARKE_FFPROBE ?? "ffprobe";
 export const hasMediaTools = [ffmpeg, ffprobe].every(file =>
@@ -36,6 +52,13 @@ export function fileDialogue(store: WorldStore, job: Job, entry: LedgerEntry) {
   }, entry.actualSource);
 }
 
+function inspectRetake(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const { record, resolution, sourceId } = review.retake!;
+  return inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+    productionId: record.productionId, sceneId: record.sceneId, approvalId: record.requestId,
+    clipIds: review.slots.map(slot => slot.clipId), resolution, retakeFor: sourceId, sound: review.decision.request.sound });
+}
+
 /** Read the actual samples handed to speech recognition. The timing and
  * tones are measured. Only the words come from a recognizer double. */
 export async function checkDialogue(store: WorldStore, filed: Take[], lines: string[]) {
@@ -45,12 +68,17 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
   assert.equal(pass.mediaHash, filed[0]!.mediaHash);
   assert.deepEqual(segments.map(take => [take.segment?.inSec, take.segment?.outSec]), [[0, 3], [3, 6]]);
   const review = () => topviewReturnReview(production(), segments[0]!, "sh_12", store.getBundle().artifacts)!;
+  const sent = review().decision;
+  assert.ok(matchesSentTake(sent), "the saved order still matches the quote and request after reopening");
+  assert.deepEqual(topviewSentTake(production(), pass, "sh_12")?.decision, sent);
+  assert.deepEqual(topviewSentTake(production(), segments[1]!, "sh_13")?.decision, sent);
+  assert.equal(topviewSentTake(production(), segments[1]!, "sh_12"), null);
   assert.equal(review().info?.hasAudio, true);
   assert.ok(review().picture?.samples.length);
   assert.deepEqual(review().cuts, [3 * review().fps]);
   assert.deepEqual(review().issues, []);
   assert.ok(review().dialogue.unavailable);
-  const checked = async (index: number, text: string) => {
+  const checked = async (index: number, text: string, start = .5) => {
     const crossings: number[] = [];
     const result = await checkTake(store, "saltlight", segments[index]!.id, {
       tools, now: () => store.now(), speech: async bytes => {
@@ -60,22 +88,575 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
         }
         return { text, seconds: samples.length / rate,
           engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" },
-          words: text.split(" ").map((word, i) => ({ text: word, startSec: .5 + i * .25, endSec: .75 + i * .25, probability: .95 })) };
+          words: text.split(" ").filter(Boolean).map((word, i) => ({ text: word, startSec: start + i * .25, endSec: start + .25 + i * .25, probability: .95 })) };
       },
     }, store.closingSignal);
     assert.equal(result, "checked");
     assert.ok(Math.abs(crossings[0]! - .5) < .01 && Math.abs(crossings.at(-1)! - 2.5) < .01);
     assert.ok(Math.abs(crossings.length - 96000 / (2 * Math.PI * (9 + index))) < 3, "correct guide exactly once");
   };
-  await checked(0, lines[0]!);
+  await checked(0, "");
   assert.ok(review().dialogue.unavailable, "one checked shot cannot qualify the pass");
+  assert.equal(returnDialogueAudition(review()), null);
+  assert.equal((await inspectRetake(store, review())).ok, false);
+  await checked(1, "");
+  assert.equal(review().dialogue.unavailable, undefined);
+  assert.deepEqual(review().dialogue.heard, []);
+  const original = review().remake!.request;
+  const omitted = await inspectRetake(store, review());
+  if (!omitted.ok) throw new Error(omitted.reason);
+  assert.equal(omitted.request.prompt, original.prompt + "\nDo not skip any words in the approved lines.");
+  await checked(0, lines[0]!);
   await checked(1, lines[0]!);
   assert.ok(review().dialogue.differences.some(word => word.kind === "missing"));
   assert.ok(review().dialogue.differences.some(word => word.kind === "extra"));
+  assert.equal(returnDialogueAudition(review()), null, "leave a repeated line out of the mix");
+  const retake = await inspectRetake(store, review());
+  if (!retake.ok) throw new Error(retake.reason);
+  assert.equal(retake.request.retakeFor, pass.id);
+  assert.equal(retake.request.prompt, [original.prompt, "Do not skip any words in the approved lines.",
+    "Do not repeat or add words or speak the stage directions."].join("\n"));
+  assert.deepEqual(retake.request.inputAudios, original.inputAudios);
+  assert.equal(retake.request.sound, original.sound);
   await checked(1, lines[1]!);
+  assert.equal((await inspectRetake(store, review())).ok, false, "the corrected transcript clears the old retake");
   const { dialogue, fps } = review();
   assert.equal(dialogue.unavailable, undefined);
   assert.deepEqual(dialogue.differences, []);
   assert.deepEqual(dialogue.cues.map(cue => cue.firstWordFrame), [.5 * fps, 3.5 * fps]);
-  return review();
+  const audition = returnDialogueAudition(review());
+  assert.ok(audition);
+  assert.deepEqual(audition.mix.audio.map(item => [item.path, item.startSec, item.sourceInSec, item.endSec]), [
+    [review().sourcePath, .5, .5, 2.5], [review().sourcePath, 3.5, 3.5, 5.5],
+  ]);
+  const pcm = await tools.dialoguePcm!(audition.mix, audition.mix.audio.map(item => join(store.dir, item.path)), store.closingSignal);
+  assert.equal(pcm.length, 6 * 16000);
+  for (const [index, start] of [8000, 56000].entries()) {
+    const tone = pcm.subarray(start, start + 32000);
+    const rises = tone.filter((sample, i) => i && tone[i - 1]! <= .02 && sample > .02);
+    assert.ok(Math.abs(rises.length - 96000 / (2 * Math.PI * (9 + index))) < 4,
+      `guide ${index} must play once in its interval, got ${rises.length} rises, peak ${Math.max(...tone)}`);
+  }
+  assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001), "the pause is quiet");
+  const useVoices = () => checkVoiceChoice(store, pass, segments, async () => {
+    for (const [index, text] of lines.entries()) await checked(index, text, .75);
+  });
+  return { ...review(), useVoices };
+}
+
+/** Count the attempts that reach the encoder. Use the real runner for the dialogue switch. */
+export function deliveryProbe(store: WorldStore, encode = false) {
+  const productionId = "saltlight";
+  const production = () => store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const timeline = () => {
+    const state = production().timeline;
+    if (state?.status !== "ready") throw new Error("Expected the saved Cut.");
+    return state.timeline;
+  };
+  const events: DomainEvent[] = [];
+  let calls = 0;
+  const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store },
+    adapter: null, appVersion: "test", changeLogPath: join(store.dir, ".cache/test-events.jsonl"),
+    observeEvent: event => { events.push(event); },
+    ffmpeg: { slateFont: "", async run(args, progress, signal, seconds) {
+      calls++;
+      if (encode) return createNodeFfmpegRunner(ffmpeg, "").run(args, progress, signal, seconds);
+      await writeFile(args.at(-1)!, Buffer.alloc(2048));
+    } } });
+  const deliver = async (startFrame: number, endFrame: number, preset: "master" | "review-cut" = "master") => {
+    events.length = 0;
+    await coordinator.dispatch({ kind: "export-cut", worldId: store.worldId, productionId, preset,
+      timelineRevision: timeline().revision, range: { startFrame, endFrame } });
+    await Promise.all(coordinator["backgroundWork"]);
+    return events.filter(event => event.type === "export.progress").at(-1);
+  };
+  return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
+}
+
+/** Simulate a longer single-shot return on a copy. The filmmaker can
+ * spend the spare second at the head without moving either reading. */
+async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin: boolean) {
+  const { productions, artifacts } = store.getBundle();
+  const productionId = "saltlight";
+  const production = structuredClone(productions.find(p => p.meta.id === productionId)!);
+  const source = production.takes.find(item => item.id === pass.id)!;
+  const state = production.timeline;
+  assert.ok(state?.status === "ready");
+  const decision = topviewReturnReview(production, source, "sh_12", artifacts)!.decision;
+  const { sceneId, approvalId, resolution, sound, pieces } = decision.request;
+  const piece = pieces[0]!;
+  const order = await inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+    productionId, sceneId, approvalId, resolution, sound, clipIds: [piece.clipId] });
+  if (!order.ok) throw new Error(order.reason);
+  decision.request = order.request;
+  decision.quote.digest = decision.approval.digest = order.digest;
+  source.coversShots = [piece.shotId];
+  source.params.topviewDecision = decision;
+  const scan = source.params.topviewCuts as { cuts: number[] };
+  scan.cuts = [];
+  const checks = production.takeChecks!;
+  const check = checks[source.id] = { ...checks[first.id]!, takeId: source.id };
+  const speech = check.returnSpeech!;
+  speech.endSec = 6;
+  for (const word of speech.words) { word.startSec += 1; word.endSec += 1; }
+  production.selections[piece.shotId]!.acceptedTakeId = source.id;
+  const picture = () => state.timeline.tracks.flatMap(track => track.clips).find(item => item.id === piece.clipId)!;
+  picture().audio = "mute";
+  const choice = () => returnVoiceChange(production, artifacts, source.id);
+  // The prior Stage choice belongs to this clip even while the selected
+  // footage is playing. A dialogue switch cannot issue a new pin.
+  const pinned = picture().source;
+  assert.ok(pinned.kind === "shot");
+  if (withPin) pinned.animaticBlockoutId = "ar_" + ulid();
+  const before = structuredClone(state.timeline.tracks);
+  const change = choice();
+  assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
+  assert.equal(change.shift, 24);
+  if (withPin) assert.ok(!change.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
+  const review = topviewReturnReview(production, source, piece.shotId, artifacts)!;
+  assert.deepEqual(review.sceneSpeech?.map(line => line.start), [18, 90]);
+  assert.equal(review.dialogue.cues[0]!.lastWordEnd, 78);
+  assert.equal(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue), null,
+    "at the original start the last six frames of speech would be missing");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, 12), [
+    { side: "after", master: 36, words: 24 },
+  ], "the other line belongs to the scene even though it was outside this order");
+  assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, change.shift), [
+    { side: "after", master: 36, words: 36 },
+  ]);
+  scan.cuts = [3];
+  assert.equal(choice(), null, "a further cut removes the handle");
+  scan.cuts = [];
+  speech.words.at(-1)!.endSec += 1 / 24;
+  assert.equal(choice(), null, "a longer line changes the pause");
+  speech.words.at(-1)!.endSec -= 1 / 24;
+  assert.deepEqual(state.timeline.tracks, before);
+  state.timeline = applyTimelineCommands(state.timeline, change.commands);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
+  assert.equal(picture().sourceInFrames, 24);
+  assert.deepEqual(picture().source, pinned);
+  const cut = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(cut.ok);
+  assert.deepEqual(cut.range.plan.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 1.5], [3.5, 0]]);
+  const delivery = { ...cut.range.plan, preset: "master" as const };
+  assert.equal(filmDeliveryRefusal(production, delivery, artifacts), null);
+  picture().sourceInFrames--;
+  assert.match(filmDeliveryRefusal(production, delivery, artifacts) ?? "", /restore the master/);
+  assert.equal(choice()?.restorePicture, false, "preserve a later manual trim");
+  picture().sourceInFrames++;
+  picture().durationFrames--;
+  assert.equal(choice()?.restorePicture, false, "preserve a trim at the far end too");
+  picture().durationFrames++;
+  const restore = choice();
+  assert.ok(restore?.restorePicture);
+  if (withPin) assert.ok(!restore.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
+  state.timeline = applyTimelineCommands(state.timeline, restore.commands);
+  assert.deepEqual(state.timeline.tracks, before);
+
+  // An early line with no head handle still fits entirely inside its
+  // Dialogue clip. Only the pause before the next shot would change.
+  for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
+  const early = choice();
+  assert.ok(early?.checked?.pause, "review the new pause before using the voice");
+  assert.deepEqual(early.checked.pause.changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.equal(early.checked.pause.shift, -6);
+  assert.equal(early.groupId, "dialogue-pause");
+  assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
+  const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
+  state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
+  assert.ok(choice()?.checked?.pause, "a caption that ends at the cue can stay in place");
+  caption.endFrame++;
+  assert.equal(choice(), null, "a caption on the affected line needs another review");
+  state.timeline.tracks.pop();
+  const previewStore = Object.create(store, {
+    getBundle: { value: () => ({ ...store.getBundle(), productions: [production] }) },
+  }) as WorldStore;
+  const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: source.id,
+    groupId: early.groupId, sound: early.sound, requestId: ulid(), expectedDigest: early.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(previewStore, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.notEqual(choice()?.expectedDigest, early.expectedDigest);
+  await assert.rejects(applyReturnConform(previewStore, confirm), /Review the dialogue/);
+  for (const word of speech.words) { word.startSec -= 1 / 24; word.endSec -= 1 / 24; }
+  assert.equal(choice()?.expectedDigest, early.expectedDigest);
+  state.timeline = applyTimelineCommands(state.timeline, early.commands);
+  assert.equal(picture().sourceInFrames, 0);
+  assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
+  const heard = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(heard.ok);
+  const master = { ...heard.range.plan, preset: "master" as const };
+  assert.deepEqual(master.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, .5], [3.5, 0]]);
+  assert.equal(filmDeliveryRefusal(production, master, artifacts), null);
+  for (const word of speech.words) { word.startSec += 1 / 24; word.endSec += 1 / 24; }
+  assert.match(filmDeliveryRefusal(production, master, artifacts) ?? "", /restore the master/);
+  const original = choice();
+  assert.equal(original?.sound, "master");
+  state.timeline = applyTimelineCommands(state.timeline, original!.commands);
+  assert.deepEqual(state.timeline.tracks, before);
+  for (const word of speech.words) { word.startSec -= 2 / 24; word.endSec -= 2 / 24; }
+  assert.equal(choice(), null, "the dialogue clip would lose the first spoken frame");
+}
+
+async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
+  const { timeline, production, productionId, coordinator, deliver, calls } = deliveryProbe(store, true);
+  const choice = () => returnVoiceChange(production(), store.getBundle().artifacts, pass.id);
+  const score = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!.decision.request;
+  assert.equal(score.sound, "checked-return-or-master");
+  const history = (kind: "undo" | "redo") => applyHumanTimelineCommand(store, productionId, { kind, baseRevision: timeline().revision });
+  // A newer edit can supersede a job before anyone approves a second version.
+  const reading = timeline().tracks.flatMap(track => track.clips).find(clip => clip.source.kind === "performance")!;
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-clip-gain", clipId: reading.id, gainDb: -7 }] });
+  const edited = structuredClone(production());
+  const target = { shotId: score.pieces[0]!.shotId, takeId: segments[0]!.id };
+  const diagnose = () => topviewReturnReview(production(), segments[0]!, target.shotId, store.getBundle().artifacts)!;
+  assert.equal(diagnose().changedScene, score.sceneId);
+  await assert.rejects(acceptTake(store, production(), { ...target, by: "user" }), /approved edit/i);
+  await assert.rejects(applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", ...target }] }), /approved edit/i);
+  assert.deepEqual(production().selections, edited.selections);
+  assert.deepEqual(production().reviews, edited.reviews);
+  assert.deepEqual(production().timeline, edited.timeline);
+  await history("undo");
+  assert.equal(diagnose().changedScene, null);
+  const placePictures = (count: number) => applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: score.pieces.slice(0, count).flatMap((piece, index) => [
+      { kind: "switch-take" as const, shotId: piece.shotId, takeId: segments[index]!.id },
+      { kind: "set-clip-audio" as const, clipId: TimelineClipIdSchema.parse(piece.clipId), audio: "mute" as const },
+    ]) });
+  await placePictures(1);
+  const firstOnly = structuredClone(production());
+  const source = firstOnly.takes.find(item => item.id === pass.id)!;
+  const strip = ReturnPictureSchema.parse(source.params.topviewPicture);
+  source.params.topviewPicture = strip;
+  const artifacts = store.getBundle().artifacts;
+  const current = () => topviewReturnReview(firstOnly, segments[0]!, target.shotId, artifacts)!.changedScene;
+  assert.equal(current(), null);
+  const boundary = strip.samples.find(sample => sample.at === segments[1]!.segment!.inSec)!;
+  boundary.finding = "change";
+  assert.match(returnPictureHold(firstOnly, segments[1]!, artifacts)!, /picture at frame/);
+  assert.equal(current(), null, "a finding in the next segment cannot invalidate the clean selection");
+  assert.equal(returnPictureHold(firstOnly, segments[0]!, artifacts), null);
+  strip.samples[0]!.finding = "flash";
+  assert.equal(current(), score.sceneId, "a finding inside the selected segment still blocks reconstruction");
+  await history("undo");
+  await placePictures(2);
+  const before = structuredClone(timeline().tracks);
+  assert.equal(choice(), null, "the right words six frames early still need a conform");
+  await matchWords();
+  await history("undo");
+  for (const withPin of [false, true]) await checkTailSlip(store, pass, segments[0]!, withPin);
+  await history("redo");
+  const change = choice();
+  assert.ok(change?.checked, "both timed lines match the masters");
+  const message = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id, groupId: "dialogue",
+    sound: change.sound, requestId: ulid(), expectedDigest: change.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...message, sourceInFrame: 0 }), /picture slot separately/);
+  assert.deepEqual(timeline().tracks, before);
+  const movie = join(store.dir, change.checked.sourcePath), saved = await readFile(movie);
+  await writeFile(movie, "changed");
+  await assert.rejects(applyReturnConform(store, message), /changed/);
+  await writeFile(movie, saved);
+  await store.reload();
+  assert.deepEqual(timeline().tracks, before);
+  assert.equal(choice()?.expectedDigest, message.expectedDigest, "reopen after restoring the original file");
+  await applyReturnConform(store, message);
+  await assert.rejects(applyReturnConform(store, message), /changed/);
+  const savedCut = production().timeline;
+  const voice = timeline().tracks.flatMap(track => track.clips).find(clip =>
+    clip.source.kind === "performance" && clip.source.takeSound?.takeId === pass.id)?.source;
+  if (savedCut?.status !== "ready" || voice?.kind !== "performance") throw new Error("Expected checked dialogue");
+  await assert.rejects(placeSelectedPerformance(store, {
+    kind: "place-selected-performance", requestId: ulid(), worldId: store.worldId, productionId,
+    performanceId: voice.performanceId, leadInSec: voice.leadInSec, timing: voice.timing,
+    expectedTimelineRevision: savedCut.timeline.revision, expectedTimelineHash: savedCut.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash,
+  }), /Restore master dialogue/);
+  assert.deepEqual(production().timeline, savedCut, "placing a read cannot silently detach a line from the pass");
+  const captured = captureAnimaticRange(production(), store.getBundle().artifacts, score.sceneId);
+  if (!captured.ok) throw new Error(captured.reason);
+  const again = await inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+    productionId, sceneId: score.sceneId, approvalId: score.approvalId, resolution: score.resolution, sound: score.sound,
+    clipIds: score.pieces.map(item => item.clipId) });
+  if (!again.ok) throw new Error(again.reason);
+  assert.deepEqual(again.request, score, "a new score keeps the approved voice guides");
+  assert.deepEqual(captured.range.plan.audio.map(item => [item.path, item.startSec, item.sourceInSec, item.endSec]), [
+    [change.checked.sourcePath, .5, .5, 2.5], [change.checked.sourcePath, 3.5, 3.5, 5.5],
+  ]);
+  const { plan } = captured.range;
+  const final = finalSceneForReview(production(), store.getBundle().artifacts, captured.range);
+  if (!final.ok) throw new Error(final.reason);
+  const chat = animaticRows(store.getBundle(), productionId, score.sceneId);
+  assert.match(JSON.stringify(chat[0]?.value), /"status":"approved"/);
+  assert.deepEqual(chat.filter(row => row.key.startsWith("check:")), []);
+  assert.match(JSON.stringify(chat[0]?.value), /"editDigest":"sha256:/);
+  assert.deepEqual(final.plan.audio.map(item => item.path), [change.checked.sourcePath, change.checked.sourcePath],
+    "final viewing plays the two checked lines even though a new Score keeps the original guides");
+  const incomplete = { ...production(), takeChecks: {} };
+  const missing = animaticRows({ ...store.getBundle(), productions: [incomplete] }, productionId, score.sceneId);
+  assert.match(JSON.stringify(missing[0]?.value), /"status":"changed"/);
+  assert.ok(missing.some(row => row.key.startsWith("check:")), "missing evidence still needs repair");
+  assert.match(filmDeliveryRefusal(incomplete, { ...plan, preset: "master" }, store.getBundle().artifacts) ?? "", /restore the master/);
+  assert.equal(returnVoiceChange(incomplete, store.getBundle().artifacts, pass.id)?.sound, "master");
+  const pcm = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);
+  assert.equal(pcm.length, 6 * 16000);
+  for (const [index, start] of [8000, 56000].entries()) {
+    const tone = pcm.subarray(start, start + 32000);
+    const rises = tone.filter((sample, i) => i && tone[i - 1]! <= .02 && sample > .02);
+    assert.ok(Math.abs(rises.length - 96000 / (2 * Math.PI * (9 + index))) < 4, "one complete reading on the Cut");
+  }
+  assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001), "keep the pause on the Cut");
+  const excerpt = await deliver(13, 14);
+  assert.equal(excerpt?.status, "done", "a checked voice needs no master playback review");
+  assert.equal(excerpt?.filmDelivery?.draftReviewFrame, 13, "verified dialogue still needs a final scene viewing");
+  const film = await deliver(0, 144);
+  assert.ok(film?.status === "done" && film.output, film?.error ?? "Expected the rendered scene");
+  const output = join(store.dir, film.output);
+  const frames = spawnSync(ffprobe, ["-v", "error", "-select_streams", "v:0", "-count_frames",
+    "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", output], { windowsHide: true, timeout: 30000 });
+  assert.equal(Number(frames.stdout), 144, String(frames.stderr));
+  // Compare with dialoguePcm's arithmetic mean, including its resampling rate.
+  const decoded = spawnSync(ffmpeg, ["-nostdin", "-v", "error", "-i", output, "-vn", "-af", "pan=mono|c0=0.5*c0+0.5*c1,aresample=16000",
+    "-f", "f32le", "pipe:1"], { windowsHide: true, timeout: 30000 });
+  assert.equal(decoded.status, 0, String(decoded.stderr));
+  assert.ok(decoded.stdout.length >= pcm.length * 4);
+  for (const [from, end] of [[8000, 40000], [56000, 88000]] as const) {
+    let dot = 0, a = 0, b = 0;
+    for (let i = from; i < end; i++) {
+      const x = pcm[i]!, y = decoded.stdout.readFloatLE(i * 4);
+      dot += x * y; a += x * x; b += y * y;
+    }
+    assert.ok(dot / Math.sqrt(a * b) > .99, "the decoded voice stays on the Cut clock");
+    assert.ok(Math.abs(Math.sqrt(b / a) - 1) < .08, "expected a single reading, got a level ratio of " + Math.sqrt(b / a));
+  }
+  for (let i = 40320; i < 55680; i++) assert.ok(Math.abs(decoded.stdout.readFloatLE(i * 4)) < .002);
+  assert.equal(calls(), 2);
+  await history("undo");
+  assert.deepEqual(timeline().tracks, before);
+  await history("redo");
+  await store.reload();
+  const restore = choice()!;
+  assert.equal(restore.sound, "master");
+  await writeFile(movie, "changed");
+  await assert.rejects(deliver(13, 14), /Restore the original take audio/);
+  assert.equal(calls(), 2);
+  await applyReturnConform(store, { ...message, requestId: ulid(), sound: restore.sound, expectedDigest: restore.expectedDigest });
+  await writeFile(movie, saved);
+  await store.reload();
+  assert.equal((await deliver(13, 14))?.status, "failed", "restored master still needs review");
+  await history("undo");
+  await history("undo");
+  await history("undo");
+  await coordinator["changeLog"].drain();
+}
+
+export async function checkDeliverySound(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const { timeline, production, productionId, coordinator, deliver, events, calls } = deliveryProbe(store);
+  const [first] = review.slots;
+  assert.ok(first?.segmentId);
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [
+      { kind: "add-track", trackId: "tr_return", trackKind: "audio", name: "Return" },
+      { kind: "place", trackId: "tr_return", clip: { id: "cl_return", startFrame: 0, durationFrames: first.takeEnd,
+        sourceInFrames: 0, source: { kind: "take", takeId: first.segmentId, label: "Return" } } },
+    ] });
+  const sceneId = review.remake!.request.sceneId;
+  const approval = latestAnimatic(production(), sceneId)!;
+  const reviewMix = () => {
+    const captured = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+    if (!captured.ok) throw new Error(captured.reason);
+    return animaticDecision(production(), captured.range);
+  };
+  const mix = reviewMix();
+  assert.ok(!mix.ok, "a returned voice playing over its master cannot be approved");
+  assert.deepEqual(mix.issues.map(issue => [issue.startFrame, issue.endFrame]), [[12, 60]]);
+  assert.match(mix.reason, /Mute the take/);
+  await assert.rejects(approveAnimatic(store, { kind: "approve-animatic", requestId: ulid(), worldId: store.worldId,
+    productionId, sceneId, previousId: approval.requestId, expectedDigest: approval.digest }), /Mute the take/);
+  assert.deepEqual(latestAnimatic(production(), sceneId), approval);
+  const blocked = await deliver(8, first.takeEnd);
+  assert.equal(blocked?.status, "failed");
+  assert.match(blocked?.error ?? "", /recording overlap at Cut frame 12/);
+  const card = ConversationActionCardSchema.parse({ ...receiptBinding("cv_" + ulid(), store.worldId),
+    actionKind: "world-chat-production-cut-export", authorityKind: "export", authority: { kind: "export", id: "ex_" + ulid() },
+    cardFamily: "host-action", status: "running", availableDecisions: [] });
+  const action = ProductionCutExportModelActionSchema.parse({ kind: "production-cut-export", productionId,
+    scope: { kind: "production" }, preset: "master", checkReceiptIds: [newId("check")] });
+  const result = await coordinator["startProductionExportForConversationAction"](store, action, card);
+  assert.equal(result.status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, blocked.error);
+  assert.equal(calls(), 0);
+  // Same path, size, Cut revision and cached probe. Only the bytes changed.
+  const path = join(store.dir, review.sourcePath!);
+  const original = await readFile(path);
+  const changed = Buffer.from(original);
+  changed[changed.length - 1] = changed.at(-1)! ^ 1;
+  await writeFile(path, changed);
+  const alteredSound = await deliver(11, 12);
+  assert.equal(alteredSound?.status, "failed", "one frame of changed return audio must not reach the encoder");
+  assert.match(alteredSound.error ?? "", /Restore the original return/);
+  assert.equal(calls(), 0);
+  const next = await deliver(first.takeEnd, first.takeEnd * 2);
+  assert.equal(next?.status, "done", "the next shot uses just its own guide");
+  assert.equal(next.filmDelivery?.draftSlateFrame, first.takeEnd);
+  await writeFile(path, original);
+  const lead = await deliver(0, 12);
+  assert.equal(lead?.status, "done", "touching the master start is safe");
+  assert.match(lead.output!, /-draft-master-/);
+  assert.equal(lead.filmDelivery?.draftSlateFrame, 0);
+  assert.equal((await readCompletedExports(store)).find(row => row.id === lead.exportId)?.filmDelivery?.draftSlateFrame, 0);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  assert.ok(reviewMix().ok, "Undo restores an approvable mix");
+  const voiceTrack = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: voiceTrack.id, temporary: true }] });
+  assert.ok(reviewMix().ok, "a temporary track may play in rehearsal");
+  const temporary = await deliver(12, 13);
+  assert.equal(temporary?.status, "failed");
+  assert.match(temporary?.error ?? "", /Temporary track.*Cut frame 12/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, temporary.error);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  const draft = await deliver(8, first.takeEnd, "review-cut");
+  assert.equal(draft?.status, "done");
+  assert.equal(draft.filmDelivery?.draftSlateFrame, 8);
+  assert.match(draft.output!, /-draft-review-cut-/);
+  assert.equal(calls(), 3);
+  const dialogue = timeline().tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [
+      { kind: "switch-take", shotId: first.shotId, takeId: first.segmentId },
+      { kind: "set-clip-audio", clipId: TimelineClipIdSchema.parse(first.clipId), audio: "mute" },
+      { kind: "set-track", trackId: dialogue.id, muted: true },
+    ] });
+  // The same source is now on Picture only. Its last frame matters.
+  await writeFile(path, changed);
+  const alteredPicture = await deliver(first.takeEnd - 1, first.takeEnd);
+  assert.equal(alteredPicture?.status, "failed");
+  assert.equal(alteredPicture.error, alteredSound.error);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, alteredPicture.error);
+  assert.equal(calls(), 3);
+  await writeFile(path, original);
+  const restored = await deliver(first.takeEnd - 1, first.takeEnd);
+  assert.equal(restored?.status, "done");
+  assert.equal(restored.filmDelivery?.draftSlateFrame, undefined);
+  assert.equal(restored.filmDelivery?.draftReviewFrame, first.takeEnd - 1);
+  assert.match(restored.output!, /-draft-master-/, "placement alone is not a final review");
+  assert.equal((await readCompletedExports(store)).find(row => row.id === restored.exportId)?.filmDelivery?.draftReviewFrame, first.takeEnd - 1);
+  const missing = await deliver(12, 13);
+  assert.equal(missing?.status, "failed");
+  assert.match(missing?.error ?? "", /Restore.*recording.*Cut frame 12/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.equal(events.findLast(event => event.type === "export.progress")?.error, missing.error);
+  assert.equal(calls(), 4);
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "set-track", trackId: dialogue.id, muted: false }] });
+  const unchecked = await deliver(13, first.takeEnd);
+  assert.equal(unchecked?.status, "failed");
+  assert.match(unchecked?.error ?? "", /needs review at Cut frame 13/);
+  assert.equal((await coordinator["startProductionExportForConversationAction"](store, action, card)).status, "failed");
+  assert.match(events.findLast(event => event.type === "export.progress")?.error ?? "", /needs review at Cut frame 12/);
+  assert.equal(calls(), 4, "restoring the recording cannot stand in for watching the return");
+  for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  await coordinator["changeLog"].drain();
+}
+
+export async function checkSyncReviews(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+  const { fps } = review;
+  const [first, second] = returnSyncIntervals(review);
+  assert.ok(first && second && review.sourcePath);
+  assert.deepEqual([first, second].map(({ interval }) => [interval.sourceIn, interval.sourceEnd]),
+    [[.5 * fps, 2.5 * fps], [3.5 * fps, 5.5 * fps]]);
+  // One voice carries into a reaction, overlapping the reply. Derive
+  // both sides from the approved mix even if returned words differ.
+  const crossing = structuredClone(review);
+  const snapshot = JSON.parse(crossing.remake!.record.snapshot);
+  snapshot.plan.audio[0].endSec = 3.51;
+  crossing.remake!.record.snapshot = JSON.stringify(snapshot);
+  assert.deepEqual(returnSyncIntervals(crossing).map(({ interval: p }) => [p.takeId, p.sourceIn, p.sourceEnd]), [
+    [first.interval.takeId, .5 * fps, 3 * fps], [second.interval.takeId, 3 * fps, Math.ceil(3.51 * fps)],
+    [second.interval.takeId, 3.5 * fps, 5.5 * fps],
+  ]);
+  crossing.mapping!.windows[1]!.suggestedIn = null;
+  assert.equal(returnSyncIntervals(crossing).length, 1, "no decision can refer to a short shot");
+  const request = { kind: "review-return-sync", worldId: store.worldId, productionId: "saltlight", requestId: ulid(),
+    previousId: null, interval: first.interval, decision: { kind: "exception", reason: "The cut hides the last syllable." } } satisfies ClientMessage;
+  const { interval } = request;
+  await assert.rejects(reviewReturnSync(store, { ...request, decision: { ...request.decision, reason: " " } }));
+  for (const change of [{ sourceIn: interval.sourceIn + 1 }, { sceneStart: interval.sceneStart + 1 },
+    { takeId: second.interval.takeId }, { approvalId: ulid() }, { masterHash: second.interval.masterHash }]) {
+    await assert.rejects(reviewReturnSync(store, { ...request, interval: { ...interval, ...change } }), /changed/);
+  }
+  for (const media of [first.masterPath, review.sourcePath]) {
+    const path = join(store.dir, media);
+    const bytes = await readFile(path);
+    await writeFile(path, "changed");
+    await assert.rejects(reviewReturnSync(store, request));
+    await writeFile(path, bytes);
+  }
+  await reviewReturnSync(store, request);
+  await reviewReturnSync(store, request);
+  await assert.rejects(reviewReturnSync(store, { ...request, decision: { kind: "matched" } }), /already used/);
+  await assert.rejects(reviewReturnSync(store, { ...request, requestId: ulid() }), /Another sync/);
+  const reopen = { ...request, requestId: ulid(), previousId: request.requestId, decision: { kind: "reopen" } } satisfies ClientMessage;
+  await reviewReturnSync(store, reopen);
+  await reviewReturnSync(store, { ...request, requestId: ulid(), previousId: reopen.requestId, decision: { kind: "repair" } });
+  await reviewReturnSync(store, { ...request, requestId: ulid(), interval: second.interval, decision: { kind: "offscreen" } });
+  const path = join(store.dir, "productions", request.productionId, "return-sync.jsonl");
+  const raw = await readFile(path, "utf8");
+  const rows = parseReturnSyncReviews(raw, request.productionId);
+  assert.equal(returnSyncIntervals(review, rows)[0]?.latest?.decision.kind, "repair");
+  assert.equal(returnSyncIntervals({ ...review, sourceHash: interval.masterHash }, rows)[0]?.latest, undefined);
+  assert.equal(returnSyncIntervals(crossing, rows)[0]?.latest, undefined);
+  assert.deepEqual(rows.map(row => row.decision.kind), ["exception", "reopen", "repair", "offscreen"]);
+  assert.throws(() => parseReturnSyncReviews(raw.slice(0, -1), request.productionId), /Incomplete/);
+  assert.throws(() => parseReturnSyncReviews(raw.split("\n").slice(1).join("\n"), request.productionId), /Invalid/);
+  await store.close();
+  const saved = await WorldStore.open(store.dir);
+  try {
+    const production = saved.getBundle().productions.find(p => p.meta.id === request.productionId)!;
+    assert.deepEqual(production.returnSyncReviews, rows);
+    const pass = production.takes.find(item => item.id === interval.sourceId)!;
+    const current = topviewReturnReview(production, pass, first.shotId, saved.getBundle().artifacts)!;
+    assert.deepEqual(returnSyncIntervals(current, production.returnSyncReviews).map(item => item.latest?.decision.kind), ["repair", "offscreen"]);
+    const retake = await inspectRetake(saved, current);
+    if (!retake.ok) throw new Error(retake.reason);
+    assert.equal(retake.request.prompt, current.remake!.request.prompt +
+      "\n[0.500–2.500s] Keep visible mouth movements in time with the dialogue guide.");
+    await writeFile(path, raw + "{");
+    await assert.rejects(reviewReturnSync(saved, { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId }), /Incomplete/);
+    assert.equal(await readFile(path, "utf8"), raw + "{");
+    await writeFile(path, raw);
+    const { timeline, coordinator, deliver, calls } = deliveryProbe(saved);
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "commands", baseRevision: timeline().revision,
+      sourceFingerprint: storyTimelineFingerprint(production), commands: [first, second].flatMap(item => [
+        { kind: "switch-take" as const, shotId: item.shotId, takeId: item.interval.takeId },
+        { kind: "set-clip-audio" as const, clipId: TimelineClipIdSchema.parse(item.interval.clipId), audio: "mute" as const },
+      ]) });
+    const held = await deliver(13, 14);
+    assert.equal(held?.status, "failed");
+    assert.match(held?.error ?? "", /needs repair at Cut frame 13/);
+    assert.equal(calls(), 0, "the unresolved repair survived reopening and stopped the encoder");
+    assert.equal((await deliver(0, 12))?.status, "done", "the silent lead is clear");
+    assert.equal((await deliver(second.interval.sceneStart, second.interval.sceneStart + 1))?.status, "done", "deliberately off-screen");
+    assert.equal(calls(), 2);
+    const revision = timeline().revision;
+    const again = { ...reopen, requestId: ulid(), previousId: rows[2]!.requestId };
+    await reviewReturnSync(saved, again);
+    assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
+    assert.equal((await inspectRetake(saved, current)).ok, false, "a reopened repair clears the old directions");
+    const exception = { ...request, requestId: ulid(), previousId: again.requestId };
+    await reviewReturnSync(saved, exception);
+    assert.equal((await deliver(13, 14))?.status, "done", "a timed exception with a reason clears this passage");
+    const recheck = { ...reopen, requestId: ulid(), previousId: exception.requestId };
+    await reviewReturnSync(saved, recheck);
+    assert.match((await deliver(13, 14))?.error ?? "", /review reopened at Cut frame 13/);
+    await reviewReturnSync(saved, { ...request, requestId: ulid(), previousId: recheck.requestId, decision: { kind: "matched" } });
+    assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
+    assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
+    assert.equal(calls(), 4);
+    await coordinator["changeLog"].drain();
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
+  } finally { await saved.close(); }
 }

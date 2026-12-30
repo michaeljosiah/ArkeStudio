@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewBudget, topviewProblem, topviewRefusal,
-  type CapabilityProbe, type TopviewPricing } from "@arke-studio/contracts";
+  HAPPY_WAN_CAMERA_BYTES, takeMediaInputs, type CapabilityProbe, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
 import { ProviderArtifactLimitError, ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
   type ArtifactFetchOptions, type FetchLike, type PollResult, type ProviderCallContext, type ProviderClient,
   type SubmitRequest, type SubmitResult } from "../types.js";
@@ -107,10 +107,11 @@ export class TopviewClient implements ProviderClient {
   // https://docs.topview.ai/reference/estimate-task-credits
   // No prompt, local path, file ID, media or user-supplied URL is sent for pricing.
   topviewPricing: TopviewPricing = async (key, request, signal) => {
+    checkHappyWanReferences(request);
     const { resolution, duration, aspectRatio, model } = request;
     const balanceMicros = await this.balance(key, signal).catch(() => null);
     const data = object(await this.call(key, "/v1/agent/topview/generation/credit/estimate", signal,
-      { taskType: "omni_reference", model, resolution, duration, aspectRatio, count: 1, hasReferenceVideo: false }));
+      { taskType: "omni_reference", model, resolution, duration, aspectRatio, count: 1, hasReferenceVideo: !!request.inputVideos?.length }));
     const listMicros = credits(data.estimatedCredits), payableMicros = credits(data.estimatedPayableCredits);
     if ((data.billingMode !== undefined && data.billingMode !== "estimated") ||
         (data.model !== undefined && data.model !== model) ||
@@ -119,12 +120,19 @@ export class TopviewClient implements ProviderClient {
     return { listMicros, payableMicros, balanceMicros, account: sha(identity(key).uid) };
   };
 
-  private async upload(key: string, path: string, bytes: Uint8Array, signal?: AbortSignal) {
+  private async upload(key: string, path: string, digest: string, permit: TopviewSubmission, signal?: AbortSignal) {
     const format = path.split(".").at(-1)?.toLowerCase();
-    if (!format || !/^(png|jpg|jpeg|webp|wav|mp3)$/.test(format)) return reject("Unsupported Topview reference format.");
+    if (!format || !/^(png|jpg|jpeg|webp|wav|mp3|mp4)$/.test(format)) return reject("Unsupported Topview reference format.");
     const receipt = object(await this.call(key, "/v1/upload/credential?format=" + format, signal));
     const fileId = handle(receipt.fileId);
-    const res = await this.fetchImpl(mediaUrl(receipt.uploadUrl, "upload"), { method: "PUT", redirect: "error",
+    const url = mediaUrl(receipt.uploadUrl, "upload");
+    // Getting the URL can outlast a permission or the quote. Check again before each file leaves.
+    await permit.revalidate();
+    signal?.throwIfAborted();
+    const bytes = permit.bytes.get(digest);
+    if (!bytes || sha(bytes) !== digest) return reject("A reference changed. Review the Take Score again.");
+    if (Date.now() >= Date.parse(permit.decision.quote.expiresAt)) return reject("Quote expired during upload. Review the Take Score again.");
+    const res = await this.fetchImpl(url, { method: "PUT", redirect: "error",
       body: Uint8Array.from(bytes), ...(signal ? { signal } : {}) });
     await res.body?.cancel().catch(() => {});
     if (!res.ok || await this.call(key, "/v1/upload/check?fileId=" + fileId, signal) !== true) return reject("Topview could not verify a reference.");
@@ -137,6 +145,9 @@ export class TopviewClient implements ProviderClient {
     const { request, quote, approval } = permit.decision;
     const files = new Map<string, string>();
     const check = async () => {
+      // Preparing the bytes or finishing the last upload can outlive the grant.
+      await permit.revalidate();
+      input.signal?.throwIfAborted();
       const terms = await this.topviewPricing(key, request, input.signal);
       const reason = topviewRefusal(request, terms, quote);
       if (reason) return reject(reason);
@@ -150,9 +161,12 @@ export class TopviewClient implements ProviderClient {
       try { checkHappyWanReferences(request); } catch {
         return reject("Review the Take Score again. A Topview reference does not match its media.");
       }
-      const entries = [...request.inputImages, ...request.inputAudios];
+      const entries = takeMediaInputs(request);
       for (const entry of entries) {
         const bytes = permit.bytes.get(entry.digest);
+        if (entry === request.inputVideos?.[0] && bytes && bytes.byteLength > HAPPY_WAN_CAMERA_BYTES) {
+          return reject("Choose a camera reference no larger than 200 MiB.");
+        }
         if (!bytes || sha(bytes) !== entry.digest) return reject("A reference changed. Review the Take Score again.");
       }
       input.signal?.throwIfAborted();
@@ -160,11 +174,14 @@ export class TopviewClient implements ProviderClient {
       for (const entry of entries) {
         input.signal?.throwIfAborted();
         if (Date.now() >= Date.parse(quote.expiresAt)) return reject("Quote expired during upload. Review the Take Score again.");
-        files.set(entry.digest, await this.upload(key, entry.bindings[0]!.path, permit.bytes.get(entry.digest)!, input.signal));
+        files.set(entry.digest, await this.upload(key, entry.bindings[0]!.path, entry.digest, permit, input.signal));
       }
-      await permit.revalidate();
       await check();
+      await permit.revalidate();
       input.signal?.throwIfAborted();
+      if (Date.now() >= Date.parse(quote.expiresAt) || sha(takeRequestMaterial(request)) !== quote.digest) {
+        return reject("The quote expired or the request changed. Review the Take Score again.");
+      }
     } catch (error) {
       if (error instanceof ProviderRequestRejectedError) throw error;
       if (error instanceof Error && "topviewCode" in error) {

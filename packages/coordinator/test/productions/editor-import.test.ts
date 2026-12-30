@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   applyTimelineCommands, audioGainDbAt, buildFfmpegArgs, buildRenderPlan, detachAudioCommands, effectiveAudioRole,
+  assembleSceneCommands, migrateLegacyCut, sceneAssemblyDigest, seedFirstPictureTimeline,
   mediaPlacementCommands, orderedShots, seedEmptyPictureTimeline, storyTimelineFingerprint, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
@@ -245,6 +246,78 @@ it("plans imports after legacy cut migration reserves its audio track ids", asyn
   assert.equal(timeline.migratedCut, true);
   assert.deepEqual(timeline.tracks.filter(track => track.id.startsWith("tr_audio-")).map(track => [track.id, track.name, track.clips.length]),
     [["tr_audio-0", "Existing score", 1], ["tr_audio-1", "Existing ambience", 1], ["tr_audio-2", "Audio 2", 1]]);
+});
+
+it("applies a reviewed layout on the first write of a legacy Cut and can undo it (#3822)", async t => {
+  const store = await WorldStore.open(await makeTempWorld());
+  t.after(() => store.close());
+  const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;
+  const artifact = store.getBundle().artifacts.find(item => item.kind === "audio")!;
+  await store.commit({ kind: "test-cut", source: "test", files: [{ path: "productions/saltlight/cut.json", action: "create", baseHash: null,
+    content: JSON.stringify({ audio: [{ kind: "score", label: "Existing score", entries: [{ artifactId: artifact.id }] }], overlays: [] }) }] });
+  const artifacts = store.getBundle().artifacts;
+  const timeline = migrateLegacyCut(seedFirstPictureTimeline(p()), p(), artifacts).timeline;
+  const sceneId = "sc_02";
+  const plan = assembleSceneCommands({ production: p(), timeline, sceneId, artifacts, again: true });
+  if ("refused" in plan) assert.fail(plan.refused);
+  const digest = sceneAssemblyDigest(p(), timeline, sceneId, plan);
+  const apply = (hash: string) => assembleTimelineScene(store, "saltlight", sceneId,
+    { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(p()) }, true, hash);
+  await assert.rejects(apply("stale"), /layout changed/);
+  assert.notEqual(p().timeline?.status, "ready");
+  await apply(digest);
+  assert.equal(saved(p()).migratedCut, true);
+  await applyTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: saved(p()).revision });
+  assert.deepEqual(saved(p()).tracks, timeline.tracks);
+});
+
+it("checks the reviewed replacement before applying one undoable scene layout (#3822)", async t => {
+  const store = await WorldStore.open(await makeTempWorld());
+  t.after(() => store.close());
+  const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;
+  const sceneId = "sc_02";
+  const fence = () => ({ baseRevision: saved(p()).revision, sourceFingerprint: storyTimelineFingerprint(p()) });
+  await assembleTimelineScene(store, "saltlight", sceneId, { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(p()) });
+  const shot = saved(p()).tracks.flatMap(track => track.clips).find(clip => clip.source.kind === "shot")!;
+  await applyTimelineCommand(store, "saltlight", { kind: "commands", ...fence(),
+    commands: [{ kind: "picture-fade", clipId: shot.id, inFrames: 2 }] });
+  const before = structuredClone(saved(p()));
+  const plan = assembleSceneCommands({ production: p(), timeline: before, sceneId, artifacts: store.getBundle().artifacts, again: true });
+  if ("refused" in plan) assert.fail(plan.refused);
+  const digest = sceneAssemblyDigest(p(), before, sceneId, plan);
+  const different = structuredClone(plan);
+  const placement = different.commands.find(command => command.kind === "place")!;
+  placement.clip.source.label = "A different label";
+  const wrong = sceneAssemblyDigest(p(), before, sceneId, different);
+  const apply = (hash: string) => assembleTimelineScene(store, "saltlight", sceneId, fence(), true, hash);
+  await assert.rejects(apply(wrong), /layout changed/);
+  assert.deepEqual(saved(p()), before);
+  await apply(digest);
+  assert.equal(saved(p()).revision, before.revision + 1);
+  await assert.rejects(apply(digest), /layout changed/);
+  await applyTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: saved(p()).revision });
+  assert.deepEqual(saved(p()).tracks, before.tracks);
+});
+
+it("refuses a pending Lay out after episode order changes without a Cut edit (#3834)", async t => {
+  const dir = await makeTempWorld(), store = await WorldStore.open(dir); t.after(() => store.close());
+  const p = () => store.getBundle().productions.find(production => production.meta.id === "saltlight")!;
+  const path = "productions/saltlight/episodes/first.json";
+  const episode = { id: "ep_first", version: 1, order: 1, title: "Departure", scenes: ["sc_02", "sc_04"] };
+  const content = JSON.stringify(episode);
+  await store.commit({ kind: "episode-edit", source: "user", files: [{ path, action: "create", baseHash: null, content }] });
+  await assembleTimelineScene(store, "saltlight", "sc_02", { baseRevision: null, sourceFingerprint: storyTimelineFingerprint(p()) });
+  const previous = structuredClone(saved(p()));
+  const fence = { baseRevision: previous.revision, sourceFingerprint: storyTimelineFingerprint(p()) };
+  await store.commit({ kind: "episode-edit", source: "user", files: [{ path, action: "replace",
+    baseHash: "sha256:" + createHash("sha256").update(await readFile(join(dir, path))).digest("hex"),
+    content: JSON.stringify({ ...episode, version: 2, scenes: ["sc_04", "sc_02"] }) }] });
+  const place = (sourceFingerprint: string) => assembleTimelineScene(store, "saltlight", "sc_04", { ...fence, sourceFingerprint });
+  await assert.rejects(place(fence.sourceFingerprint), /order changed/);
+  assert.deepEqual(saved(p()), previous);
+  await place(storyTimelineFingerprint(p()));
+  const first = saved(p()).tracks[0]!.clips.find(clip => clip.startFrame === 0)!;
+  assert.ok(first.source.kind === "shot" && first.source.sceneNumber === 4);
 });
 
 it("assembles a scene after migrating an older saved timeline's audio lanes", async t => {

@@ -321,6 +321,13 @@ describe("a production with shots is told to check the cast before planning arou
     assert.match(await threadText({}, ({ productionId }) => ({ kind: "cut", productionId })), said);
   });
 
+  it("points film and episode chat to the director for animatic and Take Score decisions (#3829)", async () => {
+    for (const kind of ["film", "series"]) {
+      assert.match(await threadText({ medium: "video", kind }, productionThread), /get_scene_animatic.*director reviews the animatic.*approves each exact request.*Only the director can confirm final review/);
+    }
+    assert.doesNotMatch(await threadText({ medium: "video", kind: "visual-novel" }, productionThread), /get_scene_animatic/);
+  });
+
   it("a production with no shots does not: a book, an audio drama, an album", async () => {
     for (const meta of [
       { format: "story", medium: "story", kind: "book" },

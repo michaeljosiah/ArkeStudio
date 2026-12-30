@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   formatMicroUsd,
   speechPlanLabel,
@@ -12,7 +12,9 @@ import {
   type Sheet,
   type WorldBundle,
   supportedDeliveries,
+  unrecordedFilmLines,
   voiceDisplayLabel,
+  voiceSourceFor,
 } from "@arke-studio/contracts";
 import { Button } from "../../components/ui.js";
 import { dismissPlayback, playClip, playbackSnapshot } from "../../lib/audio.js";
@@ -34,16 +36,24 @@ const captureErrors: Record<string, string> = {
   NotReadableError: "The microphone is busy or cannot be read.", OverconstrainedError: "This microphone cannot meet the capture settings.",
 };
 
-function LineChoice({ lines, value, onChange, disabled }: { lines: SpokenLine[]; value: string; onChange: (id: string) => void; disabled: boolean }) {
+function LineChoice({ production, sceneId, lines, value, onChange, disabled }: {
+  production: ProductionBundle; sceneId: string;
+  lines: SpokenLine[]; value: string; onChange: (id: string) => void; disabled: boolean;
+}) {
   if (lines.length < 2) return null;
-  return (
+  const missing = new Set(unrecordedFilmLines(production, sceneId, lines).map(line => line.id));
+  const index = lines.findIndex(line => line.id === value);
+  const next = lines.find((line, i) => i > index && missing.has(line.id)) ??
+    lines.find((line, i) => i < index && missing.has(line.id));
+  return <>
     <label className="fy-linedoor__line">
       <span>Line</span>
       <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        {lines.map((line) => <option key={line.id} value={line.id}>shot {line.number} · {line.text}</option>)}
+        {lines.map((line) => <option key={line.id} value={line.id}>shot {line.number}{missing.has(line.id) && " · unrecorded"} · {line.text}</option>)}
       </select>
     </label>
-  );
+    {next && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(next.id)}>Next unrecorded line</Button>}
+  </>;
 }
 
 /**
@@ -132,8 +142,9 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   };
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Record a line">
-      <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
-      <LineChoice lines={lines} value={lineId} disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
+      <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
+      <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId}
+        disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
       <div className="fy-linedoor__actions">
         <Button size="sm" disabled={busy || !line || blob !== null} onClick={() => { void start(); }}>Start</Button>
@@ -177,66 +188,87 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   const line = lines.find((candidate) => candidate.id === lineId);
   const [hash, setHash] = useState("");
   const [quote, setQuote] = useState<PerformanceGenerationQuote | null>(null);
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+  const generateButton = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState<{
+    requestId: string; order?: { worldId: string; operationId: string }; changed?: boolean;
+  } | null>(null);
+  const busy = pending !== null;
   // A cloned voice through a hosted reader asks the vendor's question on the first Generate
   // (SPEC-046 R-16): answered here, the same press goes again with the token.
   const [uploadConfirmation, setUploadConfirmation] = useState<{ destinationLabel: string; confirmationToken: string; destinationNotice?: string } | null>(null);
-  const pending = useRef<string | null>(null);
   const normalized = normalizeSpeechText(line?.text ?? "");
-  // The quote follows the line as well as its wording (codex round 3): two lines that read the
-  // same would otherwise keep a quote whose target names the other shot.
-  useEffect(() => {
+  const source = sheet.voice && voiceSourceFor(world.clonedVoices ?? [], model.provider, model.id, sheet.voice.voiceId);
+  const clip = source?.kind === "cloned" ? source.voice : undefined;
+  // Match the authored target and reader, including the chosen recording. An unrelated scene save
+  // must not discard a price. Two occurrences of the same words still need separate quotes.
+  const inputs = JSON.stringify([world.meta.worldId, production.meta.id, scene.id, lineId, line?.shotId,
+    line?.blockId, line?.text, sheet.id, sheet.voice, model, source?.kind,
+    clip?.clip, clip?.artifactId, clip?.consent, clip?.language, clip?.transcript]);
+  useLayoutEffect(() => {
     let active = true;
-    setHash(""); setQuote(null);
+    setHash(""); setQuote(null); setUploadConfirmation(null); setNotice("");
+    // Drop a late price. Keep an order already sent cancellable until its own reply arrives.
+    setPending(previous => previous?.order ? { ...previous, changed: true } : null);
     if (normalized) void textHash(normalized).then((value) => { if (active) setHash(value); });
     return () => { active = false; };
-  }, [lineId, normalized]);
-  useEffect(() => subscribePerformanceResults((result) => {
-    if (result.requestId !== pending.current) return;
-    pending.current = null; setBusy(false);
-    // A local generation lands as a kept record straight away; the card is on the Voice row.
-    if (result.status === "kept") { onClose(); return; }
-    if (result.quote) setQuote(result.quote);
-    setNotice(result.reason ?? "");
-  }), [onClose]);
-  useEffect(() => subscribeQueueResults((result) => {
-    if (result.requestId !== pending.current) return;
-    pending.current = null; setBusy(false);
-    if (result.disposition === "accepted") { onClose(); return; }
-    setQuote(null); setNotice(result.failures[0]?.reason ?? "Generation was not queued.");
-  }), [onClose]);
-  useEffect(() => subscribeVoiceUploadConfirmations((confirmation) => {
-    if (confirmation.requestId !== pending.current) return;
-    pending.current = null; setBusy(false);
-    setUploadConfirmation({ destinationLabel: confirmation.destinationLabel, confirmationToken: confirmation.confirmationToken,
-      ...(confirmation.destinationNotice !== undefined ? { destinationNotice: confirmation.destinationNotice } : {}) });
-  }), []);
+  }, [inputs, normalized]);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    const finish = (id: string, previous = "The reading changed. Check the new quote before generating.") => {
+      if (id !== pending.requestId) return false;
+      setPending(null);
+      if (pending.changed) setNotice(previous);
+      return !pending.changed;
+    };
+    const offResult = subscribePerformanceResults(result => {
+      if (!finish(result.requestId, result.status === "kept" ? "The previous reading was saved." : result.reason)) return;
+      if (result.status === "kept") { onClose(); return; }
+      if (result.quote) setQuote(result.quote);
+      setNotice(result.reason ?? "");
+    });
+    const offQueue = subscribeQueueResults(result => {
+      if (!finish(result.requestId, result.disposition === "accepted" ? "The previous reading was queued. Check Jobs." : result.failures[0]?.reason)) return;
+      if (result.disposition === "accepted") { onClose(); return; }
+      setQuote(null); setNotice(result.failures[0]?.reason ?? "Generation was not queued.");
+    });
+    const offUpload = subscribeVoiceUploadConfirmations(confirmation => {
+      if (!finish(confirmation.requestId)) return;
+      setUploadConfirmation({ destinationLabel: confirmation.destinationLabel, confirmationToken: confirmation.confirmationToken,
+        ...(confirmation.destinationNotice !== undefined ? { destinationNotice: confirmation.destinationNotice } : {}) });
+    });
+    return () => { offResult(); offQueue(); offUpload(); };
+  }, [pending, onClose]);
   const generate = (voiceUploadConfirmedFor?: string) => {
-    if (!quote) return;
-    setBusy(true);
-    pending.current = generatePerformance({ worldId: world.meta.worldId, operationId: quote.operationId, confirmedMicroUsd: quote.estimatedMicroUsd,
+    if (!quote || busy) return;
+    const order = { worldId: world.meta.worldId, operationId: quote.operationId };
+    const requestId = generatePerformance({ ...order, confirmedMicroUsd: quote.estimatedMicroUsd,
       ...(voiceUploadConfirmedFor !== undefined ? { voiceUploadConfirmedFor } : {}) });
-    if (pending.current === null) { setBusy(false); setNotice("The studio is disconnected."); }
+    if (requestId) setPending({ requestId, order });
+    else setNotice("The studio is disconnected.");
   };
+  const order = pending?.order;
+  const cancel = order && <Button size="sm" variant="ghost" onClick={() => send({ kind: "cancel-performance-generation", ...order })}>Cancel</Button>;
   // Measured where the reader reads it; a reader that takes no delivery (Eleven Multilingual v2,
   // design turn 181) reads its own way, rather than refusing every line it is asked for.
   const plan: CadencePlan = { schemaVersion: 1, sourceTextHash: hash, ...(supportedDeliveries(model).includes("measured") ? { delivery: "measured" as const } : {}), speed: 1, cues: [] };
   return (
     <div className="fy-linedoor" role="dialog" aria-label="Generate a line">
-      <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" onClick={onClose}>×</button></div>
-      <LineChoice lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
+      <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
+      <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
       <p className="fy-linedoor__note">{sheet.voice === undefined ? "" : voiceDisplayLabel(sheet.voice, world)} · {model.displayName}</p>
       {quote === null ? (
         <div className="fy-linedoor__actions">
           <Button size="sm" disabled={busy || !line || !hash || !sheet.voice} onClick={() => {
             if (!line || !sheet.voice) return;
-            pending.current = ulid(); setBusy(true);
-            if (!send({ kind: "prepare-performance-generation", requestId: pending.current, worldId: world.meta.worldId, productionId: production.meta.id, sceneId: scene.id,
+            const requestId = ulid();
+            if (send({ kind: "prepare-performance-generation", requestId, worldId: world.meta.worldId, productionId: production.meta.id, sceneId: scene.id,
               shotId: line.shotId, ...(line.blockId ? { blockId: line.blockId } : {}), expectedSceneVersion: scene.version, expectedVoiceId: sheet.voice.voiceId, modelId: model.id, cadencePlan: plan })) {
-              setBusy(false); setNotice("The studio is disconnected.");
-            }
+              setPending({ requestId });
+            } else setNotice("The studio is disconnected.");
           }}>Quote</Button>
+          {cancel}
         </div>
       ) : (
         <div className="fy-linedoor__keep">
@@ -245,17 +277,18 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
             <RemoteVoiceUploadConfirmation
               destinationLabel={uploadConfirmation.destinationLabel}
               destinationNotice={uploadConfirmation.destinationNotice}
+              returnFocus={() => generateButton.current}
               onCancel={() => setUploadConfirmation(null)}
               onConfirm={() => { const token = uploadConfirmation.confirmationToken; setUploadConfirmation(null); generate(token); }}
             />
           )}
           <div className="fy-linedoor__actions">
-            <Button size="sm" variant="primary" disabled={busy || uploadConfirmation !== null} onClick={() => generate()}>Generate · {speechPlanLabel(model) ?? (quote.estimatedMicroUsd === 0 ? "local" : `${model.pricing.kind === "perToken" ? "~" : ""}${formatMicroUsd(quote.estimatedMicroUsd)}`)}</Button>
-            {busy && <Button size="sm" variant="ghost" onClick={() => send({ kind: "cancel-performance-generation", worldId: world.meta.worldId, operationId: quote.operationId })}>Cancel</Button>}
+            <Button ref={generateButton} size="sm" variant="primary" disabled={busy || uploadConfirmation !== null} onClick={() => generate()}>Generate · {speechPlanLabel(model) ?? (quote.estimatedMicroUsd === 0 ? "local" : `${model.pricing.kind === "perToken" ? "~" : ""}${formatMicroUsd(quote.estimatedMicroUsd)}`)}</Button>
+            {cancel}
           </div>
         </div>
       )}
-      <p role="status" className="fy-linedoor__note">{notice}</p>
+      <p role="status" className="fy-linedoor__note">{pending?.changed ? "Waiting for the previous generation request." : notice}</p>
     </div>
   );
 }

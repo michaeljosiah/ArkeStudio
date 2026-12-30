@@ -37,8 +37,12 @@ import {
  * end frame as the monitor (issue 3542). Seven picture graphs now concatenate touching clips
  * before adding their track to the film (issue 3547). A plain cut's clips open on the frame at or
  * before their in-point, and its film is counted from its frames after the join; every picture's
- * stamps are read in microseconds with the Viewer's tolerance, on both paths (issue 3808).
- * Each change applies to films with or without text.
+ * stamps use the Viewer's tolerance on both paths (issue 3808). The picture clock
+ * now has three ticks per microsecond for fractional-rate sources (#3828).
+ * The effect cut's insert decodes 250 ms before its audio trim to retain the first AAC
+ * samples (#3828). The same nine compositor frame limits moved into the picture filter
+ * to keep the last AAC packet (#3828). The eight with sound count delivered samples after
+ * the limiter. Each change applies to films with or without text.
  *
  * Nothing here may gain text. A case that needs it belongs in the text tests, where its plan is
  * expected to differ; a case added here later has no recording from before the change, so it

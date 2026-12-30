@@ -19,7 +19,9 @@ function sourceLengthSec(store: WorldStore, production: ProductionBundle, clip: 
     return production.takeMediaInfo[take?.segment?.passTakeId ?? source.takeId]?.mediaInfo.durationSec ?? null;
   }
   if (source.kind === "artifact") return store.getBundle().artifacts.find(a => a.id === source.artifactId)?.mediaInfo?.durationSec ?? null;
-  if (source.kind === "performance") return production.performances.find(p => p.id === source.performanceId)?.provenance.outputTechnical.durationSec ?? null;
+  if (source.kind === "performance") return source.takeSound
+    ? production.takeMediaInfo[source.takeSound.takeId]?.mediaInfo.durationSec ?? null
+    : production.performances.find(p => p.id === source.performanceId)?.provenance.outputTechnical.durationSec ?? null;
   return null;
 }
 

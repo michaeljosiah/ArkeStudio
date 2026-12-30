@@ -5,6 +5,11 @@ import { craftSkill, FILM_DIRECTION_CRAFT, ShotSchema } from "../src/index.js";
 /** How Arke chooses a film's shots and keeps them continuous (issues 3273, 3278). */
 
 describe("the film direction craft", () => {
+  it("allows an existing two-shot to carry the exchange (#3851)", () => {
+    assert.match(FILM_DIRECTION_CRAFT, /A held two-shot can be enough/);
+    assert.match(FILM_DIRECTION_CRAFT, /only for an object the story turns on/);
+  });
+
   it("asks for the coverage a director gives a conversation", () => {
     for (const rule of [
       /shows where everyone is/,

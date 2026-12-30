@@ -1,44 +1,83 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  animaticDecision, latestAnimatic, matchesAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeTiming,
-  type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+  isStagePicture, takeCueTimes,
+  animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
+  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { takesForShot } from "../lib/selectors.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
+import { FinalScenePlayer } from "./editor-final-scene.js";
+import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 
 type Props = {
+  slug: string | undefined;
+  pauseCut: () => void;
   worldId: string;
-  playheadFrame: number;
+  sceneFrame: number | null;
+  playing?: boolean;
   disabled: boolean;
   urlFor: (path: string) => string | null;
   production: ProductionBundle;
   sceneId: string;
   artifacts: readonly ArtifactSidecar[];
+  readLabels: ReadonlyMap<string, string>;
   onSeek: (seconds: number) => void;
+  onCommands: (commands: TimelineClipCommand[], label: string) => void;
 };
 
-/** Review only. Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...review }: Props) {
+/** Avoid building another plan for every transport tick or a closed inspector. */
+export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, onSeek, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
+  const [watch, setWatch] = useState<string | null>(null);
   const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
     [open, production, sceneId, artifacts]);
   const approval = latestAnimatic(production, sceneId);
-  const current = useMemo(() => {
-    if (!approval || !capture?.ok) return null;
-    const decision = animaticDecision(production, capture.range);
-    return decision.ok && matchesAnimatic(approval, decision.snapshot) ? approval : null;
-  }, [approval, capture, production]);
+  const decision = useMemo(() => capture?.ok ? animaticDecision(production, capture.range) : null, [production, capture]);
+  const current = useMemo(() => approval && capture?.ok && decision
+    ? approvedTakeRange(production, artifacts, capture.range, approval, decision) : null,
+    [approval, artifacts, capture, decision, production]);
+  const gap = useMemo(() => approval && capture?.ok ? sceneFootageIssue(production, capture.range) : null,
+    [approval, capture, production]);
+  const final = useMemo(() => approval && !gap && capture?.ok ? finalSceneForReview(production, artifacts, capture.range) : null,
+    [approval, gap, capture, production, artifacts]);
+  const watching = final?.ok && !final.reviewed && !review.disabled && watch === final.digest;
+  useEffect(() => { if (!watching) setWatch(null); }, [watching]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
-      {open && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null} />}
+      {open && !watching && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+        decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
+      {approval && capture?.ok && <div aria-label="Scene footage" role="group">
+        {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
+          <Button size="sm" variant="ghost" onClick={() => onSeek(gap.frame / capture.range.plan.frameRate)}>
+            Go to Cut frame {gap.frame}
+          </Button>{" "}
+          <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
+        </p> : <p>Footage covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}.{" "}
+          {final?.ok && final.reviewed ? "Final review saved." : "Final review still needed."}</p>}
+        {final && !final.ok && <p>{final.reason}</p>}
+        {final?.ok && !final.reviewed && <Button size="sm" disabled={review.disabled || !review.slug}
+          onClick={() => { review.pauseCut(); setWatch(final.digest); }}>Watch final scene</Button>}
+        {watching && review.slug && production.timeline?.status === "ready" && <FinalScenePlayer key={final.digest}
+          range={capture.range} review={final} onSeek={onSeek}
+          analysisContext={{ worldId: review.worldId, production, artifacts, timeline: production.timeline.timeline }}
+          worldId={review.worldId} slug={review.slug} urlFor={review.urlFor} close={() => setWatch(null)} />}
+        {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
+          source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}
+      </div>}
+      {capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
+        <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
+          artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
       {capture && (capture.ok
         ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
-            request={ids => current && <TakeRequestPanel key={current.requestId + ids.join("/")} record={current}
+            production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
+            request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
-              cut={{ slots: capture.range.slots, onSeek }} />} />
+              cut={{ slots: capture.range.slots, onSeek }} />}
+            readLabels={readLabels} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>
           <li key={gap.startFrame}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(gap.startFrame / productionFrameRate(production.meta))}>
@@ -52,14 +91,62 @@ export function TakeTimingPreview({ production, sceneId, artifacts, onSeek, ...r
   );
 }
 
-function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props["onSeek"]; request: (ids: string[]) => React.ReactNode }) {
+function PictureCut({ range, production, artifacts, disabled, onCommands }:
+  Pick<Props, "production" | "artifacts" | "disabled" | "onCommands"> & { range: AnimaticRange }) {
+  const [index, setIndex] = useState(1);
+  const [frame, setFrame] = useState<string | null>(null);
+  const shot = range.slots[index]!;
+  const start = shot.startFrame - range.startFrame;
+  const edit = useMemo(() => frame && Number(frame) !== start
+    ? planPictureCut(production, artifacts, range, shot.clipId, Number(frame)) : null,
+    [artifacts, frame, production, range, shot.clipId, start]);
+  return <details className="fy-taketiming__boundary" aria-label="Move a picture cut">
+    <summary>Move a picture cut</summary>
+    <label>Start of shot
+      <select value={index} onChange={event => { setIndex(Number(event.target.value)); setFrame(null); }}>
+        {range.slots.slice(1).map((slot, i) => <option key={slot.clipId} value={i + 1}>Shot {slot.number} · {slot.title}</option>)}
+      </select>
+    </label>
+    <label>Scene frame
+      <input type="number" step="1" value={frame ?? start} onChange={event => setFrame(event.target.value)} />
+    </label>
+    {edit && <p role="status">{edit.ok ? <>
+      Shot {shot.number} · {start} → {Number(frame)} · {Math.abs(edit.delta)} {Math.abs(edit.delta) === 1 ? "frame" : "frames"} {edit.delta < 0 ? "earlier" : "later"}.
+      {" "}Sound stays in place. Review the new cut before generating.
+    </> : edit.reason}</p>}
+    <Button size="sm" disabled={disabled || !edit?.ok}
+      onClick={() => { if (edit?.ok) onCommands(edit.commands, "Move cut to shot " + shot.number); }}>Move cut</Button>
+  </details>;
+}
+
+// A saved approval can still contain the drawing after footage replaces it on Picture.
+// Follow the working slot. A segment opens in Takes by its own ID, not the pass owning the file.
+function workingPicture(production: ProductionBundle, scene: string, slot: AnimaticRange["slots"][number]) {
+  if (slot.still) return { name: "Drawing · Provisional" };
+  const shot = slot.shotId;
+  if (isStagePicture(slot)) return { name: "Stage blockout · Provisional",
+    action: "Edit Stage", path: `scenes/${scene}/shots/${shot}?view=stage` };
+  const accepted = production.selections[shot]?.acceptedTakeId;
+  const take = takesForShot(production, shot).find(item => item.id === accepted);
+  if (!take || (take.segment?.passTakeId ?? take.id) !== slot.sourceId) return { name: "Footage", footage: true };
+  return { name: take.provider === "topview" ? "Topview return" : "Footage · " + take.provider, footage: true,
+    action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
+}
+
+function Group({ range, references, onSeek, request, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
+  range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[]) => React.ReactNode;
+}) {
   const { slots, plan } = range;
-  const groups = useMemo(() => suggestTakeGroups(range), [range]);
+  const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
+    [slots, range.sceneId, production]);
+  const groups = useMemo(() => suggestTakeGroups(references, production.performances), [references, production.performances]);
   const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
     [range, selection, slots]);
   const seconds = timing.ok && happyWanDuration(timing.durationFrames, plan.frameRate);
+  const guideIssue = useMemo(() => timing.ok && takeGuideIssue(production.performances,
+    timing.audio.filter(cue => cue.role === "dialogue").map(cue => cue.sourceId)), [timing, production.performances]);
   const tail = timing.ok && seconds ? seconds * plan.frameRate - timing.durationFrames : 0;
   return (
     <>
@@ -76,22 +163,29 @@ function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props
         </select>
       </label>
       <div role="group" aria-label="Shots in this take">
-        {slots.map(slot => (
-          <label key={slot.clipId}>
-            <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
-              const next = new Set(selection);
-              if (next.has(slot.clipId)) next.delete(slot.clipId);
-              else next.add(slot.clipId);
-              setSelection(next);
-            }} />
-            {slot.number} · {slot.title} · Set-up {slot.setUp}
-          </label>
-        ))}
+        {slots.map((slot, index) => {
+          const picture = pictures[index]!;
+          return <div className="fy-taketiming__piece" key={slot.clipId}>
+            <label>
+              <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
+                const next = new Set(selection);
+                if (next.has(slot.clipId)) next.delete(slot.clipId);
+                else next.add(slot.clipId);
+                setSelection(next);
+              }} />
+              <span>{slot.number} · {slot.title} · Set-up {slot.setUp}<br />{picture.name}
+                {picture.footage && !reviewed && " · Awaiting final review"}</span>
+            </label>
+            {picture.path && <Link to={`/w/${worldId}/p/${production.meta.id}/${picture.path}`}
+              aria-label={`${picture.action} for shot ${slot.number}`}>{picture.action}</Link>}
+          </div>;
+        })}
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
         {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
-          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, split a long shot or change route.</p>}
+          : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
+        {guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>
@@ -100,12 +194,14 @@ function Group({ range, onSeek, request }: { range: AnimaticRange; onSeek: Props
         ))}
         <p className="fy-cutinspect__eyebrow">SOUND IN THIS TAKE</p>
         {timing.audio.length === 0 && <p>No audio in the preview.</p>}
-        {timing.audio.map((cue, index) => (
-          <p key={index}>{cue.role} · {cue.startSec.toFixed(3)}–{cue.endSec.toFixed(3)} s<br />
-            {cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
+        {timing.audio.map((cue, index) => {
+          const [start, end] = takeCueTimes(cue.startSec, cue.endSec);
+          const [source] = takeCueTimes(cue.sourceInSec, cue.sourceInSec + (cue.endSec - cue.startSec));
+          return <p key={index}>{cue.role} · {start}–{end} s<br />
+            {(cue.clipId && readLabels.get(cue.clipId)) || cue.label || cue.path.split("/").at(-1)} from {source} s
             {cue.sourceSample !== null && <> · sample {cue.sourceSample}</>}
-          </p>
-        ))}
+          </p>;
+        })}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
         {request(timing.pieces.map(piece => piece.clipId))}
       </>}

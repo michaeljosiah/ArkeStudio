@@ -98,13 +98,13 @@ test("the preview plays a reversed film one seek at a time, and stopped it waits
   video.seeking = false;
   // The seek landed a frame late: that frame stands in, and the next seek goes out.
   assert.ok(at(4 - 2 / 24));
-  assert.equal(video.currentTime, 4 - 2 / 24 + .0001);
+  assert.equal(video.currentTime, 3.916767, "two frames back plus the inclusive margin, rounded up to a microsecond");
   video.seeking = true;
   assert.ok(at(4 - 3 / 24), "it draws through a seek in flight");
-  assert.equal(video.currentTime, 4 - 2 / 24 + .0001);
+  assert.equal(video.currentTime, 3.916767);
   // Stopped on a frame, the stand-in will not do: the seek to the exact frame goes out at once.
   assert.equal(at(4 - 4 / 24, false), null);
-  assert.equal(video.currentTime, 4 - 4 / 24 + .0001);
+  assert.equal(video.currentTime, 3.833434);
   assert.equal(at(4 - 4 / 24, false), null, "and nothing is drawn until it lands");
   video.seeking = false;
   assert.ok(at(4 - 4 / 24, false));

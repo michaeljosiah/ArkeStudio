@@ -41,6 +41,8 @@ import {
   CanonEntrySchema,
   deriveArtDirectionDescription,
   buildRenderPlan,
+  filmDraftReason, filmReviewEvidence,
+  filmDeliveryRefusal,
   clockTime,
   legacyArtifactScopeRefusal,
   LOOK_PRESET_NAMES,
@@ -262,6 +264,7 @@ import type { WorldBundle } from "@arke-studio/contracts";
 import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds } from "../productions/scene-commands.js";
 import { afterTakeCard, arkeSceneCommand, sceneActionCommands, sequenceTurnActions, spottingCard, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
 import { SCENE_SOUND_SUFFIX, sceneSoundFence, sceneSoundTargetId } from "./scene-sound-read.js";
+import { animaticFence, animaticTargetId } from "./animatic-read.js";
 import { modelActionInputRefusal } from "./model-action-input.js";
 import { filePlayblast, conversationStagePlayblastArtifact } from "../productions/stage-playblast.js";
 import {
@@ -871,6 +874,9 @@ export function currentWorldObservation(
         return { target: targetId, fence: scriptAgainstChapterFence(bundle, productionId, sceneId, chapter[0]!, chapter[1]!) };
       }
       if (sceneId && suffix === "script") return { target: targetId, fence: sceneScriptFence(production, sceneId) };
+      if (productionId && sceneId && targetId === animaticTargetId(productionId, sceneId)) {
+        return { target: targetId, fence: animaticFence(bundle, productionId, sceneId) };
+      }
       // The scene's Sound board (get_scene_sound), on what it read of the scene and the cut both.
       if (productionId && sceneId && suffix === SCENE_SOUND_SUFFIX && chapter.length === 0) return { target: targetId, fence: sceneSoundFence(bundle, productionId, sceneId) };
       if (sceneId && suffix === undefined) return { target: targetId, fence: sceneFence(production, sceneId) };
@@ -4486,6 +4492,8 @@ async function sharedResourceProjection(
             ...(payload.action.subtitles ? { subtitles: payload.action.subtitles } : {}),
           });
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
+      if (projected?.ok) approvalBlockedReason ??= filmDeliveryRefusal(production, projected.plan, bundle.artifacts) ?? undefined;
+      const draft = projected?.ok ? filmDraftReason(filmReviewEvidence(production, bundle.artifacts, projected.plan)) : null;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
       // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-77): from
@@ -4510,12 +4518,13 @@ async function sharedResourceProjection(
         : asked.kind === "range" ? `frames ${asked.startFrame} to ${asked.endFrame}${projected?.ok ? ` (${clockTime(projected.plan.totalSec)})` : ""}`
           : "complete production";
       shown = {
-        title: `Export ${scope} as ${payload.action.preset}${sized}`,
+        title: `Export ${scope} as ${draft === null ? "" : "a draft · "}${payload.action.preset}${sized}`,
         consequence: "Renders the shown delivery scope into a new staged MP4 and publishes it atomically inside this world's exports.",
         affectedTargets: [...intent.targets],
         ripples: [
           `Scope: ${scope}.`,
           `Preset: ${payload.action.preset}.`,
+          ...(draft === null ? [] : ["Draft only. " + draft]),
           ...(fitsInMb === undefined ? [] : [`Size: a copy that fits ${fitsInMb} MB, at most 720p, encoded in two passes.`]),
           `Outputs: MP4${sidecar ? ` and ${sidecar.toUpperCase()} subtitle sidecar` : ""}.`,
           "Overwrite/destructive effects: none; each attempt receives a new export identity.",
@@ -4525,7 +4534,7 @@ async function sharedResourceProjection(
         permissionReason: "export",
         body: {
           family: "host-action",
-          action: `Render ${scope} with the ${payload.action.preset} preset${sized}`,
+          action: `Render ${scope}${draft === null ? "" : " as a draft"} with the ${payload.action.preset} preset${sized}`,
           effect: approvalBlockedReason ?? "Creates only the listed local outputs and returns a path-free export receipt.",
         },
       };
