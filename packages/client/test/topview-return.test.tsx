@@ -1625,10 +1625,14 @@ it("saves only the reviewed voice and frames and requires another watch after re
   } finally { await act(async () => root.unmount()); }
 });
 
-for (const measured of [false, true]) it(measured
-  ? "reports an impossible exit on a measured change without clearing the hold (#3827)"
-  : "requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
+for (const [measured, wrongSpeaker, name] of [
+  [false, false, "requires continuous playback and a reason, including for silent footage, and can reopen a finding"],
+  [true, false, "reports an impossible exit on a measured change without clearing the hold (#3827)"],
+  [false, true, "holds a listener mouthing an off-screen line and prepares a targeted retake (#3827)"],
+] as const) it(name, async () => {
   const { world, production, review, take, first, segment, decision } = returnedPass(false);
+  if (wrongSpeaker) decision.request.dialogueCues = [{ performanceId: "read", speaker: "Niko", text: "Wait here.",
+    startFrame: 45, endFrame: 70, wholeReading: true }];
   if (measured) {
     const strip = take.params.topviewPicture as { samples: { at: number; finding?: string }[] };
     strip.samples.find(item => item.at === 2.25)!.finding = "change";
@@ -1676,9 +1680,12 @@ for (const measured of [false, true]) it(measured
     assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
     await click(measured ? "Abrupt picture change · frame 54" : "Frame · 54");
     assert.equal(button("Flag impossible entrance"), undefined);
+    assert.equal(button("Flag wrong speaker"), undefined);
     assert.equal(video.currentTime, 2.25);
     assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
-    assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
+    assert.doesNotMatch(strip.textContent!, /Cast references · (?:Ife, )?Niko|Ife, Ife/);
+    if (wrongSpeaker) assert.match(strip.textContent!, /Expected speaker · Niko · Wait here. · Planned timing/);
+    else assert.doesNotMatch(strip.textContent!, /Niko/);
     if (measured) {
       const group = strip.querySelector('[aria-label="Abrupt picture change at frame 54"]')!;
       await act(async () => [...group.querySelectorAll("button")].find(item => item.textContent === "Watch change")!.click());
@@ -1696,24 +1703,25 @@ for (const measured of [false, true]) it(measured
     if (!measured) assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
     assert.equal(sent.length, 0);
     assert.ok(button("Flag impossible entrance"));
-    await click("Flag impossible exit");
+    assert.equal(!!button("Flag wrong speaker"), wrongSpeaker);
+    await click(wrongSpeaker ? "Flag wrong speaker" : "Flag impossible exit");
     const flag = sent.pop()!;
     assert.ok(flag.kind === "review-return-finding" && flag.finding === "change");
     assert.equal(flag.at, 2.25);
-    assert.deepEqual(flag.decision, { kind: "flag", issue: "exit", startSec: 1.25, endSec: 3.25 });
+    assert.deepEqual(flag.decision, { kind: "flag", issue: wrongSpeaker ? "wrong-speaker" : "exit", startSec: 1.25, endSec: 3.25 });
     const { kind: _flag, worldId: flaggedWorld, ...report } = flag;
     const reportedAt = new Date().toISOString();
     await act(async () => emitEvent({ type: "return-finding.result", at: reportedAt, worldId: flaggedWorld,
       requestId: flag.requestId, productionId: record.productionId, status: "saved", reason: "Picture held for review." }));
     production.findingReviews = [{ ...report, format: 1, by: "user", ts: reportedAt }];
     await render();
-    assert.ok(button("Reported impossible exit · frame 54"));
+    assert.ok(button(wrongSpeaker ? "Reported wrong speaker · frame 54" : "Reported impossible exit · frame 54"));
     assert.ok(!button("Flag impossible exit"));
     assert.match(returnPictureHold(production, segment) ?? "", /picture at frame 54/);
     await click("Prepare retake");
-    assert.match(container.textContent!, /without a possible exit/);
+    assert.match(container.textContent!, wrongSpeaker ? /Only the assigned speaker/ : /without a possible exit/);
     await click("Close retake");
-    if (measured) return;
+    if (measured || wrongSpeaker) return;
     production.findingReviews = [];
     await render();
     await click("Possible flash · frame 3");

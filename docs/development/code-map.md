@@ -1435,11 +1435,17 @@ after continuous playback or reopen an exception. Coordinator
 interval and previous decision before journalling the review. The player
 checks playback locally. `returnPicture` sets `canFlag` for unmarked samples
 and abrupt changes with no earlier decision. After watching, the reviewer
-can report an impossible entrance or exit. The reader combines this report
+can report an impossible entrance, exit or wrong speaker. `returnSpeakerCue`
+uses the returned word interval when available and otherwise the sent cue.
+It names the expected speaker independently of the cast in the shot.
+The reader combines this report
 with the original strip and preserves the measured interval. The same selection, delivery,
 exception and retake checks apply. Only the reviewer can judge the picture.
 When that return already occupies the original slot, `approvedTakeRange`
-can compare it for review or a retake of that source alone. Ordinary requests,
+can compare it for review or a retake of that source alone. If the Cut
+also plays the take’s dialogue, `masterComparison` carries that source ID
+through the voice checks. Only its picture can stay on hold during this
+comparison. The words, bindings and other shots must still match. Ordinary requests,
 placement and final review still require a clear strip.
 
 Contracts `returnPictureHold` checks the original strip over the selected

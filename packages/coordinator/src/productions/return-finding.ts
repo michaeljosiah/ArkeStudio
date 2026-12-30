@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, FindingReviewSchema, findingWindow, parseFindingReviews, ReviewFindingSchema, topviewReturnReview, type ClientMessage,
+  canonicalJson, FindingReviewSchema, findingWindow, parseFindingReviews, returnSpeakerCue, ReviewFindingSchema, topviewReturnReview, type ClientMessage,
 } from "@arke-studio/contracts";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import type { WorldStore } from "../world/store.js";
@@ -45,6 +45,9 @@ export async function reviewReturnFinding(store: WorldStore, input: Request) {
     const sample = review.picture.samples.find(item => item.at === request.at && (decision.kind === "flag"
       ? request.finding === "change" && item.canFlag : item.finding === request.finding));
     if (!sample) throw new Error("This finding is no longer on the measured strip.");
+    if (decision.kind === "flag" && decision.issue === "wrong-speaker" && !returnSpeakerCue(review.dialogue, sample.frame)) {
+      throw new Error("Choose a frame with one dialogue line to check the speaker.");
+    }
     if ((sample.records.at(-1)?.requestId ?? null) !== request.previousId) {
       throw new Error("Another decision was recorded. Review the latest finding.");
     }

@@ -117,6 +117,21 @@ export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEn
   return gaps;
 }
 
+/** R-31. Follow the ordered words across cuts, even for a speaker off
+ * screen. Never infer a speaker from the cast or pick between two lines. */
+export function returnSpeakerCue(dialogue: ReturnDialogue, frame: number) {
+  const timing = returnTiming(dialogue, 0, Infinity);
+  const measured = timing?.lines.length === dialogue.cues.length;
+  const lines = dialogue.cues.filter((cue, i) => {
+    const words = measured && timing?.lines[i];
+    return words ? words.firstWordFrame <= frame && frame < words.lastWordEnd
+      : cue.startFrame <= frame && frame < cue.endFrame;
+  });
+  if (lines.length !== 1) return;
+  const { speaker, text } = lines[0]!;
+  return { speaker, text, measured };
+}
+
 /** R-32. A file edge and a measured onset are different clocks. Compare
  * all the lines to the same reference, both for one shot and across cuts. */
 export function returnTiming(dialogue: ReturnDialogue | undefined, from: number, end: number) {

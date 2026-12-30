@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
@@ -17,6 +17,7 @@ import { placeSelectedPerformance } from "../../src/audio/performance-placement.
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
+import { reviewReturnFinding } from "../../src/productions/return-finding.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { acceptPass, acceptTake } from "../../src/takes/review.js";
@@ -954,6 +955,52 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(timeline().tracks, drawings);
   await history("redo");
   assert.equal(choice()?.sound, "master");
+  await history("undo");
+  // Correct words can come from the wrong mouth. Hold only this footage
+  // and keep the reason and the replacement order reviewable after Redo.
+  const at = diagnose().dialogue.cues[0]!.firstWordFrame! / score.frameRate;
+  const interval = findingWindow(at, diagnose().picture!.durationSec);
+  const flag = { kind: "review-return-finding", requestId: ulid(), productionId, worldId: store.worldId, at,
+    sourceId: pass.id, sourceHash: pass.mediaHash!, approvalId: score.approvalId, approvalDigest: score.approvalDigest,
+    previousId: null, finding: "change", decision: { kind: "flag", issue: "wrong-speaker", ...interval } } satisfies ClientMessage;
+  await assert.rejects(reviewReturnFinding(store, { ...flag, at: 0 }), /one dialogue line/);
+  await reviewReturnFinding(store, flag);
+  await store.reload();
+  assert.deepEqual(diagnose().dialogue.differences, []);
+  assert.equal(diagnose().picture!.samples.find(item => item.at === at)?.reported, "wrong-speaker");
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null);
+  await assert.rejects(history("redo"), /picture at frame/);
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(timeline().tracks, drawings);
+  const retake = await inspectRetake(store, diagnose());
+  if (!retake.ok) throw new Error(retake.reason);
+  assert.match(retake.request.prompt, /Only the assigned speaker/);
+  assert.deepEqual(retake.request.inputAudios, score.inputAudios);
+  const allow = { ...flag, requestId: ulid(), previousId: flag.requestId,
+    decision: { kind: "allow", reason: "The listener is yawning.", ...interval } } satisfies ClientMessage;
+  await reviewReturnFinding(store, allow);
+  await history("redo");
+  const placed = structuredClone(production().timeline);
+  const reopen = { ...flag, requestId: ulid(), previousId: allow.requestId, decision: { kind: "reopen" } } satisfies ClientMessage;
+  await reviewReturnFinding(store, reopen);
+  await store.reload();
+  assert.deepEqual(production().timeline, placed);
+  assert.equal(diagnose().remake, null);
+  assert.equal(finalSceneForReview(production(), artifacts, combined.range).ok, false);
+  assert.ok(diagnose().retake, "keep the report reviewable when picture and voices are already on the Cut");
+  assert.equal(topviewReturnReview({ ...production(), takeChecks: {} }, pass, target.shotId, artifacts)?.retake, null,
+    "a report cannot stand in for checked words");
+  for (const retakeFor of [undefined, segments[0]!.id]) {
+    const other = await inspectTakeScore(store, { kind: "inspect-take-score", requestId: ulid(), worldId: store.worldId,
+      productionId, sceneId: score.sceneId, approvalId: score.approvalId, resolution: score.resolution, sound: score.sound,
+      clipIds: score.pieces.map(item => item.clipId), ...(retakeFor && { retakeFor }) });
+    assert.ok(!other.ok && /scene changed/.test(other.reason));
+  }
+  const afterReopen = await inspectRetake(store, diagnose());
+  if (!afterReopen.ok) throw new Error(afterReopen.reason);
+  assert.deepEqual(afterReopen.request, retake.request);
+  await reviewReturnFinding(store, { ...allow, requestId: ulid(), previousId: reopen.requestId });
+  assert.ok(finalSceneForReview(production(), artifacts, combined.range).ok);
   await history("undo");
   assert.equal(calls(), 2, "placement itself starts no export");
   await coordinator["changeLog"].drain();

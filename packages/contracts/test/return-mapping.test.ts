@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnWindows, topviewFrame,
+  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
@@ -19,6 +19,22 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("names the expected speaker on returned word frames, leaving pauses and ambiguous frames alone (#3827)", () => {
+  const cues = [guide(72), { ...guide(90, "Yes"), speaker: "Ade" }];
+  const measured = compareReturnWords(cues, [word(66), word(84, "Yes")]);
+  assert.equal(returnSpeakerCue(measured, 66)?.speaker, "Ife");
+  assert.equal(returnSpeakerCue(measured, 72), undefined);
+  assert.equal(returnSpeakerCue(measured, 89)?.speaker, "Ade");
+  assert.equal(returnSpeakerCue(measured, 90), undefined);
+  measured.heard[0]!.probability = .3;
+  assert.equal(returnSpeakerCue(measured, 66), undefined);
+  assert.equal(returnSpeakerCue(measured, 72)?.measured, false);
+  const planned = compareReturnWords(cues, []);
+  assert.equal(returnSpeakerCue(planned, 72)?.speaker, "Ife");
+  assert.equal(returnSpeakerCue(planned, 84), undefined);
+  assert.equal(returnSpeakerCue(compareReturnWords([guide(72), guide(73)], []), 75), undefined);
+});
 
 function savedPicture(slots: ReturnSlot[]) {
   const timeline = seedEmptyPictureTimeline({ meta: { frameRate: 24 } as ProductionBundle["meta"] });

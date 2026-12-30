@@ -9,6 +9,7 @@ export const RETURN_STRIP_COLUMNS = 10;
 
 const finding = z.enum(["flash", "flare", "change"]);
 export type ReturnPictureFinding = z.infer<typeof finding>;
+const reportedIssue = z.enum(["entrance", "exit", "wrong-speaker"]);
 
 const exclusions = {
   flash: "Avoid sudden flashes or single bright frames.",
@@ -16,9 +17,10 @@ const exclusions = {
   change: "Keep people and objects continuous. Do not make anyone or anything appear or vanish abruptly.",
   entrance: "Show how each person enters. Do not make anyone appear without a possible entrance.",
   exit: "Show how each person leaves. Do not make anyone disappear without a possible exit.",
+  "wrong-speaker": "Only the assigned speaker may mouth each line. Keep listeners silent when someone speaks off screen.",
 };
 
-export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined; reported?: "entrance" | "exit"; excepted?: boolean }[]) {
+export function pictureExclusions(samples: readonly { finding: ReturnPictureFinding | undefined; reported?: z.infer<typeof reportedIssue>; excepted?: boolean }[]) {
   return [...new Set(samples.flatMap(sample => sample.finding && !sample.excepted ? [exclusions[sample.reported ?? sample.finding]] : []))];
 }
 
@@ -34,7 +36,7 @@ const review = {
   approvalId: UlidSchema, approvalDigest: digest, previousId: UlidSchema.nullable(),
   at: z.number().finite().nonnegative(), finding,
   decision: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("flag"), issue: z.enum(["entrance", "exit"]),
+    z.object({ kind: z.literal("flag"), issue: reportedIssue,
       startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive() }).strict(),
     z.object({ kind: z.literal("allow"), reason: z.string().trim().min(1).max(500),
       startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive() }).strict(),

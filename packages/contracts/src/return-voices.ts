@@ -125,14 +125,22 @@ function pausePicture(timeline: ProductionTimeline, review: Review,
 /** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
  * the picture and voice together within the measured footage. */
 export function checkedReturnVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string) {
+  return compareVoices(production, artifacts, takeId);
+}
+
+// A report can be reopened after placement. Only when reconstructing the
+// original mix for that report or retake can its own picture stay on hold.
+// Verify the words, bindings, pause and every other source as usual.
+function compareVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string, retakeFor?: string) {
   const state = production.timeline;
   const pass = production.takes.find(item => item.id === takeId && !item.segment);
   const shot = pass?.coversShots[0];
   if (state?.status !== "ready" || !pass?.mediaHash || !shot) return null;
   const original = originalMix(production);
-  const review = topviewReturnReview(original, pass, shot, artifacts);
+  const review = topviewReturnReview(original, pass, shot, artifacts, retakeFor);
   if (!review?.remake || !review.sourcePath || !review.sourceFrames || !review.info?.hasAudio ||
-    !review.picture || (review.findings.length && !review.conform) || review.picture.samples.some(item => item.finding && !item.excepted) ||
+    !review.picture || (review.findings.length && !review.conform) ||
+    (takeId !== retakeFor && review.picture.samples.some(item => item.finding && !item.excepted)) ||
     !review.dialogue.heard.length || !matchesSentTake(review.decision)) return null;
   const { record, request } = review.remake;
   const { fps, slots, dialogue } = review;
@@ -198,7 +206,7 @@ export interface PauseRevision {
 
 /** An ordinary clip from the same movie cannot stand in for a line. Only
  * consider the bindings heard in the inspected or delivered interval. */
-function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
+function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan, retakeFor?: string) {
   const state = production.timeline;
   if (state?.status !== "ready") return null;
   const heard = new Set(plan.audio.map(item => item.clipId));
@@ -210,7 +218,7 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
     const choice = clip.source.kind === "performance" && clip.source.takeSound;
     if (!choice || !heard.has(clip.id)) continue;
     const id = choice.takeId;
-    if (!passes.has(id)) passes.set(id, checkedReturnVoices(production, artifacts, id));
+    if (!passes.has(id)) passes.set(id, compareVoices(production, artifacts, id, retakeFor));
     const pass = passes.get(id);
     const expected = pass?.voices.get(clip.id);
     if (!pass || !expected || canonicalJson(expected) !== canonicalJson(choice) ||
@@ -240,8 +248,8 @@ export function verifiedVoiceClips(production: ProductionBundle, artifacts: read
 }
 
 /** Rebuilding a Take Score must still name the original guide. */
-export function masterComparison(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange) {
-  const verified = verifiedVoices(production, artifacts, range.plan);
+export function masterComparison(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange, retakeFor?: string) {
+  const verified = verifiedVoices(production, artifacts, range.plan, retakeFor);
   return verified?.checked.size ? { production: originalMix(production), pauses: verified.pauses } : null;
 }
 
