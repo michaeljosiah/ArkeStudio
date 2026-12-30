@@ -20,6 +20,7 @@ import {
   packBoards,
   packShotsFor,
   parseAspect,
+  pencilCompositionPrompt,
   planScene,
   productionAspect,
   promptedShapeLine,
@@ -254,6 +255,7 @@ export interface CompileFrameRunInput {
   mode: "per-shot" | "board";
   scope: "missing" | "all";
   shotId?: string;
+  pencilLayout?: string;
   boardCapSec: number;
   boardPanelCap?: number;
   /** Local recipe/engine identities resolved at authorization, never at delayed enqueue. */
@@ -273,6 +275,7 @@ export interface QuoteFrameRunInput {
   modelId: string;
   scope: "missing" | "all";
   shotId?: string;
+  pencilLayout?: string;
   clock: () => string;
   compile: () => CompileFrameRunInput;
 }
@@ -318,7 +321,14 @@ export async function compileFrameRunEvidence(input: CompileFrameRunInput): Prom
   }
   const runId = input.runId ?? newId("fr");
   const routeOutput = sceneImageOutput(input.model, undefined, aspect);
-  const plan = planScene(
+  const shape = productionShape(input.production.meta);
+  if (input.pencilLayout !== undefined && (input.mode !== "per-shot" || input.shotId === undefined ||
+      shape.medium !== "video" || shape.playsAsBeats || shape.dispatchCapability !== "video")) {
+    throw new Error("Choose one shot in a film or episode for a pencil composition.");
+  }
+  // A composition uses just the reviewed layout. Even an ordinary pass with its
+  // references removed could still carry a face, clothes or a previous frame.
+  const plan = input.pencilLayout === undefined ? planScene(
     {
       timingProduction: input.production,
       world: input.world.meta,
@@ -341,8 +351,8 @@ export async function compileFrameRunEvidence(input: CompileFrameRunInput): Prom
       aspect,
     },
     "per-shot",
-  );
-  const passes = compilePasses({
+  ) : null;
+  const passes = plan === null ? [] : compilePasses({
     productionId: input.productionId,
     scene: input.scene,
     plan,
@@ -357,10 +367,10 @@ export async function compileFrameRunEvidence(input: CompileFrameRunInput): Prom
   if (input.mode === "per-shot") {
     steps = included.map((shot, stepIndex) => {
       const pass = passByShot.get(shot.id);
-      if (pass === undefined) throw new Error(`shot ${shot.number} could not compile an image request`);
-      const references = frozenReferences([pass], input.model.accepts.referenceImages);
+      if (!pass && input.pencilLayout === undefined) throw new Error(`shot ${shot.number} could not compile an image request`);
+      const references = pass ? frozenReferences([pass], input.model.accepts.referenceImages) : [];
       const request: FrameStepRequest = {
-        prompt: String(pass.params["prompt"]),
+        prompt: pass ? String(pass.params["prompt"]) : pencilCompositionPrompt(input.pencilLayout!, input.model, aspect),
         panels: [{ panel: 1, shotId: shot.id, role: "update" }],
         references,
         droppedReferences: [],
@@ -373,7 +383,7 @@ export async function compileFrameRunEvidence(input: CompileFrameRunInput): Prom
       };
       const referencePaths = references.map((reference) => reference.path);
       return {
-        label: `Shot ${shot.number}`,
+        label: pass ? `Shot ${shot.number}` : `Shot ${shot.number} · pencil composition`,
         requestShotIds: [shot.id],
         updateShotIds: [shot.id],
         request,
@@ -403,7 +413,7 @@ export async function compileFrameRunEvidence(input: CompileFrameRunInput): Prom
             megapixels: (routeOutput.width * routeOutput.height) / 1_000_000,
             ...(routeOutput.resolution !== undefined ? { resolution: routeOutput.resolution } : {}),
           }),
-          baseParams: pass.params,
+          ...(pass ? { baseParams: pass.params } : {}),
           ...(input.recipe !== undefined ? { recipe: input.recipe } : {}),
           ...(input.engine !== undefined ? { engine: input.engine } : {}),
         }),
@@ -620,6 +630,7 @@ export async function quoteFrameRun(store: WorldStore, input: QuoteFrameRunInput
         modelId: current.model.id,
         scope: current.scope,
         ...(current.shotId !== undefined ? { shotId: current.shotId } : {}),
+        ...(current.pencilLayout !== undefined ? { pencilLayout: current.pencilLayout } : {}),
         includedCount: new Set(run.steps.flatMap((step) => step.updateShotIds)).size,
         steps: run.steps.map((step) => ({
           label: step.label,
@@ -645,6 +656,7 @@ export async function quoteFrameRun(store: WorldStore, input: QuoteFrameRunInput
         modelId: input.modelId,
         scope: input.scope,
         ...(input.shotId !== undefined ? { shotId: input.shotId } : {}),
+        ...(input.pencilLayout !== undefined ? { pencilLayout: input.pencilLayout } : {}),
         includedCount: 0,
         steps: [],
         estimatedMicroUsd: null,
@@ -670,7 +682,8 @@ export async function startFrameRun(store: WorldStore, input: StartFrameRunInput
       quote.mode !== current.mode ||
       quote.modelId !== current.model.id ||
       quote.scope !== current.scope ||
-      quote.shotId !== current.shotId
+      quote.shotId !== current.shotId ||
+      quote.pencilLayout !== current.pencilLayout
     ) throw new Error("the frame-run options do not match the quote");
     const run = await compileFrameRun(current);
     const signature = quoteSignature(run, current);

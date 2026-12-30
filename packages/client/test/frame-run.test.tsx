@@ -6,6 +6,7 @@ import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
   DEFAULT_SHOT_SEC,
+  ClientMessageSchema,
   FrameRunSchema,
   FrameRunStateSchema,
   foldFrameRun,
@@ -37,6 +38,7 @@ import {
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { quoteChange } from "../src/screens/scene-workspace/frame-run.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { generateQuote as quoteFor } from "./generate-layout-fixture.js";
 import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
@@ -337,37 +339,6 @@ function stateWithBoardSheet(dismissed = false, fixedSecond = false): ClientStat
     production.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: "ar_01J8E0000000000000000000A2" };
   }
   return state;
-}
-
-function quoteFor(message: Extract<ClientMessage, { kind: "frame-run-quote" }>, blockedReason: string | null = null): FrameRunQuote {
-  const shotIds = message.shotId === undefined ? ["sh_12", "sh_13"] : [message.shotId];
-  const estimatedMicroUsd = message.shotId === undefined ? 81_234 : 37_000;
-  return {
-    requestId: message.requestId,
-    quoteId: QUOTE_ID,
-    signature: blockedReason === null ? SIGNATURE : null,
-    worldId: message.worldId,
-    productionId: message.productionId,
-    sceneId: message.sceneId,
-    sceneVersion: blockedReason === null ? 2 : null,
-    mode: message.mode,
-    modelId: message.modelId,
-    scope: message.scope,
-    ...(message.shotId === undefined ? {} : { shotId: message.shotId }),
-    includedCount: blockedReason === null ? shotIds.length : 0,
-    steps: blockedReason === null ? [{
-      label: message.shotId === undefined ? "Board A" : `Shot ${message.shotId.replace(/^sh_0*/, "")}`,
-      requestShotIds: shotIds,
-      updateShotIds: shotIds,
-      references: shotIds.includes("sh_12")
-        ? [{ sheetId: "maren-kest", version: 4, path: "references/maren-kest/model-sheet-v4.png" }]
-        : [],
-      estimatedMicroUsd,
-    }] : [],
-    estimatedMicroUsd: blockedReason === null ? estimatedMicroUsd : null,
-    blockedReason,
-    quotedAt: "2026-08-30T12:00:01Z",
-  };
 }
 
 function emitQuote(quote: FrameRunQuote): void {
@@ -732,6 +703,43 @@ describe("frame-run quote authorization", () => {
     assert.deepEqual(quote.steps.flatMap((step) => step.requestShotIds), [targetShotId], "the quote contains no second shot");
   });
 
+  it("reviews a pencil layout separately and discards its price on every edit (#3821)", async () => {
+    const sent: ClientMessage[] = [];
+    const item = await mount(stateWith(), sent);
+    const row = one(item, '[data-testid="workspace-row-sh_13"]')!;
+    await click([...row.querySelectorAll("button")].find(button => button.textContent === "Generate frame")!);
+    const button = (label: string) => [...one(item, ".fy-swgen")!.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+    const box = one(item, "input[name=pencilComposition]") as HTMLInputElement;
+    const normal = sent.at(-1)!;
+    assert.ok(normal.kind === "frame-run-quote" && !normal.pencilLayout);
+    box.checked = true;
+    await click(box);
+    assert.ok(button("Generate frames").disabled);
+    assert.ok(button("Review prompt and price").disabled);
+    const text = one(item, 'textarea[aria-label="Shot blocking"]') as HTMLTextAreaElement;
+    const type = async (value: string) => act(async () => {
+      text.value = value;
+      text.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await type("Two at the table.");
+    assert.equal(sent.at(-1), normal);
+    assert.equal(button("Review prompt and price").disabled, false);
+    await click(button("Review prompt and price"));
+    const first = ClientMessageSchema.parse(sent.at(-1));
+    assert.ok(first.kind === "frame-run-quote" && first.pencilLayout === "Two at the table.");
+    assert.equal(one(item, '[aria-label="Inherited scene context"]'), null);
+    assert.match(one(item, '[aria-label="Pencil composition prompt"]')!.textContent!, /Two at the table.*featureless pencil figures/s);
+    assert.equal(button("Generate frames").disabled, false);
+    await type("One at the door.");
+    assert.ok(button("Generate frames").disabled);
+    await click(button("Review prompt and price"));
+    await click(button("Generate frames"));
+    const start = ClientMessageSchema.parse(sent.at(-1));
+    assert.ok(start.kind === "frame-run-start" && start.shotId === "sh_13");
+    assert.equal(start.pencilLayout, "One at the door.");
+    assert.equal(start.quotedMicroUsd, 37_000);
+  });
+
   it("defaults an unpinned production to a model that can deliver its aspect", async () => {
     const square = { ...IMAGE_MODEL, id: "square-image", displayName: "Square image", limits: { aspects: ["1:1"] } };
     const wide = { ...IMAGE_MODEL, id: "wide-image", displayName: "Wide image" };
@@ -1050,6 +1058,7 @@ describe("frame-run quote authorization", () => {
         "Price, shots and references changed",
       );
       assert.equal(quoteChange(before, { ...before, signature, sceneVersion: 3 }), "Scene changed", "the script or a sheet moved under the same price");
+      assert.equal(quoteChange(before, { ...before, signature, pencilLayout: "Two at the door." }), null, "a new layout is a new choice");
       assert.equal(quoteChange(before, { ...before, signature, modelId: "other-image" }), null, "another choice is a new quote, not a change");
     });
   });

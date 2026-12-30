@@ -455,6 +455,46 @@ describe("frame-run coordinator service", () => {
     assert.ok(run.steps.filter(atTheVigil).every((step) => /panel 1 \(top\), Establishing view; panel 2 \(bottom\), From the door/.test(step.request.prompt)), "with its panel map");
   });
 
+  it("quotes a text-only acting composition for one shot and binds it through dispatch (#3821)", async () => {
+    const f = await fixture();
+    const shot = orderedShots(f.scene)[0]!;
+    const pencilLayout = "Two people facing each other across the table. Three people wait at the door.";
+    const input = {
+      worldId: WORLD_ID, productionId: f.production.meta.id, scene: f.scene as SceneRecord,
+      production: f.production, world: f.world, model: IMAGE, mode: "per-shot" as const, scope: "all" as const,
+      shotId: shot.id, boardCapSec: 30, boardPanelCap: 6, eligible: true, clock: CLOCK, pencilLayout,
+    };
+    const quote = await quoteFrameRun(f.store, {
+      ...input, requestId: "01J8E0000000000000000000QB", quoteId: "01J8E0000000000000000000QC",
+      sceneId: f.scene.id, modelId: IMAGE.id, compile: () => input,
+    });
+    assert.equal(quote.blockedReason, null);
+    assert.equal(quote.pencilLayout, pencilLayout);
+    assert.equal(quote.estimatedMicroUsd, 1000);
+    assert.deepEqual(quote.steps[0]!.references, []);
+    const confirm = (current: Parameters<typeof compileFrameRun>[0]) => startFrameRun(f.store, {
+      quotedMicroUsd: quote.estimatedMicroUsd!, quoteSignature: quote.signature!, jobs: () => [],
+      consumeQuote: () => quote, compile: () => current,
+    });
+    const { pencilLayout: _layout, ...normal } = input;
+    await assert.rejects(() => confirm(normal), /options do not match/);
+    await assert.rejects(() => confirm({ ...input, pencilLayout: "From the other side" }), /options do not match/);
+    await assert.rejects(() => compileFrameRun({ ...input, mode: "board" }), /one shot/);
+    const { shotId: _shot, ...scene } = input;
+    await assert.rejects(() => compileFrameRun(scene), /one shot/);
+    assert.deepEqual(await listFrameRuns(f.store, f.production.meta.id), []);
+    const run = await confirm(input);
+    const [step] = (await readFrameRun(f.store, f.production.meta.id, run.id))!.steps;
+    assert.match(step!.label, /pencil/i);
+    assert.deepEqual(step!.updateShotIds, [shot.id]);
+    assert.deepEqual(step!.dispatch.references, []);
+    assert.deepEqual(step!.dispatch.params.references, []);
+    assert.match(step!.request.prompt, /featureless pencil figures/);
+    assert.ok(step!.request.prompt.includes(pencilLayout));
+    assert.equal(step!.dispatch.params.prompt, step!.request.prompt);
+    assert.doesNotMatch(JSON.stringify(step!.dispatch.params), /maren|kest|references\/|startFrame|styleOverride/i);
+  });
+
   it("refuses a quote for shot A when start asks for shot B", async () => {
     const f = await fixture();
     const [shotA, shotB] = orderedShots(f.scene);

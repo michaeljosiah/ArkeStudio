@@ -90,6 +90,7 @@ import { BROWSER_ATTACHMENT_MAX_BYTES } from "./world-chat.js";
 import { SceneCommandSchema } from "./scene-operations.js";
 import { PlacePictureBindingSchema, PlacePlanChangeSchema, PlacePlanSourceSchema, PlanPrintPositionsSchema } from "./place-plan.js";
 import { SizeTierSchema } from "./manifest.js";
+import { PencilLayoutSchema } from "./frame-run.js";
 import { CapabilitySchema, ModelChoicesSchema, ProviderIdSchema } from "./provider.js";
 import { ReferenceAngleSchema, ViewReferencesSchema } from "./reference.js";
 import { HarnessEngineSchema } from "./harness.js";
@@ -3027,6 +3028,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       scope: z.enum(["missing", "all"]),
       /** A singular row action quotes only this shot; absent means scene scope. */
       shotId: ShotIdSchema.optional(),
+      pencilLayout: PencilLayoutSchema.optional(),
     })
     .strict(),
   /** SPEC-036 §2.7: authorize the exact quote; the coordinator recompiles before spending. */
@@ -3044,6 +3046,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       modelId: z.string().min(1),
       scope: z.enum(["missing", "all"]),
       shotId: ShotIdSchema.optional(),
+      pencilLayout: PencilLayoutSchema.optional(),
     })
     .strict(),
   z

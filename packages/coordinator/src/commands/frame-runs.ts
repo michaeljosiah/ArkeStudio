@@ -59,6 +59,7 @@ export function frameRunCommands(ctx: CommandContext, deps: {
     const open = ctx.openStore() ?? null;
     const store = open?.worldId === msg.worldId ? open : null;
     const manifest = deps.manifest();
+    const drawing = msg.pencilLayout === undefined ? {} : { pencilLayout: msg.pencilLayout };
     const emitBlockedQuote = (reason: string): void => {
       if (msg.kind !== "frame-run-quote") return;
       const quote: FrameRunQuote = {
@@ -72,6 +73,7 @@ export function frameRunCommands(ctx: CommandContext, deps: {
         mode: msg.mode,
         modelId: msg.modelId,
         scope: msg.scope,
+        ...drawing,
         ...(msg.shotId !== undefined ? { shotId: msg.shotId } : {}),
         includedCount: 0,
         steps: [],
@@ -123,6 +125,7 @@ export function frameRunCommands(ctx: CommandContext, deps: {
           model,
           mode: msg.mode,
           scope: msg.scope,
+          ...drawing,
           ...(msg.shotId !== undefined ? { shotId: msg.shotId } : {}),
           boardCapSec: videoModel?.limits.maxDurationSec ?? 10,
           boardPanelCap: videoModel?.limits.storyboardPanels,
@@ -149,6 +152,7 @@ export function frameRunCommands(ctx: CommandContext, deps: {
           mode: msg.mode,
           modelId: msg.modelId,
           scope: msg.scope,
+          ...drawing,
           ...(msg.shotId !== undefined ? { shotId: msg.shotId } : {}),
           clock: () => new Date().toISOString(),
           compile,

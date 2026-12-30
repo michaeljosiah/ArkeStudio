@@ -9,6 +9,7 @@ import {
   missingShotLooks,
   namedWithoutCitation,
   orderedShots,
+  pencilCompositionPrompt,
   resolveCast,
   sceneImageOutput,
   scenePlaceApplies,
@@ -32,7 +33,7 @@ import { X } from "../../components/icons.js";
 import { modelLabel } from "../../components/models-card.js";
 import { characterPortraitPath, locationPortraitPath, Portrait } from "../../components/portrait.js";
 import { lookTileLabel } from "../../lib/look-tile-label.js";
-import { Button } from "../../components/ui.js";
+import { Button, Textarea } from "../../components/ui.js";
 import {
   clearFrameRunQuote,
   clearFrameRunStartResult,
@@ -90,7 +91,8 @@ export function finalizationRetryJobId(
  * as the scene. Null when nothing priced moved, so the refusal's own reason stands.
  */
 export function quoteChange(before: FrameRunQuote, after: FrameRunQuote): string | null {
-  if (before.mode !== after.mode || before.modelId !== after.modelId || before.scope !== after.scope || before.shotId !== after.shotId) return null;
+  if (before.mode !== after.mode || before.modelId !== after.modelId || before.scope !== after.scope ||
+      before.shotId !== after.shotId || before.pencilLayout !== after.pencilLayout) return null;
   if (before.signature === after.signature && before.estimatedMicroUsd === after.estimatedMicroUsd) return null;
   const shots = (quote: FrameRunQuote) => JSON.stringify(quote.steps.map((step) => [step.requestShotIds, step.updateShotIds]));
   const references = (quote: FrameRunQuote) => JSON.stringify(quote.steps.map((step) => step.references));
@@ -189,7 +191,13 @@ function GenerateFramesDialogOpen({
   const sceneShots = orderedShots(scene);
   // A visual novel's beat that keeps the picture before has none of its own to make (turn 174):
   // a scene-wide run leaves it out, as the coordinator does; asked for by name, it is made.
-  const playsAsBeats = productionShape(production.meta).playsAsBeats;
+  const shape = productionShape(production.meta);
+  const playsAsBeats = shape.playsAsBeats;
+  const canSketch = shotId !== undefined && shape.medium === "video" && shape.dispatchCapability === "video";
+  const [sketch, setSketch] = useState(false);
+  const [blocking, setBlocking] = useState("");
+  const [pencilLayout, setPencilLayout] = useState<string>();
+  const drawing = canSketch && sketch;
   const shots = shotId === undefined
     ? sceneShots.filter((shot) => !playsAsBeats || beatPictureShotId(sceneShots, shot.id) === shot.id)
     : sceneShots.filter((shot) => shot.id === shotId);
@@ -230,7 +238,7 @@ function GenerateFramesDialogOpen({
   const included = scope === "all" ? shots : missing;
   // Turn 105's strips (issue 537): a cited prop with no state, or a state with no accepted image,
   // sends the description alone — said before spend and acknowledged, never inferred around.
-  const propIssues = world.props.length === 0
+  const propIssues = drawing || world.props.length === 0
     ? []
     : included.flatMap((shot) =>
         resolvePropStates(shot, world.props).flatMap((entry) =>
@@ -274,6 +282,7 @@ function GenerateFramesDialogOpen({
     modelId,
     scope,
     ...(shotId === undefined ? {} : { shotId }),
+    ...(drawing && pencilLayout ? { pencilLayout } : {}),
   };
 
   useEffect(() => {
@@ -287,6 +296,11 @@ function GenerateFramesDialogOpen({
   useEffect(() => {
     setQuote(null);
     setDeliveryReason(null);
+    if (drawing && !pencilLayout) {
+      setQuotePending(false);
+      currentRequest.current = null;
+      return;
+    }
     if (modelId.length === 0) {
       setQuotePending(false);
       currentRequest.current = null;
@@ -307,7 +321,8 @@ function GenerateFramesDialogOpen({
         answer.mode !== options.mode ||
         answer.modelId !== options.modelId ||
         answer.scope !== options.scope ||
-        answer.shotId !== options.shotId
+        answer.shotId !== options.shotId ||
+        answer.pencilLayout !== options.pencilLayout
       ) return;
       setQuote(answer);
       setQuotePending(false);
@@ -322,7 +337,7 @@ function GenerateFramesDialogOpen({
       unsubscribe();
       clearFrameRunQuote(requestId);
     };
-  }, [world.meta.worldId, production.meta.id, scene.id, scene.version, mode, modelId, scope, quoteRevision, requestEpoch]);
+  }, [world.meta.worldId, production.meta.id, scene.id, scene.version, mode, modelId, scope, shotId, drawing, pencilLayout, quoteRevision, requestEpoch]);
 
   useEffect(() => () => {
     startSubscription.current?.();
@@ -349,7 +364,8 @@ function GenerateFramesDialogOpen({
     quote.mode === mode &&
     quote.modelId === modelId &&
     quote.scope === scope &&
-    quote.shotId === shotId;
+    quote.shotId === shotId &&
+    (!drawing || !!pencilLayout) && quote.pencilLayout === options.pencilLayout;
   const canStart = matchingOptions &&
     quote.sceneVersion === scene.version &&
     quote.blockedReason === null &&
@@ -366,7 +382,7 @@ function GenerateFramesDialogOpen({
       ? `No available image model supports ${aspect}; turn one on in AI models.`
       : `Choose ${alternativeName}, which supports ${aspect}.`}`
     : blockedReason;
-  const { tiles: references, unseen } = matchingOptions
+  const { tiles: references, unseen } = matchingOptions && !drawing
     ? quoteReferences(quote, scene, world)
     : { tiles: [], unseen: [] };
   // R-16's second layer: a scope that resolves to nothing swaps the primary for the sentence
@@ -378,7 +394,7 @@ function GenerateFramesDialogOpen({
   // shot's prompt, and a shot nobody wrote one for is drawn from its own fields alone. A music
   // video's production style was set to make its frames look filmed, and reached none of them
   // (issue 3188), so the press names the look it does not add.
-  const styleHint = productionStyleFor(production.meta, world.artDirection.description) === undefined
+  const styleHint = drawing || productionStyleFor(production.meta, world.artDirection.description) === undefined
     ? undefined
     : `${production.meta.styleOverride?.trim() ? "Production style" : "World look"} not added · Arke writes it into shot prompts`;
 
@@ -444,6 +460,25 @@ function GenerateFramesDialogOpen({
           <span className="fy-swgen__scene" data-testid="clips-from">{clipsLabel}</span>
           {compact && <button type="button" aria-label="Close" onClick={onClose}><X size={20} /></button>}
         </header>
+
+        {canSketch && <section className="fy-swgen__section">
+          <label className="fy-swgen__acknowledge">
+            <input type="checkbox" name="pencilComposition" disabled={startPending !== null} checked={drawing}
+              onChange={event => { setSketch(event.target.checked); setPencilLayout(undefined); }} /> Draw a pencil composition
+          </label>
+          {drawing && <>
+            <p className="fy-swgen__hint">Use featureless figures for acting and groups. Describe framing, poses, eyelines, props and people in the background. Leave out names, faces and clothes.</p>
+            <Textarea aria-label="Shot blocking" rows={3} maxLength={1500} disabled={startPending !== null} value={blocking}
+              onInput={event => { setBlocking(event.currentTarget.value); setPencilLayout(undefined); }} />
+            <p className="fy-swgen__hint">Only this text and drawing instructions go to the model. The drawing becomes the shot frame if the selection is unchanged. Review it before approving the animatic.</p>
+            {pencilLayout && knownModel
+              ? <p className="fy-swgen__hint" aria-label="Pencil composition prompt" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                  {pencilCompositionPrompt(pencilLayout, knownModel, aspect)}
+                </p>
+              : <Button variant="outline" size="sm" disabled={!blocking.trim() || startPending !== null}
+                  onClick={() => setPencilLayout(blocking.trim())}>Review prompt and price</Button>}
+          </>}
+        </section>}
 
         {shotId === undefined ? <section className="fy-swgen__section">
           <h3>Method</h3>
@@ -571,9 +606,10 @@ function GenerateFramesDialogOpen({
           </section>
         )}
 
-        {phone && <p className="fy-swgen__context fy-swgen__context-body" aria-label="Inherited scene context">{contextValues(scene, world, aspect, included, !playsAsBeats).join(" · ")}</p>}
+        {phone && !drawing && <p className="fy-swgen__context fy-swgen__context-body" aria-label="Inherited scene context">{contextValues(scene, world, aspect, included, !playsAsBeats).join(" · ")}</p>}
         <footer className="fy-swgen__foot">
-          {!phone && <span className="fy-swgen__context" aria-label="Inherited scene context">
+          {drawing && <span className="fy-swgen__context">Pencil · text only · {aspect}</span>}
+          {!phone && !drawing && <span className="fy-swgen__context" aria-label="Inherited scene context">
             applies the scene context · {contextValues(scene, world, aspect, included, !playsAsBeats).join(", ")}
           </span>}
           {emptyScope ? (
@@ -592,7 +628,7 @@ function GenerateFramesDialogOpen({
                     ? `${displayedCount} frame${displayedCount === 1 ? "" : "s"}${quote.estimatedMicroUsd === null ? "" : ` · ${knownModel?.pricing.kind === "included-plan" ? CODEX_IMAGE_PLAN_LABEL : formatMicroUsd(quote.estimatedMicroUsd)}`}`
                     : quotePending
                       ? "Checking current price..."
-                      : "Quote unavailable"}
+                      : drawing && !pencilLayout ? "Review the drawing first" : "Quote unavailable"}
               </span>
               <Button variant={compact ? "outline" : "ghost"} size="sm" onClick={onClose}>Cancel</Button>
               {(changed ?? startReason) === null ? null : <p className="fy-swgen__guard" role="status">{changed ?? startReason}</p>}

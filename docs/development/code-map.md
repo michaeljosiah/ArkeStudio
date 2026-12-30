@@ -2990,6 +2990,13 @@ run. `components/reject-take-choice.tsx` sends the provenance sheet and note cho
 `scene-workspace/lightbox.tsx` owns keyboard/swipe review and its phone variants sheet. The run
 dialog, quote and command ownership remain in `scene-workspace/frame-run.tsx`. Validate these
 surfaces with `test/generate-layout.test.tsx` and `scripts/smoke-generate-layout.mjs`.
+The single-shot pencil option uses the existing frame quote and start commands.
+Contracts `frame-run.ts` builds the same prompt for preview and dispatch.
+Coordinator `commands/frame-runs.ts` passes the reviewed layout to
+`productions/frame-run.ts`. That request skips the usual scene prompt and
+references. The stored step label and prompt record the treatment. Pricing,
+the frozen job, retries and frame selection use the ordinary single-shot path.
+
 `production-dashboard.tsx` owns the home route and dashboard. `production-shell.tsx` retains
 layout, navigation and the providers for the single scene/chapter creation contexts declared
 in `production-story.tsx`. Take media and verdict presentation live in `lib/take-presentation.ts`;
