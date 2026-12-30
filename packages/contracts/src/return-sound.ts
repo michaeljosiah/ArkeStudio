@@ -87,9 +87,11 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + slip / fps } : item);
-  const first = timing.lines[0]!;
-  const linked = !slip && shift && first.master && first.lastWordEnd === first.master.lastWordEnd + shift &&
-    slots.length === 1 && voices.length === 1 ? speechDip(sound.mix, voices[0]!, first, fps) : null;
+  const moved = timing.lines.findIndex(line => line.offset !== 0);
+  const line = timing.lines[moved];
+  const linked = !slip && line?.master && line.lastWordEnd === line.master.lastWordEnd + line.offset &&
+    timing.lines.every((item, i) => i === moved || item.offset === 0)
+    ? speechDip(sound.mix, voices[moved]!, line, fps) : null;
   return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
     ...(linked && { dip: linked.dip }), mix: { ...sound.mix, audio, speech: linked?.speech ?? sound.mix.speech } };
 }

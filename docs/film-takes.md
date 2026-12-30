@@ -1227,13 +1227,21 @@ that choice on the shot. A slip changes where the footage starts.
 Restoring the master reverses that slip while the shot is unchanged.
 
 If a single line starts early or late and there isn’t enough spare footage
-to align it, choose **Review pause change**. Check each pause in frames.
+to align it, choose **Review pause change**. Compare the two Cut frames
+for the first word and check each pause in frames.
 For example, if the reply comes six frames late, the pause before it grows
 by six frames and the pause after it shrinks by six.
 Listen with **Try return dialogue in mix**. **Cancel** leaves
 the Cut alone. **Confirm timing and use take dialogue** keeps the picture
-and plays the returned line once in place of its recording. Other lines stay
-on their approved frames.
+and uses the take’s dialogue for the whole pass. Other lines stay on their
+approved frames.
+
+For example, a two-shot take can have an on-time question and an early
+reply. If the reply starts at Cut frame 84 instead of 90 and the question
+ends just before frame 54, the pause shrinks from 36 to 30 frames. Listen
+to both voices before confirming. One **Undo** restores both recordings.
+If several lines need different timing changes, keep the masters while
+you review the edit.
 
 To find that decision later, open **Take Score timing** on the Cut.
 Under **Confirmed pause change**, compare the original and current
