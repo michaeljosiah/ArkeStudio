@@ -942,7 +942,11 @@ determine whether the snapshot still applies. On refusal,
 readings, extra dialogue and unmeasured sources. When a take occupies a
 reading’s clip, match the saved `takeSound` binding to the audible source to
 locate the repair. Only `approvedTakeRange` can verify that replacement
-against the approved guide. The inspector seeks to those
+against the approved guide. For a missing visual target or an audio
+reaction, match the issue to its effect layer by ID. Effect frames are
+already on the Cut clock. Intersect them with the scene once. The Cut
+and Production Chat share the preset name, interval and repair.
+The inspector seeks to those
 frames or opens the shot in Storyboard without writing a decision. Coordinator
 `productions/animatic-approval.ts` checks it against the owned world and commits its
 media and decision together. `world/scan.ts` restores history on reopen.

@@ -106,7 +106,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
         <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
           Go to scene frame {issue.startFrame - range.startFrame}
         </Button>{" "}
-        Cut frames {issue.startFrame}–{issue.endFrame - 1} · {issue.reason}{" "}
+        Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
         {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
         {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}

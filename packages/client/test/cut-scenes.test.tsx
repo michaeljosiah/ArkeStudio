@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
+import { applyTimelineCommands, cutChecks, defaultEffectClip, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
 import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, performanceLineKey, sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -1299,6 +1299,40 @@ it("checks a reading on the Cut and sends only a reason bound to the displayed t
   assert.match(find(".fy-taketiming").textContent!, /Speech extends outside this cue/);
   await click(button("Review cue at frame 432"));
   assert.equal(sent.length, 3);
+});
+
+it("shows the pending effect at the affected Cut frames and seeks without changing the edit (#3823)", async t => {
+  const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(async () => {
+    await act(async () => { root?.unmount(); });
+    root = null;
+    globalThis.requestAnimationFrame = oldRequest;
+    globalThis.cancelAnimationFrame = oldCancel;
+  });
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    const rain = defaultEffectClip({ id: "cl_rain", lineageId: "ef_rain", preset: "rain", seed: 4,
+      startFrame: 432, durationFrames: 6, target: { kind: "visual-clip", clipId: "cl_gone" } });
+    const snow = defaultEffectClip({ id: "cl_snow", lineageId: "ef_snow", preset: "snow", seed: 5,
+      startFrame: 452, durationFrames: 1, target: { kind: "picture-track", trackId: "tr_gone" } });
+    production.timeline.timeline.tracks.push({ id: "tr_weather", kind: "effect", name: "Weather",
+      muted: false, order: 9, clips: [], effects: [rain, snow] });
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const review = find(".fy-taketiming__review");
+  assert.match(review.textContent!, /Cut frames 432–437 · Rain.*Visual target/);
+  assert.match(review.textContent!, /Cut frame 452 · Snow.*Visual target/);
+  assert.doesNotMatch(review.textContent!, /Approve animatic|Build Take Score/);
+  sent = [];
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Go to scene frame 12")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:18:00");
+  assert.deepEqual(sent, []);
 });
 
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {

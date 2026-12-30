@@ -304,6 +304,13 @@ and the readings keep playing. Choose **Open shot** to supply a drawing.
 Return to the scene, compare the change and approve the new picture
 before building another Take Score.
 
+If **Animatic** names an effect, choose **Go to scene frame** to see
+the first affected frame in this scene. Select the effect on the Cut.
+For a missing target, choose the intended picture under **Visual target**
+in the Inspector. An animatic can’t save an audio reaction. If you want
+the base effect, turn off **React to audio** and watch the result before
+approving. Leaving it on keeps approval on hold.
+
 If Studio says another shot shares this ID, choosing a drawing cannot
 tell the shots apart. Keep the current project and check a separate
 backup for a version where each shot has its own ID.
