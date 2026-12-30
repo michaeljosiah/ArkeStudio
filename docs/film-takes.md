@@ -304,6 +304,20 @@ and the readings keep playing. Choose **Open shot** to supply a drawing.
 Return to the scene, compare the change and approve the new picture
 before building another Take Score.
 
+**Shot is not on Picture** means the shot has no clip to seek to.
+Use **Open shot** to check it. If Picture has empty frames between
+clips, use **Go to Cut frame** to see where the gap starts. The gap
+may be a different length or in a different place from the shot you
+want to add.
+
+If a line crosses a gap, you may need to extend Picture before the
+scene can play. When the preview can play, **Temporary sound** lists
+the guide clips. Choose one to listen from its first frame.
+
+Adjust the edit yourself or choose **Review scene layout**. Check the
+proposed timing, sound and changes to later scenes. **Cancel** keeps
+your edit. **Apply layout** rebuilds the scene in script order.
+
 If **Animatic** names an effect, choose **Go to scene frame** to see
 the first affected frame in this scene. Select the effect on the Cut.
 For a missing target, choose the intended picture under **Visual target**

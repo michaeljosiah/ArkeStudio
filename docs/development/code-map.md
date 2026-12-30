@@ -909,6 +909,13 @@ frame intervals together. The inspector seeks on the Cut clock and links to each
 shot. When a chosen blockout has a usable replacement and no drawing, the
 gap identifies the exact clip for the existing Picture inspector. These
 findings come from the preview and are never saved in an approval.
+On a partially placed scene, report unplaced shots by ID and empty
+Picture intervals by frame in `layout`. Keep them separate from
+`pictureGaps`, where a clip exists. Both Take Score timing and
+`animaticRows` read these findings. The Cut opens `SceneLayoutReview`
+with the current scene and waits for the existing Apply decision.
+`temporaryAudio` in `take-timing.ts` uses the same mix and film clock
+for an incomplete preview, a complete review and the delivery gate.
 `animaticPictures` flags shared shot IDs while it resolves the drawing or
 blockout. In older films a clip can name its scene while the picture selection
 is still shared. Keep the gap and explain the conflict before another selection.

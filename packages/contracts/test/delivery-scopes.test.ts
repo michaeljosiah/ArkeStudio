@@ -1858,6 +1858,37 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(animaticDecision(value, range).ok, false);
   });
 
+  it("distinguishes unplaced shots, empty frames and a placed shot without its picture (#3823)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }, { id: "sh_3" }, { id: "sh_4" }]);
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    const timeline = seedStoryPictureTimeline(value);
+    const picture = timeline.tracks.find(track => track.kind === "picture")!;
+    const [first, second, third, fourth] = picture.clips;
+    const capture = () => captureAnimaticRange(value, [board], page.id);
+    value.timeline = { status: "ready", timeline };
+    value.selections.sh_3 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    picture.clips = [first!, third!];
+    const before = structuredClone(timeline);
+    const mixed = capture();
+    assert.ok(!mixed.ok);
+    assert.deepEqual(mixed.layout?.unplaced, [{ shotId: "sh_2", number: 2 }, { shotId: "sh_4", number: 4 }]);
+    assert.deepEqual(mixed.layout?.gaps, [{ startFrame: second!.startFrame, endFrame: third!.startFrame }]);
+    assert.deepEqual(mixed.pictureGaps?.map(gap => gap.shotId), ["sh_1"]);
+    assert.deepEqual(timeline, before);
+    value.selections.sh_1 = value.selections.sh_2 = value.selections.sh_4 = value.selections.sh_3;
+    picture.clips = [first!, second!, third!];
+    const short = capture();
+    assert.ok(!short.ok);
+    assert.deepEqual(short.layout, { unplaced: [{ shotId: "sh_4", number: 4 }], gaps: [] });
+    picture.clips.push(fourth!);
+    first!.durationFrames--;
+    const frame = capture();
+    assert.ok(!frame.ok);
+    assert.deepEqual(frame.layout, { unplaced: [], gaps: [{ startFrame: second!.startFrame - 1, endFrame: second!.startFrame }] });
+    first!.durationFrames++;
+    assert.ok(capture().ok);
+  });
+
   it("reports every missing scene picture without shortening the sound under a three-second gap (#3823)", () => {
     const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
     const value = production({ scenes: [page], selections: {}, takes: [] });
@@ -1878,6 +1909,12 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(!missing.ok);
     assert.deepEqual(missing.pictureGaps?.map(gap => [gap.shotId, gap.startFrame, gap.endFrame]),
       [["sh_1", 0, 72], ["sh_2", 72, 120]]);
+    const room = timeline.tracks.find(track => track.id === "tr_room")!;
+    room.temporary = true;
+    const guide = capture();
+    assert.ok(!guide.ok);
+    assert.deepEqual(guide.temporary, [{ name: "Room", clipId: "cl_room", startFrame: 0, endFrame: 120 }]);
+    delete room.temporary;
     value.selections.sh_1 = { trimInSec: 0, startFrameArtifactId: PLATE };
     value.selections.sh_2 = { trimInSec: 0, acceptedTakeId: TAKE_A, startFrameArtifactId: PLATE };
     const broken = capture();

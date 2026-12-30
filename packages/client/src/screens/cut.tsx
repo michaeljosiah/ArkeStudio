@@ -616,9 +616,11 @@ function CutEditorScreen() {
   // continue to see missing footage, even while its storyboard picture plays.
   const shape = production && productionShape(production.meta);
   const animaticKey = worldId && prodId && (shape?.kind === "film" || shape?.isEpisodic) &&
-    !production?.spine && !mediaOnly && timelineState.status === "ready" && renderPlan?.ok &&
+    !production?.spine && !mediaOnly && timelineState.status === "ready" && !timelineError && renderPlan !== null &&
     !effectReview.active && !transitionReview.active && !pictureReview.active ? worldId + "/" + prodId : null;
-  const animatic = animaticKey !== null && animaticFor === animaticKey;
+  // A gap under a line can block playback. Keep its repair controls reachable.
+  const inspectingAnimatic = animaticKey !== null && animaticFor === animaticKey;
+  const animatic = inspectingAnimatic && renderPlan?.ok === true;
   const { renderPlan: boardPlan } = useRenderPlan({ production: animatic ? production : null,
     artifacts: world?.artifacts, timelineState, timeline: editableTimeline, timelineError, subtitleView, subtitleHidden, animatic });
   const effectDraft = useHumanEffectDraft(effectTimeline, selected?.kind === "effect" ? selected.id : null,
@@ -1119,7 +1121,7 @@ function CutEditorScreen() {
    */
   const layOutScene = (sceneId: string, again = false, digest?: string) => {
     if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
-    if (animatic && again && !digest) { setReviewLayout({ sceneId, again }); return; }
+    if (inspectingAnimatic && again && !digest) { setReviewLayout({ sceneId, again }); return; }
     setReviewLayout(null);
     if (phone && digest) setRightOpen(false);
     setTimelineCommandError(null);
@@ -1766,24 +1768,26 @@ function CutEditorScreen() {
   // Playback stops just past the last frame. Keep that frame available for review.
   const reviewFrame = phone && playheadFrame > 0 && playheadFrame === secondsToFrames(filmSec, frameRate)
     ? playheadFrame - 1 : playheadFrame;
-  const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
+  const timingScene = phone && inspectingAnimatic ? scenes.find(({ stretch }) =>
     stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame) : openScene;
   // Missing pictures can prevent an animatic capture. The Cut still
   // knows the scene's current position, even after an earlier edit.
   const stretch = timingScene?.stretch;
   const sceneFrame = stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame
     ? reviewFrame - stretch.startFrame : null;
-  const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
+  const timing = inspectingAnimatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
+    previewError={renderError}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
+    onReviewLayout={() => setReviewLayout({ sceneId: timingScene.sceneId, again: true })}
     playing={transport.playing}
     onCommands={sendCommands}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} sceneFrame={sceneFrame}
     disabled={commandsDisabled || remote || draft !== null || !!timelineError}
     production={production} artifacts={worldArtifacts} readLabels={readLabels} onSeek={seconds => transport.seek(seconds)} />;
-  const animaticToggle = animaticKey && <Button size="sm" aria-pressed={animatic} variant={animatic ? "primary" : "secondary"}
-    title="Preview drawings and Stage blockouts with the Cut’s sound. Export stays unchanged."
-    onClick={() => setAnimaticFor(animatic ? null : animaticKey)}>Animatic</Button>;
+  const animaticToggle = animaticKey && <Button size="sm" aria-pressed={inspectingAnimatic} variant={inspectingAnimatic ? "primary" : "secondary"}
+    title={renderError ? "Find the shots and empty frames that need repair." : "Preview drawings and Stage blockouts with the Cut’s sound. Export stays unchanged."}
+    onClick={() => setAnimaticFor(inspectingAnimatic ? null : animaticKey)}>Animatic</Button>;
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;
   const pendingLaneSlots = importsInFlight.flatMap((pending) =>
@@ -2425,7 +2429,7 @@ function CutEditorScreen() {
         />
         {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
           production={production} timeline={editableTimeline} sceneId={reviewLayout.sceneId} artifacts={worldArtifacts} again={reviewLayout.again}
-          disabled={commandsDisabled || !animatic || (reviewLayout.again ? openScene?.sceneId !== reviewLayout.sceneId
+          disabled={commandsDisabled || !inspectingAnimatic || (reviewLayout.again ? timingScene?.sceneId !== reviewLayout.sceneId
             : !readLayouts.some(scene => scene.sceneId === reviewLayout.sceneId))}
           onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout.sceneId, reviewLayout.again, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>

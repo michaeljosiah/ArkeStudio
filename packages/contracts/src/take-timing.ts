@@ -73,8 +73,37 @@ export function animaticContinuity(production: ProductionBundle, range: Animatic
   });
 }
 
+/** Include partial frames on either edge without adding a frame for rounding error.
+ * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
+export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
+  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
+}
+
+// R-20, R-36. Follow the actual mix after mute, solo and range trimming.
+// A track label is editorial metadata. It does not alter the approved sound.
+export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
+  if (production.timeline?.status !== "ready") return [];
+  const tracks = new Map<string, string>();
+  for (const track of production.timeline.timeline.tracks) {
+    if (track.temporary) for (const clip of track.clips) tracks.set(clip.id, track.name);
+  }
+  if (!tracks.size) return [];
+  return plan.audio.flatMap(cue => {
+    if (!cue.clipId) return [];
+    const name = tracks.get(cue.clipId);
+    if (!name) return [];
+    const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
+    return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
+  }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
 type Refusal = { ok: false; reason: string };
 type PictureGap = { shotId: string; number: number; startFrame: number; endFrame: number; repair: string; replacementClipId?: string };
+type IncompleteLayout = {
+  unplaced: { shotId: string; number: number }[];
+  gaps: { startFrame: number; endFrame: number }[];
+};
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
 // The compositor keeps the entire film on its original clock. A scene owns only
@@ -118,7 +147,9 @@ function sourcesFor(plan: RenderPlan, production: ProductionBundle, artifacts: r
 
 /** SPEC-069 R-21. Refuse ambiguous coverage here without changing what the Cut can play. */
 export function captureAnimaticRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string):
-  { ok: true; range: AnimaticRange } | (Refusal & { pictureGaps?: PictureGap[] }) {
+  { ok: true; range: AnimaticRange } | (Refusal & {
+    pictureGaps?: PictureGap[]; layout?: IncompleteLayout; temporary?: ReturnType<typeof temporaryAudio>;
+  }) {
   const state = production.timeline;
   if (production.spine || state?.status !== "ready") return refuse("Lay out this scene on the film timeline first.");
   const timeline = state.timeline;
@@ -133,9 +164,30 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   const byId = new Map(shots.map(shot => [shot.id, shot]));
   const { setUpOf } = sceneSetUps(shots, sceneUnderLook(scene, production.meta.look).defaults, scene.score?.setUps);
   const { startFrame, endFrame } = stretch;
+  // A crossing line can prevent a preview precisely when the director
+  // needs to find a hole in Picture. Read the saved placements first.
+  const placements = [];
+  const gaps: IncompleteLayout["gaps"] = [];
+  const owned = new Set(stretch.clipIds);
+  let next = startFrame;
+  for (const clip of orderedTrackClips(base)) {
+    const end = clip.startFrame + clip.durationFrames;
+    if (end <= startFrame || clip.startFrame >= endFrame) continue;
+    const shot = clip.source.kind === "shot" && byId.get(clip.source.shotId);
+    if (!shot || !owned.has(clip.id) || clip.startFrame < next || end > endFrame) {
+      return refuse("Take timing needs consecutive shot clips from this scene on Picture.");
+    }
+    if (clip.startFrame > next) gaps.push({ startFrame: next, endFrame: clip.startFrame });
+    placements.push({ clip, shot, end });
+    next = end;
+  }
+  // Never assign a gap to an unplaced shot by position.
+  const placed = new Set(placements.map(item => item.shot.id));
+  const unplaced = shots.filter(shot => !placed.has(shot.id)).map(shot => ({ shotId: shot.id, number: shot.number }));
+  const layout = unplaced.length || gaps.length ? { unplaced, gaps } : undefined;
   const preview = buildAnimaticWithSlots({ production, artifacts, timeline: state, scope: { kind: "range", startFrame, endFrame },
     preset: timelineUsesCompositor(timeline) ? defaultExportPreset(production.meta) : "review-cut" });
-  if (!preview.ok) return preview;
+  if (!preview.ok) return layout ? { ok: false, reason: preview.reason, layout } : preview;
   if (preview.plan.effectRender) preview.plan.effectRender = animaticLayers(preview.plan.effectRender);
   const sources = sourcesFor(preview.plan, production, artifacts);
   // The same file can be filed twice. Follow the selected record, never the first
@@ -162,22 +214,14 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
   const pictures = new Map(preview.basePictures?.map(layer => [layer.clipId, layer]));
   const slots: Slot[] = [];
   const pictureGaps: PictureGap[] = [];
-  const owned = new Set(stretch.clipIds);
-  let next = startFrame;
-  for (const clip of orderedTrackClips(base)) {
-    const end = clip.startFrame + clip.durationFrames;
-    if (end <= startFrame || clip.startFrame >= endFrame) continue;
-    const shot = clip.source.kind === "shot" && byId.get(clip.source.shotId);
-    if (!shot || !owned.has(clip.id) || clip.startFrame !== next || end > endFrame) {
-      return refuse("Take timing needs consecutive shot clips from this scene on Picture.");
-    }
+  for (const { clip, shot, end } of placements) {
     const picture = pictures.get(clip.id);
     const selection = production.selections[shot.id];
     const source = picture?.path && resolve(picture.path, picture.still ? selection?.startFrameArtifactId : shot.staging?.playblast?.artifactId);
     if (picture?.path && source) {
       slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
         ...(picture.still && preview.choices?.get(clip.id)?.finalStill ? { finalStill: true } : {}),
-        startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
+        startFrame: clip.startFrame, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const ambiguous = preview.ambiguousShotIds?.has(shot.id);
       const replacement = !ambiguous && !selection?.acceptedTakeId && !picture?.path && preview.choices?.get(clip.id)?.blockoutId;
@@ -189,18 +233,20 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
         : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))
           ? "Check the shot length and export the blockout again in Stage, or choose a drawing."
           : "Choose a drawing or footage for this shot.";
-      pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: next, endFrame: end, repair,
+      pictureGaps.push({ shotId: shot.id, number: shot.number, startFrame: clip.startFrame, endFrame: end, repair,
         ...(replacement ? { replacementClipId: clip.id } : {}) });
     }
-    next = end;
   }
-  // Report every incomplete slot in one pass. Keep the gaps on the Cut clock
-  // so a director can seek to each without contracting the sound underneath.
-  if (pictureGaps.length) {
+  if (layout || pictureGaps.length) {
+    const temporary = temporaryAudio(production, preview.plan);
     const first = pictureGaps[0]!;
-    return { ok: false, reason: `Shot ${first.number} needs a picture. ${first.repair}`, pictureGaps };
+    const reason = unplaced.length ? "Place every shot in this scene on Picture first."
+      : gaps.length ? "Close the empty frames on Picture before approving this scene."
+      : `Shot ${first.number} needs a picture. ${first.repair}`;
+    return { ok: false, reason, ...(layout && { layout }),
+      ...(pictureGaps.length && { pictureGaps }), ...(temporary.length && { temporary }) };
   }
-  if (!slots.length || next !== endFrame || new Set(slots.map(slot => slot.shotId)).size !== shots.length) {
+  if (!slots.length || next !== endFrame || placed.size !== shots.length) {
     return refuse("Place every shot in this scene on Picture first.");
   }
   return { ok: true, range: structuredClone({ productionId: production.meta.id, sceneId, sceneVersion: scene.version,

@@ -4,6 +4,7 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { verifiedVoiceClips } from "./return-voices.js";
 import { ExportPresetSchema, type ExportPreset } from "./cut.js";
 import type { RenderPlan } from "./render-plan.js";
+import { temporaryAudio } from "./take-timing.js";
 import { UlidSchema } from "./ids.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { measuredReturnPicture } from "./return-picture.js";
@@ -79,31 +80,6 @@ export function filmDialogueConflict(production: ProductionBundle, plan: RenderP
   const frame = Math.floor((plan.range.startSec + first.startSec) * plan.frameRate + 1e-6);
   return "Take audio and its approved recording overlap at Cut frame " + frame +
     ". The Take Score keeps the recording. Mute the take or choose a review cut.";
-}
-
-/** Include partial frames on either edge without adding a frame for rounding error.
- * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
-export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
-  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
-  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
-}
-
-// R-20, R-36. Follow the actual mix after mute, solo and range trimming.
-// A track label is editorial metadata. It does not alter the approved sound.
-export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
-  if (production.timeline?.status !== "ready") return [];
-  const tracks = new Map<string, string>();
-  for (const track of production.timeline.timeline.tracks) {
-    if (track.temporary) for (const clip of track.clips) tracks.set(clip.id, track.name);
-  }
-  if (!tracks.size) return [];
-  return plan.audio.flatMap(cue => {
-    if (!cue.clipId) return [];
-    const name = tracks.get(cue.clipId);
-    if (!name) return [];
-    const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
-    return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
-  }).sort((a, b) => a.startFrame - b.startFrame);
 }
 
 export function temporarySoundWarning(production: ProductionBundle, plan: RenderPlan) {

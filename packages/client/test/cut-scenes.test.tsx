@@ -1354,6 +1354,87 @@ it("shows the pending effect at the affected Cut frames and seeks without changi
   assert.deepEqual(sent, []);
 });
 
+for (const size of [1360, 390]) it(`reviews unplaced shots and empty Picture frames together at ${size}px (#3823)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    page.shots.push({ ...page.shots[1]!, number: 42, id: "sh_42", title: "Missing angle" });
+    const guide = production.timeline.timeline.tracks.find(track => track.id === "tr_dialogue")!;
+    guide.temporary = true;
+    guide.muted = false;
+    const picture = production.timeline.timeline.tracks.find(track => track.kind === "picture")!;
+    picture.clips.find(clip => clip.id === "cl_12")!.durationFrames--;
+    delete production.selections.sh_13;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!.timeline);
+  sent = [];
+  const phone = size === 390;
+  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  if (phone) {
+    const playhead = find('[aria-label="Playhead"]');
+    await act(async () => {
+      (props(playhead) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead, key: "End" });
+    });
+    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
+  }
+  await click(find(".fy-taketiming button"));
+  const timing = find(".fy-taketiming");
+  assert.match(timing.textContent!, /Shot 42.*not on Picture/);
+  assert.match(timing.textContent!, /Temporary sound.*Go to Cut frames 480–539/);
+  assert.match(find('[aria-label="Shot placement"] a').getAttribute("href")!, /\/scenes\/sc_04\/shots\/sh_42$/);
+  assert.match(timing.textContent!, /Cut frames 516–659/);
+  assert.doesNotMatch(timing.textContent!, /Approve animatic|Build Take Score/);
+  await click(all(".fy-taketiming button").find(btn => btn.textContent === "Go to Cut frame 515")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:11");
+  await click(all(".fy-taketiming button").find(btn => btn.textContent === "Review scene layout")!);
+  const dialog = all('[role="dialog"]').find(item => item.textContent!.includes("Apply layout"))!;
+  assert.match(dialog.textContent!, /Shot 42/);
+  const buttons = [...dialog.querySelectorAll("button")];
+  assert.equal(buttons.find(item => item.textContent === "Apply layout")!.disabled, false);
+  await click(buttons.find(item => item.textContent === "Cancel")!);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
+});
+
+it("keeps a hole in Picture reachable when a crossing read blocks preview and export (#3823)", async () => {
+  await mountQuietScene();
+  const next = structuredClone(mounted!);
+  const film = next.world!.productions[0]!;
+  if (film.timeline?.status !== "ready") throw new Error("Expected a saved Cut.");
+  const tracks = film.timeline.timeline.tracks;
+  const picture = tracks.find(track => track.kind === "picture")!;
+  const guide = tracks.find(track => track.id === "tr_dialogue")!;
+  picture.clips.find(clip => clip.id === "cl_12")!.durationFrames--;
+  const id = "pf_" + ulid(), hash = await animaticDigest("crossing read");
+  film.performances.push({ id, file: "read.wav", kind: "scratch",
+    target: { sceneId: "sc_04", sceneVersion: 1, productionId: film.meta.id, authoredTextHash: hash, shotId: "sh_12", speakerSheetId: "maren-kest" },
+    provenance: { outputHash: hash, outputTechnical: { durationSec: 4, sampleRateHz: 48000 } } } as typeof film.performances[number]);
+  guide.muted = false;
+  guide.temporary = true;
+  guide.clips = [{ ...guide.clips[0]!, role: "dialogue", startFrame: 420, durationFrames: 96, sourceInFrames: 0,
+    source: { kind: "performance", performanceId: id, shotId: "sh_12", label: "Listen.", sourceHash: hash,
+      leadInSec: 0, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "across-cuts" } } } }];
+  await act(async () => __setStateForTest(next));
+  sent = [];
+  assert.match(find(".fy-cuttimeline-error").textContent!, /Preview and export unavailable.*continuous Picture/);
+  const header = all(".fy-cuthead .ui-btn");
+  assert.ok(header.find(item => item.textContent === "Export film")?.hasAttribute("disabled"));
+  const toggle = header.find(item => item.textContent === "Animatic");
+  assert.ok(toggle);
+  await click(toggle);
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  await click(find(".fy-taketiming button"));
+  assert.match(find('[aria-label="Shot placement"]').textContent!, /continuous Picture.*Go to Cut frame 515.*Review scene layout/);
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score|Temporary sound/);
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Go to Cut frame 515")!);
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:21:11");
+  assert.deepEqual(sent, []);
+});
+
 it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;

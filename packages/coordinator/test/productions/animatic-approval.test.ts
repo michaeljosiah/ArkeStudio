@@ -394,6 +394,18 @@ it("keeps the previous scene's picture only when its crossfade reaches this appr
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   assert.deepEqual(cut.range.plan.effectRender!.pictureLayers.map(p => p.path), ["artifacts/sh_07.png", "artifacts/sh_12.png"]);
+  await t.test("reports an unplaced shot to Production Chat without inventing Cut frames (#3823)", () => {
+    const world = structuredClone(store.getBundle());
+    const film = world.productions.find(item => item.meta.id === "saltlight")!;
+    const page = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots.push({ ...page.shots[0]!, id: "sh_13", number: 13 });
+    const rows = animaticRows(world, "saltlight", "sc_04");
+    assert.deepEqual(rows.find(row => row.key === "unplaced:sh_13")?.value, {
+      kind: "unplaced-shot", shotId: "sh_13", number: 13, repair: "Place the shot on Picture or review the scene layout.",
+    });
+    assert.ok(!rows.some(row => row.key.startsWith("empty:")));
+  });
   await t.test("locates pending visual targets and audio reactions only where they reach the scene (#3823)", () => {
     const world = structuredClone(store.getBundle());
     const film = world.productions.find(item => item.meta.id === "saltlight")!;
@@ -506,6 +518,13 @@ it("requires the exact separated effects and room heard in the scene, then retai
   mark("room");
   const temporary = animaticRows(bundle, "saltlight", "sc_04").filter(row => row.key.startsWith("temporary:"));
   assert.deepEqual(temporary.map(row => row.value), [{ kind: "temporary-sound", clipId: "cl_room", startFrame: start, endFrame: start + 1 }]);
+  const partial = structuredClone(bundle);
+  const page = partial.productions.find(item => item.meta.id === "saltlight")!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in page)) throw new Error("Expected shots");
+  page.shots.push({ ...page.shots[0]!, id: "sh_42", number: 42 });
+  const incomplete = animaticRows(partial, "saltlight", "sc_04");
+  assert.ok(incomplete.some(row => row.key === "unplaced:sh_42"));
+  assert.deepEqual(incomplete.filter(row => row.key.startsWith("temporary:")), temporary);
   assert.notEqual(fence(), original);
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);

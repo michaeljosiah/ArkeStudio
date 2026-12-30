@@ -653,6 +653,24 @@ it("rolls Picture across the reply without moving a sample or changing the selec
     check(from);
     await applyHumanTimelineCommand(fixture.store, productionId, write);
     check(to);
+    if (to === 90) {
+      // The reply starts on the previous shot now. A one-frame hole
+      // prevents playback, but the director still needs the exact frame.
+      const film = structuredClone(production());
+      assert.ok(film.timeline?.status === "ready");
+      const first = film.timeline.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === range.slots[0]!.clipId)!;
+      first.durationFrames--;
+      const world = { ...fixture.store.getBundle(), productions: [film] };
+      const broken = captureAnimaticRange(film, world.artifacts, sceneId);
+      assert.ok(!broken.ok);
+      assert.match(broken.reason, /Start the read within the previous shot/);
+      assert.deepEqual(broken.layout?.gaps, [{ startFrame: 89, endFrame: 90 }]);
+      assert.equal(broken.temporary, undefined, "a refused preview cannot establish what plays");
+      const rows = animaticRows(world, productionId, sceneId);
+      assert.deepEqual(rows.find(row => row.key === "empty:0")?.value, {
+        kind: "empty-picture", startFrame: 89, endFrame: 90, repair: "Cover the empty frames on Picture or review the scene layout.",
+      });
+    }
     await fixture.reopen();
     check(to);
     await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: timeline().revision });
