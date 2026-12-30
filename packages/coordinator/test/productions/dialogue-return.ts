@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
+  animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, returnPictureHold, ReturnPictureSchema, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
@@ -558,6 +558,16 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(final.plan.audio.map(item => item.path), [change.checked.sourcePath, change.checked.sourcePath],
     "final viewing plays the two checked lines even though a new Score keeps the original guides");
   const incomplete = { ...production(), takeChecks: {} };
+  const progress = (value: ReturnType<typeof production>) => episodeAnimaticProgress({
+    ...value, episodes: [{ id: "ep_2", version: 1, order: 2, title: "Episode 2", scenes: [score.sceneId] }],
+  }, store.getBundle().artifacts, "ep_2");
+  assert.equal(progress(production()).next?.step, "review", "checked take dialogue needs final viewing, not another master");
+  const watched = { ...production(), finalSceneReviews: [{ format: 1 as const, requestId: ulid(), productionId,
+    sceneId: score.sceneId, approvalId: final.approvalId, digest: final.digest, by: "user" as const, ts: new Date().toISOString(),
+    startFrame: captured.range.startFrame, endFrame: captured.range.endFrame }] };
+  assert.equal(progress(watched).rows[0]?.step, "reviewed");
+  assert.equal(progress(watched).next, undefined);
+  assert.equal(progress({ ...watched, takeChecks: {} }).next?.step, "coverage", "lost evidence reopens the scene");
   const missing = animaticRows({ ...store.getBundle(), productions: [incomplete] }, productionId, score.sceneId);
   assert.match(JSON.stringify(missing[0]?.value), /"status":"changed"/);
   assert.ok(missing.some(row => row.key.startsWith("check:")), "missing evidence still needs repair");

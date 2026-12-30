@@ -79,12 +79,13 @@ export function episodeAnimaticProgress(production: ProductionBundle, artifacts:
     if (!capture.ok) return row("coverage", capture.reason);
     const { range } = capture;
     const decision = animaticDecision(production, range);
-    if (!decision.ok) return row("coverage", decision.reason);
     const approval = latestAnimatic(production, sceneId);
+    // A checked take can play in place of the selected master. Compare its
+    // retained guide before sending the director back to place a reading.
+    const current = approval && approvedTakeRange(production, artifacts, range, approval, decision);
+    if (!current && !decision.ok) return row("coverage", decision.reason);
     if (!approval) return row("watch", "Watch and review the animatic.");
-    if (!approvedTakeRange(production, artifacts, range, approval, decision)) {
-      return row("compare", "Compare this edit with the approved animatic.");
-    }
+    if (!current) return row("compare", "Compare this edit with the approved animatic.");
     const gap = sceneFootageIssue(production, range);
     if (gap) return row("footage", `Shot ${gap.number} · ${gap.reason}`);
     const final = finalSceneForReview(production, artifacts, range);

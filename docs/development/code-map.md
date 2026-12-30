@@ -876,8 +876,11 @@ without entering the scene trim mode.
 
 For SPEC-069 R-49, `episodeAnimaticProgress` in contracts `final-scene.ts`
 reads the episode list, saved Picture ranges and current animatic and final
-reviews. The inspector derives the next openable scene from those rows and
-uses the existing Cut scene route. No progress record is saved.
+reviews. Before reporting a missing reading, it uses `approvedTakeRange`
+to check the take’s voice against the retained guide, as the Cut and
+Production Chat do. `finalSceneForReview` still checks the working picture
+and mix. The inspector derives the next openable scene from those rows
+and uses the existing Cut scene route. No progress record is saved.
 `editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
 It derives **Awaiting final review** on footage from the current
 `finalSceneForReview` result, including while neighbouring shots are
