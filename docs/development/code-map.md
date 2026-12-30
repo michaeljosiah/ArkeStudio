@@ -1455,6 +1455,10 @@ The default remains `forbid`. Overlapping speech still requires mutual approval.
 Saving this intent in a Cut, timeline or editor request raises the world to
 schema 203, including when it survives only in history. Opening an existing
 project makes no change.
+For a take segment on Dialogue, `segmentSoundWindow` in `timeline.ts`
+limits the collision check and the mix to the same audible source range.
+`return-restoration.ts` reports whether restoring the picture will also
+restore the clip’s sound setting.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.

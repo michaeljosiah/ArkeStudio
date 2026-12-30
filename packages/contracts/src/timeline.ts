@@ -3218,6 +3218,12 @@ export function redoTimelineHistory(timeline: ProductionTimeline): ProductionTim
 export const undoPictureMove = undoTimelineHistory;
 export const redoPictureMove = redoTimelineHistory;
 
+/** A filed segment's remaining slot is silence, never the next shot in its parent file. */
+export function segmentSoundWindow<T extends { startSec: number; endSec: number }>(item: T, sourceInSec: number, sourceOutSec?: number): T[] {
+  const endSec = sourceOutSec === undefined ? item.endSec : Math.min(item.endSec, item.startSec + Math.max(0, sourceOutSec - sourceInSec));
+  return endSec > item.startSec ? [{ ...item, endSec }] : [];
+}
+
 /**
  * The source lengths a production knows (SPEC-013 R-5a): a pass segment's planned range, a
  * measured take, a measured artifact. Anything unmeasured is unknown and bounds nothing.

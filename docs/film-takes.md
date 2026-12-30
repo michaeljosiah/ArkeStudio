@@ -1132,6 +1132,8 @@ On the Cut, select the picture clip named in the Take Score. In **Takes**,
 choose **Use muted**. On a phone, open **Trim** and the take picker first.
 The picture changes and the master keeps playing. **Undo** restores the
 previous picture and its sound setting together. Repeat for each shot.
+When you preview restoring a take, check the listed frames. Studio also
+tells you if the clip’s previous sound setting will return.
 
 To use the checked voices instead, leave **Own sound** muted. In
 **Take diagnostics**, choose **Use checked take dialogue**.

@@ -1150,7 +1150,10 @@ undoes the placement before exercising separately approved overlapping voices.
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. Each version also runs with two segments from a single movie whose
+the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+checks it would play with the picture, then mutes the clip's own sound for
+export. The dialogue stays in place and the pause stays quiet.
+Each version also runs with two segments from a single movie whose
 actual cut is six frames earlier or later. The movie's own continuous tone must
 stay muted. Check that Undo restores the exact original tracks. These checks
 exercise the Cut commands and export graph offline. They cannot establish lip

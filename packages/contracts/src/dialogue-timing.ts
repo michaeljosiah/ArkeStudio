@@ -2,7 +2,8 @@ import type { ProductionBundle } from "./client-state.js";
 import { DialogueTimingIntentSchema, type DialogueTimingIntent } from "./cut.js";
 import { orderedShots } from "./scene-flow.js";
 import { resolvedAuthoredDuration, sortScenes } from "./scene.js";
-import { basePictureTrack, clipSceneIds, effectiveAudioRole, framesToSeconds, orderedTrackClips, type ProductionTimeline, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, clipSceneIds, effectiveAudioRole, framesToSeconds, orderedTrackClips, segmentSoundWindow, type ProductionTimeline, type TimelineClip } from "./timeline.js";
+import { clipSourceInSec } from "./editor-clip-speed.js";
 import { productionShape } from "./production-shape.js";
 import { FrameRateSchema, type FrameRate } from "./world.js";
 import type { PerformanceRecord } from "./performance.js";
@@ -132,13 +133,21 @@ export function continuousDialoguePicture(timing: DialogueTiming, slots: readonl
 }
 
 /** Imported voices have no performance timing intent. Check their actual Cut intervals too. */
-export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming): boolean {
-  return framesToSeconds(clip.startFrame, rate) < timing.speechEndSec - edgeTolerance &&
-    framesToSeconds(clip.startFrame + clip.durationFrames, rate) > timing.speechStartSec + edgeTolerance;
+export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming, takes: ProductionBundle["takes"]): boolean {
+  const startSec = framesToSeconds(clip.startFrame, rate);
+  const endSec = framesToSeconds(clip.startFrame + clip.durationFrames, rate);
+  if (startSec + edgeTolerance >= timing.speechEndSec || endSec <= timing.speechStartSec + edgeTolerance) return false;
+  const source = clip.source;
+  if (source.kind !== "take") return true;
+  const segment = takes.find(take => take.id === source.takeId)?.segment;
+  if (!segment) return true;
+  const sourceIn = segment.inSec + (source.offsetSec ?? 0) + clipSourceInSec(clip, rate);
+  const [played] = segmentSoundWindow({ startSec, endSec }, sourceIn, segment.outSec);
+  return !!played && played.endSec > timing.speechStartSec + edgeTolerance;
 }
 
 export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots: readonly DialogueSlot[], timelineEndSec: number,
-  mix?: Pick<ProductionTimeline, "tracks" | "frameRate">): string[] {
+  mix?: Pick<ProductionTimeline, "tracks" | "frameRate"> & Pick<ProductionBundle, "takes">): string[] {
   const problems: string[] = [];
   for (const timing of timings) {
     const own = slots.filter(s => s.shotId === timing.shotId);
@@ -151,7 +160,7 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
       }
       // A later Cut edit can move an imported voice under an already placed reading.
       if (mix?.tracks.some(track => track.clips.some(clip => clip.source.kind !== "performance" &&
-        effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, mix.frameRate, timing)))) {
+        effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, mix.frameRate, timing, mix.takes)))) {
         problems.push("Dialogue already plays here. Review the overlap in the Cut.");
       }
     }

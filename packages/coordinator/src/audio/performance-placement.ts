@@ -81,7 +81,7 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
       placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const allSlots = dialogueSlots(latest);
     const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),
-      { tracks: audibleTracks(timeline), frameRate: timeline.frameRate });
+      { tracks: audibleTracks(timeline), frameRate: timeline.frameRate, takes: latest.takes });
     if (problems.length) throw new Error(problems.join(" "));
   });
 }

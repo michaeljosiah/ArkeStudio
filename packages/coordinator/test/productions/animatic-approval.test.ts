@@ -8,7 +8,7 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { reviewFinalScene } from "../../src/productions/final-scene.js";
 import { finalSceneForReview, parseFinalSceneReviews } from "@arke-studio/contracts";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
-import { findingWindow, parseFindingReviews, returnPictureChange, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
+import { buildRenderPlan, findingWindow, parseFindingReviews, returnPictureChange, returnRestoration, storyTimelineFingerprint } from "@arke-studio/contracts";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/productions/timeline.js";
 import { acceptTake, setTrim } from "../../src/takes/review.js";
@@ -693,7 +693,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       onTerminal: async job => {
         terminals.push(job);
         arrived.push(...await recordTakesFromJob(store, job, 102500, {
-          pictureTools, mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: false }) },
+          pictureTools, mediaProbe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasVideo: true, hasAudio: true }) },
           boardCuts: async () => ({ durationSec: 4, cuts: [1] }),
         }));
       },
@@ -1141,11 +1141,23 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       if (state?.status !== "ready") throw new Error("Missing Cut");
       return state.timeline;
     };
+    const picture = () => savedCut().tracks.flatMap(track => track.clips)
+      .find(clip => clip.source.kind === "shot" && clip.source.shotId === shotId)!;
+    const commands = [{ kind: "switch-take", shotId, takeId },
+      { kind: "set-clip-audio", clipId: picture().id, audio: "mute" }] as const;
+    const ownSound = () => picture().audio;
+    const beforeSound = ownSound();
     await applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: savedCut().revision,
-      sourceFingerprint: storyTimelineFingerprint(production()), commands: [{ kind: "switch-take", shotId, takeId }] });
+      sourceFingerprint: storyTimelineFingerprint(production()), commands });
+    assert.equal(ownSound(), "mute");
+    const cut = buildRenderPlan({ production: production(), artifacts: store.getBundle().artifacts,
+      timeline: production().timeline, scope: { kind: "production" }, preset: "review-cut" });
+    assert.ok(cut.ok);
+    assert.ok(!cut.plan.audio.some(item => item.role === "picture" && item.path.includes(takeId)));
     const reviews = await readFile(join(root, "reviews.jsonl"), "utf8");
     const plan = returnRestoration(production(), takeId, shotId);
     assert.ok(plan);
+    assert.equal(plan.changes[0]!.restoreSound, true);
     assert.equal(plan.selections[0]?.previous?.startFrameArtifactId, id);
     const restore = { kind: "undo", baseRevision: plan.baseRevision, requestId: ulid(),
       restoreReturn: { takeId, shotId, timelineHash: plan.timelineHash } } as const;
@@ -1163,6 +1175,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     await setTrim(store, production(), { shotId, trimInSec: 0 });
     await undo();
     assert.deepEqual(production().selections, previous);
+    assert.equal(ownSound(), beforeSound);
     assert.equal(savedCut().revision, restore.baseRevision + 1);
     assert.equal(savedCut().history.redo.length, 1);
     await assert.rejects(undo(), /changed/);
@@ -1173,6 +1186,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(await readFile(join(root, "reviews.jsonl"), "utf8"), reviews);
     await applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: savedCut().revision });
     assert.equal(production().selections[shotId]?.acceptedTakeId, takeId);
+    assert.equal(ownSound(), "mute");
     await assert.rejects(undo(), /changed/);
     assert.deepEqual(take().cost, original.cost);
     await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: savedCut().revision });
