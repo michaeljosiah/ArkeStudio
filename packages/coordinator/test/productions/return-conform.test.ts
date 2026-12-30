@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import {
   animaticDecision, captureAnimaticRange, ClientMessageSchema, returnPictureChange, returnRestoration, storyTimelineFingerprint,
-  SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION, topviewReturnReview, ulid, type Job, type TopviewDecision,
+  SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION, topviewReturnReview, ulid, type Job, type Take, type TopviewDecision,
 } from "@arke-studio/contracts";
 import { createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
@@ -160,6 +160,22 @@ it("conforms a filed pass once and reopens with one Undo for both picture and ti
   assert.equal(production().selections.sh_14, undefined, "placing a pass cannot seed the next shot from its last frame");
   assert.equal(placed.endFrame, original.endFrame);
   assert.ok(returnRestoration(production(), segments[1]!.id, "sh_13"), "restore the muted pair");
+  const next = await inspectTakeScore(store, { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId,
+    approvalId, resolution: 720, clipIds: original.slots.slice(0, 2).map(shot => shot.clipId) });
+  if (!next.ok) throw new Error(next.reason);
+  assert.deepEqual(next.request, request, "the measured cut must not rewrite the approved Take Score");
+  assert.deepEqual(capture().slots, placed.slots, "comparison leaves the working cut alone");
+  for (const edit of ["manual trim", "extra cut", "missing selection", "changed mix"]) {
+    const copy = structuredClone(production());
+    if (copy.timeline?.status !== "ready") throw new Error("Expected the placed return");
+    const movie: Take = copy.takes.find(take => take.id === source.id)!;
+    const clips = copy.timeline.timeline.tracks.flatMap(track => track.clips);
+    if (edit === "manual trim") clips.find(item => item.id === placed.slots[1]!.clipId)!.sourceInFrames++;
+    if (edit === "extra cut") (movie.params.topviewCuts as { cuts: number[] }).cuts.push(5);
+    if (edit === "missing selection") delete copy.selections.sh_13!.acceptedTakeId;
+    if (edit === "changed mix") clips.find(item => item.id === "cl_room")!.gainDb = -4;
+    assert.equal(topviewReturnReview(copy, movie, "sh_12", store.getBundle().artifacts)?.remake, null, edit);
+  }
   const timeline = () => {
     const state = production().timeline;
     assert.ok(state?.status === "ready");

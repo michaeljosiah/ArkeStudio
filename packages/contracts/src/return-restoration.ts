@@ -1,7 +1,7 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { basePictureTrack, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, holdDialogueStart, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -89,7 +89,21 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
 
   const changes = [];
   for (const { before, after, trackId } of entry.clips) {
-    if (trackId !== base.id || !before || !after || before.source.kind !== "shot") return null;
+    if (!before || !after) return null;
+    if (before.source.kind === "performance") {
+      const { shotId } = before.source;
+      const picture = entry.clips.find(item => item.before?.source.kind === "shot" && item.before.source.shotId === shotId);
+      const track = timeline.tracks.find(item => item.id === trackId);
+      if (!references.has(shotId) || !picture?.before || !picture.after ||
+        picture.before.startFrame === picture.after.startFrame ||
+        !same(track?.clips.find(item => item.id === after.id), after)) return null;
+      // Only the derived lead-in can accompany the restored picture cut.
+      try {
+        if (!same(holdDialogueStart(before, picture.before.startFrame, picture.after.startFrame, timeline.frameRate), after)) return null;
+      } catch { return null; }
+      continue;
+    }
+    if (trackId !== base.id || before.source.kind !== "shot") return null;
     const id = before.source.shotId;
     // A silent Stage reference may have no drawing selection at all.
     // Never include a change to the sound of a previous take in this shortcut.

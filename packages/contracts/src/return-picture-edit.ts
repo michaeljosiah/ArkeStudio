@@ -7,7 +7,7 @@ import { orderedShots } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import type { topviewReturnReview } from "./topview-return.js";
 import type { ReturnSlot } from "./return-mapping.js";
-import { basePictureTrack, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
+import { basePictureTrack, holdDialogueStart, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
 
 /** A slip needs one unchanged shot, with no linked or overlapping edit. */
 export function returnSlotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
@@ -33,6 +33,7 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
   if (!picture || picture.muted || !proposal.slots.length) return null;
   const shrink: TimelineClipCommand[] = [], left: TimelineClipCommand[] = [];
   const right: TimelineClipCommand[] = [], grow: TimelineClipCommand[] = [];
+  const holds: TimelineClipCommand[] = [];
   let origin: number | undefined;
   let before = proposal.sceneStart, after = proposal.sceneStart;
   const seen = new Set<string>();
@@ -63,13 +64,52 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     if (startFrame !== clip.startFrame + skip) {
       (startFrame < clip.startFrame + skip ? left : right).push({ kind: "move-to-frame", clipId, startFrame });
     }
+    if (startFrame !== clip.startFrame && timeline.tracks.some(track => track.clips.some(item =>
+      item.source.kind === "performance" && item.source.shotId === part.shotId))) {
+      if (startFrame + duration !== clip.startFrame + clip.durationFrames) return null;
+      holds.push({ kind: "keep-dialogue-start", clipId });
+    }
     before += clip.durationFrames;
     after += duration;
   }
   if (before !== after || after !== proposal.sceneStart + proposal.duration) return null;
   // Make room first. Moving left from the front and right from the back
   // keeps every intermediate placement clear of its neighbours.
-  return [...shrink, ...left, ...right.reverse(), ...grow];
+  return [...shrink, ...left, ...right.reverse(), ...grow, ...holds];
+}
+
+/** R-32–33. Reconstruct the approved timing for comparison only. Every
+ * selected segment must still play its entire measured interval on the
+ * original source clock. Never infer a conform from a history label. */
+export function beforePictureConform(production: ProductionBundle, range: AnimaticRange, sourceId: string,
+  slots: ReturnSlot[], proposal: ReturnConform): ProductionBundle | null {
+  const state = production.timeline;
+  if (state?.status !== "ready" || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
+  const { timeline } = state;
+  const timing = new Map<string, { startFrame: number; durationFrames: number }>();
+  for (const [i, part] of proposal.slots.entries()) {
+    const slot = slots[i]!;
+    const clip = returnSlotClip(timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart);
+    const played = range.slots.find(item => item.clipId === part.clipId);
+    if (!clip || clip.audio !== "mute" || clip.startFrame !== range.startFrame + part.sceneStart ||
+      played?.sourceId !== sourceId || Math.abs(played.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6 ||
+      !slot.filed || !slot.segmentId || production.selections[part.shotId]?.acceptedTakeId !== slot.segmentId ||
+      Math.abs(slot.filed.inSec * timeline.frameRate - part.takeStart) > 1e-6 ||
+      Math.abs(slot.filed.outSec * timeline.frameRate - part.takeEnd) > 1e-6) return null;
+    timing.set(part.clipId, { startFrame: range.startFrame + slot.sceneStart, durationFrames: slot.takeEnd - slot.takeStart });
+  }
+  try {
+    const tracks = timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip => {
+      const before = timing.get(clip.id);
+      if (before) return { ...clip, ...before };
+      const { source } = clip;
+      if (source.kind !== "performance") return clip;
+      const moved = proposal.moves.find(part => part.shotId === source.shotId);
+      return moved ? holdDialogueStart(clip, range.startFrame + moved.sceneStart,
+        range.startFrame + moved.approvedStart, timeline.frameRate) : clip;
+    }) }));
+    return { ...production, timeline: { ...state, timeline: { ...timeline, tracks } } };
+  } catch { return null; }
 }
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;

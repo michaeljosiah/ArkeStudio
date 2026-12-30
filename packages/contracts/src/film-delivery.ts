@@ -8,6 +8,7 @@ import { UlidSchema } from "./ids.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { measuredReturnPicture } from "./return-picture.js";
 import { returnSpeechFrames } from "./return-sync.js";
+import { topviewReturnReview } from "./topview-return.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { SidecarFormatSchema, SubtitleOutputModeSchema, type SidecarFormat, type SubtitleOutputMode } from "./subtitles.js";
@@ -232,6 +233,12 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       ? positions.get(anchor.clipId)! / plan.frameRate - (anchor.startFrame - approved.startFrame) / request.frameRate
       : scene ? scene.startFrame / plan.frameRate : approved.startFrame / request.frameRate;
     const origin = sceneStart - plan.range.startSec;
+    // A verified conform splits sync review at the measured cut. Do not
+    // carry a decision across a different division of the same line.
+    const moved = request.pieces.some(piece => positions.get(piece.clipId) !==
+      Math.round(sceneStart * plan.frameRate) + piece.sceneStart);
+    const conform = moved && pass.coversShots[0] && topviewReturnReview(production, pass, pass.coversShots[0], artifacts)?.conform;
+    const pieces = conform ? conform.slots : request.pieces;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {
@@ -244,7 +251,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       const read = production.performances.find(item => item.id === id && item.provenance.outputHash === input?.digest);
       const path = read && root + "/performances/" + read.id + "/" + read.file;
       // A take may skip intervening shots. A picture slip never moves the master.
-      for (const piece of request.pieces) {
+      for (const piece of pieces) {
         const start = origin + piece.sceneStart / request.frameRate;
         const from = Math.max(picture.startSec, start, origin + line.startSec);
         const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);

@@ -9,7 +9,7 @@ import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate,
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
+import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, returnConforms, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
@@ -528,7 +528,7 @@ it("locates the confirmed word on the working Cut and keeps the approved frame f
   const container = document.querySelector("main")!;
   const root = createRoot(container);
   const times: number[] = [];
-  const current = { range, replacements: new Map<string, string>(), speech: null,
+  const current = { range, replacements: new Map<string, string>(), conforms: new Map(), speech: null,
     pauses: [{ clipId: range.slots[0]!.clipId, approvedFrame: 438, workingFrame: 444,
       changes: [{ side: "after" as const, master: 36, words: 30 }] }] };
   try {
@@ -1369,6 +1369,12 @@ it("applies only the compared cut, with a single fenced request and no automatic
     assert.equal(button("Use slot muted"), undefined);
     await act(async () => button("Use later frame")!.click());
     assert.ok(button("Use slot muted"));
+    assert.equal(sent.length, 2);
+    const [conform] = returnConforms(current.mapping.windows);
+    assert.ok(conform);
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, conform }} />));
+    assert.match(container.textContent!, /measured transition at scene frame 40.*approved Take Score keeps frame 50/);
+    assert.equal(button("Use slot muted"), undefined);
     assert.equal(sent.length, 2);
   } finally {
     await act(async () => root.unmount());

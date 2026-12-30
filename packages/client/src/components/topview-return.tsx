@@ -415,6 +415,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       {review.cuts?.map((at, i) => <Button key={i} size="sm" variant="outline" disabled={at >= length}
         onClick={() => seek(at)}>Detected · {at}</Button>)}
     </div>
+    {review.conform?.moves.map(move => <p key={move.clipId}>The Cut uses the measured transition at scene frame {move.sceneStart}.
+      {" "}The approved Take Score keeps frame {move.approvedStart}.</p>)}
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
     {blocked && <p role="status">Could not play the return.</p>}
@@ -444,7 +446,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
     {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} slotButtons={slotButtons.current} />}
-    {!failed && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
+    {!failed && !review.conform && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
       sourceInFrame={mapped?.takeStart} disabled={playing || preparing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} retakeButton={retakeButton}
       syncReviews={world.productions?.find(item => item.meta.id === review.retake?.record.productionId)?.returnSyncReviews}
@@ -459,7 +461,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
   // Playback evidence expires when the measured source, approval or decisions change.
   const sourceKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.fps, review.sourcePath,
     review.picture?.sourceHash, review.picture?.durationSec,
-    review.approved?.digest, review.sourceHash, review.mapping, review.slots.map(slot => slot.segmentId),
+    review.approved?.digest, review.sourceHash, review.mapping, review.conform?.moves, review.slots.map(slot => slot.segmentId),
     review.info?.hasAudio, review.retake?.record.requestId, review.retake?.record.digest,
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
   const monitorKey = JSON.stringify([sourceKey, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd]),
