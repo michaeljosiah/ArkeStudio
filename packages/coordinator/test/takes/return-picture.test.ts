@@ -59,6 +59,39 @@ it("flags a figure appearing beside a stationary shut door and disappearing agai
   assert.equal(pictureExclusions(samples.map(item => ({ finding: item.finding }))).length, 1);
 });
 
+it("holds one native frame when a figure appears or vanishes between strip samples (#3827)", () => {
+  for (const visible of [false, true]) {
+    const picture = shutDoor(i => i === 11 ? visible : !visible);
+    picture.times[11] = .45;
+    const { evidence, png } = scanReturnPicture(picture, 2, hash)!;
+    assert.deepEqual(evidence.samples.filter(item => item.finding), [{ at: .45, endSec: .5, finding: "change" }]);
+    const cell = evidence.samples.findIndex(item => item.at === .45);
+    const sheet = decodePng(png);
+    assert.equal(sheet.pixels[(sheet.width * 10 + 40 * cell + 26) * 4], visible ? 155 : 60);
+  }
+});
+
+it("finds a faint figure against a steady room without treating a whole exposure change as an entrance (#3827)", () => {
+  const picture = shutDoor(i => i === 11);
+  for (const [i, frame] of picture.frames.entries()) {
+    for (let k = 0; k < frame.length; k++) if (frame[k] === 155) frame[k] = 76;
+    frame[22 * 40 + i % 40] = 160;
+  }
+  picture.frames[33]!.fill(90);
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [{ at: 11 / 24, endSec: .5, finding: "change" }]);
+});
+
+it("keeps an isolated flare specific and leaves a moving figure alone (#3827)", () => {
+  const picture = shutDoor(() => false);
+  picture.frames[11]!.fill(255, 0, 100);
+  for (let i = 20; i < 30; i++) {
+    for (let y = 6; y < 22; y++) picture.frames[i]!.fill(155, y * 40 + i, y * 40 + i + 6);
+  }
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [{ at: 11 / 24, endSec: .5, finding: "flare" }]);
+});
+
 it("holds only the first and last native frames when a figure appears there alone (#3827)", () => {
   const picture = shutDoor(i => i === 0 || i === 47);
   picture.times[1] = .031;

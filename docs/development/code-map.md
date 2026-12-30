@@ -1397,8 +1397,12 @@ commits the rejection from `takes/review.ts` with the inverse. Redo leaves
 the feedback on file. Ordinary `reject-take` still records feedback alone.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
+`media/agent-media-tools.ts` reads the filter’s presentation timestamps and
+time base so rounded seconds cannot shift a finding to the previous frame.
 At the first or last frame it checks two quiet steps on the available side
-of a local change. A flash or flare lasts until the measured fall in light.
+of a local change. Inside the clip, two opposite changes between matching
+settled frames can isolate a one-frame appearance or disappearance.
+A flash or flare lasts until the measured fall in light.
 When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
@@ -1416,9 +1420,10 @@ muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
-checks playback locally. After watching an unmarked sample, a reviewer
-can report an impossible entrance or exit. `returnPicture` combines this
-report with the original strip at read time. The same selection, delivery,
+checks playback locally. `returnPicture` sets `canFlag` for unmarked samples
+and abrupt changes with no earlier decision. After watching, the reviewer
+can report an impossible entrance or exit. The reader combines this report
+with the original strip and preserves the measured interval. The same selection, delivery,
 exception and retake checks apply. Only the reviewer can judge the picture.
 When that return already occupies the original slot, `approvedTakeRange`
 can compare it for review or a retake of that source alone. Ordinary requests,

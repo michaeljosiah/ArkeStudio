@@ -67,7 +67,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   const decide = (item: Sample, issue?: "entrance" | "exit") => {
     const target = item.excepted ? review.reopenFinding : retake;
     if (!target || !connected || pending.current || isRemoteSession()) return;
-    if (issue ? item.finding : !item.finding) return;
+    if (issue ? !item.canFlag : !item.finding) return;
     if (!item.excepted && (watchedAt !== item.at || (!issue && !reason.trim()))) return;
     const requestId = ulid();
     pending.current = requestId;
@@ -89,6 +89,11 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
   const findings = samples.filter(sample => sample.finding);
   const exclusions = retakeExclusions(review, syncReviews);
   const url = mediaUrl(slug, picture.path);
+  const flag = (item: Sample) => item.canFlag && retake && !isRemoteSession() && watchedAt === item.at && <div>
+    <p>Did someone appear or vanish without a way in or out? Flag this frame to hold the picture for review.</p>
+    <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "entrance")}>Flag impossible entrance</Button>{" "}
+    <Button size="sm" disabled={!connected || saving} onClick={() => decide(item, "exit")}>Flag impossible exit</Button>
+  </div>;
   const tile = (item: typeof samples[number], title: string) => {
     const { index, frame, at, finding } = item;
     return <button key={index} type="button" aria-label={title + " · frame " + frame}
@@ -121,11 +126,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
       <p role="status">Selected source frame {selected.frame} · {plannedCast(review, selected.frame)}</p>
       {!selected.finding && <Button size="sm" variant="ghost" disabled={!watch || saving}
         onClick={() => watch?.(selected.at)}>Watch around frame {selected.frame}</Button>}
-      {!selected.finding && retake && !isRemoteSession() && watchedAt === selected.at && <>
-        <p>Did someone appear or vanish without a way in or out? Flag this frame to hold the picture for review.</p>
-        <Button size="sm" disabled={!connected || saving} onClick={() => decide(selected, "entrance")}>Flag impossible entrance</Button>{" "}
-        <Button size="sm" disabled={!connected || saving} onClick={() => decide(selected, "exit")}>Flag impossible exit</Button>
-      </>}
+      {!selected.finding && flag(selected)}
     </div>}
     {findings.length > 0 ? <>
       <p>Watch each change with up to a second on either side. After playback, you can explain why a change is acceptable.</p>
@@ -136,6 +137,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
             {findingLabel(item)} · frame {item.frame}
           </Button>{" "}
           <Button size="sm" variant="ghost" disabled={!watch || saving} onClick={() => watch?.(item.at)}>Watch change</Button>
+          {flag(item)}
           {item.excepted && latest?.kind === "allow" && <p>Exception allowed · {latest.reason}</p>}
           {item.records.length > 1 && <details><summary>Decision history</summary>
             {item.records.map(row => <p key={row.requestId}>{row.ts} · {row.decision.kind === "allow"

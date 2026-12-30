@@ -11,7 +11,7 @@ import { decodePng } from "../../src/references/png.js";
 import { measureReturnPicture } from "../../src/takes/return-picture.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
-import { AnalyzeAudioArgsSchema, buildFfmpegArgs } from "@arke-studio/contracts";
+import { AnalyzeAudioArgsSchema, buildFfmpegArgs, returnPicture } from "@arke-studio/contracts";
 import { compareMusicWindows } from "../../src/media/music-join.js";
 import { decodeWav } from "@arke-studio/voice";
 const signal = () => new AbortController().signal;
@@ -24,6 +24,19 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native return strip holds source frame 35 alone for a one-frame figure at 24 fps (#3827)", { skip: !available }, async () => {
+  const folder = await tempDir("arke-return-frame-"), path = join(folder, "frame.mp4");
+  await generate(["-f", "lavfi", "-i", "color=c=0x707070:size=160x90:rate=24:duration=2",
+    "-vf", "drawbox=x=60:y=10:w=12:h=14:color=0x888888:t=fill:enable='eq(n,35)',drawbox=x=54:y=24:w=24:h=52:color=0x888888:t=fill:enable='eq(n,35)'",
+    "-c:v", "mpeg4", "-q:v", "1", "-video_track_timescale", "12288", path]);
+  const mediaHash = "sha256:" + "a".repeat(64);
+  const scan = await measureReturnPicture(tools, path, mediaHash, signal());
+  assert.ok(scan);
+  const strip = returnPicture({ id: "source", mediaHash, params: { topviewPicture: scan.evidence } }, "film", 24, 2);
+  assert.deepEqual(strip?.samples.filter(item => item.finding).map(item => [item.frame, item.at, item.endSec]),
+    [[35, 35 / 24, 36 / 24]]);
+});
+
 test("native return strip catches a figure fading in and out beside a closed door at 25 fps (#3827)", { skip: !available }, async () => {
   const folder = await tempDir("arke-return-door-");
   const raw = join(folder, "door.rgb"), path = join(folder, "door.mkv");

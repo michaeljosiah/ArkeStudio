@@ -78,9 +78,15 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
         break;
       }
     }
+    if (!finding && lightReturns.has(i)) continue;
+    // Matching settled frames on both sides let us catch a faint
+    // one-frame figure. Hold only that frame, never the return to normal.
+    if (!finding && step.moving >= .035 && step.moving < .45 && i < steps.length &&
+      steps[i]!.moving >= .035 && [i - 3, i - 2, i + 1, i + 2].every(j => (steps[j]?.moving ?? 0) < .01) &&
+      difference(frames[i - 1]!, frames[i + 1]!).moving < .01) finding = "change";
     // At either edge only one side can be checked. Require two quiet
     // steps there and hold only the isolated first or last native frame.
-    if (!finding && !lightReturns.has(i) && step.changed >= .035 && step.changed < .45) {
+    if (!finding && step.changed >= .035 && step.changed < .45) {
       if (i === 1) {
         if (steps.length >= 3 && steps[1]!.moving < .01 && steps[2]!.moving < .01) {
           finding = "change";

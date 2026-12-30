@@ -43,7 +43,7 @@ export async function reviewReturnFinding(store: WorldStore, input: Request) {
     }
     const { decision } = request;
     const sample = review.picture.samples.find(item => item.at === request.at && (decision.kind === "flag"
-      ? request.finding === "change" && !item.finding : item.finding === request.finding));
+      ? request.finding === "change" && item.canFlag : item.finding === request.finding));
     if (!sample) throw new Error("This finding is no longer on the measured strip.");
     if ((sample.records.at(-1)?.requestId ?? null) !== request.previousId) {
       throw new Error("Another decision was recorded. Review the latest finding.");
