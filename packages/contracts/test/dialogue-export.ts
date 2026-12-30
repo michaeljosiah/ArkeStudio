@@ -54,9 +54,14 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       const card = frame < cut ? 0 : frame < 120 ? 1 : frame < 156 ? 2 : 3;
       assert.ok(Math.abs(pixel - grey[card]!) < 24, `picture at frame ${frame} was ${pixel}`);
       // Ignore the edges of each 2,000-sample frame to tolerate AAC ringing at cuts.
-      const cue = cues.findIndex(([, start, end]) => start <= frame && frame < end);
+      const cue = cues.findIndex(([, start, end]) => start < frame + 1 && frame < end);
+      // The longer reply begins 1,200 samples into frame 147. Check both sides of the entrance.
+      const onset = cue < 0 ? 0 : Math.max(0, Math.round((cues[cue]![1] - frame) * 2000));
+      for (let i = 250; i < onset - 250; i++) {
+        assert.ok(Math.abs(pcm.readInt16LE((frame * 2000 + i) * 2)) < 200, `early sound at frame ${frame}, sample ${i}`);
+      }
       let peak = 0, cycles = 0;
-      for (let i = frame * 2000 + 250; i < frame * 2000 + 1750; i++) {
+      for (let i = frame * 2000 + onset + 250; i < frame * 2000 + 1750; i++) {
         const sample = pcm.readInt16LE(i * 2);
         peak = Math.max(peak, Math.abs(sample));
         if (sample > 0 && pcm.readInt16LE(i * 2 - 2) <= 0) cycles++;
@@ -65,7 +70,7 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       if (cue < 0) assert.ok(peak < 200, detail);
       else {
         assert.ok(peak > 1500 && peak < 6000, detail);
-        assert.ok(Math.abs(cycles - tones[cue]! / 32) <= 1, detail);
+        assert.ok(Math.abs(cycles - tones[cue]! * (1500 - onset) / 48000) <= 1, detail);
       }
     }
   } finally {
