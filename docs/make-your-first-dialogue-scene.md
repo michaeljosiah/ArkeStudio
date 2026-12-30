@@ -101,9 +101,11 @@ left before changing the angle. Staging is optional.
 
 ## Save a comparison
 
-In the scene’s Cut, open **Take Score timing**. If you skipped the word
-check, choose **Check words locally** for each line when local recognition
-is available. You can also skip approval and go straight to the sample clips.
+After playback ends, open **Take Score timing** in the scene’s Cut.
+On a phone, clear any clip selection and open **Details** first.
+If you skipped the word check and local recognition is available, choose
+**Check words locally** for each line. You can also skip approval and go
+straight to the sample clips.
 
 After watching the scene and checking the words, choose **Approve animatic**.
 The first suggested take covers shots 1 and 2. Check shots 3 and 4 as well.
