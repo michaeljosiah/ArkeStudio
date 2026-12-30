@@ -6,7 +6,8 @@ import type { AnimaticRange } from "./take-timing.js";
 import { orderedShots } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import type { topviewReturnReview } from "./topview-return.js";
-import type { ReturnSlot } from "./return-mapping.js";
+import { returnCueSlip, type ReturnSlot } from "./return-mapping.js";
+import { matchesSentTake } from "./topview.js";
 import { basePictureTrack, holdDialogueStart, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
 
 /** A slip needs one unchanged shot, with no linked or overlapping edit. */
@@ -139,7 +140,7 @@ export function slotShiftsDialogue(review: Review, clipId: string, sourceInFrame
 }
 
 /** Both the inspector and the writer derive the batch from the filed
- * pass. Only the paired edit can move picture under a checked voice. */
+ * pass. Under dialogue only a measured reply can start off its planned frame. */
 export function returnPictureChange(production: ProductionBundle, review: Review, groupId: string, sourceInFrame?: number,
   withDialogue = false) {
   const state = production.timeline;
@@ -151,9 +152,18 @@ export function returnPictureChange(production: ProductionBundle, review: Review
   if (!source || source.qc?.status === "degraded" || source.segment || source.mediaHash !== picture.sourceHash) return null;
   const slot = mapping.windows.find(item => item.clipId === groupId);
   if (!slot) return null;
+  const shiftedMaster = !withDialogue && sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame);
+  if (shiftedMaster) {
+    // A different line ending can rule out keeping the movie's sound
+    // while its first word still tells us exactly where to start picture.
+    const cue = returnCueSlip(slot, review.dialogue);
+    if (slots.length < 2 || !review.info?.hasAudio || !matchesSentTake(review.decision) ||
+      cue?.kind !== "fits" || !cue.measured || cue.start !== sourceInFrame ||
+      slots.some(item => item.segmentId && production.selections[item.shotId]?.acceptedTakeId === item.segmentId)) return null;
+  }
   const proposal = sourceInFrame === undefined
     ? returnPictureProposals(review).find(item => item.id === groupId)
-    : (withDialogue || !slotShiftsDialogue(review, groupId, sourceInFrame)) && returnSlotConform(slot, sourceInFrame);
+    : returnSlotConform(slot, sourceInFrame);
   if (!proposal) return null;
   // A single-shot file has no segment. Only its measured video bounds apply.
   const direct = slots.length === 1 && !slots[0]!.segmentId && review.info?.hasVideo;
@@ -177,8 +187,9 @@ export function returnPictureChange(production: ProductionBundle, review: Review
   const commands = [...switches, ...edits];
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
     sourceId: source.id, sourceHash: source.mediaHash, approval: retake.record.digest, approvalId: retake.record.requestId,
+    ...(shiftedMaster && { dialogue: review.dialogue.cues }),
     timeline: state.hash, selections: switches.map(item => production.selections[item.shotId] ?? null), proposal, commands,
   }));
   return { expectedDigest, sourceId: source.id, groupId, baseRevision: state.timeline.revision, timelineHash: state.hash,
-    record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal };
+    record: retake.record, sourcePath, sourceHash: picture.sourceHash, switches, edits, commands, proposal, shiftedMaster };
 }

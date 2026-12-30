@@ -148,13 +148,14 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 54/);
   mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
   assert.match(checkMix()!, /needs review at Cut frame 12/);
-  async function checkWords(questionFrame: number, replyFrame: number, shots = segments) {
+  async function checkWords(questionFrame: number, replyFrame: number, shots = segments, shortReply = false) {
     for (const take of shots) {
       const { inSec, outSec } = take.segment!;
       const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
         const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
         return { text, startSec, endSec: startSec + .25, probability: .95 };
       })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
+      if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
       await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
         const { samples, rate } = readSpeechWav(bytes);
         return { text: words.map(word => word.text).join(" "), seconds: samples.length / rate, words,
@@ -280,6 +281,38 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   checked.words[1]!.startSec -= 2 / 24;
   const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
   assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
+  // A shorter reading cannot replace the voice. Keep the same measured
+  // start for picture and review the original recording against those frames.
+  const earlier = returnPictureChange(production(), compared(), clipId, 48)!;
+  await checkWords(6, 66, shots, true);
+  assert.equal(proposal(), null);
+  const muted = returnPictureChange(production(), compared(), clipId, 48);
+  assert.ok(muted?.shiftedMaster);
+  assert.notEqual(muted.expectedDigest, earlier.expectedDigest);
+  assert.equal(returnPictureChange(production(), compared(), clipId, 49), null);
+  const keep = { ...base, sourceId: early.id, requestId: ulid(), groupId: clipId, sourceInFrame: 48,
+    expectedDigest: muted.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...keep, expectedDigest: earlier.expectedDigest }), /changed/);
+  await assert.rejects(applyReturnConform(store, { ...keep, sourceInFrame: 49 }), /changed/);
+  assert.deepEqual(production().selections, originalSelections);
+  await applyReturnConform(store, keep);
+  await store.reload();
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(capture().slots[0], original.slots[0]);
+  assert.equal(capture().slots[1]!.sourceInSec, 2);
+  assert.equal(returnVoiceChange(production(), artifacts, early.id), null);
+  assert.match(filmDeliveryRefusal(production(), { ...capture().plan, preset: "master" }, artifacts)!, /needs review at Cut frame 84/);
+  assert.deepEqual(returnSyncIntervals(compared()).map(({ interval }) =>
+    [interval.clipId, interval.sourceIn, interval.sourceEnd]), [[clipId, 60, 108]]);
+  const undoMuted = returnRestoration(production(), shots[1].id, "sh_13");
+  assert.ok(undoMuted && !undoMuted.combined);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision,
+    restoreReturn: { takeId: shots[1].id, shotId: "sh_13", timelineHash: undoMuted.timelineHash } });
+  await store.reload();
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  await checkWords(6, 66, shots);
   const partial = proposal();
   assert.ok(partial, JSON.stringify([compared().dialogue, compared().findings]));
   assert.equal(partial.switches.length, 1);

@@ -1323,8 +1323,12 @@ the source, group and comparison digest. For one shot it sends the clip ID
 as the group and includes `sourceInFrame`, even for frame zero.
 `returnSlotConform` checks the preview on the same whole-frame clock.
 The planner bounds it by the filed segment or the measured single-shot
-file. A manual slip across approved dialogue stays in preview because
-sync reviews belong to the original picture interval. Coordinator
+file. A manual slip across approved dialogue stays in preview. For a
+measured first word, `returnPictureChange` can keep the master under
+the aligned shot even when the returned line ends early. The comparison
+digest includes the cues. Before writing, the coordinator checks that
+`returnSyncIntervals` can recover the voices on the new source frames.
+Sync reviews belong to those exact frames. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
 and the actual batch inside the timeline write gate. It preserves the
 following shot’s starting frame. Ordinary take acceptance still offers
