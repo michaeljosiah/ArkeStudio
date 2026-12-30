@@ -400,12 +400,19 @@ describe("the monitor mix survives a re-render", () => {
       watch = watchSync(passage, sound)!;
       for (let i = 1; i < 24; i++) tick(i);
       assert.ok(watch.complete(video.current));
+      // The file ended. The mixer can tick again before the video frame
+      // callback checks the master's played ranges. Unloading clears them.
+      made[1]!.pause();
+      tick(26);
+      assert.ok(made[1]!.src, "keep the master until the final picture is checked");
+      assert.ok(watch.complete(video.current));
       video.current.muted = false;
       assert.equal(watch.complete(video.current), null);
       video.current.muted = true;
       start = 3.25;
       assert.equal(watch.complete(video.current), null, "the beginning was skipped");
     } finally { await act(async () => root.unmount()); }
+    assert.ok(made.every(audio => audio.src === "" && audio.paused));
   });
 
   it("warms approaching voices on the frame clock and seeks straight to a faded dialogue/ducked ambience overlap", async () => {
