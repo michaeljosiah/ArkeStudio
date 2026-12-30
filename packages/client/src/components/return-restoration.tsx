@@ -9,8 +9,8 @@ function range(value: { startFrame: number; durationFrames: number; sourceInFram
   return value.startFrame + "–" + (value.startFrame + value.durationFrames - 1) + " from source frame " + value.sourceInFrames;
 }
 
-/** Diagnostics restores only the picture. The rejection sheet can include
- * feedback in the same edit. Never fall back to a generic Undo. */
+/** The rejection sheet can include feedback with the reviewed restoration.
+ * Never fall back to a generic Undo. */
 export function ReturnRestoration({ worldId, production, takeId, shotId, rejection }: {
   worldId: string; production: ProductionBundle; takeId: string; shotId: string;
   rejection?: { citation: { sheet: string; field: "appearance"; note: string }; onBusy: (busy: boolean) => void; onRestored: () => void };
@@ -44,6 +44,7 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
   const selected = production.selections[shotId]?.acceptedTakeId === takeId;
   if (!selected && !notice && !busy) return null;
   const plan = returnRestoration(production, takeId, shotId);
+  const dialogue = !!plan?.dialogue.length;
   const restore = () => {
     if (!plan || reviewing !== plan.timelineHash || !connected || pending.current || isRemoteSession()) return;
     const requestId = ulid();
@@ -80,10 +81,17 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
           {plan.changes.map(({ shotId, from, to, restoreSound }) =>
             <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}
               {restoreSound && " · Restore the previous sound setting"}</li>)}
+          {plan.dialogue.map(({ clipId, startFrame, source, speaker }) =>
+            <li key={clipId}>Restore master dialogue · {speaker} · Cut frame {startFrame}
+              {source.takeSound?.pauseDigest && " · Restore approved timing"}</li>)}
         </ul>
-        <p>The take, review history and charge stay on file. You can redo this edit in the Cut.</p>
+        <p>The take, review history and charge stay on file. {dialogue
+          ? "Redo once for the picture and again for the take’s dialogue."
+          : "You can redo this edit in the Cut."}</p>
         <Button size="sm" variant="outline" onClick={() => review(null)}>{rejection ? "Back" : "Cancel"}</Button>{" "}
-        <Button size="sm" disabled={!connected} onClick={restore}>{rejection ? "Reject and restore picture" : "Restore previous picture"}</Button>
+        <Button size="sm" disabled={!connected} onClick={restore}>
+          {rejection ? "Reject and restore picture" : "Restore previous picture"}{dialogue && " and dialogue"}
+        </Button>
       </>}
   </section>;
 }

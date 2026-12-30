@@ -475,8 +475,25 @@ it("keeps rejection alone and lets the director reject one segment with a review
   }
 });
 
-it("shows the affected shots and restores only on confirmation with a fenced host command", async () => {
-  const { world, production, segment, timeline: placed, hash } = switchedPass();
+it("shows the affected shots and masters before a single fenced restoration (#3827)", async () => {
+  const { world, production, segment, timeline: placed, hash, take, decision } = switchedPass();
+  const before = { id: "cl_read", startFrame: 300, durationFrames: 48, sourceInFrames: 0, source:
+    { kind: "performance", performanceId: "pf_" + ulid(), shotId: "sh_12", label: "Question", sourceHash: hash, leadInSec: 0,
+      timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } } as const;
+  decision.request.sound = "checked-return-or-master";
+  decision.request.dialogueCues = [{ performanceId: before.source.performanceId, speaker: "Maren", text: "Question",
+    wholeReading: true, startFrame: 0, endFrame: 48 }];
+  const after = { ...before, source: { ...before.source, takeSound: {
+    takeId: take.id, sourceHash: take.mediaHash!, offsetSec: 0, pauseDigest: hash } } };
+  placed.tracks.push({ kind: "dialogue", id: "tr_test", name: "Voices", muted: false, order: 9, clips: [after] });
+  placed.history.undo.push({ kind: "change", label: "Dialogue", clips: [{ trackId: "tr_test", before, after }],
+    selections: [], tracks: [], cues: [] });
+  const unrelated = structuredClone(production);
+  if (unrelated.timeline?.status !== "ready") throw new Error("Expected a placed take");
+  const last = unrelated.timeline.timeline.history.undo.at(-1)!;
+  assert.ok(last.kind === "change");
+  last.clips[0]!.before!.startFrame--;
+  assert.equal(returnRestoration(unrelated, segment.id, "sh_13"), null, "do not undo a line edit along with the voice");
   const timeline = applyTimelineCommands(placed, [{ kind: "set-mix", mix: { speechFirst: false } }]);
   production.timeline = { status: "ready", hash, timeline };
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
@@ -499,10 +516,12 @@ it("shows the affected shots and restores only on confirmation with a fenced hos
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
     assert.match(container.textContent!, /sh_13 · Cut frames/);
     assert.match(container.textContent!, /later mix settings will stay in place/);
+    assert.match(container.textContent!, /Restore master dialogue · Maren · Cut frame 300 · Restore approved timing/);
+    assert.match(container.textContent!, /Redo once for the picture and again for the take’s dialogue/);
     await click("Cancel");
     assert.equal(sent.length, 0);
     await click("Review restoration");
-    await click("Restore previous picture");
+    await click("Restore previous picture and dialogue");
     assert.equal(sent.length, 1);
     const command = sent[0]!;
     assert.ok(command.kind === "restore-topview-return");

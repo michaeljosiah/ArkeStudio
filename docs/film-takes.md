@@ -1378,9 +1378,17 @@ and frame range listed. **Restore previous picture** reverses the placement
 and its timing together. The take, its charge and your later mix settings
 stay in place. **Redo** puts the return back.
 
-This works for one shot or a group when the only later edits changed mix
-settings such as speech ducking or master loudness. If you trimmed a clip,
-switched a take or changed a track, review those edits on the Cut first.
+If you switched to the take’s dialogue after placing it, check each master
+recording and its Cut frame in the preview. **Restore previous picture
+and dialogue** puts the pictures, readings and any changed pause back in
+one step. If the voice choice used spare footage, check the source frame
+change too. **Redo** once to bring the picture back with the masters.
+**Redo** again to hear the take’s dialogue.
+
+This works for one placement followed by one dialogue choice for the
+same take and any mix settings such as speech ducking or master loudness.
+If you trimmed a clip, switched a take or changed a track, review those
+edits on the Cut first.
 
 ### Reject a shot and restore its previous picture
 
@@ -1392,8 +1400,10 @@ To put the earlier picture back, choose **Review restoration** on the
 host. Check the shots, trims and frame ranges. If you placed a pair
 together, both shots and their shared cut go back together. Choose
 **Reject and restore picture** to record feedback for the selected shot
-only and reverse the whole placement. **Redo** brings the placement back.
-The feedback stays on file either way.
+only and reverse the whole placement. When the preview also lists the
+recordings, choose **Reject and restore picture and dialogue** to bring
+back the masters with the pictures. The feedback stays on file even
+if you redo the placement.
 
 If the take has no recorded sheet, use **Take diagnostics** to restore
 the picture without feedback. The same limits on later edits apply.
