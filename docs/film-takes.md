@@ -1393,7 +1393,9 @@ short needs a separate decision about the edit.
 After uninterrupted playback, choose **Matched**, **Needs repair** or
 **Deliberately off-screen**. To keep a visible mismatch, enter a reason
 and choose **Allow sync exception**. The reason stays with those frames.
-If the voice stops, check the saved files and watch the passage again.
+If playback stalls or you seek during the line, the decision stays locked.
+Choose **Watch with master** again and let the whole passage play. If the
+voice is missing, check the saved recording before trying again.
 
 After **Needs repair**, choose a next step for that passage.
 

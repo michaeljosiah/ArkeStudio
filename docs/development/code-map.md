@@ -1511,8 +1511,11 @@ and the selected voice’s played ranges. `lib/plan-audio.ts` reports running
 voices on the picture clock. It checks a successful playback start as
 well as display updates so even a one-frame cue can be observed. Both
 paths require a running, unmuted source near its planned position.
-A seek, interrupted voice or different
-decision invalidates the watch. Only a person can judge the mouth movement.
+`components/return-approved-sound.tsx` stops the mix clock at the end of
+the passage. This keeps the master’s playback history available if the
+last video callback arrives after the recording ends. A seek, interrupted
+voice or different decision invalidates the watch. Only a person can
+judge the mouth movement.
 For a saved repair, `components/topview-return.tsx` connects the passage to
 its slot preview and retake control. A Cut link carries the scene and sync
 review ID. On arrival `screens/cut.tsx` resolves the current interval with
