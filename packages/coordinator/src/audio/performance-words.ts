@@ -58,7 +58,16 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
     if (!aligned.ok || aligned.words.at(-1)!.endSec > duration) {
       throw new Error("Local timing could not place every word confidently. The word check is unchanged.");
     }
-    speech = { startSec: aligned.words[0]!.startSec, endSec: aligned.words.at(-1)!.endSec, engine: measured.data.engine };
+    const endSec = aligned.words.at(-1)!.endSec;
+    speech = { startSec: aligned.words[0]!.startSec, endSec, engine: measured.data.engine };
+    // A compound may align as one acoustic unit but several script words.
+    // Keep its outer bounds without assigning the parts guessed starts.
+    const tokens = spokenWords(initial.text);
+    if (tokens.length > 1 && tokens.length === aligned.words.length && aligned.words.every((word, i, all) =>
+      spokenWords(word.text).join(" ") === tokens[i] && word.startSec < endSec &&
+      (i === 0 || word.startSec > all[i - 1]!.startSec))) {
+      speech.wordStartsSec = aligned.words.map(word => word.startSec);
+    }
   } else if (!measureTiming && !exception && initial.words.status === "unchecked") {
     if (!transcriber) throw new Error("Start local speech recognition and check again.");
     try {

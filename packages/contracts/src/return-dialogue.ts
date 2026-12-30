@@ -13,7 +13,8 @@ export interface ReturnWord {
 }
 
 export interface ReturnDialogue {
-  cues: Array<TakeDialogueCue & { firstWordFrame?: number; lastWordEnd?: number; master?: { firstWordFrame: number; lastWordEnd: number } }>;
+  cues: Array<TakeDialogueCue & { firstWordFrame?: number; lastWordEnd?: number;
+    master?: { firstWordFrame: number; lastWordEnd: number; wordStarts?: number[] } }>;
   heard: ReturnWord[];
   differences: Array<{ frame: number; text: string; kind: "missing" | "extra" }>;
   unavailable?: string;
@@ -54,6 +55,36 @@ export function compareReturnWords(cues: readonly TakeDialogueCue[], heard: Retu
     }
   }
   return result;
+}
+
+/** R-31. Compare pace after aligning the first words. A uniform slip
+ * needs one timing correction, not a warning on every word. */
+export function returnCadence(dialogue: ReturnDialogue) {
+  const changes = new Map<number, { durationDelta: number; word?: { text: string; frame: number; delta: number } }>();
+  const { cues, heard } = dialogue;
+  if (dialogue.unavailable || dialogue.differences.length || heard.some(word => word.probability < .5)) return changes;
+  // Don't assign a shared timestamp to several words of a compound.
+  const separate = heard.every(word => spokenWords(word.text).length === 1);
+  let cursor = 0;
+  for (const [index, cue] of cues.entries()) {
+    const count = spokenWords(cue.text).length;
+    const start = cursor;
+    cursor += count;
+    const { firstWordFrame, lastWordEnd, master } = cue;
+    if (!cue.wholeReading || !master || firstWordFrame === undefined || lastWordEnd === undefined) continue;
+    const shift = firstWordFrame - master.firstWordFrame;
+    const durationDelta = lastWordEnd - master.lastWordEnd - shift;
+    let word;
+    if (separate && cursor <= heard.length && master.wordStarts?.length === count) {
+      for (const [i, at] of master.wordStarts.entries()) {
+        const item = heard[start + i]!;
+        const delta = item.frame - at - shift;
+        if (Math.abs(delta) > Math.abs(word?.delta ?? 0)) word = { text: item.text, frame: item.frame, delta };
+      }
+    }
+    if (durationDelta || word) changes.set(index, { durationDelta, word });
+  }
+  return changes;
 }
 
 /** Resolve only the checks of this pass's current, adjoining segments.
@@ -104,7 +135,12 @@ export function returnDialogue(production: ProductionBundle, source: Take, reque
     if (words.status !== "match" || !words.speech || words.speech.endSec > input.durationSec) continue;
     const firstWordFrame = cue.startFrame + Math.floor(words.speech.startSec * fps + 1e-6);
     const lastWordEnd = cue.startFrame + Math.ceil(words.speech.endSec * fps - 1e-6);
-    if (firstWordFrame < lastWordEnd && lastWordEnd <= cue.endFrame) cue.master = { firstWordFrame, lastWordEnd };
+    if (firstWordFrame < lastWordEnd && lastWordEnd <= cue.endFrame) {
+      cue.master = { firstWordFrame, lastWordEnd };
+      if (words.speech.wordStartsSec) {
+        cue.master.wordStarts = words.speech.wordStartsSec.map(at => cue.startFrame + Math.floor(at * fps + 1e-6));
+      }
+    }
   }
   return result;
 }
