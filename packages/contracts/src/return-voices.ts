@@ -3,7 +3,7 @@ import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
-import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
+import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
 import { returnDialogueAudition } from "./return-sound.js";
 import { returnPictureChange, returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
@@ -201,7 +201,7 @@ export interface PauseRevision {
   clipId: string;
   approvedFrame: number;
   workingFrame: number;
-  changes: NonNullable<ReturnType<typeof returnScenePauses>>;
+  changes: ReturnScenePause[];
 }
 
 /** An ordinary clip from the same movie cannot stand in for a line. Only

@@ -1364,7 +1364,11 @@ identifies the entrance in the review.
 `pausesByLine` in `return-voices.ts` uses `returnScenePauses` for the
 neighbours outside the pass and `returnLineGaps` for both measured edges
 inside it. Show a shared pause once, before the reply if it moved or
-after the preceding line if only that line moved. `changedPause`
+after the preceding line if only that line moved. When the scene contains
+one spoken line and both word edges are measured, `sceneSpeech` in
+`topview-return.ts` supplies the scene length. Compare the words to the scene
+edges, including shots outside the order. The monitor, confirmation,
+Cut and Production Chat share these intervals. `changedPause`
 checks the overlapping mix, effects and subtitles for each shifted line.
 The command switches all voices together. Each shifted clip carries
 its own pause digest and any speech dip.

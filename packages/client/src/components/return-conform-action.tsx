@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type ReturnScenePause, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
-import { pauseComparison } from "./return-conform-preview.js";
+import { scenePauseComparison } from "./return-conform-preview.js";
 import { Button } from "./ui.js";
 
 function useConform(worldId: string, productionId: string | undefined, sourceInFrame?: number) {
@@ -40,7 +40,7 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 /** Keep the decision local until the director confirms this exact comparison. */
 export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }: {
   pauses: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
-    changes: { side: "before" | "after"; master: number; words: number }[];
+    changes: ReturnScenePause[];
     dip?: { startFrame: number; endFrame: number } | undefined }[];
   confirm: () => void; connected: boolean; withPicture?: boolean;
 }) {
@@ -50,9 +50,7 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }:
     {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes }) => <div key={approvedFrame}>
       <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
         {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>
-      {changes.map(({ side, master, words }) => <p key={side}>
-        {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
-      </p>)}
+      {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
       {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
         The background clips stay in place.</p>}
     </div>)}

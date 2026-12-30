@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { ReturnConform } from "@arke-studio/contracts";
+import type { ReturnConform, ReturnScenePause } from "@arke-studio/contracts";
 import { Button } from "./ui.js";
 
 function change(delta: number) {
@@ -12,6 +12,14 @@ function gapChange(guide: number, words: number) {
   const delta = words - guide;
   const n = Math.abs(delta);
   return delta === 0 ? "same length" : n + (n === 1 ? " frame" : " frames") + (delta < 0 ? " shorter" : " longer");
+}
+
+export function scenePauseComparison(pause: ReturnScenePause, context: "line" | "take") {
+  const before = pause.side === "before";
+  const label = pause.sceneEdge ? (before ? "Scene start to first word" : "Last word to scene end")
+    : context === "take" ? (before ? "Before this take" : "After this take")
+    : before ? "Before the line" : "After the line";
+  return label + " · " + pauseComparison(pause.master, pause.words);
 }
 
 export function pauseComparison(master: number, words: number) {

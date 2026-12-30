@@ -309,6 +309,19 @@ it("compares both pauses around a single shot, including an early reply without 
   };
   const early = reply(6);
   const before = structuredClone({ scene, shots, early });
+  // The only reading sits well inside the scene. Neither the shot edges
+  // nor the guide margins are the approved start and end of the scene.
+  const solo = [{ ...scene[1]!, sceneFrames: 288 }];
+  assert.deepEqual(returnScenePauses(solo, shots, early), [
+    { side: "before", sceneEdge: true, master: 186, words: 162 },
+    { side: "after", sceneEdge: true, master: 96, words: 120 },
+  ]);
+  assert.deepEqual(returnScenePauses(solo, shots, reply(54), 24), [
+    { side: "before", sceneEdge: true, master: 186, words: 186 },
+    { side: "after", sceneEdge: true, master: 96, words: 96 },
+  ]);
+  assert.equal(returnScenePauses([{ ...scene[1]!, sceneFrames: 191 }], shots, early), null);
+  assert.equal(returnScenePauses(solo, shots, reply(0), 1), null);
   assert.deepEqual(returnScenePauses(scene, shots, early), [
     { side: "before", master: 91, words: 67 },
     { side: "after", master: 54, words: 78 },
@@ -324,4 +337,5 @@ it("compares both pauses around a single shot, including an early reply without 
   assert.equal(returnScenePauses([...scene, { performanceId: "other", start: 180, end: 191 }], shots, early), null);
   early.heard[0]!.probability = .3;
   assert.equal(returnScenePauses(scene, shots, early), null);
+  assert.equal(returnScenePauses(solo, shots, early), null);
 });
