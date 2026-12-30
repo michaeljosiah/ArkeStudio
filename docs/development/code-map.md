@@ -950,8 +950,29 @@ window, level, role, processing and mix. The inspector adds the current
 scene offset only when seeking. Only the existing approval checks
 determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
-readings, extra dialogue and unmeasured sources. When a take occupies a
-reading’s clip, match the saved `takeSound` binding to the audible source to
+readings, extra dialogue and unmeasured sources. For a missing selection,
+`AnimaticIssue.missingLine` identifies the occurrence by `performanceLineKey`.
+`editor-animatic-review.tsx` matches it to the same `deriveRehearsalLines`
+and `unrecordedFilmLines` used by the character dialog. Require current,
+unambiguous coverage. Another angle on the same block can already have
+a reading. Identical text on a different block cannot stand in for it.
+`scene-workspace/line-doors.tsx` shares capture, voice assignment, price
+and transfer confirmation. From the Cut, save with `select: false` for
+word checking and audition in Other readings. The character dialog keeps
+its existing Keep and select command. See `cut-scenes.test.tsx` and
+`character-dialog.test.tsx`.
+
+Electron can finish an Opus recording without a WebM duration header.
+For a whole `performance-recording` from `source.webm`, coordinator
+`audio/storage.ts` lets `audio/media-tools.ts` measure decoded samples
+with FFmpeg before preparing the WAV. The capture keeps its original
+hash and unknown header duration. Placement uses the measured 48 kHz
+WAV. The size limit and 25 ms duration check still apply. Test with
+`audio/preparation.test.ts` and, with `ARKE_FFMPEG` and `ARKE_FFPROBE`
+set, `audio/performances.test.ts`.
+
+When a take occupies a reading’s clip, match the saved `takeSound`
+binding to the audible source to
 locate the repair. Only `approvedTakeRange` can verify that replacement
 against the approved guide. For a missing visual target or an audio
 reaction, match the issue to its effect layer by ID. Effect frames are

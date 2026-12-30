@@ -40,6 +40,32 @@ it("canonical preparation is bounded non-destructive and validates the actual re
     destinationPath: join(dir, "short.wav"), expectedSourceHash: audioHash(source), signal: signal() }), /malformed-output/);
   assert.ok(!(await readdir(dir)).includes("short.wav"));
 });
+it("measures only whole WebM captures and refuses incomplete, oversized or inconsistent decodes (#3819)", async () => {
+  const dir = await tempDir("audio-capture-");
+  const input = join(dir, "source.media"), output = join(dir, "out.wav");
+  await writeFile(input, source);
+  const request = { sourcePath: input, destinationPath: output, expectedSourceHash: audioHash(source), signal: signal() };
+  const normal = runner();
+  let progress = "out_time_us=1000000\nprogress=continue\n";
+  const tools = createAudioMediaTools({ async run(tool, args, limits) {
+    if (tool === "ffmpeg" && !args.includes("-progress")) return normal.run(tool, args, limits);
+    const stdout = tool === "ffprobe" ? JSON.stringify({ format: { format_name: "matroska,webm" },
+      streams: [{ codec_type: "audio", codec_name: "opus" }] }) : progress;
+    return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
+  } });
+  await assert.rejects(tools.preparePcmWav(request), /unsupported-media/);
+  const capture = { ...request, webmCapture: true };
+  await assert.rejects(tools.preparePcmWav({ ...capture, range: { inSec: 0, outSec: 1 } }), /unsupported-media/);
+  await assert.rejects(tools.preparePcmWav(capture), /malformed-output/);
+  progress += "out_time_us=700000000\nprogress=end\n";
+  await assert.rejects(tools.preparePcmWav(capture), /output-too-large/);
+  progress = "out_time_us=2000000\nprogress=end\n";
+  await assert.rejects(tools.preparePcmWav(capture), /malformed-output/);
+  assert.deepEqual(await readdir(dir), ["source.media"]);
+  progress = "out_time_us=200000\r\nprogress=continue\r\nout_time_us=1000000\r\nprogress=end\r\n";
+  assert.equal((await tools.preparePcmWav(capture)).technical.durationSec, 1);
+});
+
 it("no audio changed hashes abort and failed tools preserve source and leave no derivative", async () => {
   const dir = await tempDir("audio-failure-");
   const input = join(dir, "source.wav"), output = join(dir, "out.wav");

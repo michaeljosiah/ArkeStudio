@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   formatMicroUsd,
+  legacyVoiceModel,
   speechPlanLabel,
   normalizeSpeechText,
   ulid,
@@ -12,18 +13,42 @@ import {
   type Sheet,
   type WorldBundle,
   supportedDeliveries,
+  supportsPerformanceGeneration,
   unrecordedFilmLines,
   voiceDisplayLabel,
   voiceSourceFor,
 } from "@arke-studio/contracts";
 import { Button } from "../../components/ui.js";
+import { EditorDialog } from "../../components/editor-dialog.js";
 import { dismissPlayback, playClip, playbackSnapshot } from "../../lib/audio.js";
-import { generatePerformance, send, subscribePerformanceResults, subscribeQueueResults, subscribeVoiceUploadConfirmations } from "../../lib/store.js";
+import { generatePerformance, send, subscribePerformanceResults, subscribeQueueResults, subscribeVoiceUploadConfirmations, useStoreSelector } from "../../lib/store.js";
 import { RemoteVoiceUploadConfirmation } from "../../components/remote-voice-upload-confirmation.js";
 import { SentAs } from "../../components/voice-direction.js";
 
 /** One line the character speaks in the scene, as the dialog lists it (SPEC-044 R-16). */
 export interface SpokenLine { id: string; shotId: string; blockId?: string; number: number; text: string }
+
+/** Never substitute another reader from the same provider for the assigned model. */
+export function useLineReader(world: WorldBundle, sheet?: Sheet) {
+  const voice = sheet?.voice;
+  const assigned = voice && (voice.model ?? legacyVoiceModel(voice.provider, voice.voiceId, world.clonedVoices ?? []));
+  return useStoreSelector(({ state }) => voice && state?.app.manifest?.models.find(model =>
+    model.id === assigned && model.provider === voice.provider && supportsPerformanceGeneration(model) && !state.app.models.disabled.includes(model.id)));
+}
+
+function LineSheet({ title, onClose, review, children }: {
+  title: string; onClose: () => void; review?: string; children: ReactNode;
+}) {
+  const sheet = <div className="fy-linedoor" {...(!review && { role: "dialog", "aria-label": title })}>
+    <div className="fy-linedoor__head">
+      <span id={review ? "cut-reading-title" : undefined}>{title}</span>
+      <button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus={!review} onClick={onClose}>×</button>
+    </div>
+    {review && <strong>{review}</strong>}
+    {children}
+  </div>;
+  return review ? <EditorDialog open labelledBy="cut-reading-title" onClose={onClose}>{sheet}</EditorDialog> : sheet;
+}
 
 /** `sha256:<hex>` of the text as authored — the hash a read's target carries. */
 export async function textHash(text: string): Promise<string> {
@@ -62,8 +87,10 @@ function LineChoice({ production, sceneId, lines, value, onChange, disabled }: {
  * dispatch needs said about the audio — who performed it, one speaker, no music, whether it may
  * be sent to a cloud model — is asked here, once, and Keep selects (R-15).
  */
-export function RecordLineSheet({ world, production, scene, sheet, lines, onClose }: {
+export function RecordLineSheet({ world, production, scene, sheet, lines, onClose, review }: {
   world: WorldBundle; production: ProductionBundle; scene: SceneRecord; sheet: Sheet; lines: SpokenLine[]; onClose: () => void;
+  /** In the Cut, save an alternative for word checking and listening before selection (SPEC-069 R-65). */
+  review?: string;
 }) {
   const [lineId, setLineId] = useState(lines[0]?.id ?? "");
   const line = lines.find((candidate) => candidate.id === lineId);
@@ -134,15 +161,14 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
       const attestations = [...(oneSpeaker ? ["single-speaker" as const] : []), ...(noMusic ? ["no-music" as const] : [])];
       if (!send({ kind: "keep-performance-recording", worldId: world.meta.worldId, productionId: production.meta.id,
         sceneId: scene.id, shotId: line.shotId, ...(line.blockId ? { blockId: line.blockId } : {}), expectedSceneVersion: scene.version,
-        requestId, spoolId: staged.spoolId, captureBasis: basis, select: true,
+        requestId, spoolId: staged.spoolId, captureBasis: basis, select: review === undefined,
         ...(attestations.length ? { attestations } : {}), ...(cloud ? { cloudBasis: basis } : {}) })) {
         await bridge.discardPerformanceAudio?.(staged.spoolId); pending.current = null; setPhase("captured"); setNotice("The studio disconnected. Your local preview remains available.");
       }
     } catch { if (generation === captureGeneration.current) { setPhase("captured"); setNotice("The desktop could not stage this recording. Your preview remains available for retry."); } }
   };
   return (
-    <div className="fy-linedoor" role="dialog" aria-label="Record a line">
-      <div className="fy-linedoor__head"><span>Record a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
+    <LineSheet title="Record a line" onClose={onClose} review={review}>
       <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId}
         disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
@@ -168,11 +194,12 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
           <label><input type="checkbox" checked={oneSpeaker} disabled={busy} onChange={(event) => setOneSpeaker(event.target.checked)} /> one speaker</label>
           <label><input type="checkbox" checked={noMusic} disabled={busy} onChange={(event) => setNoMusic(event.target.checked)} /> no music</label>
           <label><input type="checkbox" checked={cloud} disabled={busy} onChange={(event) => setCloud(event.target.checked)} /> may be sent to cloud models</label>
-          <Button size="sm" variant="primary" disabled={busy || !basis || !bridge?.stagePerformanceAudio} onClick={() => { void keep(); }}>Keep</Button>
+          {review && <p>Check the words and listen in Other readings before choosing this recording.</p>}
+          <Button size="sm" variant="primary" disabled={busy || !basis || !bridge?.stagePerformanceAudio} onClick={() => { void keep(); }}>{review ? "Save for review" : "Keep"}</Button>
           {!bridge?.stagePerformanceAudio && <p className="fy-linedoor__note">Keeping a line needs the desktop app.</p>}
         </div>
       )}
-    </div>
+    </LineSheet>
   );
 }
 
@@ -181,8 +208,9 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
  * without its cadence editor — cadence belongs to the Voice page (R-16). The line arrives
  * unreviewed and takes its place on the Voice row as `new`.
  */
-export function GenerateLineSheet({ world, production, scene, sheet, model, lines, onClose }: {
+export function GenerateLineSheet({ world, production, scene, sheet, model, lines, onClose, review }: {
   world: WorldBundle; production: ProductionBundle; scene: SceneRecord; sheet: Sheet; model: ManifestModel; lines: SpokenLine[]; onClose: () => void;
+  review?: string;
 }) {
   const [lineId, setLineId] = useState(lines[0]?.id ?? "");
   const line = lines.find((candidate) => candidate.id === lineId);
@@ -253,11 +281,10 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
   // design turn 181) reads its own way, rather than refusing every line it is asked for.
   const plan: CadencePlan = { schemaVersion: 1, sourceTextHash: hash, ...(supportedDeliveries(model).includes("measured") ? { delivery: "measured" as const } : {}), speed: 1, cues: [] };
   return (
-    <div className="fy-linedoor" role="dialog" aria-label="Generate a line">
-      <div className="fy-linedoor__head"><span>Generate a line</span><button type="button" className="fy-linedoor__close" aria-label="Close" autoFocus onClick={onClose}>×</button></div>
+    <LineSheet title="Generate a line" onClose={onClose} review={review}>
       <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId} disabled={busy} onChange={setLineId} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
-      <p className="fy-linedoor__note">{sheet.voice === undefined ? "" : voiceDisplayLabel(sheet.voice, world)} · {model.displayName}</p>
+      <p className="fy-linedoor__note">{sheet.voice === undefined ? "" : voiceDisplayLabel(sheet.voice, world)} · {model.displayName}{review && " · " + model.provider}</p>
       {quote === null ? (
         <div className="fy-linedoor__actions">
           <Button size="sm" disabled={busy || !line || !hash || !sheet.voice} onClick={() => {
@@ -289,6 +316,6 @@ export function GenerateLineSheet({ world, production, scene, sheet, model, line
         </div>
       )}
       <p role="status" className="fy-linedoor__note">{pending?.changed ? "Waiting for the previous generation request." : notice}</p>
-    </div>
+    </LineSheet>
   );
 }

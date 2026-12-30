@@ -144,6 +144,7 @@ export async function prepareAudio(store: WorldStore, tools: AudioMediaTools, re
       await writeFile(frozenPath, bytes, { flag: "wx" });
       const measured = await tools.probe({ absolutePath: frozenPath, expectedHash: resolved.source.sourceMediaHash, signal });
       const prepared = await tools.preparePcmWav({ sourcePath: frozenPath, expectedSourceHash: resolved.source.sourceMediaHash,
+        webmCapture: resolved.source.kind === "performance-recording" && resolved.source.sourceFile === "source.webm",
         destinationPath, ...(resolved.physicalRange ? { range: resolved.physicalRange } : {}),
         ...(options.gainDb === undefined ? {} : { gainDb: options.gainDb }), signal });
       const cacheFile = await audioWorldPath(store.dir, `.cache/audio-qc/${audioQcCacheKey(prepared.outputHash)}`, true);
