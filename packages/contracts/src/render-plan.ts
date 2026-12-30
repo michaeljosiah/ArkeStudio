@@ -36,6 +36,7 @@ import {
   framesToSeconds,
   secondsToFrames,
   orderedTrackClips,
+  segmentSoundWindow,
   resolvePictureTimeline,
   trackEndFrame,
   type MixSettings,
@@ -87,12 +88,6 @@ export interface RenderAudioItem extends ExportAudioClip {
   /** Seconds into the source where the clip starts. */
   sourceInSec: number;
   clipId?: string;
-}
-
-/** A filed segment's remaining slot is silence, never the next shot in its parent file. */
-function segmentSoundWindow<T extends { startSec: number; endSec: number }>(item: T, sourceInSec: number, sourceOutSec?: number): T[] {
-  const endSec = sourceOutSec === undefined ? item.endSec : Math.min(item.endSec, item.startSec + Math.max(0, sourceOutSec - sourceInSec));
-  return endSec > item.startSec ? [{ ...item, endSec }] : [];
 }
 
 function segmentSound(item: RenderAudioItem, sourceOutSec?: number): RenderAudioItem[] {
@@ -518,7 +513,8 @@ function audioFromTimeline(
   const audio: RenderAudioItem[] = [];
   const speech: SpeechRegion[] = [];
   const slots = dialogueSlots(production), timings: DialogueTiming[] = [];
-  for (const track of audibleTracks(timeline).filter((track) => AUDIO_TRACK_KINDS.has(track.kind)).sort((a, b) => a.order - b.order)) {
+  const tracks = audibleTracks(timeline).filter(track => AUDIO_TRACK_KINDS.has(track.kind)).sort((a, b) => a.order - b.order);
+  for (const track of tracks) {
     for (const clip of orderedTrackClips(track)) {
       let startSec = framesToSeconds(clip.startFrame, frameRate);
       let endSec = framesToSeconds(clip.startFrame + clip.durationFrames, frameRate);
@@ -588,7 +584,7 @@ function audioFromTimeline(
       }
     }
   }
-  const problems = dialogueTimingProblems(timings,slots,Math.max(0,...slots.map(s=>s.endSec)));
+  const problems = dialogueTimingProblems(timings,slots,Math.max(0,...slots.map(s=>s.endSec)), { tracks, frameRate, takes: production.takes });
   if (problems.length) return {ok:false,reason:problems.join(" ")};
   return { ok: true, audio, speech: mergeRegions(speech) };
 }

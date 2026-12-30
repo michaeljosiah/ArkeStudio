@@ -136,6 +136,14 @@ it("checks only flagged frames used in the export, including a reversed insert (
   probe.sourceHash = "sha256:" + "b".repeat(64);
   assert.match(held(33)!, /picture check changed/);
   assert.equal(held(40), null, "another range needs no review of this insert");
+  const source = production.takes.find(item => item.id === first.segment!.passTakeId)!;
+  source.params.topviewPicture = null;
+  assert.match(held(33)!, /picture check.*unavailable.*Cut frame 33/i);
+  assert.equal(held(40), null);
+  assert.match(filmReturnWarning(production, review)!, /picture check.*unavailable/i);
+  assert.equal(filmDeliveryRefusal(production, review), null);
+  delete source.params.topviewPicture;
+  assert.equal(held(33), null, "earlier footage predating the picture check keeps its treatment");
 });
 
 it("checks the held frame of a short segment and a native 25 fps flash on a 24 fps Cut (#3828)", () => {
@@ -1812,6 +1820,9 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Cut frames 427–509.*Continuity · Local only.*Intentional jump.*Opens · @key in the lock\n@mira at the door.*Ends · @key in the pocket/s);
     assert.doesNotMatch(JSON.stringify([sent, inspected]), /@key|@mira/);
     assert.match(container.textContent!, /Mira · Excerpt · Take frames 53–94“Has it arrived\?”/);
+    assert.match(container.textContent!, /Only part of Mira’s line plays here.*consecutive shots.*full recording/);
+    assert.equal(button("Rebuild with spoken dialogue"), undefined);
+    assert.equal(sent.length, 1, "the director still chooses the grouping and sound");
     assert.match(container.textContent!, /Audio1 · 2\.500–4\.250 s · Samples 120000–203999/);
     assert.match(container.textContent!, /Direction for shot 13.*Playing · Lower the voice\..*Body · Lean forward\..*Eyes · Watch the door\..*Listener · Look up\./);
     assert.match(container.textContent!, /Ife · Excerpt · Less than one frame · Take frame 132“Yes\.”/);

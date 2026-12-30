@@ -77,8 +77,9 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
               {previous?.trimInSec ? " · trim " + previous.trimInSec + " s" : ""}</>}
             {continuity && " · Restore continuity frame"}
           </li>)}
-          {plan.changes.map(({ shotId, from, to }) =>
-            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}</li>)}
+          {plan.changes.map(({ shotId, from, to, restoreSound }) =>
+            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)} → {range(to)}
+              {restoreSound && " · Restore the previous sound setting"}</li>)}
         </ul>
         <p>The take, review history and charge stay on file. You can redo this edit in the Cut.</p>
         <Button size="sm" variant="outline" onClick={() => review(null)}>{rejection ? "Back" : "Cancel"}</Button>{" "}

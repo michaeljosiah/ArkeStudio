@@ -419,7 +419,9 @@ export async function recordTakesFromJob(
       },
       media: mediaName,
       params: { ...base.params, ...(scan && mediaHash ? { topviewCuts: { ...scan, sourceHash: mediaHash } } : {}),
-        ...(picture ? { topviewPicture: picture.evidence } : {}) },
+        // A new return with no usable scan must not look like a historical take
+        // from before picture checks. Keep the candidate and the settled charge.
+        ...(job.provider === "topview" && job.capability === "video" ? { topviewPicture: picture?.evidence ?? null } : {}) },
       ...(mediaHash ? { mediaHash } : {}),
       ...(qc !== null ? { qc } : {}),
     };

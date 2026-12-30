@@ -182,6 +182,13 @@ uploads. Check that the next balance and estimate calls never happen.
 Neither run should submit a task. Also withdraw during the final estimate
 to check that the last permission check still prevents submission.
 
+In `delivery-scopes.test.ts`, share one prop image between shots and
+check both state IDs. Conflicting states on one shot must block that
+order and leave a separate shot usable. In `topview-dialogue.test.ts`,
+change only the accepted reference ID after pricing. Expect refusal
+before the next price check, no upload permission and no replay after
+restoring the original. Reopen the filed pass and check the saved states.
+
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
@@ -283,6 +290,12 @@ Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
 
+In the Stage and drawing case in `animatic-approval.test.ts`, compare
+the last frame before the cut and the first after it. Check the advisory
+row in `get_scene_animatic`, the next page of suggested takes and the
+unchanged approval. Mark a jump. The reminder should disappear and
+the previous page cursor should expire.
+
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
@@ -371,6 +384,12 @@ Use the provider double to compare the first live price and balance with
 the original quote, then refresh and compare with the first live check.
 The saved quote cannot enable generation. Change the saved prompt without
 updating its digest and reopen. The panel must withhold the comparison.
+
+In `animatic-approval`, let the duration probe and cut scan succeed but
+fail frame decoding. Reopen the paid candidate. Its cost and media must
+remain available while Use and Accept leave the previous selection alone.
+In `topview-return`, check that an affected insert blocks a master and
+warns on a review copy. Check an unrelated range and an older take too.
 
 For a picture finding, run client `topview-return` and coordinator
 `animatic-approval`, `return-conform` and `timeline-selection`. Check the
@@ -611,6 +630,13 @@ move one line without disturbing the other. Reopen the approved scene and
 check for two timed cues and one guide. Changing either original file must
 stop pricing before any permission is recorded.
 
+Check a pre-lap in `library.test.tsx` and `topview-dialogue.test.ts`.
+With two three-second drawings at 24 fps, enter `-0.25` on the reply.
+Check Cut frame 66, Undo, reopen, Redo and approve. The second shot alone
+must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
+one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
+check both a gap and an episode boundary refuse the early start.
+
 For a replacement next to a fixed sound, run the whole-reading case in
 `library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
 At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits
@@ -622,6 +648,10 @@ Check the reaction in `delivery-scopes.test.ts`. At 48 kHz, a guide starting
 the last included sample. Its prompt must name the same audio input as the
 cue, including when two lines share one input. Earlier sealed scores keep
 their original prompt. If a remake reports a change, review a new score.
+Inspect the reaction alone. The request keeps the master and names
+the partial line. Add the preceding shot and check that a full reading
+enables the spoken option. Missing guides, overlapping lines and gaps
+between selected shots should each explain which change would help.
 
 In `character-dialog.test.tsx`, move between identical lines with
 **Next unrecorded line**. Check that a recording on a second angle counts
@@ -654,6 +684,12 @@ director confirms that use. The provider body should still have one
 picture and no extra face role. Replace the main photo at the same path.
 The warning should clear and the old digest should fail before pricing
 even though the provider body stays identical.
+
+After replacing both active kit pictures, reopen the same reaction
+with a composition filed as a character look, main photo candidate,
+character sheet or older character tile. Keep the cast warning in each
+case. Switch to a location view and verify that the stale permission
+cannot trigger a price check.
 
 For room references run the contracts tests `delivery-scopes`, `shot-views`
 and `view-references`. Check both sides of the room, a replaced angle,
@@ -733,8 +769,10 @@ picture → Blockout**. Check that only this clip changes. **Edit Stage** should
 open its shot. Reopen the Cut, undo the choice and redo it. Check the saved
 approval before and after the change. Coordinator `animatic-approval` covers
 stale choices, a missing movie, retained pictures and history after reopening.
-Clear the drawing and replace the chosen movie. Follow **Edit Stage** from
-the gap. Check **Use new blockout**, then undo back to the gap after reopening.
+Clear the drawing and replace the chosen movie. In **Take Score timing**, use
+**Select Picture clip** beside the gap. Check the first missing frame and
+the inspector’s **Edit Stage** link. The gap should remain until you choose
+**Use new blockout**. Reopen the Cut and undo back to the gap.
 A blockout can replace its shot’s composition image only as an explicitly
 selected camera clip. Check the [two request modes](film-route-qualification.md#what-the-evidence-supports)
 separately.
@@ -1132,10 +1170,21 @@ locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
 
+The test compares imported sound with selected performances, checks the
+animatic approval and the source offset for a reaction-only Take Score,
+then exports with those performances. For the placement command and its
+Library review, run `node --import tsx --test packages/coordinator/test/audio/performances.test.ts`
+from the root and `node --import tsx --test test/library.test.tsx` from
+`packages/client`. The coordinator test reopens a temporary world and
+undoes the placement before exercising separately approved overlapping voices.
+
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
 on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. Each version also runs with two segments from a single movie whose
+the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+checks it would play with the picture, then mutes the clip's own sound for
+export. The dialogue stays in place and the pause stays quiet.
+Each version also runs with two segments from a single movie whose
 actual cut is six frames earlier or later. The movie's own continuous tone must
 stay muted. Check that Undo restores the exact original tracks. These checks
 exercise the Cut commands and export graph offline. They cannot establish lip
@@ -1163,19 +1212,53 @@ undoes, reopens and compares the drawings, selections and sound. It saves all fo
 switches and the two trims as Cut edits. Both exports must match the source pictures
 at all 228 frames and the source PCM at the expected offsets in both channels.
 The check rejects a copy with the question repeated over the reply. This tests
-known local waveforms, including the pause. Selected performance approval, retained
-comparison and live provider verification remain separate checks in #3853 and #3816.
+known local waveforms, including the pause. Both voices are selected performances
+placed with the editor command. Without recognition, both word checks stay open.
 
 For a local transcript of each exported line, run
 `node --import tsx scripts/film-supper/rehearse.mts --check-words`. This also
 requires Studio’s `speech/alignment/Arke.LocalAlignment.exe` and the provisioned
 `whisper-base-en/ggml-base.en.bin` beside the Kokoro model directory. Set
 `ARKE_SUPPER_WHISPER` to the model file for a custom installation.
+With this flag the script checks the original performances locally. A temporary
+copy approves the scene and inspects a single Take Score with both guides, the
+box in shots 1 and 3 and 12 tail frames. Check the cast by shot.
+Mira speaks in frame in the wide shot
+and continues off screen over Niko. The insert uses no cast reference.
+Each diner’s seated silhouette doubles as a body and costume reference.
+After selecting the verified return, reopen and check all seven retained
+files and the original request digest. Undo and reopen, then check both
+again. Planning still uses the approved drawings. No live price or upload
+is involved. The practice profile itself keeps the readings and no approval.
+
+The copy also requests just the opening 72 frames through `TopviewTakes` and
+`JobQueue` with an offline double. The guide crosses the end of that shot.
+Replace the open box with the closed one under the same filename, then
+change the simulated price on a second attempt. Both decisions must fail
+before submission. A double press on a fresh decision yields one simulated
+charge. The double returns the local wide shot. After filing and reopening,
+check the picture scan, missing audio stream and unchanged selections.
+Both exports must use the filed take ID after the switch and Undo exercise.
+The test wallet, permissions and queue belong only to the disposable copy.
+
 The check decodes each MP4 to 16 kHz mono and compares frames 12–107 and
 162–221 separately with the script using `compareReturnWords`. One transcription
 of the whole film missed the reply in both edits during rehearsal. Review
 differences against the audio. The separate waveform check covers silence,
 level and the click. Neither check establishes visible speech sync.
+
+For the [approval exercise](../make-your-first-dialogue-scene.md#compare-with-an-approved-drawing),
+run `node --import tsx scripts/film-supper/rehearse.mts --masters` with the same
+local transcription tools. The script selects the two Kokoro performances,
+checks their words and places each once on Dialogue. Only the click stays an
+audio artifact. The wide shot covers the entire first reading. The reaction
+starts at 114 or 108, with the same sound cues as the 72 and 66 cuts.
+The same offline queue now receives the 114-frame opening and the whole
+question. In the disposable copy, use the returned silent wide shot,
+reopen and compare frame 24 against the retained drawing. Undo, reopen and
+check the approval, selected readings and original mix again. Both movies
+also pass through the export and transcript checks above. The profile for
+manual testing has no approval.
 
 ### Source frames at a fractional rate
 

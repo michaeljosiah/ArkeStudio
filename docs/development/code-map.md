@@ -815,8 +815,12 @@ page inert while a native modal is open.
 The [offline dialogue rehearsal](testing.md#the-letter-with-local-voices) uses the
 same four shots and three cues as contracts `test/supper-scene.ts`.
 `scripts/film-supper/rehearse.mts` creates the practice world and decodes both
-exports. Its sibling `cut.mts` uses the coordinator's timeline commands on a
-temporary copy so the practice profile opens on the drawings.
+exports. Its sibling `readings.mts` uses the local performance, selection and
+placement commands. With `--check-words` or `--masters`, `cut.mts` also checks the approval,
+retained media and Take Score across replacement and Undo. `return.mts` runs
+the opening shot through the coordinator queue, Take arrival and review
+with a local double for pricing and footage. These edits run in a temporary
+copy so the practice profile opens on the drawings.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
@@ -895,7 +899,9 @@ manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
-shot. These findings are derived from the preview and never saved in an approval.
+shot. When a chosen blockout has a usable replacement and no drawing, the
+gap identifies the exact clip for the existing Picture inspector. These
+findings come from the preview and are never saved in an approval.
 `animaticPictures` flags shared shot IDs while it resolves the drawing or
 blockout. In older films a clip can name its scene while the picture selection
 is still shared. Keep the gap and explain the conflict before another selection.
@@ -909,8 +915,10 @@ the film playhead. A missing picture can prevent a new capture without
 changing the position of the scene. Pass no match outside its range.
 `animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
-The reminder uses Cut frames and links to the opening shot. These notes
-stay out of the provider prompt.
+The reminder uses Cut frames and links to the opening shot. Production
+Chat’s `get_scene_animatic` reports both shot IDs, the two-frame interval
+and the count of changes. The reminder is advisory. The read omits the
+position notes and they stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
 `animaticScriptChanges` pairs saved screenplay blocks by ID and compares
 the order of the surviving blocks. The inspector follows their current
@@ -1024,6 +1032,9 @@ scene and shot ID for each piece. The Sent Take Score skips that lookup.
 Keep these local notes outside `TakeRequest` and its digest.
 `ScorePlan` displays the planned trim from the same request before pricing and in
 the saved order. The measured return may have a different length.
+`dialogueRequestIssue` in contracts `take-request.ts` supplies the reason to
+keep the master in review. The compiler uses the same check through
+`canRequestDialogue` before building an order with spoken dialogue.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
 `directTake` checks each selected shot against every slot of the approved
 scene before pricing. A split Picture clip retains the same shot ID and
@@ -1103,6 +1114,11 @@ binding, path, prompt text or provider field. The approval panel flags
 the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
+For a composition filed as a character picture, inspection checks the
+selected artifact ID and digest. The binding keeps the sheet ID as
+`characterReference` for the same warning, even after a kit change.
+Location views and unrelated filings of the same file do not establish
+that origin.
 For [drafts and remakes](../film-takes.md), the same panel selects the lowest route
 size or reopens the original group from a current return in Take diagnostics.
 Contracts `remakeDifference` compares the fresh request with the saved one before
@@ -1176,6 +1192,11 @@ and location sheets behind the requested images. It checks every binding
 on a shared image. The pass and its segments keep the same dispatch record
 for cited feedback (SPEC-013 R-10). A voice guide alone supplies no
 appearance reference.
+For props, `directTake` binds the resolved prop, state and accepted reference
+IDs to each shot before grouping identical files. These local details are
+part of the request digest. `TopviewTakes` also keeps the distinct states
+in the existing dispatch provenance. The sealed request maps each state
+back to its shot. Older requests without these IDs remain readable.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
@@ -1318,7 +1339,10 @@ When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.
-Contracts `return-picture.ts` checks its source hash and duration. Client
+For new Topview videos, `takes/arrival.ts` records a failed scan as
+`topviewPicture: null` on the original take. An absent field preserves
+the behaviour of older footage. Contracts `return-picture.ts` checks
+the source hash and duration of a saved scan. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
 and possible flashes, flares or abrupt changes. For the endpoints and selected
 sample, `topviewFrame` maps source time to the planned slot. Show only the
@@ -1443,10 +1467,27 @@ in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
 floating-point noise at an exact boundary (#3820).
 The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
+contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
+scene. The saved `across-cuts` intent leaves the original recording on one clip.
+The default remains `forbid`. Overlapping speech still requires mutual approval.
+Saving this intent in a Cut, timeline or editor request raises the world to
+schema 203, including when it survives only in history. Opening an existing
+project makes no change.
+For a take segment on Dialogue, `segmentSoundWindow` in `timeline.ts`
+limits the collision check and the mix to the same audible source range.
+`return-restoration.ts` reports whether restoring the picture will also
+restore the clip’s sound setting.
 For range and episode exports, `validatePlacedPerformanceBytes` checks
 the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
+It also checks a signed lead-in against adjacent Picture clips in one scene.
+Cut Library’s `editor-selected-read.tsx` previews the start. The existing
+`place-selected-performance` command verifies the selection and collisions
+in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending
+editor command raises the world to schema 204 on write. Shot plans keep
+their original slot fields. Duration proposals and Chat keep nonnegative inputs.
 In `productions/topview.ts`, guide rights follow each cue's performance ID even
 when identical bytes share an input file.
 Episode order and each episode's scene list precede unassigned scenes in story order.

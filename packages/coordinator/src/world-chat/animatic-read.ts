@@ -1,5 +1,5 @@
 import {
-  animaticDecision, approvedTakeRange, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
+  animaticContinuity, animaticDecision, approvedTakeRange, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
   productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, temporaryAudio, type WorldBundle,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -46,6 +46,12 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   if (!decision.ok) decision.issues.forEach(({ reason, shotId, startFrame, endFrame }, i) => {
     rows.push({ key: `check:${i}`, value: { kind: "check", reason, shotId, startFrame, endFrame } });
   });
+  // The Cut shows the two frames at the join. Keep the director's notes there.
+  for (const { before, after, moved } of animaticContinuity(production, range)) {
+    rows.push({ key: "continuity:" + after.clipId, value: { kind: "continuity", advisory: true,
+      beforeShotId: before.shotId, shotId: after.shotId, startFrame: before.endFrame - 1,
+      endFrame: after.startFrame + 1, changes: moved.length } });
+  }
   temporary.forEach(({ clipId, startFrame, endFrame }, i) => {
     rows.push({ key: `temporary:${i}`, value: { kind: "temporary-sound", clipId, startFrame, endFrame } });
   });

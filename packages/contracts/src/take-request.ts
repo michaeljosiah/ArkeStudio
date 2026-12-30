@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { PropStateProvenanceSchema } from "./prop.js";
 import { ScoreStavesSchema } from "./score-record.js";
 import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
@@ -18,9 +19,13 @@ export const InspectTakeSchema = z.object({
 const binding = z.object({
   role: z.enum(["composition", "camera", "room", "face", "body", "wardrobe", "prop", "guide"]),
   subject: z.string(), shotId: z.string(), path: z.string(),
+  /** Local choice behind this shot's prop. Older orders recorded only the label and file. */
+  propState: PropStateProvenanceSchema.optional(),
   /** A guide's shotId identifies its recording for permissions. When the
    * picture changes, also name the shots over which the guide plays. */
   playsIn: z.array(z.string().min(1)).min(1).max(512).optional(),
+  /** The selected composition was filed as a character image. Local review only. */
+  characterReference: z.string().min(1).optional(),
 }).strict();
 export type TakeBinding = z.infer<typeof binding>;
 const input = z.object({
@@ -93,10 +98,23 @@ export function takeReferencePieces(pieces: TakeRequest["pieces"], binding: Take
 }
 
 /** Only ask for speech we can check as a whole, in one continuous pass. */
-export function canRequestDialogue({ pieces, dialogueCues }: Pick<TakeRequest, "pieces" | "dialogueCues">) {
-  return !!dialogueCues?.length && dialogueCues.every((cue, i) =>
-    cue.guide && cue.wholeReading && cue.startFrame >= (dialogueCues[i - 1]?.endFrame ?? 0)) &&
-    pieces.every((piece, i) => !i || piece.startFrame === pieces[i - 1]!.endFrame);
+export function dialogueRequestIssue({ pieces, dialogueCues }: Pick<TakeRequest, "pieces" | "dialogueCues">) {
+  if (!dialogueCues?.length) return "This selection has no timed dialogue.";
+  for (const [i, cue] of dialogueCues.entries()) {
+    if (!cue.guide) return `Refresh the Take Score to check the voice guide for ${cue.speaker}.`;
+    if (!cue.wholeReading) return `Only part of ${cue.speaker}’s line plays here. For spoken dialogue, choose consecutive shots that cover the full recording and check its trims.`;
+    if (cue.startFrame < (dialogueCues[i - 1]?.endFrame ?? 0)) {
+      return `${cue.speaker}’s line overlaps the previous reading. For spoken dialogue, choose a group with separate readings.`;
+    }
+  }
+  if (pieces.some((piece, i) => i && piece.startFrame !== pieces[i - 1]!.endFrame)) {
+    return "These shots skip part of the Cut. For spoken dialogue, choose consecutive shots or review each separately.";
+  }
+  return null;
+}
+
+export function canRequestDialogue(score: Pick<TakeRequest, "pieces" | "dialogueCues">) {
+  return dialogueRequestIssue(score) === null;
 }
 
 // Topview Omni Reference, HappyWan. Integer hundredths of
@@ -217,6 +235,8 @@ export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">
     const compositions = bindings.filter(item => item.role === "composition");
     const cast = [
       ...bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe"),
+      ...compositions.flatMap(item => item.characterReference
+        ? [{ subject: item.characterReference, role: "character reference" }] : []),
       ...(guidePortraits ?? []).map(({ subject, role }) => ({ subject, role: "speaker’s " + (role ?? "main photo") })),
     ];
     return compositions.length && cast.length ? [{ name, compositions, cast }] : [];

@@ -159,6 +159,18 @@ export function carriesClipLoop(raw: string): boolean {
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }
 
+/** An older editor cannot read a negative lead-in, even in history or a pending command. */
+export function carriesPreLap(raw: string): boolean {
+  if (!raw.includes("leadInSec")) return false;
+  const carries = (value: unknown): boolean => {
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    if (row.kind === "performance" && typeof row.leadInSec === "number" && row.leadInSec < 0) return true;
+    return Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
 /** SPEC-069 R-20, R-61. A cleared mark can survive in track history or a pending request. */
 export function carriesTemporaryTrack(raw: string): boolean {
   const carries = (value: unknown): boolean => {

@@ -1,16 +1,72 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  buildAnimaticPreview, buildRenderPlan, captureAnimaticRange, pictureAtSec, storyTimelineFingerprint,
-  type RenderPlan, type TimelineCommand,
+  animaticDecision, buildAnimaticPreview, buildRenderPlan, captureAnimaticRange, castCompositionMatches, latestAnimatic, pictureAtSec,
+  retainedMediaPath, storyTimelineFingerprint, ulid, type AnimaticRange, type RenderPlan, type TimelineCommand,
 } from "@arke-studio/contracts";
 import { WorldStore } from "../../packages/coordinator/src/world/store.js";
+import { sha256 } from "../../packages/coordinator/src/world/text-files.js";
+import { approveAnimatic } from "../../packages/coordinator/src/productions/animatic-approval.js";
+import { inspectTakeScore } from "../../packages/coordinator/src/productions/take-request.js";
 import { applyHumanTimelineCommand } from "../../packages/coordinator/src/productions/timeline.js";
+import { supperScene } from "../../packages/contracts/test/supper-scene.js";
+import { checkPracticeReturn, practiceReturn } from "./return.mjs";
+
+// Only the disposable copy receives this rehearsal decision. No pricing or generation.
+async function reviewDrawings(store: WorldStore, range: AnimaticRange, firstCut: number) {
+  const production = store.getBundle().productions[0]!;
+  const decision = animaticDecision(production, range);
+  if (!production.performanceWordChecks?.length) {
+    assert.ok(!decision.ok && decision.issues.length === 2 && decision.issues.every(item => item.words));
+    return;
+  }
+  assert.ok(decision.ok, decision.ok ? "" : decision.reason);
+  const { lines, cues } = supperScene(72);
+  const base = { worldId: store.worldId, productionId: production.meta.id, sceneId: range.sceneId };
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const inspect = (current: WorldStore) => inspectTakeScore(current, { ...base, kind: "inspect-take-score", requestId: ulid(),
+    approvalId, clipIds: range.slots.map(slot => slot.clipId), resolution: 720 });
+  const score = await inspect(store);
+  assert.ok(score.ok, score.ok ? "" : score.reason);
+  const { request } = score;
+  assert.deepEqual(request.pieces.map(piece => piece.takeStart), [0, firstCut, 120, 156]);
+  assert.deepEqual(request.dialogueCues?.map(item => [item.text, item.startFrame, item.endFrame, item.wholeReading]),
+    lines.map(line => [line.text, cues[line.cue]![1], cues[line.cue]![2], true]));
+  assert.equal(request.inputAudios.length, 2);
+  assert.match(request.prompt, /In shot 1, Mira is in frame/);
+  assert.equal(request.prompt.includes("In shot 2, Mira speaks off screen"), firstCut < cues[0][2]);
+  assert.match(request.prompt, /In shot 4, Niko is in frame/);
+  assert.deepEqual(castCompositionMatches(request), []);
+  for (const role of ["face", "body", "wardrobe"]) {
+    const cast = request.inputImages.flatMap(item => item.bindings.filter(b => b.role === role));
+    assert.deepEqual(cast.map(b => [b.shotId, b.subject]), [["sh_1", "Mira"], ["sh_1", "Niko"], ["sh_2", "Niko"], ["sh_4", "Niko"]]);
+  }
+  assert.equal(request.tailFrames, 12);
+  assert.equal(request.estimate.balance, null);
+  const prop = request.inputImages.find(image => image.bindings.some(binding => binding.role === "prop"));
+  assert.deepEqual(prop?.bindings.filter(b => b.role === "prop").map(b => b.shotId), ["sh_1", "sh_3"]);
+  const approval = latestAnimatic(store.getBundle().productions[0]!, range.sceneId)!;
+  assert.equal(approval.media.length, 7);
+  return async (current: WorldStore) => {
+    assert.deepEqual(latestAnimatic(current.getBundle().productions[0]!, range.sceneId), approval);
+    for (const item of approval.media) {
+      const path = retainedMediaPath(approval, item.path);
+      assert.ok(path);
+      assert.equal(sha256(await readFile(join(current.dir, path))), item.hash);
+    }
+    const next = await inspect(current);
+    assert.ok(next.ok, next.ok ? "" : next.reason);
+    assert.equal(next.digest, score.digest);
+  };
+}
 
 /** Exercise Use and Undo on a disposable copy. Leave all four choices to the viewer in the tutorial. */
-export async function rehearseCut(original: string, exportFilm: (plan: RenderPlan, world: string, cut: 72 | 66) => void) {
+export async function rehearseCut(original: string, firstCut: number, media: { ffmpeg: string; ffprobe: string },
+  exportFilm: (plan: RenderPlan, world: string, cut: number) => void) {
   const temp = await mkdtemp(join(tmpdir(), "arke-supper-"));
   const world = join(temp, "supper");
   try {
@@ -42,25 +98,49 @@ export async function rehearseCut(original: string, exportFilm: (plan: RenderPla
       const drawings = preview();
       const range = captureAnimaticRange(production(), input().artifacts, "sc_supper");
       assert.ok(range.ok, range.ok ? "" : range.reason);
+      const readings = structuredClone(production().performanceReview.selections);
+      const checkApproval = await reviewDrawings(store, range.range, firstCut);
+      const approved = latestAnimatic(production(), "sc_supper");
+      assert.equal(!!approved, !!checkApproval);
       const switches = range.range.slots.map(slot => {
         const candidate = production().takes.find(take => take.coversShots.includes(slot.shotId));
         assert.ok(slot.still && candidate);
         return { kind: "switch-take" as const, shotId: slot.shotId, takeId: candidate.id };
       });
       assert.equal(switches.length, 4);
+      if (checkApproval) {
+        const id = await practiceReturn(store, range.range.slots[0]!.clipId, media, firstCut);
+        await reopen();
+        checkPracticeReturn(store, id, firstCut);
+        switches[0]!.takeId = id;
+      }
       await apply([switches[0]!]);
       await reopen();
-      assert.match(pictureAtSec(preview(), 0)!.path!, /clip\.mp4$/);
+      assert.ok(pictureAtSec(preview(), 0)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
+      if (approved) {
+        assert.deepEqual(latestAnimatic(production(), "sc_supper"), approved);
+        const at = 1;
+        const drawing = pictureAtSec(drawings, at)!.path!;
+        const retained = retainedMediaPath(approved, drawing);
+        assert.ok(retained);
+        assert.deepEqual(await readFile(join(world, retained)), await readFile(join(world, drawing)));
+        assert.ok(pictureAtSec(preview(), at)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
+        assert.deepEqual(production().performanceReview.selections, readings);
+      }
       assert.deepEqual(preview().audio, drawings.audio);
+      await checkApproval?.(store);
       await applyHumanTimelineCommand(store, production().meta.id, { kind: "undo", baseRevision: timeline().revision });
       await reopen();
       assert.deepEqual(production().selections, saved);
+      assert.deepEqual(production().performanceReview.selections, readings);
+      assert.deepEqual(latestAnimatic(production(), "sc_supper"), approved);
       assert.deepEqual(preview().overlays, drawings.overlays);
       assert.deepEqual(preview().audio, drawings.audio);
+      await checkApproval?.(store);
 
       await apply(switches);
-      for (const cut of [72, 66] as const) {
-        if (cut === 66) {
+      for (const cut of [firstCut, firstCut - 6]) {
+        if (cut !== firstCut) {
           const clips = timeline().tracks.find(track => track.kind === "picture")!.clips;
           await apply([{ kind: "trim", clipId: clips[0]!.id, edge: "end", deltaFrames: -6 },
             { kind: "trim", clipId: clips[1]!.id, edge: "start", deltaFrames: -6 }]);
@@ -71,6 +151,7 @@ export async function rehearseCut(original: string, exportFilm: (plan: RenderPla
         assert.equal(result.plan.unmeasuredAudio?.length ?? 0, 0);
         assert.deepEqual(result.plan.audio, drawings.audio);
         assert.equal(result.plan.totalSec * result.plan.frameRate, 228);
+        assert.ok(pictureAtSec(result.plan, 0)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
         exportFilm(result.plan, world, cut);
       }
     } finally {

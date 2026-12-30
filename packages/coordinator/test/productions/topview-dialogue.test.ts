@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticPictureChanges, audioAtSec, buildAnimaticPreview, retainedMediaPath,
+  animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, returnDialogue, returnLineGaps, type DomainEvent,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
@@ -26,6 +26,8 @@ import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { WorldStore } from "../../src/world/store.js";
+import { readWorldMeta } from "../../src/world/scan.js";
+import { carriesPreLap } from "../../src/productions/timeline-record.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
@@ -76,6 +78,13 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
     scene.script = { blocks: [action, ...blocks] };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
+    const propId = "prop_" + ulid(), folder = join(dir, "references", propId);
+    const states = ["Closed", "Open"].map(name => ({ id: "pst_" + ulid(), name,
+      reference: { id: "ref-" + name, file: "lamp.png", acceptedAt: "2026-08-01T00:00:00Z" } }));
+    await mkdir(folder);
+    await writeFile(join(folder, "lamp.png"), encodePng(solidImage(64, 36, [220, 150, 50, 255])));
+    await writeFile(join(folder, "prop.json"), JSON.stringify({ id: propId, name: "Lamp", states }));
+    for (const [i, state] of states.entries()) scene.shots[i].propStates = [{ propId, stateId: state.id }];
   }
   if (series) {
     scene.score = { lines: {
@@ -483,6 +492,104 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.equal(prices, 1);
   assert.equal((await service.run({ ...review, allowCastAsComposition: true })).kind, "quote");
   assert.equal(prices, 2);
+
+  // Neither current kit file matches. The chosen picture itself was
+  // filed as a character reference, even after a different look won.
+  await writeFile(join(fixture.dir, "references", "maren-kest", "coat.png"),
+    encodePng(solidImage(64, 36, [42, 50, 80, 255])));
+  const path = join(fixture.dir, "artifacts", "sh_13.png.json");
+  const board = JSON.parse(await readFile(path, "utf8"));
+  const generation = { source: "character-reference", jobId: "jb_" + ulid(), sheetId: "maren-kest",
+    sourceFile: "references/maren-kest/earlier.png", prompt: "Earlier coat",
+    references: [], provider: "local", model: "test", params: {}, estimatedMicroUsd: 0, costMicroUsd: 0,
+    provenance: { canonRevision: 7, sheets: { "maren-kest": 2 }, artDirectionVersion: 1 } };
+  const fileReference = async (workflow: string) => {
+    await fixture.store.commit({ kind: "artifact-file", source: "test", files: [
+      { path: "artifacts/sh_13.png.json", action: "replace", baseHash: sha256(await readFile(path)),
+        content: JSON.stringify({ ...board, generation: { ...generation, workflow } }) },
+    ] });
+    await fixture.reopen();
+  };
+  await fileReference("character-look");
+  const earlier = await inspectTakeScore(fixture.store, inspection);
+  if (!earlier.ok) throw new Error(earlier.reason);
+  assert.deepEqual(castCompositionMatches(earlier.request)[0]?.cast, [{ subject: "maren-kest", role: "character reference" }]);
+  assert.notEqual(earlier.digest, updated.digest);
+  assert.deepEqual(happyWanBody(earlier.request, () => "handle"), body);
+  assert.equal((await service.run({ ...check, digest: earlier.digest })).kind, "refused");
+  assert.equal(prices, 2);
+  assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "quote");
+  assert.equal(prices, 3);
+  for (const workflow of ["character-sheet", "main-photo-candidate", "reference-tile"]) {
+    await fileReference(workflow);
+    const picture = await inspectTakeScore(fixture.store, inspection);
+    if (!picture.ok) throw new Error(picture.reason);
+    assert.deepEqual(castCompositionMatches(picture.request), castCompositionMatches(earlier.request), workflow);
+  }
+  await fileReference("location-view-candidate");
+  const place = await inspectTakeScore(fixture.store, inspection);
+  if (!place.ok) throw new Error(place.reason);
+  assert.deepEqual(castCompositionMatches(place.request), []);
+  assert.equal(place.digest, updated.digest);
+  assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "refused");
+  assert.equal(prices, 3);
+});
+
+it("starts the reply over the previous picture and keeps the exact source through Undo, reopen and Take Score review (#3820)", async t => {
+  const fixture = await dialogue(t);
+  const { base, sceneId, productionId, production, recordings, dir } = fixture;
+  function saved() {
+    const state = production().timeline;
+    if (state?.status !== "ready") throw new Error("No saved Cut");
+    return state;
+  }
+  const move = (leadInSec: number, index = 1) => {
+    const request = ClientMessageSchema.parse({ ...base,
+      kind: "place-selected-performance", requestId: ulid(), performanceId: recordings[index]!.id,
+      expectedTimelineRevision: saved().timeline.revision, expectedTimelineHash: saved().hash!,
+      expectedSelectionHash: production().performanceReview.selectionHash,
+      leadInSec, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+    assert.ok(request.kind === "place-selected-performance");
+    return placeSelectedPerformance(fixture.store, request);
+  };
+  const reply = () => saved().timeline.tracks.flatMap(track => track.clips)
+    .find(item => item.source.kind === "performance" && item.source.performanceId === recordings[1]!.id)!;
+  const original = saved().hash;
+  await assert.rejects(move(-.25, 0), /previous shot/);
+  await assert.rejects(move(-3 - 1 / 48000), /previous shot/);
+  await assert.rejects(move(-.5 - 1 / 48000), /mutual approval/);
+  assert.equal(saved().hash, original);
+  assert.ok((await readWorldMeta(dir)).schemaVersion < 204);
+  await move(-.25);
+  assert.equal(reply().startFrame, 66);
+  assert.equal(reply().durationFrames, 48);
+  assert.equal((await readWorldMeta(dir)).schemaVersion, 204);
+  await assert.rejects(readWorldMeta(dir, { supports: 203 }), /newer Arke Studio/);
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: saved().timeline.revision });
+  assert.equal(reply().startFrame, 84);
+  assert.ok(carriesPreLap(JSON.stringify(saved().timeline.history.redo)));
+  await fixture.reopen();
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "redo", baseRevision: saved().timeline.revision });
+  assert.equal(reply().startFrame, 66);
+  const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!cut.ok) throw new Error(cut.reason);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  await fixture.reopen();
+  const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, approvalId, resolution: 720,
+    clipIds: cut.range.slots.map(slot => slot.clipId) } satisfies ClientMessage;
+  const both = await inspectTakeScore(fixture.store, inspection);
+  if (!both.ok) throw new Error(both.reason);
+  assert.deepEqual(both.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[12, 60], [66, 114]]);
+  const binding = both.request.inputAudios[1]!.bindings[0]!;
+  assert.equal(binding.shotId, "sh_13");
+  assert.deepEqual(binding.playsIn, ["sh_12", "sh_13"]);
+  const last = await inspectTakeScore(fixture.store, { ...inspection, clipIds: [inspection.clipIds[1]!] });
+  if (!last.ok) throw new Error(last.reason);
+  assert.equal(last.request.dialogueCues?.[0]?.guide?.startSample, 12000);
 });
 
 it("moves just one line on a shared shot and refuses an unapproved collision without a write (#3820)", async t => {
@@ -769,6 +876,58 @@ it("checks a missing transcript locally and keeps a misheard name only by review
   assert.deepEqual(production().timeline, before.timeline);
 });
 
+it("requires a fresh quote and approval for each half of an equally priced shot group (#3824, #3826)", async t => {
+  const { store, production, base, sceneId, cut, recordings } = await dialogue(t);
+  const decision = animaticDecision(production(), cut.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const jobs: EnqueueInput[] = [];
+  let prices = 0;
+  const service = new TopviewTakes({ store: () => store, key: async () => "account:test",
+    pricing: () => async () => {
+      prices++;
+      return { account: sha256("account"), payableMicros: 4000000, listMicros: 4000000, balanceMicros: 9000000 };
+    }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
+  const quote = async (clipIds: string[]) => {
+    const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
+      approvalId, clipIds, sound: "checked-return-or-master" } satisfies ClientMessage;
+    const plan = await inspectTakeScore(store, inspection);
+    if (!plan.ok) throw new Error(plan.reason);
+    const rights = { guideBasis: "authorized" as const, reviewedRightsAndLikenesses: true as const,
+      ...(castCompositionMatches(plan.request).length > 0 && { allowCastAsComposition: true as const }) };
+    const priced = await service.run({ ...inspection, ...rights, kind: "quote-topview", digest: plan.digest });
+    if (priced.kind !== "quote") throw new Error(JSON.stringify(priced));
+    const approval = { ...base, ...rights, requestId: ulid(), kind: "approve-topview-take", digest: plan.digest,
+      quoteId: priced.quote.id, payableMicros: priced.quote.payableMicros, budgetMicros: topviewBudget(plan.request, priced.quote),
+      microUsdPerCredit: 50000, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
+    return { approval, request: plan.request };
+  };
+  const saved = structuredClone(production().selections);
+  const group = await quote(cut.range.slots.map(slot => slot.clipId));
+  const before = await readAudioRights(store);
+  const halves = [];
+  for (const [i, slot] of cut.range.slots.entries()) {
+    const half = await quote([slot.clipId]);
+    assert.equal(half.approval.budgetMicros, group.approval.budgetMicros);
+    assert.notEqual(half.approval.digest, group.approval.digest);
+    assert.deepEqual(half.request.inputAudios.map(a => a.digest), [sha256(recordings[i]!.bytes)]);
+    assert.deepEqual(half.request.pieces.map(p => [p.startFrame, p.takeStart]), [[slot.startFrame, 0]]);
+    const refused = await service.run({ ...half.approval, requestId: ulid(), quoteId: group.approval.quoteId });
+    assert.ok(refused.kind === "refused" && /fresh Topview price/.test(refused.reason));
+    halves.push(half);
+  }
+  assert.equal(prices, 3);
+  assert.equal(jobs.length, 0);
+  assert.deepEqual(await readAudioRights(store), before);
+  for (const half of halves) assert.equal((await service.run(half.approval)).kind, "queued");
+  assert.equal(prices, 5);
+  assert.deepEqual(jobs.map(job => TopviewDecisionSchema.parse(job.params.topviewDecision).request), halves.map(h => h.request));
+  assert.deepEqual(production().selections, saved);
+  assert.equal(latestAnimatic(production(), sceneId)?.requestId, approvalId);
+});
+
 it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
   const fixture = await dialogue(t, { sharedAction: true });
   const { production, base, sceneId, cut, dir, recordings, blocks } = fixture;
@@ -793,6 +952,12 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.match(request.prompt, /\[3\.500–5\.500s\].*<<<Audio2>>>/);
   assert.deepEqual(request.inputImages[1]!.bindings.map(binding => [binding.role, binding.shotId]),
     [["composition", "sh_13"], ["face", "sh_12"]]);
+  const lamp = store.getBundle().props.find(item => item.name === "Lamp")!;
+  const propStates = lamp.states.map(state => ({ propId: lamp.id, stateId: state.id, referenceId: state.reference!.id,
+    resolutionSource: "shot", overrideSource: null }));
+  const images = request.inputImages.filter(image => image.bindings.some(binding => binding.role === "prop"));
+  assert.equal(images.length, 1);
+  assert.deepEqual(images[0]!.bindings.map(b => [b.shotId, b.propState]), [["sh_12", propStates[0]], ["sh_13", propStates[1]]]);
   assert.match(request.prompt, /speaks off screen/);
 
   await t.test("measures only the matching masters without changing the approved Score (#3827)", async () => {
@@ -859,6 +1024,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
         for (const recording of recordings) assert.deepEqual(permit.bytes.get(sha256(recording.bytes)), recording.bytes);
         const body = happyWanBody(request, hash => "handle-" + hash);
         assert.ok(!("allowCastAsComposition" in body));
+        assert.ok(!JSON.stringify(body).includes(lamp.id), "prop identities stay local");
         assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
         if (withdraw) {
           const id = "performance-reference/" + permit.decision.quote.id + "/1";
@@ -919,6 +1085,24 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), acceptsGuideSilence: true })).kind, "refused");
+  await t.test("a new prop reference with the same image and label needs a new decision (#3824, #3826)", async () => {
+    const old = await approve(), quoted = prices;
+    const path = "references/" + lamp.id + "/prop.json";
+    const raw = await readFile(join(dir, path), "utf8");
+    const next = structuredClone(lamp);
+    next.states[0]!.reference!.id = "new-choice";
+    const changed = JSON.stringify(next);
+    const replace = (prior: string, content: string) => store.commit({ kind: "kit-edit", source: "form",
+      files: [{ path, action: "replace", baseHash: sha256(prior), content }] });
+    await replace(raw, changed);
+    const stale = await service.run(old);
+    assert.ok(stale.kind === "refused" && /references changed/.test(stale.reason));
+    assert.equal(prices, quoted);
+    assert.equal(submissions, 0);
+    assert.deepEqual(await readAudioRights(store), before);
+    await replace(changed, raw);
+    assert.equal((await service.run(old)).kind, "refused", "a stale approval cannot be replayed");
+  });
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");
   assert.equal(submissions, 0);
@@ -930,6 +1114,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version };
   assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).sheets, cited,
     "the shared image still carries the face reference, but the off-screen voice is not an appearance reference");
+  assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).propStates, propStates);
   assert.equal(submissions, 1);
   const grants = (await readAudioRights(store)).slice(before.length);
   assert.deepEqual(grants.map(row => row.audioHash), request.inputAudios.map(input => input.digest));
@@ -961,6 +1146,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       assert.deepEqual(current.selections, previous.selections);
       const saved = current.takes.filter(item => filed.some(take => take.id === item.id));
       assert.deepEqual(saved.map(item => item.provenance.sheets), [cited, cited, cited]);
+      for (const take of saved) assert.deepEqual(take.provenance.propStates, propStates);
       const citation = { sheet: "maren-kest", field: "appearance", note: "Coat changed at the window" };
       await rejectTake(reopened, current, { takeId: filed[1]!.id, shotId: "sh_12", by: "user", citation });
       const reviewed = reopened.getBundle().productions.find(p => p.meta.id === base.productionId)!;

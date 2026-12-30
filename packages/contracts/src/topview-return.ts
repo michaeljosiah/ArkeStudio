@@ -234,6 +234,7 @@ export function returnPictureHold(production: ProductionBundle, take: Take, arti
     if (segments?.length !== 1 || segments[0]!.id !== take.id) return "Check the current cut of this shot in the original pass.";
   }
   if (source.params.topviewPicture === undefined) return null;
+  if (source.params.topviewPicture === null) return "Picture check unavailable. Keep the current picture or choose a checked take.";
   const picture = measuredReturnPicture(production, source, request);
   if (!picture) return "The original take or its picture check changed. Review the source file.";
   const open = openPictureFinding(picture, take);

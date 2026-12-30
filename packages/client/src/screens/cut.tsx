@@ -1751,6 +1751,7 @@ function CutEditorScreen() {
     ? playheadFrame - stretch.startFrame : null;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
+    onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
     playing={transport.playing}
     onCommands={sendCommands}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} sceneFrame={sceneFrame}
