@@ -55,6 +55,9 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   temporary.forEach(({ clipId, startFrame, endFrame }, i) => {
     rows.push({ key: `temporary:${i}`, value: { kind: "temporary-sound", clipId, startFrame, endFrame } });
   });
+  current?.pauses.forEach(pause => {
+    rows.push({ key: "pause:" + pause.clipId, value: { kind: "pause-revision", ...pause } });
+  });
   for (const { finalStill, clipId, shotId, number, startFrame, endFrame } of range.slots) {
     if (finalStill) rows.push({ key: "still:" + clipId, value: { kind: "final-still", clipId, shotId, number, startFrame, endFrame } });
   }

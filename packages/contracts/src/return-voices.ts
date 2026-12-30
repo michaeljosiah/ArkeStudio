@@ -54,7 +54,7 @@ function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnTy
   approved: AnimaticRange, takeId: string, shift: number, shotStart: number, dip: Choice["dip"]) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[0];
-  if (!cue || dialogue.cues.length !== 1 || !sceneSpeech) return null;
+  if (!cue || !cue.master || cue.firstWordFrame === undefined || dialogue.cues.length !== 1 || !sceneSpeech) return null;
   const changes = returnScenePauses(sceneSpeech, slots, dialogue);
   if (!changes?.length || changes.some(item => item.words < 0)) return null;
   // The saved mix is scene-local. Check subtitles and effects on today's
@@ -72,7 +72,8 @@ function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnTy
         source.takeSound.takeId !== takeId && sceneSpeech.some(line => line.performanceId === source.performanceId)))) return null;
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes }));
-  return { changes, shift, digest, speaker: cue.speaker, dip };
+  return { changes, shift, digest, speaker: cue.speaker, dip, clipId: slots[0]!.clipId,
+    approvedFrame: shotStart + cue.master.firstWordFrame, workingFrame: shotStart + cue.firstWordFrame };
 }
 
 /** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
@@ -133,13 +134,21 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
 }
 
+export interface PauseRevision {
+  clipId: string;
+  approvedFrame: number;
+  workingFrame: number;
+  changes: NonNullable<ReturnType<typeof returnScenePauses>>;
+}
+
 /** An ordinary clip from the same movie cannot stand in for a line. Only
  * consider the bindings heard in the inspected or delivered interval. */
-export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
+function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
   const state = production.timeline;
   if (state?.status !== "ready") return null;
   const heard = new Set(plan.audio.map(item => item.clipId));
   const checked = new Map<string, Choice>();
+  const pauses: PauseRevision[] = [];
   const slips = appliedSlips(production, state.timeline);
   const passes = new Map<string, ReturnType<typeof checkedReturnVoices>>();
   for (const track of state.timeline.tracks) for (const clip of track.clips) {
@@ -153,13 +162,22 @@ export function verifiedVoiceClips(production: ProductionBundle, artifacts: read
       (choice.slip && slips.get(choice.slip.clipId) !== choice.slip.frames) ||
       plan.audio.some(item => item.path === pass.sourcePath && (!item.clipId || !pass.voices.has(item.clipId)))) return null;
     checked.set(clip.id, choice);
+    if (pass.pause) {
+      const { clipId, approvedFrame, workingFrame, changes } = pass.pause;
+      pauses.push({ clipId, approvedFrame, workingFrame, changes });
+    }
   }
-  return checked;
+  return { checked, pauses };
+}
+
+export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
+  return verifiedVoices(production, artifacts, plan)?.checked ?? null;
 }
 
 /** Rebuilding a Take Score must still name the original guide. */
 export function masterComparison(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange) {
-  return verifiedVoiceClips(production, artifacts, range.plan)?.size ? originalMix(production) : null;
+  const verified = verifiedVoices(production, artifacts, range.plan);
+  return verified?.checked.size ? { production: originalMix(production), pauses: verified.pauses } : null;
 }
 
 function changeClips(timeline: ProductionTimeline, takeId: string, voices?: ReturnType<typeof checkedReturnVoices>) {
