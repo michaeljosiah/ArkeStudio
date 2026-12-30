@@ -8622,10 +8622,11 @@ export class Coordinator {
         const store = this.opts.provider.openStore?.();
         if (!store || store.worldId !== worldId) throw new Error("Open the return’s world first.");
         await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision, requestId,
-          restoreReturn: { takeId, shotId, timelineHash } });
+          restoreReturn: { takeId, shotId, timelineHash, citation: msg.citation } });
         await this.refreshWorldSnapshot(worldId);
         this.emit({ type: "return-restoration.result", at: this.nowIso(), worldId, requestId, productionId,
-          status: "restored", reason: "Previous picture restored. Redo is available in the Cut." });
+          status: "restored", reason: msg.citation ? "Rejection recorded and previous picture restored." :
+            "Previous picture restored. Redo is available in the Cut." });
       } catch (error) {
         this.emit({ type: "return-restoration.result", at: this.nowIso(), worldId, requestId, productionId,
           status: "refused", reason: describeCoordinatorError(error) });

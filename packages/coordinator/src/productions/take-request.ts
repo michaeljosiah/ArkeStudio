@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
-  HAPPY_WAN_CAMERA_BYTES, mainPhotoFor, retakeExclusions, takeMediaInputs, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  HAPPY_WAN_CAMERA_BYTES, orderedShots, takeCastPictures, retakeExclusions, takeMediaInputs, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -32,7 +32,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         const verified = await hashContainedProductionMedia(store.dir, path, hash, store.closingSignal).catch(() => null);
         if (!verified) throw new Error("The selected return changed on disk. Restore the original file and review the take again.");
       }
-      const { bindings, durations, direction, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
+      const { bindings, durations, direction, dialogueOverlap, ...timing } = directTake(world, production, range, clipIds, resolution, inspection.sound, cameraClipId);
       // An earlier edit can move the whole scene. Seal its pieces on the
       // approved film clock while the player follows the live Cut slots.
       const approvedStart: number = JSON.parse(approved.snapshot).startFrame;
@@ -74,14 +74,15 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
       }
       const manifest = takeInputs(entries);
-      const speakers = new Map<string, string>();
+      const scene = production.scenes.find(item => item.id === sceneId);
+      const shots = scene ? orderedShots(scene) : [];
+      const compositions = manifest.inputImages.filter(item => item.bindings.some(b => b.role === "composition"));
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
         if (!input || !read || input.digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
         }
-        speakers.set(read.target.speakerSheetId, cue.speaker);
         const { checks, measurements } = read.provenance.qualityReport;
         if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
           const { leadingSilenceSec, trailingSilenceSec } = measurements;
@@ -89,20 +90,25 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
             input.boundarySilence = { leadingSec: leadingSilenceSec, trailingSec: trailingSilenceSec };
           }
         }
-      }
-      // A reaction can show the speaker's photo even when the speaker has
-      // no cast binding. Compare locally, without adding a reference or
-      // changing the prompt. Missing portraits leave the manual review.
-      for (const [sheetId, subject] of speakers) {
-        const kit = world.referenceKits.find(item => item.sheetId === sheetId);
-        const photo = kit && mainPhotoFor(kit);
-        const path = photo && kitFilePath(sheetId, photo.file);
-        if (!path || bindings.some(item => item.role === "face" && item.path === path)) continue;
-        const digest = hashes.get(path) ?? await readContainedMediaBytes(store.dir, path, store.closingSignal)
-          .then(sha256).catch(() => null);
-        store.closingSignal.throwIfAborted();
-        const match = manifest.inputImages.find(item => item.digest === digest && item.bindings.some(b => b.role === "composition"));
-        if (match) (match.guidePortraits ??= []).push({ sheetId, subject });
+        // An off-screen speaker can wear different looks on different lines.
+        // Check the recording's shot locally, without creating cast bindings.
+        const sheetId = read.target.speakerSheetId;
+        const shot = shots.find(item => item.id === read.target.shotId);
+        if (!shot || !compositions.length) continue;
+        const pictures = takeCastPictures(world, productionId, sceneId, shot, sheetId);
+        for (const role of ["face", "body", "wardrobe"] as const) {
+          const file = pictures[role];
+          const path = file && kitFilePath(sheetId, file);
+          if (!path || bindings.some(item => item.role === role && item.path === path)) continue;
+          const digest = hashes.get(path) ?? await readContainedMediaBytes(store.dir, path, store.closingSignal)
+            .then(sha256).catch(() => null);
+          store.closingSignal.throwIfAborted();
+          if (!digest) continue;
+          hashes.set(path, digest);
+          const match = compositions.find(item => item.digest === digest);
+          if (!match || match.guidePortraits?.some(item => item.sheetId === sheetId && (item.role ?? "face") === role)) continue;
+          (match.guidePortraits ??= []).push({ sheetId, subject: cue.speaker, ...(role !== "face" && { role }) });
+        }
       }
       const numbers = new Map(range.slots.map(slot => [slot.clipId, slot.number]));
       const seconds = (frame: number) => (frame / range.plan.frameRate).toFixed(3);
@@ -146,7 +152,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
         resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt });
       checkHappyWanReferences(request);
-      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
+      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)), ...(dialogueOverlap ? { dialogueOverlap: true as const } : {}) };
     });
   } catch (error) {
     const reason = error instanceof Error && !("code" in error) && error.name === "Error"

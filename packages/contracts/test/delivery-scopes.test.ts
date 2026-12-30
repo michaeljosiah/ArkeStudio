@@ -40,6 +40,7 @@ import {
   type WorldBundle,
   suggestTakeGroups,
   takeTiming,
+  resolvePictureTimeline,
   AudioQcReportSchema,
   audioAtSec,
   buildFfmpegArgs,
@@ -381,6 +382,61 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(check(200, 201), 200);
     clip.source = { kind: "artifact", artifactId: PLATE, label: "Still" };
     assert.equal(draftSlateFrame(value, render(entire)), null, "a placed still is black under an image, never a slate");
+  });
+
+  it("keeps only the chosen shot still in delivery, on its own clock, outside generation (#3828)", () => {
+    const value = production();
+    value.selections.sh_4 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    value.takeMediaInfo[TAKE_C]!.mediaInfo.hasVideo = true;
+    const timeline = seedStoryPictureTimeline(value);
+    const clip = basePictureTrack(timeline)!.clips[3]!;
+    value.timeline = { status: "ready", timeline };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const render = (scope: RenderPlan["scope"]) => ok(buildRenderPlan({
+      production: value, artifacts: [board], timeline: value.timeline, scope, preset: "master",
+    })).plan;
+    const episode = { kind: "episode" as const, episodeId: "ep_two" };
+    const provisional = ok(animaticDecision(value, capture()));
+    assert.equal(render(episode).items.at(-1)?.type, "slate");
+    const keep = { kind: "choose-animatic-picture", clipId: clip.id, picture: "still", drawingId: PLATE, blockoutId: null } as const;
+    assert.match(genericEditorRequestRefusal(timeline, [keep])!, /Animatic/);
+    const saved = applyTimelineCommands(timeline, [keep]);
+    value.timeline.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(saved)));
+    const still = basePictureTrack(saved)!.clips[3]!;
+    const cut = resolvePictureTimeline(value, value.timeline, [board]);
+    assert.equal(cut.covered, 3);
+    assert.equal(cut.gaps, 1);
+    assert.match(genericEditorRequestRefusal(timeline, [{ kind: "place", trackId: "tr_picture", clip: still }])!, /Animatic/);
+    const range = capture();
+    const { snapshot } = ok(animaticDecision(value, range));
+    assert.equal(matchesAnimatic(provisional, snapshot), false);
+    assert.deepEqual(animaticPictureChanges(provisional, range)?.map(change => change.after?.kind), ["Final still"]);
+    assert.equal(sceneFootageIssue(value, range), null);
+    assert.deepEqual(suggestTakeGroups(range).map(group => group.slots.map(slot => slot.number)), [[1]]);
+    assert.equal(takeTiming(range, [clip.id]).ok, false);
+    const path = "artifacts/drawing.png";
+    assert.deepEqual(render(episode).overlays, [{ path, startSec: 4, endSec: 6, still: true }]);
+    const single = { kind: "range" as const, startFrame: clip.startFrame, endFrame: clip.startFrame + 1 };
+    assert.equal(pictureAtSec(render(single), 0)?.path, path);
+    assert.equal(pictureAtSec(render({ kind: "production" }), clip.startFrame / 25)?.path, path);
+    const approvalId = ulid();
+    value.animaticApprovals = [{ format: 1, requestId: approvalId, productionId: value.meta.id, sceneId: range.sceneId,
+      sceneVersion: range.sceneVersion, revision: saved.revision, approvedAt: AT, digest: "sha256:" + sha256Hex(snapshot),
+      snapshot, media: [] }];
+    const first = ok(finalSceneForReview(value, [board], range));
+    assert.equal(first.reviewed, false);
+    assert.deepEqual(filmReviewEvidence(value, [board], render(single)), { draftReviewFrame: clip.startFrame });
+    value.finalSceneReviews = [{ format: 1, requestId: ulid(), productionId: value.meta.id, sceneId: range.sceneId,
+      approvalId, digest: first.digest, by: "user", ts: AT, startFrame: range.startFrame, endFrame: range.endFrame }];
+    assert.deepEqual(filmReviewEvidence(value, [board], render(single)), { finalReviewIds: [value.finalSceneReviews[0]!.requestId] });
+    value.selections.sh_4.startFrameArtifactId = BELLS;
+    assert.equal(render(episode).items.at(-1)?.type, "slate", "a new selection cannot inherit the choice");
+    const changed = ok(captureAnimaticRange(value, [board, { ...board, id: BELLS }], "sc_b")).range;
+    assert.match(sceneFootageIssue(value, changed)!.reason, /provisional/);
+    value.selections.sh_4.startFrameArtifactId = PLATE;
+    value.timeline.timeline = undoTimelineHistory(saved);
+    assert.equal(render(episode).items.at(-1)?.type, "slate");
+    assert.equal(matchesAnimatic(provisional, ok(animaticDecision(value, capture())).snapshot), true);
   });
 
   it("checks every frame of working footage against both the filed segment and the measured movie (#3828)", () => {
@@ -1570,16 +1626,19 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.throws(() => edge(0, 3 - .25 / 48000, 4.5), /shorter than one sample.*neighbouring shot/);
     page.script = { blocks: [{ id: "blk_gate", kind: "dialogue", text: "The gate is open.", speaker: "ade" }] };
     page.shots[0]!.covers = [{ blockId: "blk_gate", textDigest: target.authoredTextHash }];
-    page.score = { lines: { blk_gate: { playing: "Fight a smile." } } };
+    page.score = { lines: { blk_gate: { playing: "Fight a smile.", listener: "Reach for the latch." } } };
     page.shots[1]!.promptOverride = { capability: "video", text: "Hold the gate.", sheetVersions: {} };
     const overlap = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
-    assert.deepEqual(overlap.dialogueCues, whole.dialogueCues);
+    const direction = { shots: [1], playing: "Fight a smile.", listener: "Reach for the latch." };
+    assert.deepEqual(overlap.dialogueCues, [{ ...whole.dialogueCues![0], direction }]);
     assert.match(overlap.direction, /In shot 1 only · Fight a smile/);
     assert.match(overlap.direction, /Hold the gate/);
     const reaction = directTake(world, value, range, [range.slots[1]!.clipId], 720);
     assert.doesNotMatch(reaction.direction, /Fight a smile/);
     assert.deepEqual(reaction.dialogueCues, draft.dialogueCues);
     delete page.shots[1]!.promptOverride;
+    const directed = directTake(world, value, range, range.slots.map(item => item.clipId), 720);
+    assert.deepEqual(directed.dialogueCues![0]!.direction, { ...direction, shots: [1, 2] });
     delete page.script;
     delete page.shots[0]!.covers;
     delete page.score;

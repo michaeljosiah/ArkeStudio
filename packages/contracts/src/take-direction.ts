@@ -12,6 +12,17 @@ import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanRefe
 
 const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "camera", "guide"];
 
+/** Resolve the same pictures for a cast binding and a local likeness check. */
+export function takeCastPictures(world: WorldBundle, productionId: string, sceneId: string, shot: Shot, id: string) {
+  const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
+  const sheet = world.sheets.find(item => item.id === id && !item.retired);
+  const own = shotLookId(shot, id);
+  const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId, sceneId }, "video");
+  const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
+    look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
+  return { sheet, face: kit && mainPhotoFor(kit)?.file, body: bodyReferenceLook(kit)?.file, wardrobe: costume?.file };
+}
+
 const presentation = {
   "face-front": "face toward camera",
   "face-three-quarter": "three-quarter view of the face",
@@ -121,7 +132,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   if (apart && new Set(selected.map(item => item.places[0])).size > 1) {
     throw new Error("These shots use the same camera label in different locations. Choose one location or build separate takes.");
   }
-  const readings = timing.audio.filter(cue => cue.role === "dialogue").map(item => {
+  const speech = timing.audio.filter(cue => cue.role === "dialogue");
+  const readings = speech.map(item => {
     const read = production.performances.find(record => record.id === item.sourceId);
     if (!read) throw new Error("Choose a current measured dialogue guide.");
     return { item, read };
@@ -173,19 +185,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
     }
     for (const id of people) {
-      const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
-      const sheet = world.sheets.find(item => item.id === id && !item.retired);
+      const pictures = takeCastPictures(world, production.meta.id, scene.id, shot, id);
       const subject = castLabel(id);
-      if (!sheet) problems.add("Check the cast sheet for " + id + ".");
-      const photo = kit && mainPhotoFor(kit);
-      const body = bodyReferenceLook(kit);
-      const own = shotLookId(shot, id);
-      const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
-      const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
-        look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
-      add("face", subject, photo && `references/${id}/${photo.file}`);
-      add("body", subject, body && `references/${id}/${body.file}`);
-      add("wardrobe", subject, costume && `references/${id}/${costume.file}`);
+      if (!pictures.sheet) problems.add("Check the cast sheet for " + id + ".");
+      for (const role of ["face", "body", "wardrobe"] as const) {
+        const file = pictures[role];
+        add(role, subject, file && `references/${id}/${file}`);
+      }
     }
     for (const prop of props) add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile);
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
@@ -240,17 +246,22 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     // When rounding erases it, keep the pictures touched by the audio.
     const start = item.startSec * fps, end = item.endSec * fps;
     const collapsed = Math.round(start) === Math.round(end);
+    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
+    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
+    const { playing, body, eyes, listener } = line.staves ?? {};
+    const notes = { ...(playing && { playing }), ...(body && { body }), ...(eyes && { eyes }), ...(listener && { listener }) };
+    const performance = Object.values(notes);
     dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
+      ...(automatic.length && performance.length && { direction: {
+        shots: automatic.map(piece => shots.find(shot => shot.id === piece.shotId)!.number),
+        ...notes,
+      } }),
       startFrame: collapsed ? Math.floor(start + 1e-9) : Math.round(start),
       endFrame: collapsed ? Math.ceil(end - 1e-9) : Math.round(end),
       wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
-    const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
     const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
     bindings.push({ role: "guide", subject: who, shotId, path: item.path,
       ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
-    const playing = line.staves;
-    const performance = [playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word);
-    const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     const [from, to] = takeCueTimes(item.startSec, item.endSec);
     const [guideIn, guideOut] = takeCueTimes(guide.sourceInSec, guide.sourceOutSec);
     directions.push(`[${from}–${to}s] ${who}, use ${happyWanReference(guide)} from ${guideIn}s to ${guideOut}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
@@ -265,6 +276,13 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   }
   if (problems.size) throw new Error([...problems].join(" "));
   dialogueCues.sort((a, b) => a.startFrame - b.startFrame);
+  // Compare the actual mix because frame rounding can hide a short overlap.
+  // Keep guide order in the manifest and prompt independent of this check.
+  const dialogueOverlap = speech.sort((a, b) => a.startSec - b.startSec)
+    .some((line, i, ordered) => i > 0 && line.startSec < ordered[i - 1]!.endSec - 1e-6);
+  if (sound === "checked-return-or-master" && dialogueOverlap) {
+    throw new Error("The voices overlap. Keep the master sound or choose a take with separate lines.");
+  }
   if (sound === "checked-return-or-master" && !canRequestDialogue({ pieces, dialogueCues })) {
     throw new Error("Choose consecutive shots with complete, separate readings or keep the master sound.");
   }
@@ -279,7 +297,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
     ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
   ].filter(Boolean).join("\n");
-  return { bindings, durations, direction, sound, pieces, ...price, durationFrames: timing.durationFrames,
+  return { bindings, durations, direction, dialogueOverlap, sound, pieces, ...price, durationFrames: timing.durationFrames,
     ...(promptOverrides.length ? { promptOverrides } : {}),
     ...(dialogueCues.length ? { dialogueCues } : {}) };
 }

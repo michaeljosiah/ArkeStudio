@@ -56,7 +56,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
             Go to Cut frame {gap.frame}
           </Button>{" "}
           <Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}/shots/${gap.shotId}`}>Open shot {gap.number}</Link>
-        </p> : <p>Footage covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}.{" "}
+        </p> : <p>{capture.range.slots.some(slot => slot.finalStill) ? "Picture" : "Footage"} covers Cut frames {capture.range.startFrame}–{capture.range.endFrame - 1}.{" "}
           {final?.ok && final.reviewed ? "Final review saved." : "Final review still needed."}</p>}
         {final && !final.ok && <p>{final.reason}</p>}
         {final?.ok && !final.reviewed && <Button size="sm" disabled={review.disabled || !review.slug}
@@ -72,7 +72,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, readLabels, 
         <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
           artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
       {capture && (capture.ok
-        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek}
+        ? <Group key={capture.range.slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : "")).join("/")} range={capture.range} onSeek={onSeek}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
@@ -122,6 +122,7 @@ function PictureCut({ range, production, artifacts, disabled, onCommands }:
 // A saved approval can still contain the drawing after footage replaces it on Picture.
 // Follow the working slot. A segment opens in Takes by its own ID, not the pass owning the file.
 function workingPicture(production: ProductionBundle, scene: string, slot: AnimaticRange["slots"][number]) {
+  if (slot.finalStill) return { name: "Final still" };
   if (slot.still) return { name: "Drawing · Provisional" };
   const shot = slot.shotId;
   if (isStagePicture(slot)) return { name: "Stage blockout · Provisional",
@@ -148,6 +149,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
   const guideIssue = useMemo(() => timing.ok && takeGuideIssue(production.performances,
     timing.audio.filter(cue => cue.role === "dialogue").map(cue => cue.sourceId)), [timing, production.performances]);
   const tail = timing.ok && seconds ? seconds * plan.frameRate - timing.durationFrames : 0;
+  if (!groups.length) return <p>Every shot uses a final still. No video take is needed.</p>;
   return (
     <>
       <p>Preview from the saved Cut · {plan.frameRate} fps. Choose neighbouring shots or repeat one set-up.</p>
@@ -167,7 +169,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
           const picture = pictures[index]!;
           return <div className="fy-taketiming__piece" key={slot.clipId}>
             <label>
-              <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
+              <input type="checkbox" checked={selection.has(slot.clipId)} disabled={slot.finalStill} onChange={() => {
                 const next = new Set(selection);
                 if (next.has(slot.clipId)) next.delete(slot.clipId);
                 else next.add(slot.clipId);

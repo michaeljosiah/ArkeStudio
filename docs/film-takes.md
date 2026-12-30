@@ -246,7 +246,7 @@ leave enough black frames on Picture and check the whole Cut. Extending
 the sound alone won’t lengthen the film.
 
 In **Animatic**, a dashed Picture clip can show a **Drawing** or **Blockout**.
-The dashed edge means the shot still needs footage for export. Turn off
+The dashed edge means the shot needs a finished picture for export. Turn off
 **Animatic** to see the gaps.
 
 If a picture is missing in **Animatic**, open **Take Score timing**.
@@ -258,6 +258,15 @@ before building another Take Score.
 If Studio says another shot shares this ID, choosing a drawing cannot
 tell the shots apart. Keep the current project and check a separate
 backup for a version where each shot has its own ID.
+
+To hold one image in the finished film, select the clip on Picture.
+On a phone, choose **Trim** to open the clip inspector. **Details** opens
+the scene when no clip is selected. With the shot’s own drawing showing,
+choose **Keep as final still**. The image
+holds for that clip’s full length. The sound and other shots stay in place.
+Review the changed scene. The still stays out of suggested video takes.
+Choose **Use as drawing** to rehearse it again or to make a video take.
+If you select a different image, choose again for that image.
 
 To rehearse a camera move, open the shot in **Stage** and choose **Export
 playblast**. Return to the Cut and turn on **Animatic**. Keep the shot at
@@ -531,6 +540,11 @@ the original recordings and the selected voices alone.
    each shot lands at its own place in the film. If a take jumps from
    scene frame 49 to 120, frames 50–119 stay in the Cut between the shots.
    **Excerpt** means only part of the quoted line plays in this take.
+   Under the words, **Direction for shot** shows the acting notes used
+   in the prompt. **Playing**, **Body** and **Eyes** guide the speaker.
+   **Listener** describes the reaction. Check the shot numbers when a
+   line crosses a cut. A shot with a manual video prompt uses that text
+   instead of the automatic acting notes. Check it in **Generation prompt**.
    Under **Sound in this take**, a sound shorter than a millisecond
    shows six decimal places. The first interval is on the take clock.
    **From** tells you where to start in the original recording.
@@ -541,8 +555,11 @@ the original recordings and the selected voices alone.
    Match the guide name, such as **Audio1**, to the player below.
    The seconds and samples refer to
    that recording. For a reaction shot, listen from the displayed offset
-   to check where the line continues. Use **Edit shot** to open the source,
-   then review any changes before generating.
+   to check where the line continues. **Go to cue** shows the picture at
+   that moment. **Edit direction in shot** opens the shot that supplied
+   the reading, even if you only ordered the reaction. If the words or
+   speaker changed, check the line in the scene and rebuild the Take Score.
+   Use **Edit shot** to change the picture. Review changes before generating.
 4. Check the pictures, voices, prompt, timing and sound plan. HappyWan
    starts at frame 0 and takes whole seconds. At 24 fps, a 133-frame
    edit needs a six-second request. Keep frames 0–132 and trim 133–143.
@@ -602,10 +619,11 @@ whether your final review still matches the edit. Chat doesn’t check
 the files on disk. In **Take Score timing**, choose **Watch final scene**
 and listen through the end before you **Confirm final review**.
 
-Each shot names the picture on the Cut. Drawings and Stage blockouts are
-provisional. **Edit Stage** opens that shot. **Watch in Takes** opens the
-selected footage, including the exact segment of a longer return. Watch
-it before delivery. Choosing a take does not record a viewing.
+Each shot names the picture on the Cut. **Final still** marks a held image.
+Drawings and Stage blockouts are provisional. **Edit Stage** opens that shot.
+**Watch in Takes** opens the selected footage, including the exact segment
+of a longer return. Watch it before delivery. Choosing a take does not
+record a viewing.
 
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
@@ -709,10 +727,11 @@ or costume from it. Prefer featureless figures for acting. If the same file
 content also supplies a cast reference anywhere in this take, Studio names
 the image, shot and cast role before pricing. Replace the composition and
 review the changed scene, or explicitly keep those images for this request.
-For a reaction shot, Studio also checks the composition against the available
-main photos of speakers whose recordings guide the take. **Speaker’s main
-photo** means the same file content is already in the composition. Studio
-does this comparison locally. It adds no cast picture to the request.
+For a reaction shot, Studio also checks the composition against each guiding
+speaker’s main photo, body reference and wardrobe for the shot where the
+line starts. **Speaker’s wardrobe** means the composition already contains
+an exact copy of that costume picture. Studio compares available files
+locally. It adds no cast picture to the request.
 Check each image yourself, even when there is no warning. A missing photo,
 a crop or a different image of the same person can escape this check.
 
@@ -728,6 +747,11 @@ with spoken dialogue** to ask for each line once at its cue. Check that
 your permission covers generating speech from those voices. To switch back,
 choose **Rebuild with master only**. Either change is local and clears the
 previous price and consent. **Make final** keeps the original sound choice.
+
+When two voices overlap, keep the master mix or select a take with
+separate lines. Studio checks the recordings before rounding to picture
+frames. Even a short overlap can make it impossible to check each voice
+in the returned movie.
 
 Asking for speech does not change the Cut. Check the words and listen to
 the returned dialogue in the approved mix before deciding which sound to
@@ -764,6 +788,12 @@ Topview estimate, even when the budget stays the same. Confirm the new
 terms before generating. Closing the panel ends this comparison.
 
 ### Before approving an edited scene
+
+If a source changed on disk or can’t be read, check the **Cut frames**
+in the message. A picture from the previous scene can still be visible
+during a fade. Restore the file or choose its replacement, then play
+the affected interval again. Studio keeps the previous approval until
+you can review and approve the new edit.
 
 Open **Screenplay changes since approval** in **Take Score timing**.
 Compare the old and new words, speaker and position of each changed
@@ -810,6 +840,12 @@ work for this scene** in **Take Score timing**. Compare the frames you
 approved with the clip’s current position. If the same shot appears twice,
 the order follows the clip you chose. **Current range unavailable** means
 the clip is missing or an older order cannot identify which use you meant.
+
+If the picture, edit or mix has changed since you ordered a take, you
+can still compare the return in **Take diagnostics**. **Use** and
+**Accept** wait for the approved edit. Undo an unwanted edit to check
+the take again. If you keep the change, review the new animatic before
+ordering more footage.
 
 **Approve animatic** never cancels an earlier order. If you see **Check
 outcome and charge**, open **Activity** and check the Topview account
@@ -864,6 +900,15 @@ Studio marks it unavailable. Opening this record costs nothing and
 cannot submit another job.
 
 ## Review a picture or dialogue problem before a retake
+
+If a character or room looks wrong, open **Takes**, choose the take and
+select **Reject**. Under **Drifted from**, choose the sheet and describe
+what changed. New Topview orders list the sheet versions used for the
+whole pass. A voice alone doesn’t add an appearance reference. An older
+take may have no saved sheet to cite.
+
+Feedback keeps the current edit. To put the previous picture back,
+[review the placement](#restore-a-previous-picture-after-adjusting-the-mix).
 
 In **Take diagnostics → Picture continuity**, compare **First** and
 **Last**. Select any picture on the strip to see its planned scene frame.
@@ -1021,8 +1066,13 @@ If you requested spoken dialogue, check the words in each returned shot.
 Listen to the whole take for the right speakers, off-screen lines, extra
 voices and background noise. A transcript cannot tell you who spoke.
 
-Place the complete returned picture at the approved cuts. Leave **Own
-sound** muted. In **Take diagnostics**, choose **Use checked take dialogue**.
+On the Cut, select the picture clip named in the Take Score. In **Takes**,
+choose **Use muted**. On a phone, open **Trim** and the take picker first.
+The picture changes and the master keeps playing. **Undo** restores the
+previous picture and its sound setting together. Repeat for each shot.
+
+To use the checked voices instead, leave **Own sound** muted. In
+**Take diagnostics**, choose **Use checked take dialogue**.
 The Cut plays the movie only during the approved readings. The same
 Dialogue clips keep their level, fades and timing. No full soundtrack
 plays underneath. Check the pause and both sides of each picture cut.
@@ -1092,7 +1142,8 @@ This review leaves your edit, original voice and delivery approval alone.
 ### Use one shot and keep both cuts
 
 Suppose the first shot ends six frames early but the reaction has six
-frames to spare. Leave the first drawing in place. Choose **Preview slot**
+frames to spare. **Use** and **Accept** show how many frames are missing
+and keep the current picture. To change just the reaction, choose **Preview slot**
 on the reaction, then **Use earlier frame** to try a different start.
 Check the first and last frames and play the shot with approved sound.
 
@@ -1132,6 +1183,22 @@ stay in place. **Redo** puts the return back.
 This works for one shot or a group when the only later edits changed mix
 settings such as speech ducking or master loudness. If you trimmed a clip,
 switched a take or changed a track, review those edits on the Cut first.
+
+### Reject a shot and restore its previous picture
+
+In **Takes**, select the Topview clip in the Cut and choose **Reject**.
+Pick the sheet it drifted from and add a note if helpful. **Reject and
+keep picture** saves the feedback without changing the Cut.
+
+To put the earlier picture back, choose **Review restoration** on the
+host. Check the shots, trims and frame ranges. If you placed a pair
+together, both shots and their shared cut go back together. Choose
+**Reject and restore picture** to record feedback for the selected shot
+only and reverse the whole placement. **Redo** brings the placement back.
+The feedback stays on file either way.
+
+If the take has no recorded sheet, use **Take diagnostics** to restore
+the picture without feedback. The same limits on later edits apply.
 
 ## Plan the next take after placing footage
 
@@ -1173,7 +1240,8 @@ original movie runs longer.
 
 In **Animatic → Take Score timing**, **Awaiting final review** marks footage
 on the Cut until the director confirms this scene’s picture and sound.
-A drawing or Stage blockout stays **Provisional**. Use **Watch in Takes**
+An ordinary drawing or Stage blockout stays **Provisional**. A **Final still**
+needs the same scene review as footage. Use **Watch in Takes**
 to inspect an individual clip while other shots are still being made.
 
 When footage covers every shot and the approved scene is current, choose
@@ -1248,9 +1316,9 @@ Where a shot still needs footage, the exported film shows a labelled slate.
 master resolution, the filename and export record identify it as a draft.
 
 Check the Cut frame named in **Export film** or the Production Chat card.
-Place footage or a still you want in the finished film on the base Picture
-track. A drawing or blockout shown only in Animatic cannot fill that gap.
-Once the footage is in place, **Export draft** stays available until
+Place footage on Picture or select the shot’s drawing in **Animatic** and
+choose **Keep as final still**. A Stage blockout cannot fill that gap.
+Once the picture is in place, **Export draft** stays available until
 you [review the finished scene](#review-the-finished-scene). Check the
 frame named in the warning. Even a one-frame excerpt uses the review
 for that scene. Export again after confirmation to get a new file with
