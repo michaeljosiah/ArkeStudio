@@ -911,8 +911,10 @@ the film playhead. A missing picture can prevent a new capture without
 changing the position of the scene. Pass no match outside its range.
 `animaticContinuity` in `take-timing.ts` compares the saved Picture neighbours
 with the same `whereaboutsIn` and `whereaboutsMoved` as the shot checks.
-The reminder uses Cut frames and links to the opening shot. These notes
-stay out of the provider prompt.
+The reminder uses Cut frames and links to the opening shot. Production
+Chat’s `get_scene_animatic` reports both shot IDs, the two-frame interval
+and the count of changes. The reminder is advisory. The read omits the
+position notes and they stay out of the provider prompt.
 Contracts `animatic-approval.ts` derives the reviewed material.
 `animaticScriptChanges` pairs saved screenplay blocks by ID and compares
 the order of the surviving blocks. The inspector follows their current

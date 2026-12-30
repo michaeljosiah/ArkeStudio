@@ -386,6 +386,10 @@ on each visit to the gate. The notes show where people and props start
 and finish, including intentional jumps. Use **Edit shot** to change them.
 These notes stay out of the generation prompt and the Sent Take Score.
 
+In Production Chat, ask “Which cuts need a continuity check?” Chat can
+point to both shots and the frame on each side of the cut. Read the
+position notes together in **Take Score timing**.
+
 ## Move a reaction earlier or later
 
 In **Animatic → Take Score timing**, open **Move a picture cut**. Choose

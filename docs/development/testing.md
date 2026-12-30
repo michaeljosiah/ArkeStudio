@@ -283,6 +283,12 @@ Check a one-frame delivery and a Production Chat export. Both should
 name the first affected frame and leave the encoder idle. A review copy
 and an unaffected episode remain available.
 
+In the Stage and drawing case in `animatic-approval.test.ts`, compare
+the last frame before the cut and the first after it. Check the advisory
+row in `get_scene_animatic`, the next page of suggested takes and the
+unchanged approval. Mark a jump. The reminder should disappear and
+the previous page cursor should expire.
+
 In the same native fixture, leave the approved drawings on Picture.
 Try a master from the Cut and Production Chat. Both should identify the
 slate before encoding. Check the draft filename and persisted receipt.
