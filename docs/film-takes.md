@@ -1348,6 +1348,15 @@ placement keeps the question inside its own shot, review
 [how to let the reading cross the cut](#let-the-listener-react-before-the-speaker-finishes)
 before moving the picture. Studio keeps your placement choice.
 
+To hear the returned voices, choose **Try return dialogue in mix**.
+Listen through the reaction. Suppose the question starts six frames
+late and its last word plays over the listener. The reply comes six
+frames early. **Review pause change** shows both entrances and a
+single pause shortened from 36 frames to 24. Confirm to use both
+voices with the reaction still at 54, or cancel to keep the masters.
+**Undo** backs out the voice choice first. A second **Undo** restores
+the previous pictures if placing them was the preceding edit.
+
 Changing the mix can require a new approval. While the measured pictures
 stay in place, Studio still checks the passages on both sides of that
 cut. An earlier viewing of the whole question cannot cover the reaction.

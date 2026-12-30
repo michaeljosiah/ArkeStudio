@@ -118,15 +118,21 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 54/);
   mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
   assert.match(checkMix()!, /needs review at Cut frame 12/);
-  for (const [index, take] of segments.entries()) {
-    const text = lines[index]!, start = index ? 1.5 : .75;
-    await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
-      const { samples, rate } = readSpeechWav(bytes);
-      return { text, seconds: samples.length / rate,
-        engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" },
-        words: text.split(" ").map((word, i) => ({ text: word, startSec: start + i * .25, endSec: start + (i + 1) * .25, probability: .95 })) };
-    } }, store.closingSignal);
+  async function checkWords(questionFrame: number, replyFrame: number) {
+    for (const take of segments) {
+      const { inSec, outSec } = take.segment!;
+      const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
+        const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
+        return { text, startSec, endSec: startSec + .25, probability: .95 };
+      })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
+      await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
+        const { samples, rate } = readSpeechWav(bytes);
+        return { text: words.map(word => word.text).join(" "), seconds: samples.length / rate, words,
+          engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
+      } }, store.closingSignal);
+    }
   }
+  await checkWords(18, 90);
   const voices = returnVoiceChange(production(), artifacts, pass.id);
   assert.ok(voices?.checked, JSON.stringify(review().dialogue));
   await applyReturnConform(store, { ...base, requestId: ulid(), groupId: voices.groupId,
@@ -137,6 +143,35 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.equal(final.reviewed, false);
   assert.deepEqual(final.plan.audio.map(item => [item.path, item.sourceInSec]),
     [[voices.checked.sourcePath, .5], [voices.checked.sourcePath, 3.5]]);
+  assert.deepEqual(capture().slots, placed.slots);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  // The last word of the question now falls entirely on the reaction.
+  // Confirm the shorter pause once, leaving the measured cut alone.
+  await checkWords(24, 84);
+  const shifted = returnVoiceChange(production(), artifacts, pass.id);
+  assert.ok(shifted?.checked, JSON.stringify(review().dialogue));
+  assert.equal(shifted.groupId, "dialogue-pause");
+  assert.deepEqual(shifted.checked.pauses.map(item => item.shift), [6, -6]);
+  const trimmed = structuredClone(production());
+  if (trimmed.timeline?.status !== "ready") throw new Error("Expected the measured cut");
+  const reaction = trimmed.timeline.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === placed.slots[1]!.clipId)!;
+  reaction.sourceInFrames++;
+  assert.equal(returnVoiceChange(trimmed, artifacts, pass.id), null, "recheck the picture under the last word");
+  const confirm = { ...base, requestId: ulid(), groupId: shifted.groupId, sound: shifted.sound, expectedDigest: shifted.expectedDigest };
+  await assert.rejects(applyReturnConform(store, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  await applyReturnConform(store, confirm);
+  await store.reload();
+  assert.deepEqual(animaticRows(store.getBundle(), productionId, sceneId)
+    .filter(row => row.key.startsWith("pause:")).map(row => row.value), [
+    { kind: "pause-revision", clipId: placed.slots[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: placed.slots[1]!.clipId, approvedFrame: 90, workingFrame: 84,
+      changes: [{ side: "before", master: 36, words: 24 }] },
+  ]);
+  const revised = finalSceneForReview(production(), artifacts, capture());
+  if (!revised.ok) throw new Error(revised.reason);
+  assert.equal(revised.reviewed, false);
+  assert.deepEqual(revised.plan.audio, final.plan.audio);
   assert.deepEqual(capture().slots, placed.slots);
   for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, original.slots);
