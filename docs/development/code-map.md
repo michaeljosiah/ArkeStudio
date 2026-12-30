@@ -933,6 +933,13 @@ Contracts `final-scene.ts` checks footage on the working shot clips.
 when the next request still uses the approved drawings. The first missing
 frame is on the film clock. A missing probe uses `SourceMeasurement`.
 
+For SPEC-069 R-36, the human `choose-animatic-picture` command can keep
+one selected drawing as a final still. `resolvePictureTimeline` checks the
+clip’s `finalStillId` against the current image. The Cut and export share
+the placed image renderer. `captureAnimaticRange` records the choice in
+the snapshot. `suggestTakeGroups` skips it and `takeTiming` refuses a
+manual request that includes it. Production Chat lists the still separately.
+
 For final scene review, `finalSceneForReview` projects the working Cut
 at the master preset and checks the latest animatic and delivery findings.
 `sceneMaterial` compares the scene on its own clock. The approval ID and

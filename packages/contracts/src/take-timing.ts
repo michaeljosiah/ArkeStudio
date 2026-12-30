@@ -27,6 +27,7 @@ interface Slot {
   sourceId: string;
   sourceInSec: number;
   still: boolean;
+  finalStill?: true;
 }
 
 interface Source {
@@ -175,6 +176,7 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     const source = picture?.path && resolve(picture.path, picture.still ? selection?.startFrameArtifactId : shot.staging?.playblast?.artifactId);
     if (picture?.path && source) {
       slots.push({ clipId: clip.id, shotId: shot.id, number: shot.number, title: shot.title, setUp: setUpOf.get(shot.id)!,
+        ...(picture.still && preview.choices?.get(clip.id)?.finalStill ? { finalStill: true } : {}),
         startFrame: next, endFrame: end, path: picture.path, sourceId: source.id, still: picture.still, sourceInSec: picture.sourceInSec });
     } else {
       const repair = preview.ambiguousShotIds?.has(shot.id)
@@ -282,11 +284,16 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
   best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
   for (let i = slots.length - 1; i >= 0; i--) {
+    if (slots[i]!.finalStill) {
+      best[i] = { ...best[i + 1]!, end: i + 1 };
+      continue;
+    }
     const choices = [];
     const from = (slots[i]!.startFrame - startFrame) / plan.frameRate;
     let cameras = 0;
     for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
       const last = slots[end - 1]!, rest = best[end]!;
+      if (last.finalStill) break;
       if (isStagePicture(last) && ++cameras > 1) break;
       const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
       if (seconds === null && end > i + 1) break;
@@ -304,6 +311,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   }
   const groups = [];
   for (let i = 0; i < slots.length; i = best[i]!.end) {
+    if (slots[i]!.finalStill) continue;
     const { end, seconds } = best[i]!;
     groups.push({ slots: slots.slice(i, end), seconds });
   }
@@ -315,6 +323,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
 export function takeTiming(range: AnimaticRange, clipIds: readonly string[]) {
   const selected = new Set(clipIds);
   const slots = range.slots.filter(slot => selected.has(slot.clipId));
+  if (slots.some(slot => slot.finalStill)) return refuse("Remove the final still from this take or switch it back to a drawing on Picture.");
   if (!slots.length || slots.length !== clipIds.length || slots.some((slot, i) => slot.clipId !== clipIds[i])) {
     return refuse("Choose clips from this scene once each, in Cut order.");
   }
