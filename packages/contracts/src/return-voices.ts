@@ -3,7 +3,7 @@ import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
-import { returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
+import { previewReturnSlot, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
 import { returnDialogueAudition } from "./return-sound.js";
 import { returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
@@ -51,17 +51,20 @@ function originalMix(production: ProductionBundle) {
  * Dialogue window can still contain every word. Only an automatic dip
  * on a continuous bed can follow it without a wider conform. */
 function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  approved: AnimaticRange, takeId: string, shift: number, shotStart: number, dip: Choice["dip"]) {
+  approved: AnimaticRange, takeId: string, index: number, clipId: string, passStart: number, dip: Choice["dip"]) {
   const { dialogue, slots, sceneSpeech } = review;
-  const cue = dialogue.cues[0];
-  if (!cue || !cue.master || cue.firstWordFrame === undefined || dialogue.cues.length !== 1 || !sceneSpeech) return null;
-  const changes = returnScenePauses(sceneSpeech, slots, dialogue);
+  const cue = dialogue.cues[index];
+  if (!cue?.master || cue.firstWordFrame === undefined || !sceneSpeech) return null;
+  const shift = cue.firstWordFrame - cue.master.firstWordFrame;
+  // All other lines are on their approved frames. Include them as neighbours
+  // even when they were ordered and returned in this same pass.
+  const changes = returnScenePauses(sceneSpeech, slots, { ...dialogue, cues: [cue] });
   if (!changes?.length || changes.some(item => item.words < 0)) return null;
   // The saved mix is scene-local. Check subtitles and effects on today's
   // Cut clock, even after a different episode moves the entire scene.
   const from = (slots[0]!.sceneStart + cue.startFrame) / review.fps;
   const to = (slots[0]!.sceneStart + cue.endFrame) / review.fps;
-  const startFrame = shotStart + cue.startFrame, endFrame = shotStart + cue.endFrame;
+  const startFrame = passStart + cue.startFrame, endFrame = passStart + cue.endFrame;
   const { plan } = approved;
   if (plan.audio.some(item => item.startSec < to && item.endSec > from &&
     ((!dip && item.role !== "dialogue") || item.rides?.length || item.fadeIn || item.fadeOut)) ||
@@ -72,8 +75,8 @@ function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnTy
         source.takeSound.takeId !== takeId && sceneSpeech.some(line => line.performanceId === source.performanceId)))) return null;
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes }));
-  return { changes, shift, digest, speaker: cue.speaker, dip, clipId: slots[0]!.clipId,
-    approvedFrame: shotStart + cue.master.firstWordFrame, workingFrame: shotStart + cue.firstWordFrame };
+  return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId,
+    approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
 }
 
 /** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
@@ -94,24 +97,31 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   if (request.sound !== "checked-return-or-master" || !range || range.sourceEnd !== request.durationFrames ||
     slots.some(slot => production.selections[slot.shotId]?.acceptedTakeId !== (slots.length === 1 ? takeId : slot.segmentId))) return null;
   const timing = returnTiming(dialogue, 0, range.sourceEnd);
-  if (!timing?.measured || timing.shift === undefined || timing.lines.length !== dialogue.cues.length) return null;
-  const shift = timing.shift;
-  if (timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + shift)) return null;
+  if (!timing?.measured || timing.lines.length !== dialogue.cues.length ||
+    timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset)) return null;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
   let pause: ReturnType<typeof changedPause> = null;
-  if (shift) {
-    if (slots.length !== 1 || original.timeline?.status !== "ready") return null;
-    const clip = returnSlotClip(original.timeline.timeline, shot, slots[0]!.clipId, request.durationFrames);
+  const moved = timing.lines.findIndex(line => line.offset !== 0);
+  if (moved >= 0) {
+    if (original.timeline?.status !== "ready") return null;
+    const line = timing.lines[moved]!;
+    const slot = slots.find(item => item.takeStart <= line.startFrame && item.takeEnd >= line.endFrame);
+    if (!slot) return null;
+    const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
     if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
-    if (audition.sourceIn === shift) slip = { clipId: clip.id, frames: shift, duration: clip.durationFrames };
-    else {
-      // Only a shortage can explain a failed slip here. Missing or
-      // conflicting cut evidence still needs a picture review.
-      if (shift > 0 && (!review.mapping?.windows.length || range.sourceEnd + shift <= review.sourceFrames)) return null;
-      pause = changedPause(state.timeline, review, approved, takeId, shift, clip.startFrame, audition.dip);
+    if (audition.sourceIn) {
+      if (slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
+      slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
+    } else {
+      // Keep the cut if the shifted line has no handle. A second moved
+      // line or an unverified boundary needs a wider timing comparison.
+      const window = review.mapping?.windows.find(item => item.clipId === clip.id);
+      if (!window || !previewReturnSlot(window, slot.takeStart) || previewReturnSlot(window, slot.takeStart + line.offset) ||
+        timing.lines.some((item, i) => i !== moved && item.offset !== 0)) return null;
+      pause = changedPause(state.timeline, review, approved, takeId, moved, clip.id, clip.startFrame - slot.takeStart, audition.dip);
       if (!pause) return null;
     }
   }
@@ -128,8 +138,9 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
       !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       Math.abs(voice.startSec * fps - range.sceneStart - cue.startFrame) > 1e-6 ||
       Math.abs(voice.endSec * fps - range.sceneStart - cue.endFrame) > 1e-6) return null;
+    const change = pause?.performanceId === cue.performanceId ? pause : null;
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + (slip?.frames ?? 0)) / fps,
-      ...(slip ? { slip } : {}), ...(pause ? { pauseDigest: pause.digest } : {}), ...(pause?.dip && { dip: pause.dip }) });
+      ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });
   }
   return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
 }
@@ -162,7 +173,7 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
       (choice.slip && slips.get(choice.slip.clipId) !== choice.slip.frames) ||
       plan.audio.some(item => item.path === pass.sourcePath && (!item.clipId || !pass.voices.has(item.clipId)))) return null;
     checked.set(clip.id, choice);
-    if (pass.pause) {
+    if (choice.pauseDigest && pass.pause) {
       const { clipId, approvedFrame, workingFrame, changes } = pass.pause;
       pauses.push({ clipId, approvedFrame, workingFrame, changes });
     }

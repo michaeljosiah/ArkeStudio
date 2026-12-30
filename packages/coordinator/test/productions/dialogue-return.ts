@@ -139,9 +139,7 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
       `guide ${index} must play once in its interval, got ${rises.length} rises, peak ${Math.max(...tone)}`);
   }
   assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001), "the pause is quiet");
-  const useVoices = () => checkVoiceChoice(store, pass, segments, async () => {
-    for (const [index, text] of lines.entries()) await checked(index, text, .75);
-  });
+  const useVoices = () => checkVoiceChoice(store, pass, segments, index => checked(index, lines[index]!, .75));
   return { ...review(), useVoices };
 }
 
@@ -433,7 +431,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(restoredMix.range.plan.speech, mixed.range.plan.speech);
 }
 
-async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: () => Promise<void>) {
+async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: (index: number) => Promise<void>) {
   const { timeline, production, productionId, coordinator, deliver, calls } = deliveryProbe(store, true);
   const choice = () => returnVoiceChange(production(), store.getBundle().artifacts, pass.id);
   const score = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!.decision.request;
@@ -482,8 +480,38 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await history("undo");
   await placePictures(2);
   const before = structuredClone(timeline().tracks);
-  assert.equal(choice(), null, "the right words six frames early still need a conform");
-  await matchWords();
+  assert.equal(choice(), null, "two changed entrances need a wider conform");
+  await matchWords(0);
+  // Only the reply is early. It has no head handle across the verified
+  // picture cut. Check the pause against the other speaker in this pass.
+  const reply = choice();
+  assert.ok(reply?.checked?.pause);
+  assert.equal(reply.groupId, "dialogue-pause");
+  const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
+    changes: [{ side: "before", master: 36, words: 30 }] };
+  assert.deepEqual(reply.checked.pause.changes, pause.changes);
+  assert.deepEqual(timeline().tracks, before, "a preview leaves both masters in place");
+  const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
+    groupId: reply.groupId, sound: reply.sound, requestId: ulid(), expectedDigest: reply.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
+  await applyReturnConform(store, confirm);
+  await store.reload();
+  const revisions = () => animaticRows(store.getBundle(), productionId, score.sceneId)
+    .filter(row => row.key.startsWith("pause:")).map(row => row.value);
+  assert.deepEqual(revisions(), [{ kind: "pause-revision", ...pause }]);
+  const played = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(played.ok);
+  const viewing = finalSceneForReview(production(), artifacts, played.range);
+  assert.ok(viewing.ok && !viewing.reviewed);
+  assert.deepEqual(viewing.plan.audio.map(item => [item.path, item.sourceInSec]),
+    [[reply.checked.sourcePath, .5], [reply.checked.sourcePath, 3.5]]);
+  assert.deepEqual(timeline().tracks.filter(track => track.kind === "picture"), before.filter(track => track.kind === "picture"));
+  await matchWords(1);
+  assert.match(filmDeliveryRefusal(production(), viewing.plan, artifacts) ?? "", /restore the master/);
+  await history("undo");
+  assert.deepEqual(timeline().tracks, before, "one Undo restores both masters");
+  assert.deepEqual(revisions(), []);
+  await assert.rejects(applyReturnConform(store, { ...confirm, requestId: ulid() }), /Review the dialogue/);
   await history("undo");
   // The cached measurement still names the reviewed movie. Swap one byte
   // on disk without changing its size, path, job or any selection.

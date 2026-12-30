@@ -1309,6 +1309,11 @@ For one early or late line inside the original Dialogue interval, `changedPause`
 checks the measured neighbours, clip edges and overlapping mix, effects
 and subtitles. A late line uses a whole-picture slip first. Only a verified
 shortage of spare frames can send it to pause review.
+For one changed entrance in a continuous pass, `return-voices.ts` checks
+the handle in that shot’s verified window. Other lines must keep both
+measured word edges. Compare them as neighbours of the shifted line,
+including within the same pass. The command switches the voices together.
+Only the changed clip carries the pause digest and any speech dip.
 `ReturnPauseDecision` shows the changes before it can send
 the `dialogue-pause` group through the human-only conform command. The
 ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
