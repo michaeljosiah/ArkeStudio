@@ -52,6 +52,9 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   current?.pauses.forEach(pause => {
     rows.push({ key: "pause:" + pause.clipId, value: { kind: "pause-revision", ...pause } });
   });
+  for (const { finalStill, clipId, shotId, number, startFrame, endFrame } of range.slots) {
+    if (finalStill) rows.push({ key: "still:" + clipId, value: { kind: "final-still", clipId, shotId, number, startFrame, endFrame } });
+  }
   // One returned movie may span a drawing and a Stage slot. Match by Cut clip.
   const playing = new Map(range.slots.map(slot => [slot.clipId, slot]));
   suggestTakeGroups(current?.range ?? range, production.performances).forEach(({ slots, seconds }, i) => {

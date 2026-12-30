@@ -134,6 +134,15 @@ export class TopviewTakes {
     const scene = production.scenes.find(item => item.id === request.sceneId)!;
     const shots = orderedShots(scene);
     const coversShots = request.pieces.map(piece => piece.shotId);
+    // Feedback cites the sheet version at dispatch. One image can be
+    // both a drawing and a cast reference, so inspect every binding.
+    const referenced = new Set<string>();
+    for (const image of request.inputImages) for (const { role, path } of image.bindings) {
+      if (role !== "room" && role !== "face" && role !== "body" && role !== "wardrobe") continue;
+      const sheetId = /^references\/([^/]+)\//.exec(path)?.[1];
+      if (sheetId) referenced.add(sheetId);
+    }
+    const sheets = Object.fromEntries(world.sheets.filter(sheet => referenced.has(sheet.id)).map(sheet => [sheet.id, sheet.version]));
     const input: EnqueueInput = {
       provider: "topview", capability: "video", model: "topview-happywan", worldId: check.worldId,
       productionId: check.productionId, idempotencyKey: quote.id,
@@ -143,7 +152,7 @@ export class TopviewTakes {
       estimatedMicroUsd: topviewLedgerCost(budget, approval.microUsdPerCredit),
       params: { topviewDecision: decision, prompt: request.prompt, durationSec: request.duration, resolution: request.resolution,
         generationQuoteProduction: true,
-        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets: {} },
+        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets },
         shotPlan: request.pieces.map(piece => ({ shotId: piece.shotId, number: shots.find(shot => shot.id === piece.shotId)!.number,
           startSec: piece.takeStart / request.frameRate, endSec: piece.takeEnd / request.frameRate })) },
     };

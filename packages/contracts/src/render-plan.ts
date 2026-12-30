@@ -657,11 +657,14 @@ function stagePicture(production: ProductionBundle, scene: SceneRecord, shot: Sh
 }
 
 type RehearsalPicture = { still: true; path: string } | NonNullable<ReturnType<typeof stagePicture>>;
-export type AnimaticPictureChoice = { sceneId: string; blockoutId: string | null; drawingId: string | null };
+export type AnimaticPictureChoice = {
+  sceneId: string; blockoutId: string | null; drawingId: string | null;
+  canKeepStill?: boolean; finalStill?: boolean; hasStage?: boolean;
+};
 
 /**
  * SPEC-069 R-17–R-19, R-69. The monitor may show a shot's own drawing or blockout for its authored
- * interval. Keep that choice out of export, coverage and reviewed media.
+ * interval. Only a drawing explicitly kept as a final still can enter delivery.
  * Use the Cut's measured dialogue clips and mix, including a partial word at a range edge.
  */
 export function buildAnimaticPreview(input: Omit<RenderPlanInput, "artifacts"> & { artifacts: readonly ArtifactSidecar[] }): RenderPlanResult {
@@ -717,10 +720,13 @@ export function animaticPictures(production: ProductionBundle, artifacts: readon
     // clip, but never turn the clear itself into a choice of Stage footage.
     else if (selection?.startFrameArtifactId === null && !clip.source.animaticBlockoutId) continue;
     const pin = shot.staging?.playblast;
-    if (!pin && !clip.source.animaticBlockoutId) continue;
+    const hasStage = !!(pin || clip.source.animaticBlockoutId);
+    const canKeepStill = drawing?.kind === "own" && !accepted;
+    if (!hasStage && !canKeepStill) continue;
     // Keep Edit Stage reachable when the chosen movie no longer fits. A
     // replacement stays out of playback until the director selects it.
-    const choice: AnimaticPictureChoice = { sceneId: scene.id, blockoutId: null, drawingId: drawing?.id ?? null };
+    const choice: AnimaticPictureChoice = { sceneId: scene.id, blockoutId: null, drawingId: drawing?.id ?? null,
+      hasStage, canKeepStill, finalStill: canKeepStill && !clip.source.animaticBlockoutId && clip.source.finalStillId === drawing.id };
     choices.set(clip.id, choice);
     if (!pin || index.superseded.has(pin.artifactId) || clipRetimed(clip) || clip.sourceInFrames) continue;
     const stage = stagePicture(production, scene, shot, index.artifacts.get(pin.artifactId));
@@ -821,8 +827,8 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, Rehears
       continue;
     }
     const clip: TimelineClip | undefined = base?.clips.find((candidate) => candidate.id === entry.clipId);
-    if (clip !== undefined && clip.source.kind === "artifact") {
-      const artifactId = clip.source.artifactId;
+    const artifactId = clip?.source.kind === "artifact" ? clip.source.artifactId : entry.finalStillId;
+    if (clip && artifactId) {
       const resolved = resolveProductionArtifact(artifacts, artifactId, production.meta.id);
       if (!resolved.ok) return { ok: false, reason: `${clip.source.label} cites ${resolved.reason}` };
       const artifact = resolved.artifact;
