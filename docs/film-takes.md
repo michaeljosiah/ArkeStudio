@@ -805,6 +805,13 @@ your permission covers generating speech from those voices. To switch back,
 choose **Rebuild with master only**. Either change is local and clears the
 previous price and consent. **Make final** keeps the original sound choice.
 
+If a reaction shot plays only the end of a line, the Take Score names
+the speaker and marks the cue **Excerpt**. Keep the master to hear the
+rest of the sentence across the cut. To request speech instead, select
+consecutive shots that cover the full recording and check both trims.
+Rebuild the Take Score and review its duration and inputs
+before checking the price.
+
 When two voices overlap, keep the master mix or select a take with
 separate lines. Studio checks the recordings before rounding to picture
 frames. Even a short overlap can make it impossible to check each voice
