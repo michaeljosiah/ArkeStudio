@@ -1321,6 +1321,11 @@ trim and move commands. The Animatic inspector alone can choose a new
 blockout. Reviewing a changed pause leaves the picture in place.
 For a continuous pass, try a whole-picture slip first. Pause review
 requires a verified shortage of spare frames for every shifted line.
+`pausePicture` checks every shot in the Dialogue window against the
+scan, using the placed lengths after a measured cut. A fixed boundary
+can prevent the whole line from slipping. A missing, edited or unmuted
+shot blocks the choice. The shot playing at the returned first word
+identifies the entrance in the review.
 `pausesByLine` in `return-voices.ts` uses `returnScenePauses` for the
 neighbours outside the pass and `returnLineGaps` for both measured edges
 inside it. Show a shared pause once, before the reply if it moved or

@@ -94,6 +94,29 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
     approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
 }
 
+/** A reading can run over a reaction. Check the entire Dialogue window
+ * against the pictures actually playing there. One fixed boundary stops
+ * the whole line slipping, but a missing or edited shot stops review. */
+function pausePicture(timeline: ProductionTimeline, review: Review,
+  line: NonNullable<ReturnType<typeof returnTiming>>["lines"][number]) {
+  let passStart: number | undefined, clipId: string | undefined;
+  let canSlip = true;
+  for (const part of review.conform?.slots ?? review.slots) {
+    if (part.takeEnd <= line.startFrame || part.takeStart >= line.endFrame) continue;
+    const duration = part.takeEnd - part.takeStart;
+    const clip = returnSlotClip(timeline, part.shotId, part.clipId, duration);
+    const window = review.mapping?.windows.find(item => item.clipId === part.clipId);
+    if (!clip || clip.audio !== "mute" || !window) return null;
+    passStart ??= clip.startFrame - part.takeStart;
+    if (clip.startFrame !== passStart + part.takeStart) return null;
+    const placed = { ...window, duration };
+    if (!previewReturnSlot(placed, part.takeStart)) return null;
+    if (!previewReturnSlot(placed, part.takeStart + line.offset)) canSlip = false;
+    if (part.takeStart <= line.firstWordFrame && line.firstWordFrame < part.takeEnd) clipId = clip.id;
+  }
+  return !canSlip && clipId && passStart !== undefined ? { clipId, passStart } : null;
+}
+
 /** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
  * the picture and voice together within the measured footage. */
 export function checkedReturnVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string) {
@@ -121,26 +144,24 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
-    const changes = audition.sourceIn ? null : pausesByLine(review);
-    for (const [i, line] of timing.lines.entries()) {
-      if (!line.offset) continue;
-      const slot = slots.find(item => item.takeStart <= line.startFrame && item.takeEnd >= line.endFrame);
-      if (!slot) return null;
+    if (audition.sourceIn) {
+      const [slot] = slots;
+      if (!slot || slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
       const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
       if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
-      if (audition.sourceIn) {
-        if (slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
-        slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
-        break;
+      slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
+    } else {
+      const changes = pausesByLine(review);
+      if (!changes) return null;
+      for (const [i, line] of timing.lines.entries()) {
+        if (!line.offset) continue;
+        const picture = pausePicture(original.timeline.timeline, review, line);
+        if (!picture) return null;
+        const pause = changedPause(state.timeline, review, approved, takeId, i, picture.clipId,
+          picture.passStart, audition.dips[i], changes[i]!);
+        if (!pause) return null;
+        pauses.push(pause);
       }
-      // Keep picture fixed only when every shifted line lacks a handle.
-      const window = review.mapping?.windows.find(item => item.clipId === clip.id);
-      if (!changes || !window || !previewReturnSlot(window, slot.takeStart) ||
-        previewReturnSlot(window, slot.takeStart + line.offset)) return null;
-      const pause = changedPause(state.timeline, review, approved, takeId, i, clip.id,
-        clip.startFrame - slot.takeStart, audition.dips[i], changes[i]!);
-      if (!pause) return null;
-      pauses.push(pause);
     }
   }
   const guides = new Set(request.inputAudios.map(item => item.digest));
