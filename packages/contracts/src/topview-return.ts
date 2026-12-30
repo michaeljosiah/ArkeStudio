@@ -43,9 +43,11 @@ function matchesTiming(range: AnimaticRange, request: TakeRequest) {
     });
 }
 
-function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest, approved: AnimaticApproval) {
+function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest,
+  approved: AnimaticApproval, retakeFor?: string) {
   const capture = captureAnimaticRange(production, artifacts, request.sceneId);
-  return capture.ok && matchesTiming(capture.range, request) && approvedTakeRange(production, artifacts, capture.range, approved);
+  return capture.ok && matchesTiming(capture.range, request) &&
+    approvedTakeRange(production, artifacts, capture.range, approved, undefined, retakeFor);
 }
 
 function sceneSpeech(range: AnimaticRange, decision: Extract<ReturnType<typeof animaticDecision>, { ok: true }>) {
@@ -124,7 +126,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
-  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range)):
+  approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range), retakeFor?: string):
   { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null; pauses: PauseRevision[] } | null {
   let pauses: PauseRevision[] = [];
   if (!decision.ok) {
@@ -177,7 +179,9 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
       Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1) return null;
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
-    if (!strip || openPictureFinding(strip, take)) return null;
+    // An open report on already placed footage must not prevent its own
+    // review or retake. Keep every other replacement and the edit checked.
+    if (!strip || (source.id !== retakeFor && openPictureFinding(strip, take))) return null;
     replacements.set(slot.path, source.mediaHash);
     const { acceptedTakeId: _take, ...previous } = selection;
     selections[slot.shotId] = previous;
@@ -280,7 +284,10 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest);
-  const changedScene = current && artifacts && !matches ? request.sceneId : null;
+  const picture = info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null;
+  const reviewable = matches || (current && artifacts && picture?.samples.some(item => item.finding && !item.excepted) &&
+    currentScene(production, artifacts, request, latest, source.id));
+  const changedScene = current && artifacts && !reviewable ? request.sceneId : null;
   if (!latest) issues.push("The scene approval is unavailable.");
   else if (request.approvalId !== latest.requestId || request.approvalDigest !== latest.digest) {
     issues.push("This take belongs to an earlier approval.");
@@ -317,12 +324,12 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     dialogue: returnDialogue(production, source, request, comparison.slots),
     sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames
       ? matches.speech : null,
-    picture: info?.hasVideo ? returnPicture(source, production.meta.id, fps, info.durationSec, production.findingReviews, request) : null,
+    picture,
     // Placement can make the Cut differ from the approved drawing. Withdrawing
     // an exception must remain possible without approving that changed edit.
     reopenFinding: current ? { record: latest, sourceId: source.id } : null,
     remake: matches && !superseded ? { record: latest, request } : null,
-    retake: matches ? { record: latest, sourceId: source.id, resolution: request.resolution,
+    retake: reviewable ? { record: latest, sourceId: source.id, resolution: request.resolution,
       ...(request.sound === "checked-return-or-master" ? { sound: request.sound } : {}) } : null,
     ...comparison, sourceHash: info ? source.mediaHash : null,
     sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
