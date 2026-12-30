@@ -237,8 +237,14 @@ placement for **Redo**.
 
 ## Draw an acting shot
 
-For an acting shot or a group, open **Generate frame** on that shot.
-Choose **Draw a pencil composition**. Describe the framing and where
+For an acting shot or a group, open **Animatic → Take Score timing** on
+the Cut. If the shot has no picture selected, choose **Draw shot** beside
+its frame range. The Cut pauses while you plan the drawing. You can
+cancel and keep listening at the same point. To redraw an existing
+picture, open **Generate frame** on the shot and choose **Draw a pencil
+composition**.
+
+Describe the framing and where
 everyone stands, looks and moves. Include background people and props
 you need to see. For example, “Two people face each other across a table.
 Three wait by the door. The nearer person reaches for the latch.”
@@ -300,8 +306,10 @@ The dashed edge means the shot needs a finished picture for export. Turn off
 
 If a picture is missing in **Animatic**, open **Take Score timing**.
 Choose **Go to shot** to listen across the gap. The shot keeps its time
-and the readings keep playing. Choose **Open shot** to supply a drawing.
-Return to the scene, compare the change and approve the new picture
+and the readings keep playing. Use **Draw shot** for a [pencil
+composition](#draw-an-acting-shot) or **Open shot** to import a picture,
+check a previous selection or work in Stage.
+Compare the change and approve the new picture
 before building another Take Score.
 
 **Shot is not on Picture** means the shot has no clip to seek to.

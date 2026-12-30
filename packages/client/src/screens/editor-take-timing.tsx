@@ -11,6 +11,7 @@ import { AnimaticReview } from "./editor-animatic-review.js";
 import { FinalScenePlayer } from "./editor-final-scene.js";
 import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
+import { DrawMissingShot } from "./scene-workspace/frame-run.js";
 
 type Props = {
   previewError: string | null;
@@ -110,6 +111,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
             </Button>{" "}
             Cut frames {gap.startFrame}–{gap.endFrame - 1} ·{" "}
             {gap.repair}{" "}
+            {gap.canDraw && !review.disabled && <DrawMissingShot key={gap.shotId} production={production} worldId={review.worldId}
+              sceneId={sceneId} shotId={gap.shotId} number={gap.number} pauseCut={review.pauseCut} />}
             {gap.replacementClipId && <Button size="sm" variant="outline" onClick={() => {
               review.pauseCut();
               onSeek(gap.startFrame / productionFrameRate(production.meta));

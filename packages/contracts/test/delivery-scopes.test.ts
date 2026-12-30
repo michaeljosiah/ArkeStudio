@@ -1911,6 +1911,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(!missing.ok);
     assert.deepEqual(missing.pictureGaps?.map(gap => [gap.shotId, gap.startFrame, gap.endFrame]),
       [["sh_1", 0, 72], ["sh_2", 72, 120]]);
+    assert.ok(missing.pictureGaps?.every(gap => gap.canDraw));
     const room = timeline.tracks.find(track => track.id === "tr_room")!;
     room.temporary = true;
     const guide = capture();
@@ -1922,6 +1923,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const broken = capture();
     assert.ok(!broken.ok && broken.pictureGaps?.length === 1);
     assert.match(broken.pictureGaps[0]!.repair, /accepted take/);
+    assert.ok(!broken.pictureGaps[0]!.canDraw);
+    value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: BELLS };
+    const lost = capture();
+    assert.ok(!lost.ok && lost.pictureGaps?.length === 1 && !lost.pictureGaps[0]!.canDraw);
     value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots.length, 2);
     assert.equal(before.totalSec, 5);
@@ -1934,6 +1939,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(!shared.ok);
     assert.deepEqual(shared.pictureGaps?.map(gap => gap.shotId), ["sh_1"]);
     assert.match(shared.pictureGaps![0]!.repair, /share.*ID/i);
+    assert.ok(!shared.pictureGaps![0]!.canDraw);
     assert.deepEqual(preview().audio, before.audio);
   });
 

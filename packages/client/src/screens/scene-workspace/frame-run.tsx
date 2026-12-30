@@ -25,6 +25,7 @@ import {
   type WorldBundle,
   resolvePropStates,
   beatPictureShotId,
+  productionAspect,
   productionShape,
   productionStyleFor,
 } from "@arke-studio/contracts";
@@ -41,7 +42,7 @@ import {
   retryJobFinalization,
   subscribeFrameRunQuote,
   subscribeFrameRunStartResult,
-  type useClientState,
+  useClientState,
   useStore,
 } from "../../lib/store.js";
 import { boardsForScene, shotHasFrame, type WorkspaceBoardPack } from "./boards.js";
@@ -172,6 +173,30 @@ export function GenerateFramesDialog({
   );
 }
 
+/** Repair an empty animatic slot in place. Keep ordinary frames and redraws on the shot page. */
+export function DrawMissingShot({ worldId, production, sceneId, shotId, number, pauseCut }: {
+  worldId: string; production: ProductionBundle; sceneId: string; shotId: string; number: number; pauseCut: () => void;
+}) {
+  const state = useClientState();
+  const world = state?.world;
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const [open, setOpen] = useState(false);
+  const returnFocus = useRef<HTMLButtonElement>(null);
+  const shape = productionShape(production.meta);
+  if (!world || world.meta.worldId !== worldId || !scene || shape.medium !== "video" || shape.dispatchCapability !== "video") return null;
+  const busy = state.frameRuns?.some(item => item.worldId === worldId && item.productionId === production.meta.id &&
+    item.run.sceneId === sceneId && !item.run.dismissed && (item.status === "active" || item.status === "paused"));
+  return <>
+    <Button variant="outline" size="sm" disabled={busy} onClick={event => {
+      pauseCut();
+      returnFocus.current = event.currentTarget;
+      setOpen(true);
+    }}>Draw shot {number}</Button>{" "}
+    {open && <GenerateFramesDialogOpen pencilOnly state={state} world={world} production={production} scene={scene}
+      aspect={productionAspect(production.meta)} videoModel={null} shotId={shotId} returnFocus={returnFocus} onClose={() => setOpen(false)} />}
+  </>;
+}
+
 function GenerateFramesDialogOpen({
   state,
   world,
@@ -183,7 +208,8 @@ function GenerateFramesDialogOpen({
   returnFocus,
   onClose,
   onStarted,
-}: Omit<Parameters<typeof GenerateFramesDialog>[0], "open">) {
+  pencilOnly = false,
+}: Omit<Parameters<typeof GenerateFramesDialog>[0], "open"> & { pencilOnly?: boolean }) {
   const phone = usePhone();
   const compact = useCompact();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -197,7 +223,7 @@ function GenerateFramesDialogOpen({
   const [sketch, setSketch] = useState(false);
   const [blocking, setBlocking] = useState("");
   const [pencilLayout, setPencilLayout] = useState<string>();
-  const drawing = canSketch && sketch;
+  const drawing = pencilOnly || (canSketch && sketch);
   const shots = shotId === undefined
     ? sceneShots.filter((shot) => !playsAsBeats || beatPictureShotId(sceneShots, shot.id) === shot.id)
     : sceneShots.filter((shot) => shot.id === shotId);
@@ -455,17 +481,17 @@ function GenerateFramesDialogOpen({
       <div className="fy-swgen__panel">
         {phone && <div className="fy-page-sheet__grab" />}
         <header className="fy-swgen__head">
-          <h2 id={titleId}>Generate {displayedCount} frame{displayedCount === 1 ? "" : "s"}</h2>
+          <h2 id={titleId}>{pencilOnly ? `Draw shot ${shots[0]?.number}` : `Generate ${displayedCount} frame${displayedCount === 1 ? "" : "s"}`}</h2>
           <span className="fy-swgen__scene">scene {scene.number}</span>
           <span className="fy-swgen__scene" data-testid="clips-from">{clipsLabel}</span>
           {compact && <button type="button" aria-label="Close" onClick={onClose}><X size={20} /></button>}
         </header>
 
         {canSketch && <section className="fy-swgen__section">
-          <label className="fy-swgen__acknowledge">
+          {!pencilOnly && <label className="fy-swgen__acknowledge">
             <input type="checkbox" name="pencilComposition" disabled={startPending !== null} checked={drawing}
               onChange={event => { setSketch(event.target.checked); setPencilLayout(undefined); }} /> Draw a pencil composition
-          </label>
+          </label>}
           {drawing && <>
             <p className="fy-swgen__hint">Use featureless figures for acting and groups. Describe framing, poses, eyelines, props and people in the background. Leave out names, faces and clothes.</p>
             <Textarea aria-label="Shot blocking" rows={3} maxLength={1500} disabled={startPending !== null} value={blocking}

@@ -1470,7 +1470,9 @@ it("keeps a hole in Picture reachable when a crossing read blocks preview and ex
   assert.deepEqual(sent, []);
 });
 
-it("lists the missing pictures in film time and opens the exact shot for repair (#3823)", async () => {
+for (const size of [1360, 390]) it(`draws only the requested missing shot from the Cut at ${size}px (#3821, #3823)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
   await mount("/cut?scene=sc_04", state => {
     const production = state.world!.productions[0]!;
     const page = production.scenes.find(item => item.id === "sc_04")!;
@@ -1479,8 +1481,17 @@ it("lists the missing pictures in film time and opens the exact shot for repair 
     delete production.selections.sh_12;
     delete production.selections.sh_13;
   });
+  const before = structuredClone(mounted!.world!.productions[0]!);
   sent = [];
-  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  const phone = size === 390;
+  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  if (phone) {
+    const playhead = find('[aria-label="Playhead"]');
+    await act(async () => {
+      (props(playhead) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead, key: "End" });
+    });
+    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
+  }
   await click(find(".fy-taketiming button"));
   const list = find('[aria-label="Missing pictures"]');
   assert.match(list.textContent!, /Cut frames 420–515/);
@@ -1489,6 +1500,30 @@ it("lists the missing pictures in film time and opens the exact shot for repair 
   assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
   await click(list.querySelector("button")!);
   assert.deepEqual(sent, []);
+  const draw = all('[aria-label="Missing pictures"] button').find(item => item.textContent === "Draw shot 13");
+  assert.ok(draw);
+  await click(draw);
+  const button = (label: string) => all(".fy-swgen button").find(item => item.textContent === label)!;
+  assert.match(find(".fy-swgen h2").textContent!, /Draw shot 13/);
+  assert.ok(button("Review prompt and price").hasAttribute("disabled"));
+  await click(button("Cancel"));
+  assert.equal(find(".fy-swgen"), null);
+  await click(draw);
+  const blocking = find('[aria-label="Shot blocking"]') as HTMLTextAreaElement;
+  await act(async () => {
+    blocking.value = "Two people at a table.";
+    blocking.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  assert.deepEqual(sent, [], "no automatic photo or drawing quote");
+  await click(button("Review prompt and price"));
+  assert.equal(sent.length, 1);
+  const quote = ClientMessageSchema.parse(sent[0]);
+  assert.ok(quote.kind === "frame-run-quote" && quote.sceneId === "sc_04" && quote.shotId === "sh_13");
+  assert.equal(quote.pencilLayout, blocking.value);
+  await click(button("Cancel"));
+  assert.equal(sent.length, 1, "no generation or Cut command");
+  assert.equal(list.querySelectorAll("li").length, 2);
+  assert.deepEqual(mounted!.world!.productions[0], before);
 });
 
 async function mountApprovedScene(prepare?: (state: ClientState) => void) {
