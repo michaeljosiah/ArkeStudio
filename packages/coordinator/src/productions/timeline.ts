@@ -251,7 +251,22 @@ export function applyHumanTimelineCommand(
   write: TimelineWrite,
   checkBatch?: CheckEditorBatch,
 ): Promise<{ dropped: string[] }> {
-  return writeTimeline(store, productionId, write, "human", undefined, checkBatch);
+  // Only the coordinator's reviewed return supplies both the derived
+  // commands and a check of the resulting picture and sound. Keep arbitrary
+  // editor placement of a performance refused, including a takeSound copy.
+  const validate = write.kind === "commands" && write.reviewedConform && checkBatch
+    ? async (production: ProductionBundle) => {
+      for (const command of write.commands) {
+        if (command.kind !== "place" || command.clip.source.kind !== "performance") continue;
+        const source = command.clip.source;
+        const read = production.performances.find(item => item.id === source.performanceId);
+        if (!source.takeSound || !read || read.provenance.outputHash !== source.sourceHash) {
+          throw new TimelineCommandRefused("Restore the selected recording before using take dialogue.");
+        }
+        await validateSelectedRead(store, production, read);
+      }
+    } : undefined;
+  return writeTimeline(store, productionId, write, "human", validate, checkBatch);
 }
 
 async function writeTimeline(

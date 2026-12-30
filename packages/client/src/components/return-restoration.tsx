@@ -85,7 +85,9 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
             <li key={clipId}>Restore master dialogue · {speaker} · Cut frame {startFrame}
               {source.takeSound?.pauseDigest && " · Restore approved timing"}</li>)}
         </ul>
-        <p>The take, review history and charge stay on file. {plan.soundUndos.length > 1
+        <p>The take, review history and charge stay on file. {plan.combined
+          ? <>Redo restores picture and take dialogue together.{plan.soundUndos.length > 0 && " Redo again for later voice choices."}</>
+          : plan.soundUndos.length > 1
           ? `Redo restores the picture first, then your ${plan.soundUndos.length} dialogue choices in order.`
           : dialogue
           ? "Redo once for the picture and again for the take’s dialogue."

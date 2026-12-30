@@ -635,6 +635,17 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.equal(container.textContent!.match(/Master pause/g)?.length, 1);
     await click("Confirm timing and use take dialogue");
     assert.deepEqual(confirmed, [1, 2]);
+    await act(async () => root.render(<ReturnPauseDecision withPicture connected key="combined"
+      pauses={[{ speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84,
+        changes: [{ side: "before", master: 36, words: 30 }] }]} confirm={() => confirmed.push(3)} />));
+    await click("Review pause change");
+    assert.match(container.textContent!, /picture and voices will change together/);
+    assert.doesNotMatch(container.textContent!, /picture stays on its approved frames/);
+    await click("Cancel");
+    assert.deepEqual(confirmed, [1, 2]);
+    await click("Review pause change");
+    await click("Confirm timing and use picture and dialogue");
+    assert.deepEqual(confirmed, [1, 2, 3]);
   } finally {
     await act(async () => root.unmount());
   }

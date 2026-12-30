@@ -1329,7 +1329,15 @@ the picture independently. An unrelated mix edit can reopen approval
 without changing which passages need sync review.
 
 For checked dialogue, `return-voices.ts` compares the complete selected
-pass against its order and the saved mix with original voices. The same
+pass against its order and the saved mix with original voices.
+`returnPictureAndVoices` projects a complete picture placement in memory,
+then runs that same comparison. The `picture-and-take` choice binds both
+digests and the pause decision to one `apply-return-conform` request.
+The host rechecks the resulting voice clips and compares the original
+mix with only those voices restored before committing. Cut history
+holds one entry. `returnRestoration` checks the master, held lead-in and
+each replacement in that entry before replaying any later voice choices.
+For a picture already placed, the same
 Studio command sends the sound choice and digest. The host reconstructs
 the placements and checks the saved timeline and source bytes inside
 the existing write gate. Each performance source can keep an optional

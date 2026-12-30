@@ -8607,7 +8607,8 @@ export class Coordinator {
         await applyReturnConform(store, msg);
         await this.refreshWorldSnapshot(worldId);
         this.emit({ type: "return-conform.result", at: this.nowIso(), worldId, requestId, productionId,
-          status: "applied", reason: msg.sound === "take" ? "The Cut now plays the checked dialogue. Undo restores the master recordings."
+          status: "applied", reason: msg.sound === "picture-and-take" ? "The Cut now plays the picture and checked dialogue. Undo restores both together."
+            : msg.sound === "take" ? "The Cut now plays the checked dialogue. Undo restores the master recordings."
             : msg.sound === "master" ? "The Cut now plays the master recordings."
             : "Picture changed. The approved sound stayed in place. Undo is available in the Cut." });
       } catch (error) {

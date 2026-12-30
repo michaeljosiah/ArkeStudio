@@ -1111,6 +1111,14 @@ must leave the note available. Also try **Reject and keep picture**.
 Use Enter at compact and desktop widths with unavailable portraits and
 check that every cited sheet and frame range remains readable.
 
+In `topview-dialogue.test.ts`, place a complete return with its checked
+dialogue in one revision. Compare its slots and audio with the verified
+two-step edit. Reopen, undo and redo. Try the measured reaction with a
+shorter pause. Missing word checks, a stale digest or an unconfirmed
+pause must leave the pictures and masters alone. In Take diagnostics,
+listen with **Try return dialogue in mix**, cancel a pause review and
+check that neither the timeline nor the selections changed.
+
 In the measured reaction case in `topview-dialogue.test.ts`, switch
 to the returned voices, back to the masters and again to the return.
 After each change, check that the restoration preview lists only the

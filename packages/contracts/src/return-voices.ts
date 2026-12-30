@@ -5,12 +5,12 @@ import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
 import { returnDialogueAudition } from "./return-sound.js";
-import { returnSlotClip } from "./return-picture-edit.js";
+import { returnPictureChange, returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
 import type { AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
 import { topviewReturnReview } from "./topview-return.js";
-import { basePictureTrack, type ProductionTimeline, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
+import { applyTimelineCommands, basePictureTrack, sourceLengthFramesFor, type ProductionTimeline, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 
 type Reading = Extract<TimelineClip["source"], { kind: "performance" }>;
 type Choice = NonNullable<Reading["takeSound"]>;
@@ -299,4 +299,40 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   return { sound, commands, expectedDigest, checked, groupId: checked?.pauses.length ? "dialogue-pause" : "dialogue",
     shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
     baseRevision: state.timeline.revision, timelineHash: state.hash };
+}
+
+/** R-32–35. Check the voices against the picture that would actually play.
+ * The muted intermediate cut is local to this calculation. The host commits
+ * both sets of commands in one revision or leaves both alone. */
+export function returnPictureAndVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string) {
+  const state = production.timeline;
+  const pass = production.takes.find(item => item.id === takeId && !item.segment);
+  const shot = pass?.coversShots[0];
+  if (state?.status !== "ready" || !pass || !shot) return null;
+  const review = topviewReturnReview(production, pass, shot, artifacts);
+  const first = review?.slots[0];
+  if (!review || !first || review.decision.request.sound !== "checked-return-or-master") return null;
+  const audition = returnDialogueAudition(review);
+  if (!audition) return null;
+  const picture = returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined);
+  if (!picture || picture.switches.length !== review.slots.length || picture.proposal.sourceIn) return null;
+  const selections = { ...production.selections };
+  for (const { shotId, takeId } of picture.switches) {
+    selections[shotId] = { trimInSec: 0, ...selections[shotId], acceptedTakeId: takeId };
+  }
+  const projected = { ...production, selections };
+  let timeline = state.timeline;
+  if (picture.edits.length) {
+    try {
+      timeline = applyTimelineCommands(timeline, picture.edits, { effectAuthority: "human",
+        sources: { production: projected, artifacts }, sourceLength: sourceLengthFramesFor(projected, artifacts) });
+    } catch { return null; }
+  }
+  const voice = returnVoiceChange({ ...projected, timeline: { ...state, timeline } }, artifacts, takeId);
+  if (!voice?.checked || voice.shift !== audition.sourceIn) return null;
+  const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
+    picture: picture.expectedDigest, dialogue: voice.expectedDigest, groupId: voice.groupId,
+  }));
+  return { ...picture, groupId: voice.groupId, expectedDigest, commands: [...picture.commands, ...voice.commands],
+    shift: voice.shift, checked: voice.checked };
 }
