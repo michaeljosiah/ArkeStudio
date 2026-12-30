@@ -426,9 +426,9 @@ describe("export audio status (#908)", () => {
     const patch = { id: "cl_patch" as const, startFrame: 12, durationFrames: 3, sourceInFrames: 84, audio: "mute" as const,
       source: { kind: "take" as const, takeId: take.id, label: "Another part of the pass" } };
     slipped.timeline.timeline.tracks.push({ id: "tr_patch", kind: "picture", name: "Cutaway", order: 4, muted: false, clips: [patch] });
-    const excerpt = (endFrame: number) => {
+    const excerpt = (endFrame: number, startFrame = 12) => {
       const result = buildRenderPlan({ production: slipped, artifacts: state.world!.artifacts, timeline: slipped.timeline,
-        scope: { kind: "range", startFrame: 12, endFrame }, preset: "master" });
+        scope: { kind: "range", startFrame, endFrame }, preset: "master" });
       assert.ok(result.ok);
       return filmDeliveryRefusal(slipped, result.plan);
     };
@@ -452,12 +452,36 @@ describe("export audio status (#908)", () => {
     assert.match(check([read])!, /review reopened.*Cut frame 12/);
     mark({ kind: "exception", reason: "The listener hides her mouth." });
     assert.equal(check([read]), null);
+    slipped.returnSyncReviews = p.returnSyncReviews!;
+    assert.equal(excerpt(14), null, "the cutaway uses other frames of the same movie");
+    assert.match(excerpt(15)!, /Maren.*timing changed at Cut frame 14.*source frame 14/,
+      "the exception covered frame 59 against a different part of the line");
     mark({ kind: "reopen" });
     mark({ kind: "matched" });
     assert.equal(check([read]), null);
+    Object.assign(patch, { reverse: undefined, visual: undefined, sourceInFrames: 12 });
+    assert.equal(excerpt(15, 14), null, "one frame trimmed from the middle still matches");
+    patch.sourceInFrames++;
+    assert.match(excerpt(15, 14)!, /timing changed at Cut frame 14.*source frame 14/);
+    assert.equal(excerpt(16, 15), null, "the insert is outside the export");
+    const moved = await mountSheet({ ...state, world: { ...state.world!, productions: [slipped] } });
+    try {
+      await chooseResolution(moved, "review");
+      assert.match(warnings(moved).join(" "), /timing changed at Cut frame 12/);
+      assert.equal(primary(moved).disabled, false);
+      await chooseResolution(moved, "master");
+      assert.equal(primary(moved).disabled, true);
+      assert.equal(moved.sent.length, 0);
+    } finally { await unmount(moved); }
     mark({ kind: "reopen" });
     mark({ kind: "offscreen" });
     assert.equal(check([read]), null);
+    assert.match(excerpt(13)!, /timing changed at Cut frame 12/);
+    Object.assign(patch, { sourceInFrames: 6, speed: 2 }); // source frames 12, 14, 16
+    assert.equal(excerpt(13), null, "the first sample is still aligned");
+    assert.match(excerpt(15)!, /timing changed at Cut frame 13/);
+    Object.assign(patch, { visual: { opacity: 0 } });
+    assert.equal(excerpt(15), null, "an invisible layer does not move the speaker");
     // A cutaway hides the mouth. It cannot stand in for the approved words.
     const covered = structuredClone(timeline);
     covered.tracks.push({ id: "tr_hands", kind: "picture", name: "Hands", order: 4, muted: false, clips: [

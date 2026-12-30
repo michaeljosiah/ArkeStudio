@@ -1737,6 +1737,13 @@ shows. Open the return and choose **Watch with master** for that passage.
 Save your decision on the host computer. Restoring the voice alone
 doesn’t confirm that it fits the picture.
 
+If you see **Picture timing changed**, the same movie frame now plays
+against a different part of the recording. Go to the Cut frame in the
+message and restore the indicated source frame. Check any insert above
+the shot, including its speed and direction. You can also cut away or
+export a review copy. Trimming the export to a shorter range keeps the
+review when the same frames still play against the same words.
+
 For a cutaway to the listener’s hands, play the edit and check the
 whole line. If the speaker stays out of view, choose **Deliberately
 off-screen** after watching the passage with the master. Keep Dialogue

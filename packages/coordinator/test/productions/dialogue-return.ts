@@ -1389,6 +1389,22 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
     assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
     assert.equal(calls(), 4);
+    // Moving one previously watched frame over another word does not
+    // carry the sync decision with it. The original passage stays reviewed.
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "commands", baseRevision: timeline().revision,
+      sourceFingerprint: storyTimelineFingerprint(production), commands: [
+        { kind: "add-track", trackId: "tr_insert", trackKind: "picture", name: "Cutaway" },
+        { kind: "place", trackId: "tr_insert", clip: { id: "cl_insert", startFrame: 13, durationFrames: 1,
+          sourceInFrames: 14, audio: "mute", source: { kind: "take", takeId: interval.takeId, label: "Reaction" } } },
+      ] });
+    await saved.reload();
+    const shifted = await deliver(13, 14);
+    assert.equal(shifted?.status, "failed");
+    assert.match(shifted.error ?? "", /timing changed at Cut frame 13.*source frame 13/);
+    assert.equal(calls(), 4, "no encode of the wrong source frame");
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
+    assert.equal((await deliver(13, 14))?.status, "done", "Undo restores the exact reviewed frames");
+    assert.equal(calls(), 5);
     await coordinator["changeLog"].drain();
     await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
   } finally { await saved.close(); }

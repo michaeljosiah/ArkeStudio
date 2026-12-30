@@ -1684,7 +1684,7 @@ For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 plan’s active pass audio with performances matching the sent guide hashes.
 `animatic-approval.ts` maps each overlap to a seekable interval on the Cut.
 The coordinator rechecks it before saving the scene. For visible
-returned footage, `filmDialogueWarning` also checks the master recording
+returned footage, `filmReturnWarning` also checks the master recording
 against the exact scene-local audio window in the matching approval.
 Follow the first surviving approved Picture clip to retain the voice’s
 position across earlier edits and non-ripple deletions. For composited
@@ -1699,6 +1699,11 @@ of that passage with the delivery. With the filed source hash and retained
 master, an absent decision also holds those frames. Match the filed pass
 and recording by ID and hash, the approval, clip and the full passage
 before slicing it. A decision on another passage cannot clear this one.
+For a resolved passage, compare the sampled movie frame with the frame
+reviewed at that scene position. A slip, reverse or speed change can
+break that pairing inside a one-frame export. Use the surviving scene
+anchor and the export offset. A cutaway outside the passage keeps its
+own timing. No review records change.
 The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`
