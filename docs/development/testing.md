@@ -165,6 +165,10 @@ manual prompt for the reaction. Only the automatic shot should keep
 the line’s acting notes. Run `topview-return.test.tsx` for both the
 current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
 check that the Episode 2 request omits the overridden direction.
+In the client test, share a recording between two reads and change one
+line. **Go to cue** must seek the reaction. Only the still-matching read
+links back to its source shot’s Direction view. Neither action should
+ask for a price. Check the shot route in `shot-direction.test.tsx`.
 
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
@@ -957,6 +961,16 @@ Undo, then **Preview slot** on the reaction. Move the source three frames
 earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A slip across even one frame of dialogue stays in preview.
+
+In `return-conform.test.ts`, reject one segment with a citation and
+restore both shots across two mix edits. Verify the old selections, cut
+and one new review after reopen. Redo must preserve that feedback.
+A stale timeline, unrelated sheet or repeat must change nothing. In client
+`topview-return.test.tsx`, cancel the preview, disconnect and reconnect,
+then confirm. Check for one host command covering both changes. A refusal
+must leave the note available. Also try **Reject and keep picture**.
+Use Enter at compact and desktop widths with unavailable portraits and
+check that every cited sheet and frame range remains readable.
 
 In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
 and file a measured return. Change the blockout bytes before applying.

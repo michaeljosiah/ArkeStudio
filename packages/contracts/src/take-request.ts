@@ -27,7 +27,9 @@ const input = z.object({
   name: z.string(), digest: hash, bindings: z.array(binding).min(1),
   durationSec: z.number().positive().optional(),
   // An exact match found locally. This is a warning, never an upload role.
-  guidePortraits: z.array(z.object({ sheetId: SlugSchema, subject: z.string() }).strict()).min(1).optional(),
+  guidePortraits: z.array(z.object({
+    sheetId: SlugSchema, subject: z.string(), role: z.enum(["body", "wardrobe"]).optional(),
+  }).strict()).min(1).optional(),
   // Local QC on the complete guide, independent of how much plays in the edit.
   boundarySilence: z.object({
     leadingSec: z.number().nonnegative(), trailingSec: z.number().nonnegative(),
@@ -215,7 +217,7 @@ export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">
     const compositions = bindings.filter(item => item.role === "composition");
     const cast = [
       ...bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe"),
-      ...(guidePortraits ?? []).map(({ subject }) => ({ subject, role: "speaker’s main photo" })),
+      ...(guidePortraits ?? []).map(({ subject, role }) => ({ subject, role: "speaker’s " + (role ?? "main photo") })),
     ];
     return compositions.length && cast.length ? [{ name, compositions, cast }] : [];
   });
