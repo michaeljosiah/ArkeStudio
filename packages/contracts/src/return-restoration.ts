@@ -84,7 +84,12 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
       playing = prior;
     } catch { return null; }
   }
-  if (playing.length) return null;
+  // Earlier placements put the voices in their own history entry. A single
+  // picture-and-dialogue entry must cover the entire ordered pass.
+  const combined = playing.length > 0;
+  const replaced = new Set(playing.map(item => item.source.performanceId));
+  if (combined && (request.sound !== "checked-return-or-master" || playing.length !== cues.size ||
+    replaced.size !== playing.length || playing.some(item => !cues.has(item.source.performanceId)))) return null;
   const scene = production.scenes.find(item => item.id === request.sceneId);
   const base = basePictureTrack(timeline);
   if (!scene || !base) return null;
@@ -118,6 +123,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if ((before?.startFrameArtifactId || stageShot === id) && !before?.acceptedTakeId && !before?.trimInSec) references.add(id);
   }
   if (!switched.has(shotId)) return null;
+  if (combined && request.pieces.some(piece => !references.has(piece.shotId))) return null;
   for (const id of continuity) {
     const prior = shots[shots.findIndex(shot => shot.id === id) - 1];
     if (!prior || !switched.has(prior.id)) return null;
@@ -130,13 +136,23 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
       const { shotId } = before.source;
       const picture = entry.clips.find(item => item.before?.source.kind === "shot" && item.before.source.shotId === shotId);
       const track = timeline.tracks.find(item => item.id === trackId);
-      if (!references.has(shotId) || !picture?.before || !picture.after ||
-        picture.before.startFrame === picture.after.startFrame ||
-        !same(track?.clips.find(item => item.id === after.id), after)) return null;
-      // Only the derived lead-in can accompany the restored picture cut.
-      try {
-        if (!same(holdDialogueStart(before, picture.before.startFrame, picture.after.startFrame, timeline.frameRate), after)) return null;
-      } catch { return null; }
+      if (!same(track?.clips.find(item => item.id === after.id), after)) return null;
+      let expected = before;
+      if (picture?.before && picture.after && picture.before.startFrame !== picture.after.startFrame) {
+        if (!references.has(shotId)) return null;
+        try {
+          expected = holdDialogueStart(before, picture.before.startFrame, picture.after.startFrame, timeline.frameRate);
+        } catch { return null; }
+      }
+      if (combined && after.source.kind === "performance" && after.source.takeSound?.takeId === source.id) {
+        const { takeSound } = after.source;
+        const cue = cues.get(before.source.performanceId);
+        if (!cue || before.source.takeSound || expected.source.kind !== "performance" ||
+          takeSound.sourceHash !== source.mediaHash || !replaced.delete(before.source.performanceId) ||
+          takeSound.offsetSec !== (cue.startFrame + (takeSound.slip?.frames ?? 0)) / request.frameRate) return null;
+        expected = { ...expected, source: { ...expected.source, takeSound } };
+      }
+      if (expected === before || !same(expected, after)) return null;
       continue;
     }
     if (trackId !== base.id || before.source.kind !== "shot") return null;
@@ -162,9 +178,9 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if (original?.source.kind !== "shot" || original.source.shotId !== shotId || !actual) return null;
     changes.push({ shotId, from: timing(actual), to: timing(original) });
   }
-  if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
+  if (replaced.size || !same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
   return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: mixes.length, changes,
-    dialogue, pictureUndo: timeline, soundUndos: soundEdits.reverse(),
+    dialogue, combined, pictureUndo: timeline, soundUndos: soundEdits.reverse(),
     selections: entry.selections.map(change => ({ shotId: change.shotId, previous: change.before,
       picture: switched.has(change.shotId), continuity: continuity.has(change.shotId) })) };
 }

@@ -1,5 +1,6 @@
 import {
-  canonicalJson, captureAnimaticRange, retainedMediaPath, returnPictureChange, returnVoiceChange, topviewReturnReview,
+  canonicalJson, captureAnimaticRange, masterTracks, retainedMediaPath, returnPictureAndVoices, returnPictureChange,
+  returnVoiceChange, topviewReturnReview, verifiedVoiceClips,
   type ClientMessage, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { hashContainedProductionMedia } from "../world/reference-files.js";
@@ -47,14 +48,21 @@ async function applyVoices(store: WorldStore, request: Request) {
   });
 }
 
-/** SPEC-069 R-32–33. The inspected shift can change picture only. Rebuild
- * it under the same write gate that journals selections and Cut history. */
+/** SPEC-069 R-32–35. Rebuild the inspected placement under the same write
+ * gate that journals selections and Cut history. */
 export async function applyReturnConform(store: WorldStore, request: Request) {
   const { productionId, sourceId, groupId, requestId, expectedDigest } = request;
   if (request.worldId !== store.worldId) throw new Error("Reopen the return’s world.");
   if (request.sound && request.sourceInFrame !== undefined) throw new Error("Review the picture slot separately from the dialogue.");
-  if (request.sound) return applyVoices(store, request);
+  if (request.sound === "take" || request.sound === "master") return applyVoices(store, request);
   const current = (production?: ProductionBundle) => {
+    if (request.sound === "picture-and-take") {
+      const pair = production && returnPictureAndVoices(production, store.getBundle().artifacts, sourceId);
+      if (!pair || pair.groupId !== groupId || pair.expectedDigest !== expectedDigest) {
+        throw new Error("The Cut, words or take changed. Compare the picture and dialogue again.");
+      }
+      return pair;
+    }
     const source = production?.takes.find(item => item.id === sourceId && !item.segment);
     const shotId = source?.coversShots[0];
     const review = production && source && shotId && topviewReturnReview(production, source, shotId, store.getBundle().artifacts);
@@ -62,14 +70,15 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     if (!change || change.expectedDigest !== expectedDigest) {
       throw new Error("The proposed cuts, return or approved scene changed. Compare them again.");
     }
-    return change;
+    return { ...change, shift: 0, checked: null };
   };
   const { commands, baseRevision, proposal } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
-  const label = request.sourceInFrame !== undefined ? "Use slot with approved sound"
+  const label = request.sound === "picture-and-take" ? "Use picture and checked dialogue"
+    : request.sourceInFrame !== undefined ? "Use slot with approved sound"
     : proposal.moves.length ? "Use proposed cuts with approved sound" : "Use matching shots with approved sound";
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
     requestId, label, reviewedConform: true }, async (production, timeline, selections, hash) => {
-    const { switches, record, sourcePath, sourceHash, timelineHash, proposal } = current(production);
+    const { switches, record, sourcePath, sourceHash, timelineHash, proposal, shift, checked } = current(production);
     const state = production.timeline;
     if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
     const expected = { ...production.selections };
@@ -87,17 +96,31 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     }
     const artifacts = store.getBundle().artifacts;
     const before = captureAnimaticRange(production, artifacts, record.sceneId);
-    const after = captureAnimaticRange({ ...production, selections, timeline: { ...state, timeline } }, artifacts, record.sceneId);
+    const placed = { ...production, selections, timeline: { ...state, timeline } };
+    const after = captureAnimaticRange(placed, artifacts, record.sceneId);
     if (!after.ok) throw new Error(after.reason);
+    let comparison = after.range;
+    if (checked) {
+      const verified = verifiedVoiceClips(placed, artifacts, after.range.plan);
+      if (!verified || [...checked.voices.keys()].some(id => !verified.has(id))) {
+        throw new Error("Check every line against the placed picture before using this dialogue.");
+      }
+      // Remove only this pass's dialogue and slip for comparison. All other
+      // sound must still match what played before this edit.
+      const tracks = masterTracks(placed, timeline, sourceId);
+      const masters = captureAnimaticRange({ ...placed, timeline: { ...state, timeline: { ...timeline, tracks } } }, artifacts, record.sceneId);
+      if (!masters.ok) throw new Error(masters.reason);
+      comparison = masters.range;
+    }
     if (!before.ok || before.range.startFrame !== after.range.startFrame || before.range.endFrame !== after.range.endFrame ||
-      canonicalJson(before.range.plan.audio) !== canonicalJson(after.range.plan.audio)) {
+      canonicalJson(before.range.plan.audio) !== canonicalJson(comparison.plan.audio)) {
       throw new Error("These cuts would change the approved sound or scene range. Keep the current edit.");
     }
     for (const part of proposal.slots) {
       const slot = after.range.slots.find(item => item.clipId === part.clipId);
       if (!slot || slot.sourceId !== sourceId || slot.startFrame !== after.range.startFrame + part.sceneStart ||
         slot.endFrame - slot.startFrame !== part.takeEnd - part.takeStart ||
-        Math.abs(slot.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6) {
+        Math.abs(slot.sourceInSec * timeline.frameRate - part.takeStart - shift) > 1e-6) {
         throw new Error("The selected segments do not cover the previewed frames.");
       }
     }

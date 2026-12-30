@@ -1227,14 +1227,26 @@ If you requested spoken dialogue, check the words in each returned shot.
 Listen to the whole take for the right speakers, off-screen lines, extra
 voices and background noise. A transcript cannot tell you who spoke.
 
-On the Cut, select the picture clip named in the Take Score. In **Takes**,
+While the drawings or Stage pictures are still on the Cut, open
+**Take diagnostics** and choose **Try return dialogue in mix**. Check
+the shots, any moved cuts and the source frame where playback starts.
+Choose **Use picture and checked dialogue** to place the whole take
+and its voices in one edit. One **Undo** restores the previous pictures,
+timing and master recordings. **Redo** brings back picture and voices together.
+
+If a pause would change, choose **Review pause change** first. Compare
+the first words and the length of the pause. **Cancel** keeps the
+drawings and recordings. **Confirm timing and use picture and dialogue**
+applies the changes shown for the whole take.
+
+To keep the masters, select the picture clip named in the Take Score. In **Takes**,
 choose **Use muted**. On a phone, open **Trim** and the take picker first.
 The picture changes and the master keeps playing. **Undo** restores the
 previous picture and its sound setting together. Repeat for each shot.
 When you preview restoring a take, check the listed frames. Studio also
 tells you if the clip’s previous sound setting will return.
 
-To use the checked voices instead, leave **Own sound** muted. In
+To switch voices after placing the picture, leave **Own sound** muted. In
 **Take diagnostics**, choose **Use checked take dialogue**.
 The Cut plays the movie only during the approved readings. The same
 Dialogue clips keep their level, fades and timing. No full soundtrack
@@ -1253,7 +1265,8 @@ cases and review sync below.
 
 For one shot that speaks late, choose **Try return dialogue in mix**.
 If every line is late by the same number of frames and there is enough
-footage at the end, choose **Use picture and dialogue from frame…**.
+footage at the end, check the proposed start. For a picture already on
+the Cut, choose **Use picture and dialogue from frame…**.
 Studio skips those opening frames in both picture and sound. The cuts,
 pause, effects and music stay put. **Restore master and picture start**
 reverses that slip. If you trimmed the source again, Studio leaves your
@@ -1277,7 +1290,7 @@ at frame 90. The approved pause lasts 36 frames.
   early, the pause drops to 24 frames.
 
 Listen with **Try return dialogue in mix**. **Cancel** leaves
-the Cut alone. **Confirm timing and use take dialogue** keeps the picture
+the Cut alone. After placement, **Confirm timing and use take dialogue** keeps the picture
 and uses the take’s dialogue for the whole pass. One **Undo** restores
 all the original recordings together.
 
@@ -1410,9 +1423,8 @@ Changing the mix can require a new approval. While the measured pictures
 stay in place, Studio still checks the passages on both sides of that
 cut. An earlier viewing of the whole question cannot cover the reaction.
 
-For a take ordered with dialogue, check the words and listen to the
-return in the mix before switching voices. **Undo** reverses the sound
-choice first. A second **Undo** restores the pictures and cut together.
+If you placed the picture and checked dialogue together, one **Undo**
+restores the drawings, cut and voices.
 
 If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
@@ -1435,8 +1447,9 @@ change too. If you already switched back to the masters, the preview
 offers **Restore previous picture** and the masters stay on the Cut.
 
 You can switch between the take and the masters several times before
-restoring the picture. **Redo** once to bring the footage back with the
-masters. Each further **Redo** replays one dialogue choice in order.
+restoring the picture. **Redo** once to bring back the footage with
+the voices you chose when placing it. Each further **Redo** replays
+one dialogue choice in order.
 Later mix settings such as speech ducking or master loudness stay in place.
 If you trimmed a clip, switched a take or changed a track, review those
 edits on the Cut first.
