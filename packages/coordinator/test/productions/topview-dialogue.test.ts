@@ -86,6 +86,17 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     await writeFile(join(folder, "lamp.png"), encodePng(solidImage(64, 36, [220, 150, 50, 255])));
     await writeFile(join(folder, "prop.json"), JSON.stringify({ id: propId, name: "Lamp", states }));
     for (const [i, state] of states.entries()) scene.shots[i].propStates = [{ propId, stateId: state.id }];
+    // Two choices of the same room photo. One shot inherits the plate, the other names a view.
+    const location = "the-saltmarket", room = join(dir, "references", location);
+    const file = "window.png", acceptedAt = "2026-08-01T00:00:00Z";
+    scene.inherits = { location };
+    scene.shots[1].view = { location, viewId: "window" };
+    await writeFile(join(room, file), encodePng(solidImage(64, 36, [92, 150, 50, 255])));
+    await writeFile(join(room, "kit.json"), JSON.stringify({ sheetId: location, tiles: [], establishingViewId: "window",
+      looks: [{ id: "evening", kind: "view", file, acceptedAt, prompt: "Evening light",
+        attachedTo: { kind: "scene", productionId, sceneId } }],
+      locationViews: [{ id: "window", name: "Window", file, acceptedAt, sourceTakeId: "tk_" + ulid(),
+        sheetVersion: 1, artDirectionVersion: 1, status: "active" }] }));
   }
   if (series) {
     scene.score = { lines: {
@@ -1131,7 +1142,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
         const body = happyWanBody(request, hash => "handle-" + hash);
         assert.ok(!("allowCastAsComposition" in body));
         assert.ok(!JSON.stringify(body).includes(lamp.id), "prop identities stay local");
-        assert.ok(!JSON.stringify(body).includes("lookId"), "cast look identities stay local");
+        assert.doesNotMatch(JSON.stringify(body), /lookId|viewId|evening/, "look and view identities stay local");
         assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
         if (withdraw) {
           const id = "performance-reference/" + permit.decision.quote.id + "/1";
@@ -1212,6 +1223,17 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     next.states[0]!.reference!.id = "new-choice";
     await checkReferenceChange("references/" + lamp.id + "/prop.json", () => JSON.stringify(next));
   });
+  await t.test("a new room plate using the same photo needs a new decision (#3824, #3826)", async () => {
+    await checkReferenceChange("references/the-saltmarket/kit.json", raw => {
+      const kit = JSON.parse(raw);
+      kit.looks[0].id = "second-evening";
+      return JSON.stringify(kit);
+    });
+    const room = request.inputImages.filter(input => input.bindings.some(b => b.role === "room"));
+    assert.equal(room.length, 1);
+    assert.deepEqual(room[0]!.bindings.map(b => [b.shotId, b.lookId, b.viewId]),
+      [["sh_12", "evening", undefined], ["sh_13", undefined, "window"]]);
+  });
   await t.test("a different body reference using the wardrobe file needs a new decision (#3824, #3826)", async () => {
     const shared = request.inputImages.filter(input => input.bindings.some(b => b.role === "body"));
     assert.equal(shared.length, 1);
@@ -1231,7 +1253,8 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   await until(() => terminals.length > 0, "dialogue take", 60000);
   if (filingError) throw filingError;
   assert.equal(terminals[0]!.status, "succeeded", terminals[0]!.error ?? "Expected a filed dialogue take");
-  const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version };
+  const cited = { "maren-kest": store.getBundle().sheets.find(sheet => sheet.id === "maren-kest")!.version,
+    "the-saltmarket": store.getBundle().sheets.find(sheet => sheet.id === "the-saltmarket")!.version };
   assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).sheets, cited,
     "the shared image still carries the face reference, but the off-screen voice is not an appearance reference");
   assert.deepEqual((terminals[0]!.params.provenance as Take["provenance"]).propStates, propStates);

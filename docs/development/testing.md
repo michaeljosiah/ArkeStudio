@@ -710,6 +710,10 @@ Switch the second shot, leave the first alone, then inherit the same
 choice from the scene. In `topview-dialogue.test.ts`, change only the
 body reference after pricing. Expect one shared image, two roles and
 refusal of the old approval before any spend or permission changes.
+Repeat with a room plate and a shot view sharing one photo. Change
+the plate ID after pricing. Check both bindings and the stale decision
+in `topview-dialogue.test.ts`, the unused plate in `delivery-scopes.test.ts`
+and the original and segment’s **Sent Take Score** in `topview-return.test.tsx`.
 In the eight-episode case in `topview-dialogue.test.ts`, check that the
 profile appears once in the reviewed prompt and in the provider body.
 

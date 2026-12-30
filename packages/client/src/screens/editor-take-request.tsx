@@ -137,10 +137,11 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
 
 function referenceLabel(score: TakeRequest, binding: TakeBinding) {
   const shot = binding.role === "guide" ? "Recorded for " + binding.shotId : binding.shotId;
+  const room = binding.role !== "room" ? "" : binding.viewId ? " · View " + binding.viewId : binding.lookId ? " · Plate " + binding.lookId : "";
   const playback = binding.playsIn ? " · Plays over " + binding.playsIn.join(", ") : "";
   const frames = takeReferencePieces(score.pieces, binding).map(piece => piece.takeStart + "–" + (piece.takeEnd - 1));
   const picture = frames.length ? " · Take picture frames " + frames.join(", ") : "";
-  return `${binding.role} · ${binding.subject} · ${shot}${playback}${picture}`;
+  return `${binding.role} · ${binding.subject}${room} · ${shot}${playback}${picture}`;
 }
 
 function ScorePlan({ score }: { score: TakeRequest }) {

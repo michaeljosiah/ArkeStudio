@@ -1,12 +1,12 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
-import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
+import { overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
+import { bodyReferenceLook, mainPhotoFor, normalizeViewName, orderedLocationViews } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
 import type { ShotVisualFacts } from "./shot-visual-facts.js";
 import { sceneUnderLook } from "./production-look.js";
-import { isWorldImagePath, sheetReferencePicture } from "./world-image-references.js";
+import { isWorldImagePath } from "./world-image-references.js";
 import { isStagePicture, takeTiming, type AnimaticRange } from "./take-timing.js";
 import { canRequestDialogue, checkHappyWanAspect, happyWanEstimate, happyWanReference, takeCueTimes, takeGuideName, type TakeBinding, type TakeDialogueCue, type TakeRequest } from "./take-request.js";
 
@@ -154,7 +154,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   };
   const pieces = selected.map(({ piece, shot, props, people, places }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
-    const add = (role: TakeBinding["role"], subject: string, path?: string | null, choice?: Pick<TakeBinding, "lookId" | "propState">) => {
+    const add = (role: TakeBinding["role"], subject: string, path?: string | null, choice?: Pick<TakeBinding, "lookId" | "viewId" | "propState">) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
       else bindings.push({ role, subject, shotId, path, ...choice });
     };
@@ -178,12 +178,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       }
       const kit = world.referenceKits.find(item => item.sheetId === id);
       const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
-      // A video needs one wall, even before a labelled location sheet is compiled.
-      // The shot's chosen angle wins over an attached plate (SPEC-044 R-44).
-      const plate = place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
-      const file = view?.location.id === id && view.view ? `references/${id}/${view.view.file}`
-        : plate?.mode === "scoped-look" ? plate.file : sheetReferencePicture(world, id);
-      add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
+      // Keep the choice that supplied the photo. Two views or plates can share its bytes.
+      const chosen = view?.location.id === id ? view.view : undefined;
+      const plate = chosen ? undefined : scopedLookFor(kit ?? null, { productionId: production.meta.id, sceneId: scene.id });
+      const angle = chosen ?? (kit && !plate ? orderedLocationViews(kit)[0] : undefined);
+      const file = plate?.file ?? angle?.file ?? (kit && mainPhotoFor(kit)?.file);
+      add("room", (place?.name ?? id) + (chosen ? " · " + chosen.name : ""),
+        place && file ? `references/${id}/${file}` : null,
+        plate ? { lookId: plate.id } : angle ? { viewId: angle.id } : undefined);
     }
     for (const id of people) {
       const pictures = takeCastPictures(world, production.meta.id, scene.id, shot, id);

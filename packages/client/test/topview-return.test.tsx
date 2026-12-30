@@ -740,6 +740,9 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
   decision.approval.allowCastAsComposition = true;
   decision.approval.compositionLikenesses = [decision.request.inputImages[0]!.digest];
+  const room = { role: "room", subject: "Kitchen", path: "references/kitchen/window.png" } as const;
+  decision.request.inputImages[0]!.bindings.push({ ...room, shotId: "sh_12", lookId: "evening" },
+    { ...room, shotId: "sh_13", viewId: "window" });
   decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
     bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
   Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
@@ -772,6 +775,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.equal(decision.request.dialogueCues!.at(-1)!.startFrame, 133, "keep the old sealed cue unchanged");
     assert.match(sent.textContent!, /Direction for shot 13.*Playing · Stay calm\..*Listener · Step back\./);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
+    assert.match(sent.textContent!, /room · Kitchen · Plate evening · sh_12.*room · Kitchen · View window · sh_13/);
     assert.match(sent.textContent!, /Image1.*marked and kept a likeness/);
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
