@@ -14,6 +14,7 @@ import {
   trimCeilingSec,
   ulid,
   type AudioDesign,
+  type ArtifactSidecar,
   type ProductionBundle,
   type ReviewDecision,
   hasOwnFrame,
@@ -53,9 +54,9 @@ async function readOr(store: WorldStore, path: string, fallback: string): Promis
 /** The ordinary clip-selection rules, factored so a board can apply every member in one commit. */
 export function applyTakeAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   selections: Selections,
-  input: { takeId: string; shotId: string; by: string; at: string; preserveFollowingFrame?: boolean },
+  input: { takeId: string; shotId: string; by: string; at: string; reviewedConform?: boolean },
 ): { decision: ReviewDecision; selections: Selections } {
   const take = production.takes.find((candidate) => candidate.id === input.takeId);
   if (!take) throw new Error(`take ${input.takeId} is not in this production`);
@@ -69,7 +70,7 @@ export function applyTakeAcceptance(
   if (take.kind === "frame" || take.kind === "still") {
     throw new Error(`take ${input.takeId} is a still — accept it as this shot's frame, not as footage`);
   }
-  const hold = returnPictureHold(production, take);
+  const hold = returnPictureHold(production, take, artifacts, input.reviewedConform);
   if (hold) throw new Error(hold);
   const decision: ReviewDecision = {
     ts: input.at,
@@ -114,7 +115,7 @@ export function applyTakeAcceptance(
     }
   }
   const following = index >= 0 ? ordered[index + 1] : undefined;
-  if (following && !input.preserveFollowingFrame && !hasOwnFrame(next[following.id], artifacts)) {
+  if (following && !input.reviewedConform && !hasOwnFrame(next[following.id], artifacts)) {
     const frameSourceTakeId = take.segment?.passTakeId ?? take.id;
     next[following.id] = { trimInSec: 0, ...next[following.id], startFrameTakeId: frameSourceTakeId as never };
   }
@@ -319,7 +320,7 @@ export async function recutPass(
  */
 export function applyPassAcceptance(
   production: ProductionBundle,
-  artifacts: Parameters<typeof hasOwnFrame>[1],
+  artifacts: readonly ArtifactSidecar[],
   before: Selections,
   input: { takeId: string; by: string; at: string },
 ): { decisions: ReviewDecision[]; selections: Selections } {
@@ -462,6 +463,17 @@ export async function setTrim(
   }, undefined, { finalWrite: "commit" });
 }
 
+type TakeRejection = { takeId: string; shotId?: string; by: string; citation: { sheet: string; field: string; note?: string } };
+
+/** The same feedback row can accompany a separately confirmed picture restoration. */
+export function takeRejection(ts: string, input: TakeRejection): ReviewDecision {
+  if (!input.citation.sheet || !input.citation.field) throw new Error("a rejection requires a cited sheet and field (R-10)");
+  return ReviewDecisionSchema.parse({
+    ts, takeId: input.takeId, ...(input.shotId !== undefined ? { shotId: input.shotId } : {}),
+    decision: "reject", by: input.by, citation: input.citation,
+  });
+}
+
 /**
  * Reject: a cited sheet and field are REQUIRED (R-10) — the durable corpus a future
  * "rejections teach the shot" reads. The selection is untouched; the take is untouched.
@@ -469,26 +481,15 @@ export async function setTrim(
 export async function rejectTake(
   store: WorldStore,
   production: ProductionBundle,
-  input: { takeId: string; shotId?: string; by: string; citation: { sheet: string; field: string; note?: string } },
+  input: TakeRejection,
   options: { source?: string; requestId?: string; precondition?: WorldStatePrecondition } = {},
 ): Promise<ReviewDecision> {
-  if (!input.citation.sheet || !input.citation.field) {
-    throw new Error("a rejection requires a cited sheet and field (R-10)");
-  }
   const reviewsPath = `productions/${production.meta.id}/reviews.jsonl`;
   return store.gateOp(async () => {
     const stale = options.precondition?.();
     if (stale) throw new WorldStateStaleError(stale);
     const reviews = await readOr(store, reviewsPath, "");
-    const decision: ReviewDecision = {
-      ts: store.now(),
-      takeId: input.takeId as ReviewDecision["takeId"],
-      ...(input.shotId !== undefined ? { shotId: input.shotId as ReviewDecision["shotId"] } : {}),
-      decision: "reject",
-      by: input.by,
-      citation: input.citation,
-    };
-    ReviewDecisionSchema.parse(decision);
+    const decision = takeRejection(store.now(), input);
     await store.commitUnserialised({
       kind: "take-review",
       source: options.source ?? `review:${input.by}`,

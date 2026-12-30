@@ -755,7 +755,9 @@ it("approves only a watched scene revision and inspects an approved group withou
       clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
     promptOverrides: [{ clipId: command.clipIds[0], staleSheets: [{ sheetId: "mira", from: 1, to: 2 }] }],
     prompt: "Approved", sound: "mute-return-keep-master", inputImages: [
-      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), guidePortraits: [{ sheetId: "reader", subject: "Reader" }], bindings: [
+      { name: "Image1", digest: "sha256:" + sha256Hex("drawing"), guidePortraits: [
+        { sheetId: "reader", subject: "Reader" }, { sheetId: "reader", subject: "Reader", role: "wardrobe" },
+      ], bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
       ] },
@@ -788,6 +790,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Reader · speaker’s main photo/);
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /Reader · speaker’s wardrobe/);
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   await change("select", { value: "self" });
   assert.ok(button("Check live price and balance").hasAttribute("disabled"));
@@ -906,8 +909,19 @@ it("approves only a watched scene revision and inspects an approved group withou
   const full = { ...request, pieces: request.pieces.map((piece, i) => ({ ...piece, startFrame: 48 * i, endFrame: 48 * (i + 1) })),
     dialogueCues: [{ speaker: "Mira", text: "Listen.", startFrame: 12, endFrame: 60, performanceId: "read", wholeReading: true,
       guide: { name: "Audio1", sourceInSec: 0, sourceOutSec: 2, startSample: 0, endSample: 96000 } }] };
+  const touchingFrames = { ...full, dialogueCues: [0, 48].map(startFrame => ({
+    ...full.dialogueCues[0]!, startFrame, endFrame: startFrame + 48,
+  })) };
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: refreshedScore.requestId,
+    result: { ok: true, request: touchingFrames, digest, dialogueOverlap: true } }));
+  assert.equal(button("Rebuild with spoken dialogue"), undefined, "the audio overlaps even though its frame counts meet");
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /voices overlap.*master sound/);
+  await click(button("Refresh Take Score"));
+  const separate = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(separate.kind === "inspect-take-score" && separate.sound === "mute-return-keep-master");
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: separate.requestId,
     result: { ok: true, request: full, digest } }));
+  assert.doesNotMatch(find('[aria-label="Take Score request"]').textContent!, /voices overlap/);
   const loadNewReferences = async () => {
     const guideLocked = () => find('[aria-label="Topview approval"] select').hasAttribute("disabled");
     assert.ok(guideLocked(), "each new inspection must check its own files");
@@ -1799,6 +1813,38 @@ it("separates Stage shots in Suggested takes and leaves manual grouping availabl
   await act(async () => { all('[aria-label="Shots in this take"] input')[1]!.click(); });
   assert.equal(choices()[0], "Custom selection");
   assert.deepEqual(sent, []);
+});
+
+it("holds one drawing as a final still and omits it from suggested takes (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const { scene } = rehearsalPictures(state);
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find('[data-clip="cl_12"]'));
+  const group = '[aria-label="Animatic picture"]';
+  const button = () => find(group + " button");
+  assert.equal(button().textContent, "Keep as final still");
+  sent = [];
+  await click(button());
+  const command = sent.find(message => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands, [{ kind: "choose-animatic-picture", clipId: "cl_12", picture: "still",
+    drawingId: "ar_01J8G0000000000000000000ZY", blockoutId: null }]);
+  assert.ok(ClientMessageSchema.safeParse(command).success);
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  if (saved?.status !== "ready") assert.fail("Expected a saved Cut");
+  saved.timeline = applyTimelineCommands(saved.timeline, command.commands as TimelineClipCommand[]);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(button().textContent, "Use as drawing");
+  assert.match(find('[data-clip="cl_12"]').getAttribute("aria-label")!, /Final still/);
+  assert.doesNotMatch(find('[data-clip="cl_12"]').getAttribute("aria-label")!, /gap/);
+  await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event("keydown"), { key: "Escape" })); });
+  await click(all(".fy-taketiming button").find(item => item.textContent === "Take Score timing")!);
+  assert.match(find('[aria-label="Shots in this take"] label').textContent!, /Final still/);
+  assert.ok(find('[aria-label="Shots in this take"] input').hasAttribute("disabled"));
+  assert.doesNotMatch(find('[aria-label="Suggested takes"]').textContent!, /Shots? 12/);
+  assert.equal(sent.length, 1);
 });
 
 it("changes one rehearsal picture in the inspector and opens the correct Stage (#3822)", async () => {

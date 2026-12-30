@@ -15,14 +15,17 @@
 .fy-reject-take__citations { display: grid; gap: 8px; }
 .fy-reject-take__citations button { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; color: var(--foreground); background: var(--background); text-align: left; cursor: pointer; }
 .fy-reject-take__citations button[aria-pressed="true"] { border-color: var(--foreground); background: var(--muted); }
-.fy-reject-take__citations .fy-portrait { width: 40px; height: 40px; flex: none; object-fit: cover; }
-.fy-reject-take__citations button > span { flex: 1; min-width: 0; }
+.fy-reject-take__citations :is(.fy-portrait, .fy-portrait--fallback) { width: 40px; height: 40px; flex: none; object-fit: cover; }
+.fy-reject-take__citations button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fy-reject-take__citations b { display: block; font: var(--type-ui); }
 .fy-reject-take__citations small { display: block; margin-top: 3px; color: var(--muted-foreground); font: var(--type-meta); }
 .fy-reject-take__citations i { font-style: normal; }
 .fy-reject-take__note { display: block; margin-top: 20px; font: var(--type-label); color: var(--muted-foreground); }
 .fy-reject-take__note textarea { width: 100%; min-height: 100px; margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); color: var(--foreground); font: var(--type-ui); resize: vertical; }
 .fy-reject-take .fy-page-sheet__foot .ui-btn { min-height: 44px; }
+.fy-reject-take section { margin-top: 16px; font: var(--type-ui); overflow-wrap: anywhere; }
+.fy-reject-take section .ui-btn { min-height: 44px; margin-top: 8px; }
+.fy-reject-take .fy-page-sheet__foot { flex-wrap: wrap; }
 .fy-swlightbox__frame { touch-action: pan-y pinch-zoom; }
 .fy-swlightbox :is(.fy-swlightbox__prev, .fy-swlightbox__next, .fy-swlightbox__close) { width: 44px; height: 44px; }
 .fy-swgen__unavailable { display: none; }

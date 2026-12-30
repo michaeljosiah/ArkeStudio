@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
+import { ScoreStavesSchema } from "./score-record.js";
 import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -26,7 +27,9 @@ const input = z.object({
   name: z.string(), digest: hash, bindings: z.array(binding).min(1),
   durationSec: z.number().positive().optional(),
   // An exact match found locally. This is a warning, never an upload role.
-  guidePortraits: z.array(z.object({ sheetId: SlugSchema, subject: z.string() }).strict()).min(1).optional(),
+  guidePortraits: z.array(z.object({
+    sheetId: SlugSchema, subject: z.string(), role: z.enum(["body", "wardrobe"]).optional(),
+  }).strict()).min(1).optional(),
   // Local QC on the complete guide, independent of how much plays in the edit.
   boundarySilence: z.object({
     leadingSec: z.number().nonnegative(), trailingSec: z.number().nonnegative(),
@@ -39,6 +42,9 @@ const dialogueCue = z.object({
   performanceId: z.string().min(1), speaker: z.string().min(1), text: z.string().min(1),
   startFrame: z.number().int().nonnegative(), endFrame: z.number().int().nonnegative(),
   wholeReading: z.boolean(),
+  /** Only notes included in the reviewed prompt, scoped to the automatic shots. */
+  direction: ScoreStavesSchema.pick({ playing: true, body: true, eyes: true, listener: true })
+    .extend({ shots: z.array(z.number().int().positive()).min(1) }).optional(),
   // Older sealed scores did not name the guide at the cue. Bounds are half-open.
   guide: z.object({
     name: z.string().min(1), sourceInSec: z.number().nonnegative(), sourceOutSec: z.number().positive(),
@@ -211,7 +217,7 @@ export function castCompositionMatches(request: Pick<TakeRequest, "inputImages">
     const compositions = bindings.filter(item => item.role === "composition");
     const cast = [
       ...bindings.filter(item => item.role === "face" || item.role === "body" || item.role === "wardrobe"),
-      ...(guidePortraits ?? []).map(({ subject }) => ({ subject, role: "speaker’s main photo" })),
+      ...(guidePortraits ?? []).map(({ subject, role }) => ({ subject, role: "speaker’s " + (role ?? "main photo") })),
     ];
     return compositions.length && cast.length ? [{ name, compositions, cast }] : [];
   });

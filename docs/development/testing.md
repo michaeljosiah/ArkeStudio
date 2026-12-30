@@ -160,6 +160,16 @@ Diagnostics link, then distinguish a submission advisory from a finished
 result waiting to save. A different job’s hold must stay off the score.
 Clear the hold and verify the same job ID and one approval.
 
+In `delivery-scopes.test.ts`, carry a line across a cut and write a
+manual prompt for the reaction. Only the automatic shot should keep
+the line’s acting notes. Run `topview-return.test.tsx` for both the
+current cue and the Sent Take Score. In `topview-dialogue.test.ts`,
+check that the Episode 2 request omits the overridden direction.
+In the client test, share a recording between two reads and change one
+line. **Go to cue** must seek the reaction. Only the still-matching read
+links back to its source shot’s Direction view. Neither action should
+ask for a price. Check the shot route in `shot-direction.test.tsx`.
+
 In the desktop app, build a local Take Score with a drawing and a voice.
 Verify that the drawing loads and the guide plays. In a disposable test
 copy, return different bytes at the same preview path. Refresh and check
@@ -175,6 +185,13 @@ to check that the last permission check still prevents submission.
 The copied world exercises closing, reopening, replaying the same decision, changing
 media bytes, reapproving a changed mix and inspecting another resolution. Use synthetic
 file handles to check the request body. Keep live provider calls out of these checks.
+
+For #3826, run coordinator `arke-actions/human-decision-parity.test.ts`
+and `productions/animatic-approval.test.ts`. Check that Production Chat
+cannot request a live price or submit an approval. Refresh a quote from
+a second screen, retry the earlier quote, double-click the current approval
+and replay it with another request ID. Expect one job and one ledger row.
+After settlement, a replay must make no new pricing call.
 
 `animatic-approval.test.ts` also reopens copies of the Take Score journal
 immediately before and after the remote task ID is recorded. Without the ID,
@@ -356,8 +373,10 @@ review copy. Undo the placement and verify that Redo leaves the previous
 picture in place. A different return with identical bytes needs its own
 review.
 
-In `return-conform`, place two shots with a changed internal cut, change
-ducking and speech priority, then reopen. Restore the two shots together.
+In `return-conform`, try Accept and Use on the shot that ends six frames
+early. Check that the picture, reviews and timeline stay unchanged.
+Apply the reviewed pair with a changed internal cut, change ducking
+and speech priority, then reopen. Restore the two shots together.
 Check the original timing and both mix entries after reopen and Redo.
 In `topview-return`, a later trim must disable this shortcut.
 
@@ -379,6 +398,19 @@ and try the older take from both the Cut and Takes. Check that neither
 action changes the selection, reviews, charges or timeline. With a manual
 recut, only the unique current segment is eligible.
 
+In the native two-shot `topview-dialogue` case, change the gain on one
+reading before reapproval. Diagnostics should still show the footage.
+Accept and Use should leave selections, reviews and the Cut unchanged.
+Undo the gain change and use the first segment. Flag the first frame
+of the second segment. Only that segment should be held. A finding
+inside the selected segment should still block a new choice. In
+`return-conform`, Redo of a previous choice must preserve later mix edits.
+
+In `topview-return`, choose **Use muted** on the clip in the Take Score.
+Verify one command batch for the picture switch and mute. Repeat on a
+muted clip and expect only the switch. Another clip keeps its own sound
+setting. Run `timeline-editing` for the ordinary **Use** action.
+
 For dialogue retakes, the native `topview-dialogue` case checks the difference
 between one unfinished check and two completed checks that found no words.
 Only the latter should offer a retake for missing lines. Next, repeat the
@@ -387,6 +419,12 @@ inputs. Correct the transcript and require the old retake to fail. Reopen a
 saved repair beside an off-screen decision. Only the repair should add a
 timed direction. The client `topview-return` test also checks uncertain words,
 no flash and no transcript in the inspection message.
+
+The two-shot `topview-dialogue` test also shares one image between a
+drawing and a face. Check the version of the pictured character on the
+job, pass and both segments after reopening. The other speaker has no
+picture reference. Cited feedback should leave every take and selection
+unchanged.
 
 Step one frame into the second segment before its words arrive. The old
 player must stop. Check the new player shows source frame 51 and seeks to
@@ -933,6 +971,16 @@ Undo, then **Preview slot** on the reaction. Move the source three frames
 earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A slip across even one frame of dialogue stays in preview.
+
+In `return-conform.test.ts`, reject one segment with a citation and
+restore both shots across two mix edits. Verify the old selections, cut
+and one new review after reopen. Redo must preserve that feedback.
+A stale timeline, unrelated sheet or repeat must change nothing. In client
+`topview-return.test.tsx`, cancel the preview, disconnect and reconnect,
+then confirm. Check for one host command covering both changes. A refusal
+must leave the note available. Also try **Reject and keep picture**.
+Use Enter at compact and desktop widths with unavailable portraits and
+check that every cited sheet and frame range remains readable.
 
 In coordinator `animatic-approval.test.ts`, choose Stage, clear the drawing
 and file a measured return. Change the blockout bytes before applying.
