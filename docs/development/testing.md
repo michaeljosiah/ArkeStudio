@@ -1231,6 +1231,19 @@ of the whole film missed the reply in both edits during rehearsal. Review
 differences against the audio. The separate waveform check covers silence,
 level and the click. Neither check establishes visible speech sync.
 
+For the [approval exercise](../make-your-first-dialogue-scene.md#compare-with-an-approved-drawing),
+run `node --import tsx scripts/film-supper/rehearse.mts --masters` with the same
+local transcription tools. The script selects the two Kokoro performances,
+checks their words and places each once on Dialogue. Only the click stays an
+audio artifact. The wide shot covers the entire first reading. The reaction
+starts at 114 or 108, with the same sound cues as the 72 and 66 cuts.
+The same offline queue now receives the 114-frame opening and the whole
+question. In the disposable copy, use the returned silent wide shot,
+reopen and compare frame 24 against the retained drawing. Undo, reopen and
+check the approval, selected readings and original mix again. Both movies
+also pass through the export and transcript checks above. The profile for
+manual testing has no approval.
+
 ### Source frames at a fractional rate
 
 Run `node --import tsx --test packages/coordinator/test/media/export-frame-exact-native.test.ts`

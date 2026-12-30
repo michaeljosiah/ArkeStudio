@@ -30,7 +30,17 @@ for (const path of [python, espeak, model]) {
 }
 const run = (args: string[], input?: Buffer) => execFileSync(ffmpeg, ["-v", "error", "-nostdin", ...args],
   { input, windowsHide: true, timeout: 90000, maxBuffer: 24 * 1024 * 1024 });
+const masters = process.argv.includes("--masters");
 const { fps, shots, lengths, cues, lines } = supperScene(72);
+// Keep the full question in its own shot for the approval exercise.
+// Both edits still have six frames of headroom on the listener.
+if (masters) {
+  lengths[0] = 114;
+  lengths[1] = 6;
+  shots[1]![1] = "Hold on Niko in the silence before the click.";
+}
+const firstCut = lengths[0]!;
+const reactionStart = firstCut - 6;
 const at = new Date().toISOString(), productionId = "the-letter", sceneId = "sc_supper";
 const dev = resolve(repo, ".dev");
 await mkdir(dev, { recursive: true });
@@ -105,7 +115,7 @@ sys.stdout.buffer.write(voice.synthesize(sys.argv[4], sys.argv[5], float(sys.arg
 `;
 const recordings = new Map<string, Buffer>();
 let latch: string;
-const check = process.argv.includes("--check-words");
+const check = masters || process.argv.includes("--check-words");
 const originals: Buffer[] = [];
 for (const [i, [name, start, end]] of cues.entries()) {
   const line = lines.find(item => item.cue === i);
@@ -134,11 +144,11 @@ const grey = (path: string) => run(["-i", path, "-vf", "scale=64:36", "-pix_fmt"
 const pictures: Buffer[] = [];
 let frame = 0;
 for (const [i, shot] of story.entries()) {
-  const picture = await artifact(shot.id + ".png", supperPicture(i, [42, 102, 135, 177][i]));
+  const picture = await artifact(shot.id + ".png", supperPicture(i, [42, masters ? 115 : 102, 135, 177][i]));
   selections[shot.id] = { trimInSec: 0, startFrameArtifactId: picture };
   const id = "tk_" + ulid(), folder = join(film, "takes", id), file = "clip.mp4";
   await mkdir(folder, { recursive: true });
-  const start = i === 1 ? 66 : frame, end = frame + lengths[i]!;
+  const start = i === 1 ? reactionStart : frame, end = frame + lengths[i]!;
   const frames = Array.from({ length: end - start }, (_, n) => supperPicture(i, start + n));
   run(["-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "pipe:0", "-an",
     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "14", join(folder, file)], Buffer.concat(frames));
@@ -201,7 +211,7 @@ try {
   await store.close();
 }
 
-await rehearseCut(world, { ffmpeg, ffprobe }, (plan, copy, cut) => {
+await rehearseCut(world, firstCut, { ffmpeg, ffprobe }, (plan, copy, cut) => {
   const path = join(profile, "supper-" + cut + ".mp4");
   run(buildFfmpegArgs(plan, copy, path, "", []));
   verify(path, cut);
@@ -209,8 +219,6 @@ await rehearseCut(world, { ffmpeg, ffprobe }, (plan, copy, cut) => {
   console.log("Verified 228 pictures and three sound cues", path);
 });
 
-// A single pass over the film can miss the reply after the pause. Check each
-// decoded cue independently. checkSound still covers the gaps and both channels.
 function hear(input: Buffer) {
   const helper = join(resources, "speech/alignment/Arke.LocalAlignment.exe");
   const whisper = resolve(process.env.ARKE_SUPPER_WHISPER ?? join(model, "../whisper-base-en/ggml-base.en.bin"));
@@ -221,6 +229,8 @@ function hear(input: Buffer) {
   return AcousticWordsSchema.parse(result.data);
 }
 
+// A single pass over the film can miss the reply after the pause. Check each
+// decoded cue independently. checkSound still covers the gaps and both channels.
 function checkWords(path: string) {
   const pcm = run(["-i", path, "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]);
   const offset = (frame: number) => 2 * Math.round(frame * 16000 / fps);
@@ -245,7 +255,7 @@ function verify(path: string, cut: number) {
   assert.equal(frames.length, 228 * pixels);
   for (let f = 0; f < 228; f++) {
     const shot = f < cut ? 0 : f < 120 ? 1 : f < 156 ? 2 : 3;
-    const source = f - [0, 66, 120, 156][shot]!;
+    const source = f - [0, reactionStart, 120, 156][shot]!;
     let error = 0;
     for (let i = 0; i < pixels; i++) {
       error += Math.abs(frames[f * pixels + i]! - pictures[shot]![source * pixels + i]!);

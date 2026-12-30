@@ -19,7 +19,7 @@ import { supperPicture } from "./pictures.mjs";
 
 /** Only called inside the disposable copy. The fake account, wallet, submission
  * and media response have no connection to any configured service. */
-export async function practiceReturn(store: WorldStore, clipId: string, media: { ffmpeg: string; ffprobe: string }) {
+export async function practiceReturn(store: WorldStore, clipId: string, media: { ffmpeg: string; ffprobe: string }, firstCut: number) {
   const production = () => store.getBundle().productions[0]!;
   const record = production().animaticApprovals![0]!;
   const { sceneId, productionId } = record;
@@ -32,8 +32,8 @@ export async function practiceReturn(store: WorldStore, clipId: string, media: {
   const wide = production().takes.find(item => item.provider === "user" && item.coversShots.includes(shot))!;
   const bytes = await readFile(join(store.dir, "productions", productionId, "takes", wide.id, wide.media!));
   assert.equal(sha256(bytes), wide.mediaHash);
-  assert.equal(request.durationFrames, 72);
-  assert.equal(request.dialogueCues![0]!.wholeReading, false);
+  assert.equal(request.durationFrames, firstCut);
+  assert.equal(request.dialogueCues![0]!.wholeReading, firstCut >= 108);
   const before = structuredClone(production().selections);
   const ledger: LedgerEntry[] = [], finished: Job[] = [];
   const key = async () => "practice:offline";
@@ -116,14 +116,14 @@ export async function practiceReturn(store: WorldStore, clipId: string, media: {
   }
 }
 
-export function checkPracticeReturn(store: WorldStore, id: string) {
+export function checkPracticeReturn(store: WorldStore, id: string, firstCut: number) {
   const production = store.getBundle().productions[0]!;
   const take = production.takes.find(item => item.id === id)!;
   const review = topviewReturnReview(production, take, take.coversShots[0]!, store.getBundle().artifacts);
   assert.ok(review?.picture && review.mapping && review.retake);
   assert.deepEqual(review.issues, []);
   assert.deepEqual(review.cuts, []);
-  assert.equal(review.sourceFrames, 72);
+  assert.equal(review.sourceFrames, firstCut);
   assert.equal(review.info?.hasAudio, false);
   assert.deepEqual(review.picture.samples.filter(item => item.finding), []);
 }
