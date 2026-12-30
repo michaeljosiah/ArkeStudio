@@ -68,6 +68,7 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
     return result.range;
   };
   const original = capture();
+  const originalSelections = structuredClone(production().selections);
   const base = { kind: "apply-return-conform" as const, worldId: store.worldId, productionId, sourceId: pass.id };
   const state = production().timeline;
   const question = timeline().tracks.flatMap(track => track.clips).find(clip =>
@@ -173,6 +174,49 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.equal(revised.reviewed, false);
   assert.deepEqual(revised.plan.audio, final.plan.audio);
   assert.deepEqual(capture().slots, placed.slots);
+  // Reject the reaction with its checked voices. Restore the held lead-in
+  // and both masters in the same revision, keeping a later mix decision.
+  const takeId = segments[1]!.id, shotId = "sh_13";
+  const stale = returnRestoration(production(), takeId, shotId);
+  assert.ok(stale, "the dialogue choice belongs to this placement");
+  const [placement, sound] = timeline().history.undo.slice(-2);
+  await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: "", commands: [{ kind: "set-mix", mix: { duckingDb: -12 } }] });
+  const mix = timeline().mix, reviews = production().reviews, takes = production().takes;
+  const plan = returnRestoration(production(), takeId, shotId)!;
+  assert.equal(plan.laterMixEdits, 1);
+  const citation = { sheet: "maren-kest", field: "appearance" as const, note: "Check the coat over the last word." };
+  const reject = (timelineHash: string) => applyHumanTimelineCommand(store, productionId, {
+    kind: "undo", requestId: ulid(), baseRevision: plan.baseRevision, restoreReturn: { takeId, shotId, timelineHash, citation },
+  });
+  await assert.rejects(reject(stale.timelineHash), /changed/);
+  const master = join(store.dir, original.plan.audio[0]!.path);
+  const saved = await readFile(master);
+  await writeFile(master, "different recording");
+  try { await assert.rejects(reject(plan.timelineHash), /Performance bytes changed/); }
+  finally { await writeFile(master, saved); }
+  assert.deepEqual(production().reviews, reviews);
+  assert.equal(timeline().revision, plan.baseRevision);
+  assert.deepEqual(capture().plan.audio, revised.plan.audio);
+  await reject(plan.timelineHash);
+  await store.reload();
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(production().takes, takes, "the rejection leaves the movie and cost on file");
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(timeline().mix, mix);
+  assert.equal(timeline().revision, plan.baseRevision + 1);
+  assert.deepEqual(timeline().history.redo.slice(-2), [sound, placement]);
+  const feedback = production().reviews;
+  assert.deepEqual(feedback, [...reviews, { ts: feedback.at(-1)?.ts, takeId, shotId, decision: "reject", by: "user", citation }]);
+  await assert.rejects(reject(plan.timelineHash), /changed/);
+  await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+  assert.deepEqual(capture().slots, placed.slots);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+  assert.deepEqual(capture().plan.audio, revised.plan.audio);
+  assert.deepEqual(production().reviews, feedback);
+  assert.deepEqual(timeline().mix, mix);
   for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
@@ -356,6 +400,11 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   if (withPin) pinned.animaticBlockoutId = "ar_" + ulid();
   // Start history at the simulated one-shot edit.
   state.timeline.history = { undo: [], redo: [] };
+  const selected = production.selections[piece.shotId]!;
+  const { acceptedTakeId: _take, ...prior } = selected;
+  state.timeline = applyTimelineCommands(state.timeline, [], { selections: [
+    { shotId: piece.shotId, before: prior, after: selected },
+  ] });
   const before = structuredClone(state.timeline.tracks);
   const change = choice();
   assert.ok(change?.checked, JSON.stringify(topviewReturnReview(production, source, piece.shotId, artifacts)?.issues));
@@ -383,12 +432,18 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);
   assert.equal(picture().sourceInFrames, 24);
   assert.deepEqual(picture().source, pinned);
+  const placement = () => returnRestoration(production, source.id, piece.shotId);
+  const slipRestore = placement();
+  assert.ok(slipRestore);
+  assert.deepEqual(slipRestore.changes.map(row => [row.from.sourceInFrames, row.to.sourceInFrames]), [[24, 0]]);
+  assert.deepEqual(undoTimelineHistory(slipRestore.pictureUndo).tracks, before);
   const cut = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(cut.ok);
   assert.deepEqual(cut.range.plan.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 1.5], [3.5, 0]]);
   const delivery = { ...cut.range.plan, preset: "master" as const };
   assert.equal(filmDeliveryRefusal(production, delivery, artifacts), null);
   picture().sourceInFrames--;
+  assert.equal(placement(), null, "a manual slip protects the current selection");
   assert.match(filmDeliveryRefusal(production, delivery, artifacts) ?? "", /restore the master/);
   assert.equal(choice()?.restorePicture, false, "preserve a later manual trim");
   picture().sourceInFrames++;

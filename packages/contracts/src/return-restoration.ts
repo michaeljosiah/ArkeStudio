@@ -1,7 +1,8 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { basePictureTrack, holdDialogueStart, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
+import { masterTracks } from "./return-voices.js";
+import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -34,13 +35,10 @@ function changesOtherSettings(entry: TimelineChangeHistoryEntry) {
 export function returnRestoration(production: ProductionBundle, takeId: string, shotId: string) {
   const state = production.timeline;
   if (state?.status !== "ready" || !state.hash || production.selections[shotId]?.acceptedTakeId !== takeId) return null;
-  const { timeline } = state;
-  const { undo } = timeline.history;
-  const index = undo.findLastIndex(item => item.kind !== "change" || !item.mix ||
-    item.clips.length > 0 || item.selections.length > 0 || !!changesOtherSettings(item));
+  const { undo } = state.timeline.history;
+  const index = undo.findLastIndex(item => item.kind === "change" && item.selections.length > 0);
   const entry = undo[index];
   if (entry?.kind !== "change" || !entry.selections.length || changesOtherSettings(entry) || entry.mix) return null;
-  const laterMixEdits = undo.length - index - 1;
 
   const takes = new Map(production.takes.map(item => [item.id, item]));
   const selected = takes.get(takeId);
@@ -49,6 +47,35 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   const parsed = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
   if (!parsed.success || parsed.data.request.productionId !== production.meta.id) return null;
   const { request } = parsed.data;
+  const mixes: TimelineChangeHistoryEntry[] = [];
+  let sound: TimelineChangeHistoryEntry | undefined;
+  for (const later of undo.slice(index + 1)) {
+    if (later.kind !== "change" || changesOtherSettings(later)) return null;
+    if (later.mix && !later.clips.length) mixes.push(later);
+    else if (!sound && !later.mix) sound = later;
+    else return null;
+  }
+  // A confirmed voice switch can follow the picture placement. Move only
+  // independent mix edits out of the way, then prove its inverse restores
+  // exactly this pass's masters and any linked slip. Keep both Redo steps.
+  const dialogue = state.timeline.tracks.flatMap(track => track.clips.flatMap(clip => {
+    const read = clip.source;
+    return read.kind === "performance" && read.takeSound?.takeId === source.id
+      ? [{ clipId: clip.id, startFrame: clip.startFrame, source: read }] : [];
+  }));
+  if (!!sound !== !!dialogue.length) return null;
+  const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...mixes, entry] };
+  let timeline = { ...state.timeline, history };
+  if (sound) {
+    const cues = new Set(request.dialogueCues?.map(cue => cue.performanceId));
+    if (request.sound !== "checked-return-or-master" || cues.size !== dialogue.length ||
+      dialogue.some(item => item.source.takeSound?.sourceHash !== source.mediaHash || !cues.delete(item.source.performanceId))) return null;
+    try {
+      const previous = undoTimelineHistory({ ...timeline, history: { ...history, undo: [...history.undo, sound] } });
+      if (!same(previous.tracks, masterTracks(production, state.timeline, source.id))) return null;
+      timeline = { ...previous, revision: state.timeline.revision };
+    } catch { return null; }
+  }
   const scene = production.scenes.find(item => item.id === request.sceneId);
   const base = basePictureTrack(timeline);
   if (!scene || !base) return null;
@@ -112,11 +139,23 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     const piece = request.pieces.find(item => item.shotId === id && item.clipId === before.id);
     if (!piece || before.durationFrames !== piece.takeEnd - piece.takeStart ||
       !same(base.clips.find(clip => clip.id === after.id), after)) return null;
-    changes.push({ shotId: id, from: timing(after), to: timing(before),
+    const actual = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === after.id);
+    if (!actual) return null;
+    changes.push({ shotId: id, from: timing(actual), to: timing(before),
       ...(before.audio !== after.audio ? { restoreSound: true } : {}) });
   }
+  // A switch over an already muted drawing may have no picture command.
+  // Still show the source frames that the later dialogue slip consumed.
+  const slip = dialogue[0]?.source.takeSound?.slip;
+  if (slip && !changes.some(change => change.shotId === shotId)) {
+    const original = base.clips.find(clip => clip.id === slip.clipId);
+    const actual = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === slip.clipId);
+    if (original?.source.kind !== "shot" || original.source.shotId !== shotId || !actual) return null;
+    changes.push({ shotId, from: timing(actual), to: timing(original) });
+  }
   if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
-  return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits, changes,
+  return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: mixes.length, changes,
+    dialogue, pictureUndo: timeline, sound,
     selections: entry.selections.map(change => ({ shotId: change.shotId, previous: change.before,
       picture: switched.has(change.shotId), continuity: continuity.has(change.shotId) })) };
 }

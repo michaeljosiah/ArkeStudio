@@ -1363,10 +1363,15 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-For a reviewed restoration, later changes confined to master
-mix settings can stay on Undo in their original order. The placement moves
-to Redo. A combined mix and clip edit prevents this shortcut.
-Take diagnostics restores picture alone. Client `reject-take-choice.tsx`
+Keep independent mix settings in order. For a single dialogue switch
+after placement, undo it in memory and compare every track against
+`masterTracks` for that pass alone. The result must restore exactly the
+named recordings and any linked picture slip. A later trim or combined
+mix and clip edit prevents the shortcut. Check each selected master
+under the write gate. Commit the picture and sound inverses in one
+revision with the original entries on Redo, picture first. Ordinary
+Undo still handles one decision at a time.
+Take diagnostics restores the reviewed changes. Client `reject-take-choice.tsx`
 also offers the same preview with a citation. For that explicit choice,
 `restore-topview-return` checks the sheet against the selected take and
 commits the rejection from `takes/review.ts` with the inverse. Redo leaves

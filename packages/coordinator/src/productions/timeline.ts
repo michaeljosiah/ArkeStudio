@@ -35,6 +35,7 @@ import {
   type ReviewDecision,
   type Selections,
   type ShotSelection,
+  type TimelineChangeHistoryEntry,
   type TimelineClipCommand,
   type TimelineClipId,
   type TimelineCommand,
@@ -289,14 +290,9 @@ async function writeTimeline(
     }
     await validate?.(production);
     const raw = await readOptional(store, timelinePath);
-    let laterMixEdits = 0;
-    if (restore) {
-      const plan = returnRestoration(production, restore.takeId, restore.shotId);
-      if (effectAuthority !== "human" || command.kind !== "undo" || !plan || raw === null ||
-        plan.timelineHash !== restore.timelineHash || sha256(raw) !== restore.timelineHash) {
-        throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
-      }
-      laterMixEdits = plan.laterMixEdits;
+    if (restore && (effectAuthority !== "human" || command.kind !== "undo" || raw === null ||
+      production.timeline?.status !== "ready" || production.timeline.hash !== restore.timelineHash || sha256(raw) !== restore.timelineHash)) {
+      throw new TimelineCommandRefused("The return, selection or latest Cut edit changed. Review it again before restoring.");
     }
     let dropped: string[] = [];
 
@@ -357,13 +353,20 @@ async function writeTimeline(
       dropped = migrated.dropped;
     }
 
-    // Only independent mix settings can follow this placement. Undo the
-    // placement itself, leaving the mix entries in order and Redo intact.
-    if (laterMixEdits) {
-      const undo = current.history.undo;
-      const index = undo.length - 1 - laterMixEdits;
-      current = { ...current, history: { ...current.history,
-        undo: [...undo.slice(0, index), ...undo.slice(index + 1), undo[index]!] } };
+    // Rebuild the reviewed inverse from the saved Cut. The intermediate
+    // master mix is never published on its own.
+    let sound: TimelineChangeHistoryEntry | undefined;
+    if (restore) {
+      const plan = returnRestoration({ ...production, timeline: { status: "ready", hash: restore.timelineHash, timeline: current } },
+        restore.takeId, restore.shotId);
+      if (!plan) throw new TimelineCommandRefused("The return or latest Cut edit changed. Review it again before restoring.");
+      for (const { source } of plan.dialogue) {
+        const read = production.performances.find(item => item.id === source.performanceId);
+        if (!read || read.provenance.outputHash !== source.sourceHash) throw new TimelineCommandRefused("Restore the original master first.");
+        await validateSelectedRead(store, production, read);
+      }
+      current = plan.pictureUndo;
+      sound = plan.sound;
     }
 
     const files: CommitFileInput[] = [];
@@ -463,10 +466,12 @@ async function writeTimeline(
          * R-36), durably: the redo stack is transient — the next edit clears it — so the mark
          * lives on the record, in the same commit as the history move (round eight).
          */
-        if (entry.kind === "change" && entry.requestId !== undefined) {
-          const requestId = entry.requestId;
+        const requests = [sound, entry].flatMap(item => item?.kind === "change" && item.requestId !== undefined
+          ? [{ requestId: item.requestId, digest: sha256(canonical(item)).slice("sha256:".length) }] : []);
+        if (requests.length) {
           const { raw: requestsRaw, file } = await readRequestFile(store, productionId);
-          const marked = markEditorRequestHistory(file, requestId, sha256(canonical(entry)).slice("sha256:".length), command.kind, store.now());
+          let marked = file;
+          for (const { requestId, digest } of requests) marked = markEditorRequestHistory(marked, requestId, digest, command.kind, store.now());
           if (marked !== file) files.push(requestFileInput(productionId, requestsRaw, marked));
         }
         // Undo and Redo move the selection. Prior review decisions stay on file (R-17).
@@ -522,7 +527,7 @@ async function writeTimeline(
     ProductionTimelineSchema.parse(next);
 
     const historyEntry = command.kind === "undo" || command.kind === "redo" ? current.history[command.kind].at(-1) : null;
-    const historyDigest = historyEntry ? sha256(canonical(historyEntry)) : undefined;
+    const historyDigest = historyEntry ? sha256(canonical(sound ? [sound, historyEntry] : historyEntry)) : undefined;
     if ((command.kind === "undo" || command.kind === "redo") && command.expectedEntryDigest && command.expectedEntryDigest !== historyDigest) {
       throw new TimelineCommandRefused("the approved history entry changed; prepare a fresh inverse");
     }

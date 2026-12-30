@@ -37,13 +37,18 @@ function master(clip: TimelineClip, takeId?: string) {
   return { ...clip, source };
 }
 
+/** Restore only the named pass for rejection, or all groups for comparison. */
+export function masterTracks(production: ProductionBundle, timeline: ProductionTimeline, takeId?: string) {
+  const slips = appliedSlips(production, timeline, takeId);
+  return timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip =>
+    slips.has(clip.id) ? { ...clip, sourceInFrames: 0 } : master(clip, takeId)) }));
+}
+
 /** R-34. Compare on the master's clock, including after switching several groups. */
 function originalMix(production: ProductionBundle) {
   const state = production.timeline;
   if (state?.status !== "ready") return production;
-  const slips = appliedSlips(production, state.timeline);
-  const timeline = { ...state.timeline, tracks: state.timeline.tracks.map(track =>
-    ({ ...track, clips: track.clips.map(clip => slips.has(clip.id) ? { ...clip, sourceInFrames: 0 } : master(clip)) })) };
+  const timeline = { ...state.timeline, tracks: masterTracks(production, state.timeline) };
   return { ...production, timeline: { ...state, timeline } };
 }
 
