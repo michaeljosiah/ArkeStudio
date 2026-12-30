@@ -4,10 +4,12 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
+import { returnConforms, type ReturnConform } from "./return-conform.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison, type PauseRevision } from "./return-voices.js";
 import { returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
+import { beforePictureConform, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
 import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
@@ -46,8 +48,8 @@ function matchesTiming(range: AnimaticRange, request: TakeRequest) {
 function currentScene(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], request: TakeRequest,
   approved: AnimaticApproval, retakeFor?: string) {
   const capture = captureAnimaticRange(production, artifacts, request.sceneId);
-  return capture.ok && matchesTiming(capture.range, request) &&
-    approvedTakeRange(production, artifacts, capture.range, approved, undefined, retakeFor);
+  const current = capture.ok && approvedTakeRange(production, artifacts, capture.range, approved, undefined, retakeFor);
+  return current && matchesTiming(current.range, request) && current;
 }
 
 function sceneSpeech(range: AnimaticRange, decision: Extract<ReturnType<typeof animaticDecision>, { ok: true }>) {
@@ -122,12 +124,39 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
 }
 
+/** R-32, R-35. A mix edit can reopen the approval without changing which
+ * pictures the director watched. Verify the whole placement on its own. */
+export function placedReturnConform(production: ProductionBundle, source: Take, request: TakeRequest, sceneStart: number,
+  comparison?: ReturnType<typeof comparePass>) {
+  const state = production.timeline;
+  const measured = production.takeMediaInfo[source.id];
+  if (state?.status !== "ready" || !source.mediaHash || measured?.sourceHash !== source.mediaHash ||
+    !measured.mediaInfo.hasVideo || request.frameRate !== state.timeline.frameRate) return null;
+  const { durationSec } = measured.mediaInfo;
+  const { slots, scan } = comparison ?? comparePass(production, source, request, undefined, durationSec);
+  if (!scan || scan.cuts.length !== slots.length - 1) return null;
+  const { windows } = returnWindows(slots, scan, request.frameRate, durationSec);
+  const [proposal] = returnConforms(windows);
+  if (!proposal || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
+  for (const [i, part] of proposal.slots.entries()) {
+    const { filed, segmentId } = slots[i]!;
+    const selected = production.selections[part.shotId];
+    const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart);
+    if (!clip || clip.audio !== "mute" || clip.startFrame !== sceneStart + part.sceneStart ||
+      !filed || !segmentId || selected?.acceptedTakeId !== segmentId || selected.trimInSec ||
+      Math.abs(filed.inSec * request.frameRate - part.takeStart) > 1e-6 ||
+      Math.abs(filed.outSec * request.frameRate - part.takeEnd) > 1e-6) return null;
+  }
+  return proposal;
+}
+
 /** SPEC-069 R-21. Play the actual Cut, but plan from its approved pictures.
  * Rebuild only the picture selections of exact, measured returns. A changed
  * drawing, performance, mix, effect or edit must still pass the full comparison. */
 export function approvedTakeRange(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], range: AnimaticRange,
   approved: AnimaticApproval, decision: ReturnType<typeof animaticDecision> = animaticDecision(production, range), retakeFor?: string):
-  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null; pauses: PauseRevision[] } | null {
+  { range: AnimaticRange; replacements: Map<string, string>; speech: ReturnSceneLine[] | null; pauses: PauseRevision[];
+    conforms: Map<string, ReturnConform> } | null {
   let pauses: PauseRevision[] = [];
   if (!decision.ok) {
     const original = masterComparison(production, artifacts, range);
@@ -141,7 +170,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (!decision.ok) return null;
   }
   const replacements = new Map<string, string>();
-  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision), pauses };
+  const conforms = new Map<string, ReturnConform>();
+  if (matchesAnimatic(approved, decision.snapshot)) return { range, replacements, speech: sceneSpeech(range, decision), pauses, conforms };
   // Only a drawing or a Stage movie can supply a reference. Leave footage
   // already approved in the rebuilt scene for the full snapshot check below.
   let references: Map<string, AnimaticRange["slots"][number]>;
@@ -150,6 +180,7 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     references = new Map(slots.filter(slot => slot.still || slot.path.startsWith("artifacts/")).map(slot => [slot.clipId, slot]));
   } catch { return null; }
   const selections = { ...production.selections };
+  const requests = new Map<string, TakeRequest>();
   for (const slot of range.slots) {
     const original = references.get(slot.clipId);
     if (slot.still || !original || original.path === slot.path) continue;
@@ -166,7 +197,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       source.qc?.status === "degraded") return null;
     const { request } = parsed.data;
     if (request.approvalId !== approved.requestId || request.approvalDigest !== approved.digest ||
-      request.productionId !== range.productionId || request.sceneId !== range.sceneId || !matchesTiming(range, request)) return null;
+      request.productionId !== range.productionId || request.sceneId !== range.sceneId) return null;
+    requests.set(source.id, request);
     const { durationSec } = measured.mediaInfo;
     const frames = Math.floor(durationSec * request.frameRate + 1e-6);
     const pass = comparePass(production, source, request, approved, durationSec);
@@ -174,10 +206,21 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
     if (!piece?.picture || piece.picture !== retainedMediaPath(approved, original.path)) return null;
     if (original.still ? selection.startFrameArtifactId !== original.sourceId :
       !request.inputVideos?.[0]?.bindings.some(item => item.role === "camera" && item.shotId === slot.shotId && item.path === piece.picture)) return null;
-    if (frames < request.durationFrames || !pass.scan || pass.findings.length || Math.abs(pass.scan.durationSec - durationSec) > .025 ||
-      Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6) return null;
-    if (take.segment ? piece.segmentId !== take.id || !piece.filed ||
-      Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1) return null;
+    if (frames < request.durationFrames || !pass.scan || Math.abs(pass.scan.durationSec - durationSec) > .025) return null;
+    if (pass.findings.length) {
+      // Only an exact measured redistribution of a whole pass can account
+      // for a short shot and a moved cut. Keep the findings for diagnostics.
+      if (!conforms.has(source.id)) {
+        const proposal = placedReturnConform(production, source, request, range.startFrame, pass);
+        if (!proposal || pass.slots.some(item => !references.has(item.clipId))) return null;
+        const prior = beforePictureConform(production, range, source.id, pass.slots, proposal);
+        if (!prior) return null;
+        production = prior;
+        conforms.set(source.id, proposal);
+      }
+    } else if (Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6 ||
+      (take.segment ? piece.segmentId !== take.id || !piece.filed ||
+        Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1)) return null;
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
     // An open report on already placed footage must not prevent its own
     // review or retake. Keep every other replacement and the edit checked.
@@ -188,10 +231,11 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
   }
   if (!replacements.size) return null;
   const capture = captureAnimaticRange({ ...production, selections }, artifacts, range.sceneId);
-  if (!capture.ok || canonicalJson(capture.range.plan.audio) !== canonicalJson(range.plan.audio)) return null;
+  if (!capture.ok || canonicalJson(capture.range.plan.audio) !== canonicalJson(range.plan.audio) ||
+    [...requests.values()].some(request => !matchesTiming(capture.range, request))) return null;
   const original = animaticDecision(production, capture.range);
   return original.ok && matchesAnimatic(approved, original.snapshot)
-    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original), pauses } : null;
+    ? { range: capture.range, replacements, speech: sceneSpeech(capture.range, original), pauses, conforms } : null;
 }
 
 /** Source time stays continuous across a jump to a non-adjacent scene slot.
@@ -248,8 +292,16 @@ export function returnPictureHold(production: ProductionBundle, take: Take, arti
     if (missing > 0) return `Short by ${frames(missing)}. Review the cuts in Take diagnostics or choose another take.`;
   }
   // A job can arrive between changing the scene and approving the revision.
-  if (artifacts && !currentScene(production, artifacts, request, current)) {
-    return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
+  if (artifacts) {
+    const edit = currentScene(production, artifacts, request, current);
+    if (!edit) return "The scene has changed since the approved edit. Compare this take with the animatic before choosing new footage.";
+    // A new segment sized for the original drawing can leave the longer
+    // reaction short. Replacing one shot must not break the measured pair.
+    for (const [id, conform] of edit.conforms) {
+      if (id !== source.id && conform.slots.some(slot => take.coversShots.includes(slot.shotId))) {
+        return "Restore the previous pictures and timing before replacing part of this measured cut.";
+      }
+    }
   }
   return null;
 }
@@ -322,6 +374,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
   return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
+    conform: matches && !superseded ? matches.conforms.get(source.id) : undefined,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames
       ? matches.speech : null,

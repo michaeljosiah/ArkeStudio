@@ -1335,6 +1335,27 @@ the filed footage. The scene starts and ends on the same frames. The
 original mix plays once. In the Cut, **Undo** restores the pictures and
 timing together, even after you reopen the world.
 
+After placing the whole take, open **Take diagnostics** to compare the
+measured transition on the Cut with the approved transition. A new
+Take Score still uses the approved timing. Final scene review plays the
+footage at the measured cut.
+
+For example, a question plays from frame 12 up to frame 60. If the
+reaction starts at 54 instead of 72, the last six frames of the recording
+play over the listener. The reply still starts at 84. When keeping the
+master, watch both sides of the new cut and the reply. If the original
+placement keeps the question inside its own shot, review
+[how to let the reading cross the cut](#let-the-listener-react-before-the-speaker-finishes)
+before moving the picture. Studio keeps your placement choice.
+
+Changing the mix can require a new approval. While the measured pictures
+stay in place, Studio still checks the passages on both sides of that
+cut. An earlier viewing of the whole question cannot cover the reaction.
+
+For a take ordered with dialogue, check the words and listen to the
+return in the mix before switching voices. **Undo** reverses the sound
+choice first. A second **Undo** restores the pictures and cut together.
+
 If you see **Preview only**, check the findings and missing frames first.
 Studio leaves existing footage and manual trims in place. A changed source
 or scene needs a fresh comparison. Watch the result and check visible

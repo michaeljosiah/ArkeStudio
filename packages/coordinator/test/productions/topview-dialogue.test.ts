@@ -32,7 +32,7 @@ import { sha256 } from "../../src/world/text-files.js";
 import { testRecording } from "../audio/recording.js";
 import { until } from "../wait.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { checkDeliverySound, checkDialogue, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDeliverySound, checkDialogue, checkMeasuredCut, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function unfinishedSeries(root: string, sceneId: string) {
   const meta = join(root, "production.json");
@@ -56,7 +56,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5, alternate = false, reverse = false } = {}) {
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false } = {}) {
   const dir = await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -154,7 +154,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     await placeSelectedPerformance(store, { ...base, kind: "place-selected-performance", requestId: ulid(), performanceId: read.id,
       expectedTimelineRevision: current.timeline.timeline.revision, expectedTimelineHash: current.timeline.hash!,
       expectedSelectionHash: current.performanceReview.selectionHash, leadInSec: leadIn + (sameShot ? 3 * i : 0),
-      timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+      timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: acrossCuts && !i ? "across-cuts" : "forbid" } } });
   }
   const cut = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
   if (!cut.ok) throw new Error(cut.reason);
@@ -1000,7 +1000,7 @@ it("requires a fresh quote and approval for each half of an equally priced shot 
 });
 
 it("checks both voice guides before pricing and binds the reviewed rights through dispatch (#3826)", async t => {
-  const fixture = await dialogue(t, { sharedAction: true });
+  const fixture = await dialogue(t, { sharedAction: true, acrossCuts: true });
   const { production, base, sceneId, cut, dir, recordings, blocks } = fixture;
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
@@ -1228,5 +1228,10 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
       await checkDeliverySound(reopened, actual);
       await checkSyncReviews(reopened, actual);
     } finally { await reopened.close(); }
+  });
+  await t.test("native: review a measured reaction without moving the reply (#3827, #3828)", { skip: !hasMediaTools }, async () => {
+    const reopened = await WorldStore.open(dir);
+    try { await checkMeasuredCut(reopened, terminals[0]!, recordings, blocks.map(block => block.text)); }
+    finally { await reopened.close(); }
   });
 });

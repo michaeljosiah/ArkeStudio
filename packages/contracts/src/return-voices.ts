@@ -104,7 +104,7 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   const original = originalMix(production);
   const review = topviewReturnReview(original, pass, shot, artifacts);
   if (!review?.remake || !review.sourcePath || !review.sourceFrames || !review.info?.hasAudio ||
-    !review.picture || review.findings.length || review.picture.samples.some(item => item.finding && !item.excepted) ||
+    !review.picture || (review.findings.length && !review.conform) || review.picture.samples.some(item => item.finding && !item.excepted) ||
     !review.dialogue.heard.length || !matchesSentTake(review.decision)) return null;
   const { record, request } = review.remake;
   const { fps, slots, dialogue } = review;

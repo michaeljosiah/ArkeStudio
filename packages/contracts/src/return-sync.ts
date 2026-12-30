@@ -72,8 +72,10 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
   const { plan, cues, sources } = JSON.parse(record.snapshot) as AnimaticRange;
   if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
   const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
-  return mapping.windows.flatMap((slot, i) => {
-    if (slot.suggestedIn !== slot.plannedIn) return [];
+  return mapping.windows.flatMap((window, i) => {
+    const part = review.conform?.slots[i];
+    if (!part && window.suggestedIn !== window.plannedIn) return [];
+    const slot = part ? { ...part, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart } : window;
     const takeId = slots.length === 1 ? retake.sourceId : slots[i]?.segmentId;
     if (!takeId) return [];
     return plan.audio.flatMap(item => {
@@ -98,8 +100,8 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
 /** A previous scene can change length without changing this reviewed passage. */
 export function syncRepairFrame(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
   history: readonly ReturnSyncReview[], requestId: string, clip: { id: string; startFrame: number; durationFrames: number }) {
-  const slot = review.mapping?.windows.find(item => item.clipId === clip.id);
-  if (!slot || slot.duration !== clip.durationFrames) return null;
+  const slot = review.conform?.slots.find(item => item.clipId === clip.id) ?? review.mapping?.windows.find(item => item.clipId === clip.id);
+  if (!slot || ("duration" in slot ? slot.duration : slot.takeEnd - slot.takeStart) !== clip.durationFrames) return null;
   const passage = returnSyncIntervals(review, history).find(item => item.interval.clipId === clip.id &&
     item.latest?.requestId === requestId && item.latest.decision.kind === "repair");
   return passage ? clip.startFrame + passage.interval.sceneStart - slot.sceneStart : null;

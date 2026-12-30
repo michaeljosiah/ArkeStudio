@@ -1290,6 +1290,20 @@ following shot’s starting frame. Ordinary take acceptance still offers
 the preceding pass’s last frame (SPEC-013 R-12). The ordinary Cut history
 owns the selection changes, mute and timing together.
 
+For a moved reaction, `returnPictureEdits` uses `keep-dialogue-start` to
+preserve the incoming recording’s exact start. The outgoing line still
+needs permission to cross the cut. `returnRestoration` checks the derived
+lead-in against the original picture movement before offering restoration.
+After reopen, `approvedTakeRange` rebuilds a whole continuous pass from the
+cut scan. `beforePictureConform` verifies the selected segments, muted
+picture clips and source intervals before reconstructing the original
+timing in memory. The rebuilt mix and approved snapshot must still match.
+The Take Score uses that comparison. Final review uses the working Cut.
+`returnSyncIntervals` and `filmReturnWarning` split master review at the
+same measured transitions. Delivery uses `placedReturnConform` to verify
+the picture independently. An unrelated mix edit can reopen approval
+without changing which passages need sync review.
+
 For checked dialogue, `return-voices.ts` compares the complete selected
 pass against its order and the saved mix with original voices. The same
 Studio command sends the sound choice and digest. The host reconstructs

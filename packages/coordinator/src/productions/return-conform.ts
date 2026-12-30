@@ -87,7 +87,8 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     const artifacts = store.getBundle().artifacts;
     const before = captureAnimaticRange(production, artifacts, record.sceneId);
     const after = captureAnimaticRange({ ...production, selections, timeline: { ...state, timeline } }, artifacts, record.sceneId);
-    if (!before.ok || !after.ok || before.range.startFrame !== after.range.startFrame || before.range.endFrame !== after.range.endFrame ||
+    if (!after.ok) throw new Error(after.reason);
+    if (!before.ok || before.range.startFrame !== after.range.startFrame || before.range.endFrame !== after.range.endFrame ||
       canonicalJson(before.range.plan.audio) !== canonicalJson(after.range.plan.audio)) {
       throw new Error("These cuts would change the approved sound or scene range. Keep the current edit.");
     }
