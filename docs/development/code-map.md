@@ -1310,7 +1310,10 @@ When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.
-Contracts `return-picture.ts` checks its source hash and duration. Client
+For new Topview videos, `takes/arrival.ts` records a failed scan as
+`topviewPicture: null` on the original take. An absent field preserves
+the behaviour of older footage. Contracts `return-picture.ts` checks
+the source hash and duration of a saved scan. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
 and possible flashes, flares or abrupt changes. For the endpoints and selected
 sample, `topviewFrame` maps source time to the planned slot. Show only the
