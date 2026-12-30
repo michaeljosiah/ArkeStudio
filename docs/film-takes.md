@@ -1423,9 +1423,21 @@ Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
 put and the mix plays once. **Undo** restores the picture and timing.
 
-A different start under dialogue stays in preview. A sync review covers
-only the frames you watched. Try the planned start or keep the drawing.
-Extra frames outside a filed segment are also for comparison only.
+If the reply came a second early, the movie may already have the extra
+second you need before it. Choose **Compare first word with master** on
+that shot and **Try slot dialogue in mix**. Check the speaker, first and
+last words and the picture on either side of the line.
+
+When the whole reading fits the filed shot and its timing matches,
+choose **Use this shot and checked dialogue**. Studio starts the footage
+and its voice together. The earlier shot keeps its picture and master.
+Both cuts stay put. One **Undo** restores the previous picture and voice.
+To reject that shot, open **Review restoration** on its selected take.
+
+**Restore master dialogue** keeps the chosen picture frames. Watch them
+with the original recording before delivery. A sync review covers only
+the frames you watched. Manual changes to the start under dialogue and
+frames outside the filed shot stay in preview.
 
 ### Move a cut between two shots
 

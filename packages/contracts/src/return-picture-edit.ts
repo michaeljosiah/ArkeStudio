@@ -85,16 +85,16 @@ export function beforePictureConform(production: ProductionBundle, range: Animat
   if (state?.status !== "ready") return null;
   const { timeline } = state;
   const timing = new Map<string, { startFrame: number; durationFrames: number }>();
-  for (const [i, part] of proposal.slots.entries()) {
-    const slot = slots[i]!;
+  for (const part of proposal.slots) {
+    const slot = slots.find(item => item.clipId === part.clipId);
     const played = range.slots.find(item => item.clipId === part.clipId);
-    if (played?.sourceId !== sourceId || Math.abs(played.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6) return null;
+    if (!slot || played?.sourceId !== sourceId || Math.abs(played.sourceInSec * timeline.frameRate - part.takeStart) > 1e-6) return null;
     timing.set(part.clipId, { startFrame: range.startFrame + slot.sceneStart, durationFrames: slot.takeEnd - slot.takeStart });
   }
   try {
     const tracks = timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip => {
       const before = timing.get(clip.id);
-      if (before) return { ...clip, ...before };
+      if (before) return { ...clip, ...before, sourceInFrames: 0 };
       const { source } = clip;
       if (source.kind !== "performance") return clip;
       const moved = proposal.moves.find(part => part.shotId === source.shotId);
@@ -138,9 +138,10 @@ export function slotShiftsDialogue(review: Review, clipId: string, sourceInFrame
   return plan.audio.some(line => line.role === "dialogue" && returnSpeechFrames(slot, line, review.fps));
 }
 
-/** A deliberate picture-only choice. Both the inspector and the writer
- * derive the batch from the filed pass. The client sends no edit commands. */
-export function returnPictureChange(production: ProductionBundle, review: Review, groupId: string, sourceInFrame?: number) {
+/** Both the inspector and the writer derive the batch from the filed
+ * pass. Only the paired edit can move picture under a checked voice. */
+export function returnPictureChange(production: ProductionBundle, review: Review, groupId: string, sourceInFrame?: number,
+  withDialogue = false) {
   const state = production.timeline;
   const { mapping, picture, retake, sourcePath, slots, cuts } = review;
   if (state?.status !== "ready" || !state.hash || !mapping || !retake || !sourcePath || !picture ||
@@ -152,7 +153,7 @@ export function returnPictureChange(production: ProductionBundle, review: Review
   if (!slot) return null;
   const proposal = sourceInFrame === undefined
     ? returnPictureProposals(review).find(item => item.id === groupId)
-    : !slotShiftsDialogue(review, groupId, sourceInFrame) && returnSlotConform(slot, sourceInFrame);
+    : (withDialogue || !slotShiftsDialogue(review, groupId, sourceInFrame)) && returnSlotConform(slot, sourceInFrame);
   if (!proposal) return null;
   // A single-shot file has no segment. Only its measured video bounds apply.
   const direct = slots.length === 1 && !slots[0]!.segmentId && review.info?.hasVideo;

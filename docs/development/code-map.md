@@ -1267,8 +1267,8 @@ For a first-word preview, `returnDialogueAudition` also accepts the shot
 clip ID and proposed source frame. It checks `returnCueSlip` again and
 requires both measured edges of each complete line to agree. Guide
 positions are relative to the planned shot start. The movie voice uses
-the actual source start and the bed uses the scene start. This preview
-does not authorize a partial placement.
+the actual source start and the bed uses the scene start. Placement
+rechecks the same interval against the filed segment.
 
 For slot previews (SPEC-069 R-31–R-32), contracts `return-mapping.ts` bounds
 each source interval by measured cuts and file duration, counting only whole
@@ -1317,8 +1317,8 @@ the source, group and comparison digest. For one shot it sends the clip ID
 as the group and includes `sourceInFrame`, even for frame zero.
 `returnSlotConform` checks the preview on the same whole-frame clock.
 The planner bounds it by the filed segment or the measured single-shot
-file. A slip across approved dialogue stays in preview because sync reviews
-belong to the original picture interval. Coordinator
+file. A manual slip across approved dialogue stays in preview because
+sync reviews belong to the original picture interval. Coordinator
 `productions/return-conform.ts` rebuilds the proposal and checks media
 and the actual batch inside the timeline write gate. It preserves the
 following shot’s starting frame. Ordinary take acceptance still offers
@@ -1329,8 +1329,8 @@ For a moved reaction, `returnPictureEdits` uses `keep-dialogue-start` to
 preserve the incoming recording’s exact start. The outgoing line still
 needs permission to cross the cut. `returnRestoration` checks the derived
 lead-in against the original picture movement before offering restoration.
-After reopen, `approvedTakeRange` rebuilds a whole continuous pass from the
-cut scan. `beforePictureConform` verifies the selected segments, muted
+After reopen, `approvedTakeRange` rebuilds the continuous pass or the
+single aligned shot from the cut scan. `beforePictureConform` verifies the selected segments, muted
 picture clips and source intervals before reconstructing the original
 timing in memory. The rebuilt mix and approved snapshot must still match.
 The Take Score uses that comparison. Final review uses the working Cut.
@@ -1339,15 +1339,23 @@ same measured transitions. Delivery uses `placedReturnConform` to verify
 the picture independently. An unrelated mix edit can reopen approval
 without changing which passages need sync review.
 
-For checked dialogue, `return-voices.ts` compares the complete selected
-pass against its order and the saved mix with original voices.
-`returnPictureAndVoices` projects a complete picture placement in memory,
+For checked dialogue, `return-voices.ts` compares the selected footage
+against its order and the saved mix with original voices.
+`returnPictureAndVoices` projects the picture placement in memory,
 then runs that same comparison. The `picture-and-take` choice binds both
 digests and the pause decision to one `apply-return-conform` request.
 The host rechecks the resulting voice clips and compares the original
 mix with only those voices restored before committing. Cut history
 holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
+For a single measured shot within a longer order, the request names the
+clip and source frame. `placedReturnConform` rechecks the segment, words
+and trim. Only whole readings inside that clip use the movie. Their
+`takeSound.offsetSec` includes the difference between the filed source
+start used on the Cut and the planned start. Restoring the master keeps
+the picture. Sync and delivery use the same shifted span by clip ID.
+Rejection uses the journalled selection to restore just that shot.
+
 For a picture already placed, the same
 Studio command sends the sound choice and digest. The host reconstructs
 the placements and checks the saved timeline and source bytes inside

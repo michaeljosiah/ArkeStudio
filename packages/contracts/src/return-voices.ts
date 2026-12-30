@@ -144,16 +144,25 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     !review.dialogue.heard.length || !matchesSentTake(review.decision)) return null;
   const { record, request } = review.remake;
   const { fps, slots, dialogue } = review;
-  const range = returnSoundRange(slots, 0, review.sourceFrames);
-  if (request.sound !== "checked-return-or-master" || !range || range.sourceEnd !== request.durationFrames ||
-    slots.some(slot => production.selections[slot.shotId]?.acceptedTakeId !== (slots.length === 1 ? takeId : slot.segmentId))) return null;
-  const timing = returnTiming(dialogue, 0, range.sourceEnd);
-  if (!timing?.measured || timing.lines.length !== dialogue.cues.length ||
+  if (request.sound !== "checked-return-or-master") return null;
+  const part = review.conform?.slots.length === 1 ? review.conform : null;
+  const range = part ? { sourceIn: part.plannedIn, sourceEnd: part.plannedIn + part.duration, sceneStart: part.sceneStart }
+    : returnSoundRange(slots, 0, review.sourceFrames);
+  if (!range || (!part && range.sourceEnd !== request.durationFrames) ||
+    slots.some(slot => (!part || slot.clipId === part.id) &&
+      production.selections[slot.shotId]?.acceptedTakeId !== (slots.length === 1 ? takeId : slot.segmentId))) return null;
+  const cues = part ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
+  const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
+  if (!timing?.measured || timing.lines.length !== cues.length ||
     timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset)) return null;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
   const pauses = [];
-  if (timing.lines.some(line => line.offset !== 0)) {
+  if (part) {
+    // The segment already starts on the compared frame. Switching to
+    // the master must not trim the picture a second time.
+    if (!returnDialogueAudition(review, { clipId: part.id, start: part.sourceIn })) return null;
+  } else if (timing.lines.some(line => line.offset !== 0)) {
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
@@ -181,17 +190,19 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   if (approved.plan.audio.some(item => item.role !== "dialogue" &&
     record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
   const voices = new Map<string, Choice>();
-  for (const cue of dialogue.cues) {
+  const origin = range.sceneStart - range.sourceIn;
+  const shift = part ? part.sourceIn - part.plannedIn : slip?.frames ?? 0;
+  for (const cue of cues) {
     const guide = request.inputAudios.find(item => item.name === cue.guide?.name);
     const voice = approved.plan.audio.find(item => item.role === "dialogue" && item.clipId &&
       approved.cues[item.clipId]?.sourceId === cue.performanceId);
     if (!voice?.clipId || !guide || voices.has(voice.clipId) || voice.loopSec || voice.sourceInSec ||
       !record.media.some(item => item.path === voice.path && item.hash === guide.digest) ||
       !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
-      Math.abs(voice.startSec * fps - range.sceneStart - cue.startFrame) > 1e-6 ||
-      Math.abs(voice.endSec * fps - range.sceneStart - cue.endFrame) > 1e-6) return null;
+      Math.abs(voice.startSec * fps - origin - cue.startFrame) > 1e-6 ||
+      Math.abs(voice.endSec * fps - origin - cue.endFrame) > 1e-6) return null;
     const change = pauses.find(item => item.performanceId === cue.performanceId);
-    voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + (slip?.frames ?? 0)) / fps,
+    voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + shift) / fps,
       ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });
   }
   return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pauses };
@@ -312,7 +323,8 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
 /** R-32–35. Check the voices against the picture that would actually play.
  * The muted intermediate cut is local to this calculation. The host commits
  * both sets of commands in one revision or leaves both alone. */
-export function returnPictureAndVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string) {
+export function returnPictureAndVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string,
+  preview?: { clipId: string; start: number }) {
   const state = production.timeline;
   const pass = production.takes.find(item => item.id === takeId && !item.segment);
   const shot = pass?.coversShots[0];
@@ -320,10 +332,11 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
   const review = topviewReturnReview(production, pass, shot, artifacts);
   const first = review?.slots[0];
   if (!review || !first || review.decision.request.sound !== "checked-return-or-master") return null;
-  const audition = returnDialogueAudition(review);
-  if (!audition) return null;
-  const picture = returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined);
-  if (!picture || picture.switches.length !== review.slots.length || picture.proposal.sourceIn) return null;
+  const audition = returnDialogueAudition(review, preview);
+  if (!audition || (preview && review.slots.length < 2)) return null;
+  const picture = preview ? returnPictureChange(production, review, preview.clipId, preview.start, true)
+    : returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined);
+  if (!picture || picture.switches.length !== (preview ? 1 : review.slots.length)) return null;
   const selections = { ...production.selections };
   for (const { shotId, takeId } of picture.switches) {
     selections[shotId] = { trimInSec: 0, ...selections[shotId], acceptedTakeId: takeId };
@@ -337,10 +350,12 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
     } catch { return null; }
   }
   const voice = returnVoiceChange({ ...projected, timeline: { ...state, timeline } }, artifacts, takeId);
-  if (!voice?.checked || voice.shift !== audition.sourceIn) return null;
+  if (!voice?.checked || picture.proposal.sourceIn + voice.shift !== audition.sourceIn ||
+    (preview && (voice.checked.pauses.length || voice.shift))) return null;
+  const groupId = preview?.clipId ?? voice.groupId;
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
-    picture: picture.expectedDigest, dialogue: voice.expectedDigest, groupId: voice.groupId,
+    picture: picture.expectedDigest, dialogue: voice.expectedDigest, groupId,
   }));
-  return { ...picture, groupId: voice.groupId, expectedDigest, commands: [...picture.commands, ...voice.commands],
+  return { ...picture, groupId, expectedDigest, commands: [...picture.commands, ...voice.commands],
     shift: voice.shift, checked: voice.checked };
 }

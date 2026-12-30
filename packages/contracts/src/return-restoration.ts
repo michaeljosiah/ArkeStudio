@@ -58,7 +58,16 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   // The director can compare the two voices repeatedly. Prove each switch
   // separately. Comparing just the endpoints would also hide a pair of
   // opposite manual trims and move both of them onto Redo.
-  const cues = new Map(request.dialogueCues?.map(cue => [cue.performanceId, cue]));
+  // Resolve the scope from the journalled selections. A reply taken on
+  // its own replaces only complete lines from that one approved shot.
+  const switches = entry.selections.filter(item => item.after?.acceptedTakeId !== item.before?.acceptedTakeId);
+  const part = selected?.segment && request.pieces.length > 1 && switches.length === 1 && switches[0]?.shotId === shotId
+    ? request.pieces.find(item => item.shotId === shotId) : undefined;
+  const clip = part && basePictureTrack(state.timeline)?.clips.find(item => item.id === part.clipId);
+  const shift = part && clip && selected?.segment
+    ? Math.round(selected.segment.inSec * request.frameRate) + clip.sourceInFrames - part.takeStart : 0;
+  const cues = new Map(request.dialogueCues?.filter(cue => !part ||
+    cue.startFrame >= part.takeStart && cue.endFrame <= part.takeEnd).map(cue => [cue.performanceId, cue]));
   const voices = (cut: ProductionTimeline) => cut.tracks.flatMap(track => track.clips.flatMap(clip => {
     const read = clip.source;
     if (read.kind !== "performance" || read.takeSound?.takeId !== source.id) return [];
@@ -85,7 +94,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     } catch { return null; }
   }
   // Earlier placements put the voices in their own history entry. A single
-  // picture-and-dialogue entry must cover the entire ordered pass.
+  // picture-and-dialogue entry must cover every line in its scope.
   const combined = playing.length > 0;
   const replaced = new Set(playing.map(item => item.source.performanceId));
   if (combined && (request.sound !== "checked-return-or-master" || playing.length !== cues.size ||
@@ -123,7 +132,8 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if ((before?.startFrameArtifactId || stageShot === id) && !before?.acceptedTakeId && !before?.trimInSec) references.add(id);
   }
   if (!switched.has(shotId)) return null;
-  if (combined && request.pieces.some(piece => !references.has(piece.shotId))) return null;
+  if (combined && (part ? !clip || !shift || !references.has(shotId) :
+    request.pieces.some(piece => !references.has(piece.shotId)))) return null;
   for (const id of continuity) {
     const prior = shots[shots.findIndex(shot => shot.id === id) - 1];
     if (!prior || !switched.has(prior.id)) return null;
@@ -149,7 +159,8 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
         const cue = cues.get(before.source.performanceId);
         if (!cue || before.source.takeSound || expected.source.kind !== "performance" ||
           takeSound.sourceHash !== source.mediaHash || !replaced.delete(before.source.performanceId) ||
-          takeSound.offsetSec !== (cue.startFrame + (takeSound.slip?.frames ?? 0)) / request.frameRate) return null;
+          (part && (takeSound.slip || takeSound.pauseDigest || takeSound.dip)) ||
+          takeSound.offsetSec !== (cue.startFrame + (takeSound.slip?.frames ?? shift)) / request.frameRate) return null;
         expected = { ...expected, source: { ...expected.source, takeSound } };
       }
       if (expected === before || !same(expected, after)) return null;

@@ -9,7 +9,7 @@ import { animaticDecision, captureAnimaticRange, happyWanBody, happyWanEstimate,
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, returnConforms, returnDialogueAudition, returnPictureHold } from "@arke-studio/contracts";
+import { buildRenderPlan, DEFAULT_MIX, filmDeliveryRefusal, filmReturnWarning, returnConforms, returnDialogueAudition, returnPictureHold, returnSlotConform } from "@arke-studio/contracts";
 import { TakePicker } from "../src/screens/editor-timeline.js";
 import { ReturnSyncReviewPanel } from "../src/components/return-sync-review.js";
 import { ReturnRestoration } from "../src/components/return-restoration.js";
@@ -1243,7 +1243,7 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
 });
 
 it("hears a reply one second early on its approved frame without playing the skipped reaction (#3827)", async () => {
-  const { world, production, decision, review, first, segment, scan } = returnedPass();
+  const { world, production, decision, review, first, segment, scan, take } = returnedPass();
   const record = production.animaticApprovals![0]!;
   const { request } = decision;
   first.segment!.outSec = segment.segment!.inSec = scan.cuts[0] = 26 / 24;
@@ -1251,7 +1251,8 @@ it("hears a reply one second early on its approved frame without playing the ski
   const digest = "sha256:" + "1".repeat(64);
   record.media.push({ path, hash: digest, file: "1".repeat(64) + ".wav" },
     { path: room, hash: "sha256:" + "2".repeat(64), file: "2".repeat(64) + ".wav" });
-  record.snapshot = JSON.stringify({ cues: { cl_reply: { sourceId: "reply" } }, plan: {
+  record.snapshot = JSON.stringify({ cues: { cl_reply: { sourceId: "reply" } },
+    sources: [{ kind: "performance", id: "reply", path, hash: digest }], plan: {
     frameRate: 24, totalSec: 9, items: [], overlays: [], speech: [], mix: DEFAULT_MIX, subtitles: null,
     audio: [
       { role: "dialogue", clipId: "cl_reply", path, startSec: 5.5, endSec: 7.5, sourceInSec: 0, gainDb: -3 },
@@ -1330,6 +1331,15 @@ it("hears a reply one second early on its approved frame without playing the ski
     assert.equal(button(listen), undefined);
     await click("Restore plan");
     assert.equal(button(listen), undefined);
+    const placed = structuredClone(current);
+    placed.retake = { record, sourceId: take.id, resolution: 720 };
+    placed.conform = returnSlotConform(current.mapping.windows[1]!, preview.start)!;
+    await act(async () => root.render(<ReturnMonitor world={world} review={placed} />));
+    assert.match(container.textContent!, /The Cut uses sh_13 from source frames 26–108/);
+    assert.deepEqual(returnSyncIntervals(placed).map(({ interval }) =>
+      [interval.takeId, interval.sourceIn, interval.sourceEnd]), [[segment.id, 38, 86]]);
+    await click("Go to frame 38");
+    assert.match(container.textContent!, /Source frame 38 · sh_13 · Scene frame 132/);
     assert.deepEqual(sent, []);
     assert.deepEqual(production, before);
   } finally {

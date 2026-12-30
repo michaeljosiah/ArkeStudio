@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type ReturnScenePause, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
@@ -85,7 +85,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
         pauses={pair.checked.pauses} connected={connected} confirm={place} />
         : <Button size="sm" disabled={!connected} onClick={place}>Use picture and checked dialogue</Button>}
     </> : !change ?
-      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p>
+      <p>Check each line against its master. To try one shot from a longer take, look for Compare first word with master in Slot preview.</p>
       : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected}
           confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
@@ -105,18 +105,30 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
 
 /** Active only after the director compares or plays a proposed cut.
  * No spend, sound replacement or delivery approval is part of this edit. */
-export function ReturnConformAction({ world, review, groupId, sourceInFrame, disabled }: {
+export function ReturnConformAction({ world, review, groupId, sourceInFrame, firstWord, disabled }: {
   world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
-  sourceInFrame?: number | undefined;
+  sourceInFrame?: number | undefined; firstWord?: boolean;
 }) {
   const productionId = review.retake?.record.productionId;
   const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
   const production = world.productions.find(item => item.meta.id === productionId);
   const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
+  const sourceId = review.retake?.sourceId;
+  const pair = useMemo(() => firstWord && groupId && sourceInFrame !== undefined && production && sourceId && !isRemoteSession() &&
+    returnPictureAndVoices(production, world.artifacts, sourceId, { clipId: groupId, start: sourceInFrame }),
+  [firstWord, groupId, sourceInFrame, production, world.artifacts, sourceId]);
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}
-    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null :
+    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair ? <>
+      <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
+        The checked dialogue replaces the master in this shot. Other shots and approved pauses stay in place.
+        Undo restores the picture and recording together.</p>
+      <Button size="sm" disabled={disabled || !connected}
+        onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
+        Use this shot and checked dialogue
+      </Button>
+    </> :
       sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame) ?
       <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :
       !change || isRemoteSession() ?

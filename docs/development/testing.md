@@ -1136,7 +1136,20 @@ pause and double-click **Use proposed cuts muted**. Expect one editor request.
 Undo, then **Preview slot** on the reaction. Move the source three frames
 earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
-digest must fail. A slip across even one frame of dialogue stays in preview.
+digest must fail. A manual slip across even one frame of dialogue stays in preview.
+
+In the native `topview-dialogue.test.ts` reaction test, the movie cuts
+at frame 48 instead of 72. Its reply starts 24 frames early. The
+first shot keeps its drawing and master. Check that **Compare first word
+with master** and **Try slot dialogue in mix** play frames 48–119.
+**Use this shot and checked dialogue** must send one request for those
+frames. Changing the in-point or shot invalidates the request.
+
+After reopen, the reply reads the movie at 2.5 seconds and plays at
+3.5 seconds. Restore the master and check for a new sync review at
+Cut frame 84, covering source frames 60–107. Reject the combined edit,
+redo it and reopen. Check the single citation, unchanged cost, 72 decoded
+picture frames and the audio against the mix across both pauses.
 
 In `return-conform.test.ts`, reject one segment with a citation and
 restore both shots across two mix edits. Verify the old selections, cut
