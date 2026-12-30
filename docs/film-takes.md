@@ -281,7 +281,12 @@ pictures, approve that scene and build a separate Take Score there.
 
 Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
-edit. Check the joins and export warnings separately.
+edit. If you use a take’s checked dialogue, review the scene with that
+sound. The master stays silent and remains the guide for another take.
+**Next** moves on after final review. If the dialogue checks go missing,
+open that scene and recheck the take or choose **Restore master dialogue**
+in **Take diagnostics**.
+Check the joins and export warnings separately.
 
 Listen across the first and last cuts, especially when room tone starts
 before the scene or music continues after it. The scene plays only the
