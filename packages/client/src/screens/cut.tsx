@@ -538,7 +538,7 @@ function CutEditorScreen() {
    * lifts when the snapshot's revision moves, when a refusal arrives, or after a bounded wait in
    * case neither ever does.
    */
-  const [inFlight, setInFlight] = useState<{ revision: number | null; since: number; patient?: boolean } | null>(null);
+  const [inFlight, setInFlight] = useState<{ revision: number | null; since: number; patient?: boolean; history?: "undo" | "redo" } | null>(null);
   useEffect(
     () => {
       setTimelineCommandError(null);
@@ -1161,7 +1161,7 @@ function CutEditorScreen() {
     if (commandPending) return;
     setTimelineCommandError(null);
     if (worldId && prodId && timelineRevision !== null) {
-      setInFlight({ revision: timelineRevision, since: Date.now() });
+      setInFlight({ revision: timelineRevision, since: Date.now(), history: action });
       moveTimelineHistory(worldId, prodId, action, timelineRevision);
     }
   };
@@ -2409,6 +2409,7 @@ function CutEditorScreen() {
             siblings or the browser confines them to the timeline instead of the viewport. */}
         <ExportSheet
           open={exportOpen}
+          pendingHistory={commandPending ? inFlight.history : undefined}
           openScene={openScene}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}

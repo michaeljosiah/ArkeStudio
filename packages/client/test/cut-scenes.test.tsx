@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { applyTimelineCommands, cutChecks, defaultEffectClip, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
+import { applyTimelineCommands, cutChecks, defaultEffectClip, redoTimelineHistory, undoTimelineHistory, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
 import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, performanceLineKey, sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -169,6 +169,41 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
 });
 
 const openExportSheet = () => click(all(".fy-cuthead button").find(button => button.textContent?.trim() === "Export film")!);
+
+for (const action of ["Undo", "Redo"] as const) it("waits for " + action + " before offering the saved scene export (#3828)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const saved = state.world!.productions[0]!.timeline;
+    assert.ok(saved?.status === "ready");
+    const last = saved.timeline.tracks.find(track => track.kind === "picture")!.clips.at(-1)!;
+    const trimmed = applyTimelineCommands(saved.timeline, [{ kind: "trim", clipId: last.id, edge: "end", deltaFrames: -12 }]);
+    saved.timeline = action === "Undo" ? trimmed : undoTimelineHistory(trimmed);
+  });
+  sent = [];
+  const history = find(`button[aria-label="${action}"]`);
+  assert.equal(history.hasAttribute("disabled"), false);
+  await click(history);
+  await openExportSheet();
+  const sheet = '[data-testid="export-sheet"]';
+  const scene = '[aria-label="Export open scene"]';
+  assert.match(find(sheet).textContent!, new RegExp("Waiting for " + action));
+  assert.equal(find(scene), null);
+  assert.equal(find(".fy-exsheet__foot [data-primary]"), null);
+  assert.equal(sent.filter(item => item.kind === "timeline-history").length, 1);
+  assert.equal(sent.some(item => item.kind === "export-cut"), false);
+  const next = structuredClone(mounted!);
+  const updated = next.world!.productions[0]!.timeline;
+  assert.ok(updated?.status === "ready");
+  updated.timeline = action === "Undo" ? undoTimelineHistory(updated.timeline) : redoTimelineHistory(updated.timeline);
+  await act(async () => __setStateForTest(next));
+  const endFrame = action === "Undo" ? 1608 : 1596;
+  assert.ok(find(scene).textContent!.includes("Cut frames 420–" + (endFrame - 1)));
+  assert.equal(sent.some(item => item.kind === "export-cut"), false);
+  await click(find(scene + " button"));
+  const request = sent.find(item => item.kind === "export-cut");
+  assert.ok(request?.kind === "export-cut");
+  assert.deepEqual(request.range, { startFrame: 420, endFrame });
+  assert.equal(request.timelineRevision, updated.timeline.revision);
+});
 
 it("exports only the open scene at its saved Cut frames, with the selected size and resolution (#3828)", async () => {
   await mount("/cut?scene=sc_04", state => {

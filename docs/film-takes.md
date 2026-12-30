@@ -1582,6 +1582,10 @@ and pick a resolution. Under the scene title, check the first and last Cut
 frames and choose **Export scene**. The button at the bottom still exports
 the entire film.
 
+If you open **Export film** just after **Undo** or **Redo**, wait for the
+Cut to update. The export options appear automatically. Check the scene’s
+frames before starting the export.
+
 The scene runs from its first Picture clip through its last. Everything
 between them plays, including inserts. The file cuts sound and subtitles
 at those edges. To keep a longer tail, include it in the picture timing
