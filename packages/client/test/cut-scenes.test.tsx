@@ -19,6 +19,7 @@ import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 import { showPassage } from "./scene-adaptation-fixture.js";
 import { previewLoaded } from "./take-preview-fixture.js";
+import { SHIPPED_MANIFEST } from "../../providers/src/manifest-data.js";
 
 /*
  * The Cut by scene (design turn 293): the title is a scene picker, the scenes are a strip of
@@ -1106,6 +1107,125 @@ it("locates imported dialogue without a script and a missing reading without cha
   assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
   assert.deepEqual(sent, []);
   assert.deepEqual(next.world!.productions[0]!.timeline, before);
+});
+
+for (const size of [1360, 390]) it(`prepares the exact missing reading from the Cut at ${size}px (#3819, #3823)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    state.app.manifest = SHIPPED_MANIFEST;
+    const production = state.world!.productions[0]!;
+    production.meta.kind = size === 390 ? "series" : "film";
+    const scene = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    const speaker = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
+    const ids = ["blk_one", "blk_two", "blk_three"];
+    scene.script = { blocks: ids.map(id => ({ id, kind: "dialogue", speaker: speaker.id, text: "Wait." })) };
+    const covers = ids.map(blockId => ({ blockId, textDigest: "sha256:" + sha256Hex("Wait.") }));
+    scene.shots[0]!.covers = covers;
+    scene.shots[1]!.covers = covers.slice(1);
+    const target = { productionId: production.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_13",
+      blockId: "blk_three", speakerSheetId: speaker.id, authoredTextHash: covers[2]!.textDigest };
+    production.performances = [{ id: "pf_" + ulid(), target, kind: "scratch", file: "read.wav",
+      provenance: { outputHash: "sha256:" + sha256Hex("recording"), outputTechnical: { durationSec: 1 } } } as typeof production.performances[number]];
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!);
+  sent = [];
+  const phone = size === 390;
+  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  if (phone) {
+    const playhead = find('[aria-label="Playhead"]');
+    await act(async () => {
+      (props(playhead) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead, key: "End" });
+    });
+    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
+  }
+  await click(find(".fy-taketiming button"));
+  const actions = (text: string) => all('[aria-label="Animatic checks"] button').filter(item => item.textContent === text);
+  assert.equal(actions("Record a line").length, 2, "the other angle already has a recording to review");
+  assert.equal(actions("Generate a line").length, 2);
+  await act(async () => __setStateForTest(mounted!, { connection: "closed" }));
+  assert.ok(actions("Record a line")[1]!.hasAttribute("disabled"));
+  assert.ok(actions("Generate a line")[1]!.hasAttribute("disabled"));
+  await act(async () => __setStateForTest(mounted!));
+  await click(actions("Record a line")[1]!);
+  const dialog = () => find(".fy-editordialog__panel");
+  assert.match(dialog().textContent!, /Maren Kest.*Shot 12.*Line 2.*Wait\./);
+  assert.equal(dialog().querySelector(".fy-linedoor__line"), null);
+  await click(dialog().querySelector('[aria-label="Close"]')!);
+  assert.equal(dialog(), null);
+  await click(actions("Generate a line")[1]!);
+  assert.match(dialog().textContent!, /Maren Kest.*Shot 12.*Line 2.*Wait\./);
+  const quote = () => all(".fy-linedoor button").find(item => item.textContent === "Quote")!;
+  for (let i = 0; i < 100 && quote().hasAttribute("disabled"); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  assert.ok(!quote().hasAttribute("disabled"));
+  assert.deepEqual(sent, [], "opening either option never requests a price or starts recording");
+  await click(quote());
+  const order = ClientMessageSchema.parse(sent[0]);
+  assert.ok(order.kind === "prepare-performance-generation");
+  assert.deepEqual([order.sceneId, order.shotId, order.blockId, order.expectedVoiceId], ["sc_04", "sh_12", "blk_two", "Charon"]);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  page.script!.blocks[1]!.text = "Stop.";
+  await act(async () => __setStateForTest(next));
+  assert.equal(dialog(), null, "a changed line cannot inherit the request");
+  assert.equal(actions("Generate a line").length, 1, "reconfirm coverage before requesting the new words");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(mounted!.world!.productions[0], before);
+});
+
+it("saves a missing recording for review without selecting it, recasting or editing (#3819)", async t => {
+  for (const key of ["navigator", "MediaRecorder"]) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  let captures = 0;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: {
+    async getUserMedia() { captures++; return { getTracks: () => [] }; },
+  } } });
+  Object.assign(globalThis, { MediaRecorder: class {
+    static isTypeSupported() { return true; }
+    mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    addEventListener() {}
+    start() { this.ondataavailable?.({ data: new Blob(["test"]) }); }
+    stop() { this.onstop?.(); }
+  } });
+  await mount("/cut?scene=sc_04", state => {
+    const scene = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    delete scene.script;
+    delete scene.shots[0]!.covers;
+    scene.shots[0]!.audio = { kind: "vo", speaker: "maren-kest", line: "Listen." };
+  });
+  const spoolId = "4c341fce-2087-42df-82c0-7d2349cee117";
+  Object.assign(dom.window.arke!, { stagePerformanceAudio: async () => ({ ok: true, spoolId }) });
+  sent = [];
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  await click(all('[aria-label="Animatic checks"] button').find(item => item.textContent === "Record a line")!);
+  assert.equal(captures, 0);
+  const button = (text: string) => all(".fy-linedoor button").find(item => item.textContent === text)!;
+  await click(button("Start"));
+  await click(button("Stop"));
+  assert.equal(captures, 1);
+  assert.ok(button("Save for review").hasAttribute("disabled"));
+  const basis = find(".fy-linedoor select");
+  await act(async () => { (props(basis) as { onChange(e: unknown): void }).onChange({ target: { value: "self" } }); });
+  assert.equal(button("Save for review").hasAttribute("disabled"), false);
+  await click(button("Save for review"));
+  const command = ClientMessageSchema.parse(sent[0]);
+  assert.ok(command.kind === "keep-performance-recording");
+  assert.deepEqual([command.shotId, command.captureBasis, command.select, command.cloudBasis, command.spoolId],
+    ["sh_12", "self", false, undefined, spoolId]);
+  assert.equal(sent.length, 1);
 });
 
 async function waitForAudition(selector: string) {

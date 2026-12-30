@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
+  deriveRehearsalLines, unrecordedFilmLines, type RehearsalLine, type SceneRecord, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
@@ -19,6 +20,7 @@ import { planSpans } from "../lib/plan-playback.js";
 import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useCutTransport } from "./editor-transport.js";
 import { Audition, SoundApproval, type Listening } from "./editor-sound-approval.js";
+import { GenerateLineSheet, RecordLineSheet, useLineReader } from "./scene-workspace/line-doors.js";
 
 type ReviewProps = {
   production: ProductionBundle;
@@ -71,15 +73,23 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
   const record = history.find(item => item.requestId === selected);
   const [active, listen] = useState("");
   const hold = playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : "";
+  const world = useStoreSelector(store => store.state?.world);
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const missing = useMemo(() => {
+    if (!scene || !world || world.meta.worldId !== worldId || !decision || decision.ok || !decision.issues.some(item => item.missingLine)) return;
+    const lines = unrecordedFilmLines(production, sceneId, deriveRehearsalLines(scene, world.sheets));
+    const coverage = scoreCoverage(scene);
+    return new Map(lines.filter(line => !line.blockId || coverage.get(line.blockId)?.every(link => link.status === "fresh"))
+      .map(line => [line.id, line]));
+  }, [scene, world, worldId, production, sceneId, decision]);
   const { opening, turns, narration } = useMemo(() => {
-    const scene = production.scenes.find(item => item.id === sceneId);
     if (!scene || !range?.slots[0]) return { opening: null, turns: [], narration: [] };
     return {
       opening: openingFinding(production, scene, range.slots[0].shotId),
       narration: narrationFindings(production, scene, { order: range.slots.map(slot => slot.shotId) }),
       turns: turnFindings(production, scene, { shotIds: new Set(range.slots.map(slot => slot.shotId)) }),
     };
-  }, [production, range, sceneId]);
+  }, [production, range, scene]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
     {temporary && temporary.length > 0 && <details>
@@ -101,15 +111,21 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
         </Button>
       </div>)}
     {decision && !decision.ok && range && (decision.issues.length
-      ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
-        <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
-          Go to scene frame {issue.startFrame - range.startFrame}
-        </Button>{" "}
-        Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
-        {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
-        {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
-          words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
-      </li>)}</ul>
+      ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => {
+        const line = issue.missingLine && missing?.get(issue.missingLine);
+        // Keep an open capture on its own words even as neighbouring checks disappear.
+        return <li key={line ? JSON.stringify([worldId, production.meta.id, line.id, line.speakerSheetId, line.text]) : index}>
+          <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
+            Go to scene frame {issue.startFrame - range.startFrame}
+          </Button>{" "}
+          Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
+          {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
+          {line && world && scene && <MissingReading world={world} production={production} scene={scene} line={line}
+            disabled={disabled || busy || !!hold || !!active} />}
+          {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
+            words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
+        </li>;
+      })}</ul>
       : <p>{decision.reason}</p>)}
     {range && decision && decision.speechTrims.length > 0 && <ul aria-label="Trimmed speech">
       {decision.speechTrims.map(({ performanceId, reason, frames }) => <li key={performanceId}>
@@ -330,6 +346,33 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
+function readingPosition(scene: SceneRecord, shot: ReturnType<typeof orderedShots>[number], blockId?: string) {
+  const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
+    shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
+  return "Shot " + shot.number + (lines.length > 1 ? " · Line " + (lines.findIndex(block => block.id === blockId) + 1) : "");
+}
+
+function MissingReading({ world, production, scene, line, disabled }: {
+  world: WorldBundle; production: ProductionBundle; scene: SceneRecord; line: RehearsalLine; disabled: boolean;
+}) {
+  const sheet = world.sheets.find(item => item.id === line.speakerSheetId);
+  const model = useLineReader(world, sheet);
+  const connected = useStoreSelector(store => store.connection === "open");
+  const [open, setOpen] = useState<"record" | "generate" | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  const shot = orderedShots(scene).find(item => item.id === line.shotId);
+  if (!sheet || !shot) return null;
+  const review = sheet.name + " · " + readingPosition(scene, shot, line.blockId);
+  const props = { world, production, scene, sheet, review, lines: [{ ...line, number: shot.number }], onClose: close };
+  return <div role="group" aria-label={review}>
+    {review}{" "}
+    <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>Record a line</Button>
+    {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>Generate a line</Button>}
+    {open === "record" && <RecordLineSheet {...props} />}
+    {open === "generate" && model && <GenerateLineSheet {...props} model={model} />}
+  </div>;
+}
+
 function recordingLength(seconds: number | null | undefined, rate: FrameRate) {
   if (!seconds || seconds <= 0) return "Length unknown";
   const frames = performanceClipFrames(seconds, rate);
@@ -384,12 +427,10 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (words.status === "stale") return [];
     const conflict = readingSelectionConflict(scene, target, selections);
     const shot = shots.find(item => item.id === target.shotId)!;
-    const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
-      shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
     const speaker = sheet?.name ?? target.speakerSheetId;
     const source = read.kind === "scratch" ? "Recording" : read.kind === "generated-tts" ? "Generated voice" : "Converted voice";
     return [<li key={read.id}>
-      Shot {shot.number}{lines.length > 1 && ` · Line ${lines.findIndex(block => block.id === target.blockId) + 1}`} · {speaker} · “{line.text}”
+      {readingPosition(scene, shot, target.blockId)} · {speaker} · “{line.text}”
       <p>{source} · {new Date(read.createdAt).toLocaleString()} · {read.id.slice(-6)}</p>
       <p>Whole recording · {recordingLength(read.provenance.outputTechnical.durationSec, rate)}
         {selected && <><br />Selected recording · {recordingLength(recordings.get(selected)?.provenance.outputTechnical.durationSec, rate)}</>}

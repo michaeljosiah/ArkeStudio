@@ -47,6 +47,7 @@ export interface AnimaticIssue {
   startFrame: number;
   endFrame: number;
   shotId?: string;
+  missingLine?: string;
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
@@ -132,7 +133,10 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       const reason = !line.covered.length ? `Link “${label}” to a shot before choosing its reading.`
         : !line.speaker || !line.text?.trim() ? `Check the words and speaker for “${label}”.`
         : `Choose one master reading for “${label}”.`;
-      issues.push({ ...placement, reason });
+      // Identical words can occur twice in one shot. Use the same occurrence as the reading picker.
+      const missingLine = !read && shotId && line.speaker && line.text?.trim()
+        ? performanceLineKey({ sceneId: scene.id, shotId, blockId: line.blockId }) : undefined;
+      issues.push({ ...placement, reason, ...(missingLine && { missingLine }) });
       continue;
     }
     reads.add(read.id);

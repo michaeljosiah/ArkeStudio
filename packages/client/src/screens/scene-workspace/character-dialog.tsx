@@ -4,13 +4,11 @@ import { useNavigate } from "react-router";
 import {
   deriveRehearsalLines,
   lookHoldingScope,
-  legacyVoiceModel,
   normalizeSpeechText,
   orderedShots,
   resolveCast,
   sameVoiceAssignment,
   shotSpeakers,
-  supportsPerformanceGeneration,
   ulid,
   type ClientMessage,
   type PerformanceRecord,
@@ -25,9 +23,9 @@ import { characterPortraitPath } from "../../components/portrait.js";
 import { playClip } from "../../lib/audio.js";
 import { mediaUrl } from "../../lib/media.js";
 import { NativeDialogHost } from "../../components/body-layer.js";
-import { attachCharacterLook, send, subscribePerformanceResults, useStore } from "../../lib/store.js";
+import { attachCharacterLook, send, subscribePerformanceResults } from "../../lib/store.js";
 import { lookTileLabel } from "../../lib/look-tile-label.js";
-import { GenerateLineSheet, RecordLineSheet, textHash, type SpokenLine } from "./line-doors.js";
+import { GenerateLineSheet, RecordLineSheet, textHash, useLineReader, type SpokenLine } from "./line-doors.js";
 
 type Command = Extract<ClientMessage, { kind: "scene-command" }>["command"];
 type Look = NonNullable<ReferenceKit["looks"]>[number];
@@ -71,7 +69,6 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
   onClose: () => void; onWrite: (command: Command) => boolean;
 }) {
   const navigate = useNavigate();
-  const { state } = useStore();
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const [door, setDoor] = useState<"record" | "generate" | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -186,13 +183,7 @@ export function CharacterDialog({ world, production, scene, sheetId, locked = fa
     reviewPending.current = null;
     setVoiceNotice(result.status === "refused" || result.reason?.startsWith("Accepted, but") ? result.reason ?? "" : "");
   }), []);
-  // The character's assigned voice model, never the provider's first that can (codex round 3):
-  // a legacy assignment resolves the way the Voice page resolves it, and a model that takes no
-  // cadence leaves the door pointing at the Voice page.
-  const assignedModel = sheet?.voice === undefined ? undefined
-    : sheet.voice.model ?? legacyVoiceModel(sheet.voice.provider, sheet.voice.voiceId, world.clonedVoices ?? []);
-  const voiceModel = sheet?.voice === undefined ? undefined
-    : state?.app.manifest?.models.find((model) => model.id === assignedModel && model.provider === sheet.voice?.provider && supportsPerformanceGeneration(model) && !state.app.models.disabled.includes(model.id));
+  const voiceModel = useLineReader(world, sheet);
   const firstLine = lines[0];
   const price = voiceModel !== undefined && firstLine !== undefined
     ? speechPriceCopy(voiceModel, estimateSpeechMicroUsd(voiceModel, normalizeSpeechText(firstLine.text)))

@@ -524,10 +524,27 @@ uses its own transcript when available. Listen before relying on the text.
 
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
-**Open shot** takes you to a line that needs a reading. If you brought in a
-single track for the whole conversation, keep it for rehearsal. For a Take
-Score, link the spoken lines to their shots, select their readings and place
-each once on Dialogue. Mute the rehearsal mix before comparing them.
+**Open shot** takes you to Storyboard. If you brought in a single track for
+the whole conversation, keep it for rehearsal. Link the spoken lines to
+their shots, choose their readings and place each once on Dialogue.
+Mute the rehearsal mix before comparing them.
+
+When a line has no recording, look for the speaker, shot and line number
+in **Take Score timing**. On a phone, open **Details** first. If the same
+words occur twice, choose the line you want. Another angle covering that
+line can use the same recording.
+
+- Choose **Record a line**. Press **Start**, read the words and press
+  **Stop**. Listen back and confirm who performed it. **Save for review**
+  keeps a local alternative. Your cast and Cut stay as they were.
+- With a supported voice assigned, **Generate a line** opens on those
+  words. Choose **Quote** to check the reader, destination and price.
+  Close to leave without ordering.
+
+Open **Other readings** to check the words and hear the recording before
+choosing it. If the line already has a recording, start there. To record
+another take or use **Next unrecorded line**, open the character in the
+scene. **Keep** there also selects the reading and sets the scene voice.
 
 For two lines in one shot, open **Cut → Library → Audio**. Use **Line 1**
 and **Line 2** to tell repeated words apart. Choose **Review placement** for
