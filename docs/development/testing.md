@@ -1179,7 +1179,7 @@ node --import tsx --test --test-name-pattern="holds the first voice" packages/co
 
 On macOS or Linux, prefix the Node command with `ARKE_TEST_FFMPEG=ffmpeg`.
 Without that variable the two tests check only the plans. With it they also make
-and decode four 9.5-second review MP4s in temporary folders. All media is generated
+and decode six 9.5-second review MP4s in temporary folders. All media is generated
 locally. Four grey cards stand in for the wide, reaction, letter box and reply.
 Two tones stand in for Mira and Niko, with a higher tone for the box click.
 The fixture retains the original audio IDs `ade`, `click` and `ife`.
@@ -1198,6 +1198,14 @@ on 162–221. The test checks the picture and sound inside every frame, includin
 the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
 checks it would play with the picture, then mutes the clip's own sound for
 export. The dialogue stays in place and the pause stays quiet.
+
+At both reaction cuts, try a 3.1-second reply in place of the 2.5-second one.
+It uses 600 ms of the pause and ends at the same sample. Check that the
+drawings and reaction request stay identical while the revised timing needs
+fresh scene approval. The reply starts 1,200 samples into frame 147. Check
+both sides of that point in the decoded audio. The reply shot alone needs
+samples 16,800 through 148,799 of the longer recording.
+
 Each version also runs with two segments from a single movie whose
 actual cut is six frames earlier or later. The movie's own continuous tone must
 stay muted. Check that Undo restores the exact original tracks. These checks

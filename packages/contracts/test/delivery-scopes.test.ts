@@ -15,6 +15,8 @@ import {
   redoTimelineHistory,
   captureAnimaticRange,
   calculateDialogueTiming,
+  performanceClipFrames,
+  secondsToFrames,
   dialogueSlots,
   planPictureCut,
   sceneFootageIssue,
@@ -728,6 +730,36 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(request.direction.includes("sample " + (cut === 72 ? 120000 : 108000)));
     const times = (plan: RenderPlan) => plan.audio.map(({ clipId, startSec, endSec, sourceInSec }) => [clipId, startSec, endSec, sourceInSec]);
     assert.deepEqual(times(selected.plan), times(preview));
+
+    // A longer reply takes 600 ms from the pause. Keep the drawings and the question (#3820).
+    const longer = structuredClone(value);
+    assert.ok(longer.timeline?.status === "ready");
+    const reply = longer.timeline.timeline.tracks.find(track => track.id === "tr_ife")!.clips[0]!;
+    assert.ok(reply.source.kind === "performance");
+    const choice = longer.performanceReview.selections["sc_a/sh_4/legacy"]!;
+    const alternate = structuredClone(longer.performances.find(p => p.id === choice.performanceId)!);
+    alternate.id = "pf_01J8G0000000000000000000P8";
+    alternate.provenance.outputHash = "sha256:" + sha256Hex("longer reply");
+    alternate.provenance.outputTechnical.durationSec = 3.1;
+    assert.ok(alternate.transcript?.status === "compared");
+    alternate.transcript.audioHash = alternate.provenance.outputHash;
+    longer.performances.push(alternate);
+    choice.performanceId = alternate.id;
+    const leadInSec = 0.25 - 0.6;
+    reply.source = { ...reply.source, performanceId: alternate.id, sourceHash: alternate.provenance.outputHash, leadInSec };
+    reply.startFrame = secondsToFrames(156 / fps + leadInSec, timeline.frameRate);
+    reply.durationFrames = performanceClipFrames(3.1, timeline.frameRate);
+    const revised = ok(captureAnimaticRange(longer, input.artifacts, "sc_a")).range;
+    assert.notEqual(ok(animaticDecision(longer, revised)).snapshot, ok(animaticDecision(value, selected)).snapshot);
+    assert.deepEqual(revised.slots, selected.slots);
+    const passage = revised.plan.audio.find(clip => clip.clipId === reply.id)!;
+    assert.equal(Math.round(passage.startSec * 48000), 162 * 2000 - 28800);
+    assert.equal(Math.round(passage.endSec * 48000), 222 * 2000);
+    assert.deepEqual(directTake(world, longer, revised, ids.slice(1, 2), 720), request);
+    const guide = directTake(world, longer, revised, ids.slice(3), 720).dialogueCues![0]!.guide!;
+    assert.equal(guide.startSample, 16800);
+    assert.equal(guide.endSample, 148800);
+
     value.selections.sh_1!.acceptedTakeId = TAKE_A;
     const mixed = ok(buildAnimaticPreview(input)).plan;
     assert.match(pictureAtSec(mixed, 0)!.path!, /clip\.mp4$/);
@@ -750,11 +782,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = true;
     assert.ok(ok(buildRenderPlan(input)).plan.audio.some(item => item.role === "picture" && item.clipId === ids[1]));
     const reactionClip = timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === ids[1])!;
-    const muted = applyTimelineCommands(timeline, [{ kind: "set-clip-audio", clipId: reactionClip.id, audio: "mute" }]);
-    const delivery = ok(buildRenderPlan({ ...input, timeline: { ...input.timeline, timeline: muted } })).plan;
+    const muteReaction = (edit: typeof timeline) => ({
+      status: "ready" as const,
+      timeline: applyTimelineCommands(edit, [{ kind: "set-clip-audio", clipId: reactionClip.id, audio: "mute" }]),
+    });
+    const delivery = ok(buildRenderPlan({ ...input, timeline: muteReaction(timeline) })).plan;
     assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
-    if (process.env.ARKE_TEST_FFMPEG) checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+    const replacement = { ...value, performances: longer.performances, performanceReview: longer.performanceReview,
+      timeline: muteReaction(longer.timeline.timeline) };
+    const recut = ok(buildRenderPlan({ ...input, production: replacement, timeline: replacement.timeline })).plan;
+    assert.deepEqual(recut.items, delivery.items);
+    assert.deepEqual(recut.audio, revised.plan.audio);
+    if (process.env.ARKE_TEST_FFMPEG) {
+      checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+      checkDialogueExport(process.env.ARKE_TEST_FFMPEG, recut, cut, [cues[0], cues[1], ["ife", 147.6, 222]]);
+    }
     value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = false;
     // An imported voice moved in after placement must meet the same overlap rule.
     const later: typeof timeline.tracks[number] = { id: "tr_later", name: "Imported reply", kind: "dialogue", order: 4, muted: false,
