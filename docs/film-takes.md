@@ -1043,6 +1043,11 @@ still compare it with the version it was made for. It cannot replace the
 newer plan. After you recut a pass, use the latest segment for each shot.
 Approving a different scene leaves these choices alone.
 
+If **Use**, **Accept** or **Redo** asks for the original return, restore
+the movie that was checked and reopen the scene. A replacement with the
+same name and length can show different frames. For a segment, restore
+the whole pass. Your previous choice stays in place.
+
 You can also prepare a retake when the checked dialogue misses, repeats
 or adds words, or when you marked a passage **Needs repair**. Listen first.
 If all the sound checks finish and hear no words, you can request the missing

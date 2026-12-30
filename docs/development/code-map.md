@@ -1542,7 +1542,10 @@ For a saved Cut, contracts `filmReturnSources` in `film-delivery.ts`
 collects the Take Score files used by the scoped picture and audio.
 Coordinator `productions/return-delivery.ts` checks each original file
 against its arrival hash before encoding, including when the export
-starts in Production Chat. A segment reads the same file as its pass.
+starts in Production Chat. `takes/review.ts` and `productions/timeline.ts`
+use the same check before selecting a measured movie or replaying a
+switch. A batch checks each backing pass once under the world write gate.
+A reviewed conform checks its own movie and retained approval together.
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render

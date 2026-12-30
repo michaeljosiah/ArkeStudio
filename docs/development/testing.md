@@ -435,6 +435,12 @@ of the second segment. Only that segment should be held. A finding
 inside the selected segment should still block a new choice. In
 `return-conform`, Redo of a previous choice must preserve later mix edits.
 
+In the same two-shot test, replace one byte in the movie after the
+picture scan. Try accepting a segment, accepting the pass, switching both
+shots and redoing their placement. Restore and reload between attempts.
+Each refusal must preserve the reviews, selections and Cut history.
+After restoring the movie, Redo must still place both shots.
+
 In `topview-return`, choose **Use muted** on the clip in the Take Score.
 Verify one command batch for the picture switch and mute. Repeat on a
 muted clip and expect only the switch. Another clip keeps its own sound

@@ -45,6 +45,7 @@ import {
   PRESETS,
 } from "@arke-studio/contracts";
 import { applyTakeAcceptance, takeRejection } from "../takes/review.js";
+import { returnSelectionRefusal } from "./return-delivery.js";
 import { refuseUnknownEffectAudioBindings, refuseUnsupportedEffectRender } from "./effect-bindings.js";
 import { markEditorRequestHistory, readRequestFile, requestFileInput } from "./editor-request-file.js";
 import { refuseUnpaintableText } from "./editor-text-cache.js";
@@ -396,14 +397,20 @@ async function writeTimeline(
         if (switches.length > 0) {
           const reviewsRaw = await readOptional(store, reviewsPath);
           const selectionsRaw = await readOptional(store, selectionsPath);
+          const reviewedConform = !!checkBatch && command.reviewedConform === true;
           const planned = planTakeSwitches(
             production,
             store.getBundle().artifacts,
             JSON.parse(selectionsRaw ?? "{}") as Selections,
             switches,
             store.now(),
-            !!checkBatch && command.reviewedConform === true,
+            reviewedConform,
           );
+          // A conform already verifies this file and the retained approval in checkBatch.
+          if (!reviewedConform) {
+            const refusal = await returnSelectionRefusal(store, production, switches.map(item => item.takeId));
+            if (refusal) throw new TimelineCommandRefused(refusal);
+          }
           selectionChanges = planned.changes;
           boundedBy = { ...production, selections: planned.selections };
           files.push(
@@ -467,6 +474,7 @@ async function writeTimeline(
         if (changes.length > 0) {
           const selectionsRaw = await readOptional(store, selectionsPath);
           const live = JSON.parse(selectionsRaw ?? "{}") as Selections;
+          const replay: string[] = [];
           // The timeline revision fences the timeline; the selection has other writers
           // (accept-take, set-trim) that leave the revision alone. A switch undone over a
           // selection somebody has since changed would silently discard their choice, so each
@@ -479,12 +487,17 @@ async function writeTimeline(
               const take = production.takes.find(item => item.id === id);
               const hold = take && returnPictureHold(production, take);
               if (hold) throw new TimelineCommandRefused(hold);
+              replay.push(id);
             }
             if (!sameSelection(live[change.shotId], change.before)) {
               throw new TimelineCommandRefused(
                 `shot ${change.shotId}'s selection changed since this take switch was made; ${command.kind} would discard that choice`,
               );
             }
+          }
+          if (replay.length) {
+            const refusal = await returnSelectionRefusal(store, production, replay);
+            if (refusal) throw new TimelineCommandRefused(refusal);
           }
           const selections = applySelectionChanges(live, changes);
           files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(selections, null, 2) + "\n"));
