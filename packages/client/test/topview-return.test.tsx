@@ -1496,6 +1496,7 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.match(strip.textContent!, /First · 0.*Planned scene frame 0 · Cast references · Ade/);
     assert.match(strip.textContent!, /Last · 144.*Outside the planned shots/);
     await click("Frame · 54");
+    assert.equal(button("Flag impossible entrance"), undefined);
     assert.equal(video.currentTime, 2.25);
     assert.match(strip.textContent!, /Planned scene frame 124 · Cast references · Ife/);
     assert.doesNotMatch(strip.textContent!, /Niko|Ife, Ife/);
@@ -1512,6 +1513,24 @@ it("requires continuous playback and a reason, including for silent footage, and
     assert.equal(paused, true, "stop on the last frame without waiting for a coarser timeupdate");
     assert.equal(button("Allow exception"), undefined, "watching a different sample cannot clear a finding");
     assert.equal(sent.length, 0);
+    assert.ok(button("Flag impossible entrance"));
+    await click("Flag impossible exit");
+    const flag = sent.pop()!;
+    assert.ok(flag.kind === "review-return-finding" && flag.finding === "change");
+    assert.equal(flag.at, 2.25);
+    assert.deepEqual(flag.decision, { kind: "flag", issue: "exit", startSec: 1.25, endSec: 3.25 });
+    const { kind: _flag, worldId: flaggedWorld, ...report } = flag;
+    const reportedAt = new Date().toISOString();
+    await act(async () => emitEvent({ type: "return-finding.result", at: reportedAt, worldId: flaggedWorld,
+      requestId: flag.requestId, productionId: record.productionId, status: "saved", reason: "Picture held for review." }));
+    production.findingReviews = [{ ...report, format: 1, by: "user", ts: reportedAt }];
+    await render();
+    assert.ok(button("Reported impossible exit · frame 54"));
+    await click("Prepare retake");
+    assert.match(container.textContent!, /without a possible exit/);
+    await click("Close retake");
+    production.findingReviews = [];
+    await render();
     await click("Possible flash · frame 3");
     assert.equal(button("Allow exception"), undefined);
     await click("Watch change");

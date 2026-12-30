@@ -1333,7 +1333,13 @@ muted, with up to one second on either side. A reviewer can record a reason
 after continuous playback or reopen an exception. Coordinator
 `productions/return-finding.ts` checks the source, scene approval, sample,
 interval and previous decision before journalling the review. The player
-checks playback locally. Only the reviewer can judge the picture.
+checks playback locally. After watching an unmarked sample, a reviewer
+can report an impossible entrance or exit. `returnPicture` combines this
+report with the original strip at read time. The same selection, delivery,
+exception and retake checks apply. Only the reviewer can judge the picture.
+When that return already occupies the original slot, `approvedTakeRange`
+can compare it for review or a retake of that source alone. Ordinary requests,
+placement and final review still require a clear strip.
 
 Contracts `returnPictureHold` checks the original strip over the selected
 segment. The Cut and Takes show the same reason as coordinator
