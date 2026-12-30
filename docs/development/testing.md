@@ -946,6 +946,14 @@ shots. Try an earlier start on a movie with no spare frames and verify
 that **Move cut** stays disabled. See `cut-scenes.test.tsx` for a scene
 with a film offset and `delivery-scopes.test.ts` for both edit directions.
 
+Repeat with a selected recording on the incoming picture. The Cut warns
+before creating a pre-lap. In `topview-dialogue.test.ts`, move frame 72
+to 90, then 66. Compare the entire audio plan at each edit, reopen, Undo
+and Redo, including a start one sample beyond a frame. With a silent first
+shot and a 0.1-second lead-in, move the cut to frame 25. Ignore rounding
+noise at 3.1 seconds but reject a one-sample change. The same batch
+through the suggestion path must leave the edit untouched.
+
 #### Choose shots for a take
 
 In the offline supper scene, open **Animatic** and **Take Score timing**.

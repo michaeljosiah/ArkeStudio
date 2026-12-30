@@ -888,6 +888,10 @@ accepted segment after checking which pass owns the media.
 On a phone, Details uses the scene under the playhead on the whole film timeline.
 `planPictureCut` in `take-timing.ts` previews one batch of timeline commands
 for a shared boundary. It checks the resulting pictures, sound and other tracks.
+For a recorded line on the incoming shot, the human-only `keep-dialogue-start`
+command in `timeline.ts` derives the new lead-in from the two picture starts
+and the original offset. Only that offset can differ on the dialogue track.
+Neither a new source nor a new time comes from the client.
 The inspector submits the batch through the Cut’s existing revision and undo path.
 `suggestTakeGroups` in `take-timing.ts` proposes adjacent groups using dialogue,
 set-ups and the same whole-second duration calculation as the Take Score.

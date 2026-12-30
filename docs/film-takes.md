@@ -426,6 +426,11 @@ Studio explains why it stopped. Play across the cut, use **Undo** to
 restore both shots together or review and approve the changed animatic
 before ordering a take.
 
+If you hold the first picture until after the reply starts, you’ll hear
+the reply over that picture. The preview warns you before saving this
+pre-lap. The reply stays at the same time even if it begins between
+frames. To change when the voice enters, edit the reading separately.
+
 ## Check the dialogue
 
 In a film or series, open a speaking character in the scene and choose
