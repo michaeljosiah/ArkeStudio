@@ -48,10 +48,10 @@ function originalMix(production: ProductionBundle) {
 }
 
 /** R-32. For a single shifted line with no spare footage, the approved
- * Dialogue window can still contain every word. Leave a linked mix,
- * subtitles or another changed pause for a wider conform. */
+ * Dialogue window can still contain every word. Only an automatic dip
+ * on a continuous bed can follow it without a wider conform. */
 function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  approved: AnimaticRange, takeId: string, shift: number, shotStart: number) {
+  approved: AnimaticRange, takeId: string, shift: number, shotStart: number, dip: Choice["dip"]) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[0];
   if (!cue || dialogue.cues.length !== 1 || !sceneSpeech) return null;
@@ -64,7 +64,7 @@ function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnTy
   const startFrame = shotStart + cue.startFrame, endFrame = shotStart + cue.endFrame;
   const { plan } = approved;
   if (plan.audio.some(item => item.startSec < to && item.endSec > from &&
-    (item.role !== "dialogue" || item.rides?.length || item.fadeIn || item.fadeOut)) ||
+    ((!dip && item.role !== "dialogue") || item.rides?.length || item.fadeIn || item.fadeOut)) ||
     timeline.tracks.some(track =>
       track.effects?.some(item => item.startFrame < endFrame && item.startFrame + item.durationFrames > startFrame) ||
       track.cues?.some(item => item.startFrame < endFrame && item.endFrame > startFrame) ||
@@ -72,7 +72,7 @@ function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnTy
         source.takeSound.takeId !== takeId && sceneSpeech.some(line => line.performanceId === source.performanceId)))) return null;
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes }));
-  return { changes, shift, digest, speaker: cue.speaker };
+  return { changes, shift, digest, speaker: cue.speaker, dip };
 }
 
 /** R-32, R-34–35, R-65. Prefer keeping the approved clock by slipping
@@ -110,7 +110,7 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
       // Only a shortage can explain a failed slip here. Missing or
       // conflicting cut evidence still needs a picture review.
       if (shift > 0 && (!review.mapping?.windows.length || range.sourceEnd + shift <= review.sourceFrames)) return null;
-      pause = changedPause(state.timeline, review, approved, takeId, shift, clip.startFrame);
+      pause = changedPause(state.timeline, review, approved, takeId, shift, clip.startFrame, audition.dip);
       if (!pause) return null;
     }
   }
@@ -128,7 +128,7 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
       Math.abs(voice.startSec * fps - range.sceneStart - cue.startFrame) > 1e-6 ||
       Math.abs(voice.endSec * fps - range.sceneStart - cue.endFrame) > 1e-6) return null;
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + (slip?.frames ?? 0)) / fps,
-      ...(slip ? { slip } : {}), ...(pause ? { pauseDigest: pause.digest } : {}) });
+      ...(slip ? { slip } : {}), ...(pause ? { pauseDigest: pause.digest } : {}), ...(pause?.dip && { dip: pause.dip }) });
   }
   return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
 }

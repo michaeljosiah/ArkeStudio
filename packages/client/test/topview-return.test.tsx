@@ -525,7 +525,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
   const root = createRoot(container);
   const confirmed: number[] = [];
   const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
-    pause={{ speaker: "Ife", shift: -frames, changes: [
+    pause={{ speaker: "Ife", shift: -frames, ...(frames < 0 && { dip: { startFrame: 24, endFrame: 60 } }), changes: [
       { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
     ] }} confirm={() => confirmed.push(frames)} />));
   const click = (name: string) => act(async () => {
@@ -537,6 +537,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await draw(24);
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 24 frames early/);
+    assert.doesNotMatch(container.textContent!, /Speech first/);
     assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 67 frames · 24 frames shorter/);
     assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 78 frames · 24 frames longer/);
     await click("Cancel");
@@ -551,6 +552,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await draw(-6);
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 6 frames late/);
+    assert.match(container.textContent!, /Speech first lowers the background.*source frames 24–59/);
     assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 97 frames · 6 frames longer/);
     assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 48 frames · 6 frames shorter/);
     await click("Cancel");

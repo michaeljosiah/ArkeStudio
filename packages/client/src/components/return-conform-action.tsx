@@ -39,7 +39,8 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 
 /** Keep the decision local until the director confirms this exact comparison. */
 export function ReturnPauseDecision({ pause, confirm, connected }: {
-  pause: { speaker: string; shift: number; changes: { side: "before" | "after"; master: number; words: number }[] };
+  pause: { speaker: string; shift: number; changes: { side: "before" | "after"; master: number; words: number }[];
+    dip?: { startFrame: number; endFrame: number } | undefined };
   confirm: () => void; connected: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
@@ -50,6 +51,8 @@ export function ReturnPauseDecision({ pause, confirm, connected }: {
       {pause.shift < 0 ? " There is no earlier footage." : " There is too little footage at the end to align the line."}
       {" "}Try return dialogue in mix and listen to the whole line.
       Keeping this voice changes the pause. The picture and the other lines stay in place.</p>
+    {pause.dip && <p>Speech first lowers the background under the returned words at source frames {pause.dip.startFrame}–{pause.dip.endFrame - 1}.
+      The background clips stay in place.</p>}
     {pause.changes.map(({ side, master, words }) => <p key={side}>
       {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
     </p>)}

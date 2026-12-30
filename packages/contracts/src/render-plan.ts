@@ -570,7 +570,18 @@ function audioFromTimeline(
         ...soundRideWindows(track, clip, { startSec, endSec, sourceInSec }, frameRate),
       }, sourceOutSec);
       audio.push(...sound);
-      if (effectiveAudioRole(track, clip) === "dialogue") speech.push(...sound.map(item => ({ startSec: item.startSec, endSec: item.endSec })));
+      if (effectiveAudioRole(track, clip) === "dialogue") {
+        // R-32. A reviewed return can narrow the automatic dip to the
+        // actual words. Do not move or shorten the sound clip itself.
+        const choice = clip.source.kind === "performance" ? clip.source.takeSound : undefined;
+        const dip = choice?.pauseDigest && choice.dip;
+        for (const item of sound) {
+          const origin = item.startSec - item.sourceInSec;
+          const startSec = dip ? Math.max(item.startSec, origin + dip.startFrame / frameRate) : item.startSec;
+          const endSec = dip ? Math.min(item.endSec, origin + dip.endFrame / frameRate) : item.endSec;
+          if (startSec < endSec) speech.push({ startSec, endSec });
+        }
+      }
     }
   }
   const problems = dialogueTimingProblems(timings,slots,Math.max(0,...slots.map(s=>s.endSec)), { tracks, frameRate, takes: production.takes });

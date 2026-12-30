@@ -90,6 +90,9 @@ export const TimelineClipSourceSchema = z.discriminatedUnion("kind", [
     takeSound: z.object({ takeId: TakeIdSchema, sourceHash: FullSha256Schema, offsetSec: z.number().finite().nonnegative(),
       /** R-32. The exact word edges and neighbouring pauses confirmed by the director. */
       pauseDigest: FullSha256Schema.optional(),
+      /** R-32. Confirmed source words for the automatic speech-first dip. */
+      dip: z.object({ startFrame: WholeFrameSchema, endFrame: WholeFrameSchema.positive() }).strict()
+        .refine(span => span.startFrame < span.endFrame).optional(),
       slip: z.object({ clipId: TimelineClipIdSchema, frames: WholeFrameSchema.positive(),
         duration: WholeFrameSchema.positive() }).strict().optional(),
     }).strict().optional(),
