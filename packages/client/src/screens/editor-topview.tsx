@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { castCompositionMatches, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
+import { compositionReview, creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewQuoteChanges, topviewRefusal, ulid, type DomainEvent, type TakeRequest, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { JobStorageWaitNotice } from "../components/job-storage-wait.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
@@ -9,10 +9,11 @@ import { onEvent } from "../lib/store/events.js";
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
-export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, sentQuote, busy, setBusy, resetRemake }: {
+export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, sentQuote, marked, setMarked, busy, setBusy, resetRemake }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
   lastQuote: RefObject<TopviewQuote | null>;
   sentQuote?: TopviewQuote | undefined;
+  marked: string[]; setMarked: (digests: string[]) => void;
   busy: boolean; setBusy: (value: boolean) => void;
   resetRemake: (() => void) | undefined;
 }) {
@@ -61,7 +62,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
   const camera = score.inputVideos?.[0]?.bindings[0];
   const cameraClipId = camera && score.pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
   const pauses = score.inputAudios.filter(item => item.boundarySilence).map(item => item.name);
-  const matches = castCompositionMatches(score);
+  const { matches, choices, flagged, needsOverride } = compositionReview(score, marked);
   const published = happyWanPublishedMicros(score);
   const budgetMicros = quote ? topviewBudget(score, quote) : 0;
   const blocked = quote && topviewRefusal(score, quote, quote, now);
@@ -94,7 +95,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
   }, [quote, blocked]);
 
   const locked = busy || disabled || !connected || !!submitted;
-  const canQuote = !locked && rights && (!audio || !!basis) && (!matches.length || allowCast);
+  const canQuote = !locked && rights && (!audio || !!basis) && (!needsOverride || allowCast);
   const ready = !!quote && canQuote && !blocked && consent && rateMicros > 0;
   const reviewRights = (checked: boolean) => {
     show(undefined);
@@ -109,7 +110,8 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
     setBusy(true);
     setConsent(false);
     const base = { requestId, worldId, productionId, digest, reviewedRightsAndLikenesses: true as const,
-      ...(matches.length && allowCast ? { allowCastAsComposition: true as const } : {}),
+      ...(needsOverride && allowCast ? { allowCastAsComposition: true as const } : {}),
+      ...(flagged.length > 0 ? { compositionLikenesses: flagged } : {}),
       ...(pauses.length && rights ? { acceptsGuideSilence: true as const } : {}),
       ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
@@ -143,8 +145,21 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
         <option value="self">My voice</option><option value="authorized">Speaker permission</option><option value="licensed">Licensed</option>
       </select>
     </label>}
-    {matches.length > 0 && <>
-      <strong>Cast image used for composition</strong>
+    {choices.length > 0 && <>
+      <strong>Check the composition pictures</strong>
+      <p>Mark any picture that shows a likeness. Check crops and different poses yourself.</p>
+      {choices.map(image => <label key={image.name}>
+        <input type="checkbox" name="compositionLikeness" disabled={locked} checked={flagged.includes(image.digest)}
+          onChange={event => {
+            setMarked(event.target.checked ? [...marked, image.digest] : marked.filter(hash => hash !== image.digest));
+            setAllowCast(false);
+            reviewRights(false);
+          }} />
+        {image.name} · {image.bindings.filter(b => b.role === "composition").map(b => b.subject).join(", ")} shows a likeness
+      </label>)}
+    </>}
+    {needsOverride && <>
+      <strong>Likeness in a composition picture</strong>
       {matches.map(({ name, compositions, cast }) => <p key={name}>
         {name} · {compositions.map(item => item.subject).join(", ")} · Same image as{" "}
         {[...new Set(cast.map(item => item.subject + " · " + item.role))].join(", ")}.
@@ -153,9 +168,9 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
       <label><input type="checkbox" name="castComposition" disabled={locked} checked={allowCast} onChange={event => {
         setAllowCast(event.target.checked);
         reviewRights(false);
-      }} />Keep the listed cast images as composition frames</label>
+      }} />Keep these likenesses in the composition pictures for this request</label>
     </>}
-    <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (!!matches.length && !allowCast)} checked={rights}
+    <label><input type="checkbox" name="referenceRights" disabled={locked || (!!audio && !basis) || (needsOverride && !allowCast)} checked={rights}
       onChange={event => reviewRights(event.target.checked)} />
       I have permission to send the prompt, {score.inputImages.length} images{camera && ", the silent Stage movie for " + camera.subject}, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview.
       {score.sound === "checked-return-or-master" && <> This includes generating spoken dialogue from these voices.</>}

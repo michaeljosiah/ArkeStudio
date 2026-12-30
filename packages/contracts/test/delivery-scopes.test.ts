@@ -42,6 +42,7 @@ import {
   takeSizes,
   takeInputs,
   castCompositionMatches,
+  compositionReview,
   returnConforms, returnPictureEdits, returnWindows, sourceLengthFramesFor, undoTimelineHistory,
   type WorldBundle,
   suggestTakeGroups,
@@ -1129,6 +1130,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     assert.deepEqual(castCompositionMatches(takeInputs([{ binding: frame, digest: board.hash },
       { binding: { ...frame, role: "room" }, digest: board.hash }])), []);
+  });
+
+  it("keeps manual likeness marks in picture order and separate from exact cast matches (#3824)", () => {
+    const frame = { role: "composition" as const, subject: "shot 1", shotId: "sh_1", path: "one.png" };
+    const first = "sha256:" + sha256Hex("first"), last = "sha256:" + sha256Hex("last");
+    const request = takeInputs([
+      { binding: frame, digest: first },
+      { binding: { ...frame, shotId: "sh_2", subject: "shot 2" }, digest: board.hash },
+      { binding: { ...frame, shotId: "sh_3", subject: "shot 3" }, digest: last },
+      { binding: { ...frame, role: "face", subject: "Ade" }, digest: board.hash },
+    ]);
+    const result = compositionReview(request, [last, first, board.hash]);
+    assert.deepEqual(result.flagged, [first, last]);
+    assert.deepEqual(result.choices.map(image => image.name), ["Image1", "Image3"]);
+    assert.deepEqual(result.matches.map(image => image.name), ["Image2"]);
+    assert.ok(compositionReview(request, []).needsOverride);
   });
 
   it("directs a shared action once across angles and includes it when taking only the reverse (#3818, #3824)", () => {

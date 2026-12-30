@@ -1118,6 +1118,12 @@ binding, path, prompt text or provider field. The approval panel flags
 the affected images. The coordinator
 checks the explicit choice against the rebuilt request before pricing and dispatch.
 The choice stays in the decision and is absent from the provider body.
+`compositionReview` in contracts `take-request.ts` also lists the other
+composition images for human review. Client `editor-topview.tsx` and
+coordinator `productions/topview.ts` use the same manifest order.
+`compositionLikenesses` records locally marked image digests on the price
+check and approval. Only matching images can carry a warning into a new
+request. The director must authorize every request separately.
 For a composition filed as a character picture, inspection checks the
 selected artifact ID and digest. The binding keeps the sheet ID as
 `characterReference` for the same warning, even after a kit change.

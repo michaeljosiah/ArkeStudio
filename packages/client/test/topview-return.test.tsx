@@ -25,8 +25,9 @@ import { approvedTakeRange, returnPictureChange, stageSourceFingerprintInput, ST
 import { AnimaticReview } from "../src/screens/editor-animatic-review.js";
 import { previewLoaded } from "./take-preview-fixture.js";
 
-async function confirmTopviewRights(container: HTMLElement) {
-  const checkbox = container.querySelector('[aria-label="Topview approval"] input[type="checkbox"]')!;
+async function confirmTopviewRights(container: HTMLElement, name = "referenceRights") {
+  const checkbox = container.querySelector<HTMLInputElement>(`[aria-label="Topview approval"] input[name="${name}"]`)!;
+  assert.ok(checkbox && !checkbox.disabled, name);
   const key = Object.keys(checkbox).find(name => name.startsWith("__reactProps"))!;
   const props = (checkbox as unknown as Record<string, { onChange(event: unknown): void }>)[key]!;
   await act(async () => props.onChange({ target: { checked: true } }));
@@ -675,6 +676,8 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   shot.whereabouts = { opens: "Today's blocking" };
   segment.prompt = "A segment note.";
   decision.request.prompt = "Keep still.\nThey walk on. Follow <<<Video1>>>.";
+  decision.approval.allowCastAsComposition = true;
+  decision.approval.compositionLikenesses = [decision.request.inputImages[0]!.digest];
   decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
     bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
   Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
@@ -707,6 +710,7 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.equal(decision.request.dialogueCues!.at(-1)!.startFrame, 133, "keep the old sealed cue unchanged");
     assert.match(sent.textContent!, /Direction for shot 13.*Playing · Stay calm\..*Listener · Step back\./);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
+    assert.match(sent.textContent!, /Image1.*marked and kept a likeness/);
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
@@ -1859,7 +1863,8 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /Previous generation promptThey walk on\./);
     assert.ok(button("Check live price and balance")!.hasAttribute("disabled"), "rebuild resets rights");
     assert.equal(sent.length, 2, "refresh only inspects the local request");
-    await act(async () => root.render(<MakeFinal {...props} request={draft} />));
+    const flagged = [draft.inputImages[0]!.digest];
+    await act(async () => root.render(<MakeFinal {...props} request={draft} previousLikenesses={flagged} />));
     await click("Make final");
     await click("Close remake");
     assert.equal(sent.length, 2);
@@ -1881,8 +1886,14 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     assert.match(container.textContent!, /480p → 1080p · Estimated credits 1.80 → 6.00/);
     await previewLoaded(container, "img");
     assert.ok(button("Check live price and balance")!.disabled);
+    assert.ok(container.querySelector<HTMLInputElement>('[name="compositionLikeness"]')!.checked);
+    assert.ok(container.querySelector<HTMLInputElement>('[name="referenceRights"]')!.disabled, "a warning carries over, permission does not");
+    await confirmTopviewRights(container, "castComposition");
     await confirmTopviewRights(container);
     await click("Check live price and balance");
+    const finalCheck = sent.at(-1)!;
+    assert.ok(finalCheck.kind === "quote-topview");
+    assert.deepEqual(finalCheck.compositionLikenesses, flagged);
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "inspect-take-score", "inspect-take-score", "inspect-take-score", "quote-topview"]);
     await act(async () => __setStateForTest({ ...state, world }, { connection: "closed" }));
     assert.match(container.textContent!, /Reconnect and check Activity/);
@@ -1945,6 +1956,8 @@ it("offers a retake for checked word differences without copying the transcript 
 
 it("prepares a fresh inspection with measured exclusions before any quote or spend (#3827)", async t => {
   const { world, production, review, take, decision } = returnedPass();
+  decision.approval.allowCastAsComposition = true;
+  decision.approval.compositionLikenesses = [decision.request.inputImages[0]!.digest];
   decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
   const original = structuredClone(decision);
   const image = { ...decision.request.inputImages[0]!, digest: "sha256:" + sha256Hex("retake") };
@@ -1992,6 +2005,7 @@ it("prepares a fresh inspection with measured exclusions before any quote or spe
     await click("Check live price and balance");
     assert.deepEqual(sent.map(item => item.kind), ["inspect-take-score", "quote-topview"]);
     assert.ok(sent[1]?.kind === "quote-topview" && sent[1].retakeFor === take.id);
+    assert.equal(sent[1].compositionLikenesses, undefined, "the new Image1 has different bytes");
     const quote = { ...decision.quote, id: ulid(), digest, payableMicros: 3200000, listMicros: 3200000,
       balanceMicros: 9000000, expiresAt: new Date(Date.now() + 60000).toISOString() };
     const respond = async (requestId: string, price: number) => act(async () => emitEvent({ type: "topview.result",

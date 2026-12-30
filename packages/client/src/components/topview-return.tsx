@@ -471,6 +471,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     {world && review.decision.request.sound === "checked-return-or-master" &&
       <ReturnVoiceAction key={take.id} world={world} production={production} sourceId={take.segment?.passTakeId ?? take.id} />}
     {world && review.remake && <MakeFinal key={"final:" + monitorKey} {...review.remake} worldId={world.meta.worldId}
+      previousLikenesses={review.decision.approval.compositionLikenesses}
       urlFor={path => mediaUrl(world.meta.slug, path)} />}
     {world && <ReturnRestoration key={[world.meta.worldId, production.meta.id, take.id, shotId].join("/")}
       worldId={world.meta.worldId} production={production} takeId={take.id} shotId={shotId} />}
