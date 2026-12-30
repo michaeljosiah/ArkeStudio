@@ -11,7 +11,7 @@ import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
 import { ReturnSlotPreview, type SlotPreview } from "./return-slot-preview.js";
-import { pauseComparison, ReturnConformPreview } from "./return-conform-preview.js";
+import { pauseComparison, ReturnConformPreview, scenePauseComparison } from "./return-conform-preview.js";
 import { ReturnConformAction, ReturnVoiceAction } from "./return-conform-action.js";
 import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
@@ -60,10 +60,8 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
     </>}
     {!!pauses?.length && <>
       <strong>Pauses in the approved scene</strong>
-      <p>Compare with the surrounding lines from source frame {sourceIn}. The Cut stays unchanged.</p>
-      {pauses.map(({ side, master, words }) => <p key={side}>
-        {side === "before" ? "Before this take" : "After this take"} · {pauseComparison(master, words)}
-      </p>)}
+      <p>Compare with the {pauses[0]?.sceneEdge ? "scene boundaries" : "surrounding lines"} from source frame {sourceIn}. The Cut stays unchanged.</p>
+      {pauses.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "take")}</p>)}
     </>}
     {heard.length > 0 && <>
       <p>Heard here · {active.map(word => word.text).join(" ") || "—"}</p>

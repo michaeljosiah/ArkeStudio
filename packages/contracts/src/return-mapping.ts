@@ -160,13 +160,14 @@ export function returnTiming(dialogue: ReturnDialogue | undefined, from: number,
   return { lines, measured, shift: lines.every(line => line.offset === shift) ? shift : undefined };
 }
 
-export type ReturnSceneLine = { performanceId: string; start: number; end: number };
+export type ReturnSceneLine = { performanceId: string; start: number; end: number; sceneFrames?: number };
+export type ReturnScenePause = { side: "before" | "after"; master: number; words: number; sceneEdge?: true };
 
 /** R-32. Measure up to the neighbouring words on the approved scene
  * clock, even if only the reply was ordered. A gap inside the order is
  * handled by returnLineGaps. Never infer silence from a guide margin. */
 export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slots: readonly ReturnSlot[],
-  dialogue: ReturnDialogue, sourceIn = 0) {
+  dialogue: ReturnDialogue, sourceIn = 0): ReturnScenePause[] | null {
   const end = slots.at(-1)?.takeEnd;
   if (!scene?.length || !end || !Number.isSafeInteger(sourceIn) || sourceIn < 0) return null;
   const range = returnSoundRange(slots, 0, end);
@@ -185,6 +186,18 @@ export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slot
   const pauses = [];
   const left = lines[first - 1], right = lines[after];
   const at = range.sceneStart - sourceIn;
+  // With no other speech, compare both holds to the approved scene,
+  // including pictures outside this order. A guide margin is not a hold.
+  const solo = lines.length === 1 ? lines[0] : undefined;
+  if (solo?.sceneFrames !== undefined) {
+    const { start, end: lastWord, sceneFrames } = solo;
+    if (!Number.isSafeInteger(sceneFrames) || range.sceneStart < 0 || range.sceneStart + end > sceneFrames) return null;
+    const line = timing.lines[0]!;
+    return [
+      { side: "before", sceneEdge: true, master: start, words: at + line.firstWordFrame },
+      { side: "after", sceneEdge: true, master: sceneFrames - lastWord, words: sceneFrames - (at + line.lastWordEnd) },
+    ];
+  }
   if (left) pauses.push({ side: "before" as const, master: lines[first]!.start - left.end,
     words: at + timing.lines[0]!.firstWordFrame - left.end });
   if (right) pauses.push({ side: "after" as const, master: right.start - lines[after - 1]!.end,

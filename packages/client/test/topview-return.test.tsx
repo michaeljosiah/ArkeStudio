@@ -1219,6 +1219,12 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
     assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
     assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);
+    const solo = structuredClone(early);
+    solo.sceneSpeech = [{ performanceId: "read", start: 64, end: 84, sceneFrames: 240 }];
+    await act(async () => root.render(<ReturnMonitor world={world} review={solo} />));
+    assert.match(container.textContent!, /Scene start to first word · Master pause 64 frames · Return pause 40 frames · 24 frames shorter/);
+    assert.match(container.textContent!, /Last word to scene end · Master pause 156 frames · Return pause 158 frames · 2 frames longer/);
+    assert.doesNotMatch(container.textContent!, /surrounding lines/);
     await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
     assert.match(container.textContent!, /Before this take · Master pause 20 frames · Return pause 20 frames · same length/);
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());

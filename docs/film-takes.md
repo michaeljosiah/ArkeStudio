@@ -1307,8 +1307,15 @@ align them, choose **Review pause change**. Compare the approved and
 returned Cut frames for each first word. Studio shows the pause between
 two shifted lines once, before the second line.
 
-For example, the question ends just before frame 54 and the reply starts
-at frame 90. The approved pause lasts 36 frames.
+If the scene has just one spoken line, compare **Scene start to first
+word** and **Last word to scene end**. Both use the approved scene, even
+when you ordered just one shot. For example, if the whole line comes in
+six frames early, the opening pause loses six frames and the closing
+pause gains six. A reaction shot after the line counts towards that
+closing pause. Choose **Cancel** to keep the original reading.
+
+With two speakers, suppose the question ends just before frame 54
+and the reply starts at frame 90. The approved pause lasts 36 frames.
 
 - If the reply alone starts six frames early, the pause drops to 30 frames.
 - If the question also ends six frames early, the pause stays at 36 frames.

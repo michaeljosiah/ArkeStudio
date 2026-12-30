@@ -9,7 +9,7 @@ import {
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { pauseComparison } from "../components/return-conform-preview.js";
+import { scenePauseComparison } from "../components/return-conform-preview.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
 import { send, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -95,9 +95,7 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
       <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
         <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
         <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
-        {changes.map(({ side, master, words }) => <p key={side}>
-          {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
-        </p>)}
+        {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
         <Button size="sm" variant="ghost" onClick={() => onSeek(workingFrame / range.plan.frameRate)}>
           Go to Cut frame {workingFrame}
         </Button>

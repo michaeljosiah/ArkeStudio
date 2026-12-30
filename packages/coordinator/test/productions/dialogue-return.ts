@@ -509,6 +509,45 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.equal(early.checked.pauses[0].shift, -6);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
+  if (!withPin) {
+    // Leave the full reaction in the scene, but give it no reply. The
+    // three-second order must use both edges of the six-second scene.
+    const solo = structuredClone(production);
+    const scene = solo.scenes.find(item => item.id === sceneId)!;
+    assert.ok("shots" in scene && scene.script && solo.timeline?.status === "ready");
+    scene.script.blocks.pop();
+    scene.shots[1]!.covers = [];
+    const reply = review.sceneSpeech![1]!.performanceId;
+    for (const track of solo.timeline.timeline.tracks) {
+      track.clips = track.clips.filter(({ source }) => source.kind !== "performance" || source.performanceId !== reply);
+    }
+    delete solo.selections[piece.shotId]!.acceptedTakeId;
+    const range = captureAnimaticRange(solo, artifacts, sceneId);
+    assert.ok(range.ok);
+    const pinned = animaticDecision(solo, range.range);
+    assert.ok(pinned.ok);
+    const approval = latestAnimatic(solo, sceneId)!;
+    approval.snapshot = pinned.snapshot;
+    const sent = structuredClone(decision);
+    approval.digest = sent.request.approvalDigest = "sha256:" + sha256Hex(pinned.snapshot);
+    sent.quote.digest = sent.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(sent.request));
+    solo.takes.find(item => item.id === source.id)!.params.topviewDecision = sent;
+    solo.selections[piece.shotId]!.acceptedTakeId = source.id;
+    const tracks = structuredClone(solo.timeline.timeline.tracks);
+    const offer = returnVoiceChange(solo, artifacts, source.id);
+    assert.ok(offer?.checked);
+    assert.equal(offer.groupId, "dialogue-pause");
+    assert.deepEqual(solo.timeline.timeline.tracks, tracks);
+    const changes = [{ side: "before", sceneEdge: true, master: 18, words: 12 },
+      { side: "after", sceneEdge: true, master: 90, words: 96 }];
+    assert.deepEqual(offer.checked.pauses[0]?.changes, changes);
+    solo.timeline.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(
+      applyTimelineCommands(solo.timeline.timeline, offer.commands))));
+    const rows = animaticRows({ ...store.getBundle(), productions: [solo] }, productionId, sceneId);
+    assert.deepEqual(rows.find(item => item.key.startsWith("pause:"))?.value, { kind: "pause-revision",
+      clipId: piece.clipId, approvedFrame: picture().startFrame + 18, workingFrame: picture().startFrame + 12, changes });
+    assert.deepEqual(undoTimelineHistory(solo.timeline.timeline).tracks, tracks);
+  }
   const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
   state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
   assert.ok(choice()?.checked?.pauses[0], "a caption that ends at the cue can stay in place");

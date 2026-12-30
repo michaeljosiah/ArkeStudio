@@ -600,6 +600,15 @@ voice switch or stale confirmation must fail. Check the exact subtitle
 boundary, a clipped word, Undo, altered timing at delivery and restoring
 the master after a new measurement.
 
+Repeat with only one spoken line and a silent reaction. In
+`return-mapping.test.ts`, a one-second early entrance at 24 fps takes
+24 frames from the opening pause and adds 24 to the closing pause.
+In `topview-dialogue`, a three-second order covers half of a six-second
+scene. Check the opening pause changes from 18 to 12 frames and the
+closing pause from 90 to 96. Confirm, reload the saved timeline and
+compare both intervals in Production Chat. Undo restores the master.
+Check that two speakers still use the gap between their words.
+
 In the same coordinator test, add room tone throughout the shot and enable
 **Speech first**. Compare the audition and working plan. Returned words
 at frames 24–59 should lower the bed at the existing look ahead, then
