@@ -230,12 +230,16 @@ export function VendorSignInRow({
   linked,
   usedForAuthoring,
   setup = false,
+  onBeginSignIn,
+  onStopWaiting,
 }: {
   vendor: VendorIntegration;
   signIn: VendorSignIn | null;
   linked: boolean;
   usedForAuthoring: boolean;
   setup?: boolean;
+  onBeginSignIn?(): void;
+  onStopWaiting?(): void;
 }) {
   const [openMethod, setOpenMethod] = useState<VendorAuthMethod | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -262,6 +266,7 @@ export function VendorSignInRow({
       submitVendorKey(vendor.id, keyDraft.trim(), Object.keys(filled).length > 0 ? filled : undefined);
       setKeyDraft("");
     } else if (method.id !== null) {
+      onBeginSignIn?.();
       beginVendorSignIn(vendor.id, method.id, Object.keys(filled).length > 0 ? filled : undefined);
     }
     setOpenMethod(null);
@@ -317,7 +322,7 @@ export function VendorSignInRow({
                   </button>
                 </>
               )}
-              <button type="button" className="fy-set__link" onClick={() => cancelVendorSignIn()}>
+              <button type="button" className="fy-set__link" onClick={onStopWaiting ?? cancelVendorSignIn}>
                 Stop waiting
               </button>
             </div>
@@ -344,6 +349,7 @@ export function VendorSignInRow({
                   setOpenMethod(openMethod === method ? null : method);
                   setAnswers({});
                 } else if (method.id !== null) {
+                  onBeginSignIn?.();
                   beginVendorSignIn(vendor.id, method.id);
                 }
               }}

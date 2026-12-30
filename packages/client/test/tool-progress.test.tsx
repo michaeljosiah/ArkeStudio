@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { parseHTML } from "linkedom";
-import { NEW_ONBOARDING, type ClientMessage, type SetupComponent } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, onboardingReview, type ClientMessage, type SetupComponent } from "@arke-studio/contracts";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { BibleScreen } from "../src/screens/bible.js";
@@ -15,7 +15,7 @@ import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 const dom = parseHTML("<html><body></body></html>");
-Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => { __setBridgeForTest(null); __setStateForTest(FIXTURE_STATE); });
 
 function fixture() {
@@ -48,7 +48,7 @@ it("keeps the Bible field mounted and uses only explicit per-file commands acros
     </MemoryRouter>));
     const editor = element.querySelector("textarea");
     assert.ok(editor);
-    const details = element.querySelector(".fy-tool-progress")!;
+    const details = element.querySelector(".fy-tool-progress details")!;
     details.setAttribute("open", "");
     assert.match(details.textContent!, /Downloading.*25%/);
     assert.doesNotMatch(details.textContent!, /Other transfer|Stop all/);
@@ -88,7 +88,7 @@ it("offers the same targeted recovery in Settings and hides stale commands when 
   assert.doesNotMatch(offline, /Retry|Pause|Resume/);
 });
 
-it("does not equate engine files with a recipe, or show setup for a skipped tool", () => {
+it("does not equate engine files with a recipe or show progress for a skipped tool", () => {
   const { state, engine, plan } = fixture();
   engine.state = "present";
   __setStateForTest(state);
@@ -96,7 +96,9 @@ it("does not equate engine files with a recipe, or show setup for a skipped tool
   assert.match(html, /Check media engine|Review recipes/);
   assert.doesNotMatch(html, /Ready/);
   plan.media = false;
-  assert.equal(renderToString(<ToolProgress />), "");
+  const empty = renderToString(<ToolProgress />);
+  assert.match(empty, /Set up tools/);
+  assert.doesNotMatch(empty, /<details|Ready/);
 });
 
 it("never displays the previous service’s successful check after an endpoint change", () => {
@@ -107,4 +109,111 @@ it("never displays the previous service’s successful check after an endpoint c
   const html = renderToString(<ToolProgress />);
   assert.match(html, /service changed/);
   assert.doesNotMatch(html, /Old service passed/);
+});
+
+async function openTools() {
+  const { state, engine, plan } = fixture();
+  plan.media = false;
+  plan.persona = "lightweight";
+  state.app.runtime = {
+    probes: { vramMb: 24000, memMb: 64000, diskFreeMb: 100000, accelerators: ["cuda"], platform: "win32" },
+    detectedAt: "2026-12-28T12:00:00Z", recommended: {},
+    models: [{ modelId: "picture", provider: "comfyui", displayName: "Picture", capability: "image", locality: "local", fit: "runs-well" }],
+  };
+  state.app.harnessInfo = null;
+  state.app.harness = { engine: "opencode", launchEngine: "opencode", claudePath: null, codexPath: null, harnesses: [] };
+  engine.state = "available";
+  const commands: ClientMessage[] = [];
+  __setStateForTest(state);
+  __setBridgeForTest({ send: (raw: string) => commands.push(JSON.parse(raw)) } as unknown as ArkeBridge);
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  await act(async () => root.render(<MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/bible`]}>
+    <Routes><Route path="/w/:worldId/bible" element={<BibleScreen />} /></Routes>
+  </MemoryRouter>));
+  const editor = element.querySelector("textarea")!;
+  const click = async (text: string) => {
+    const control = [...document.querySelectorAll("button")].find(b => b.textContent === text);
+    assert.ok(control && !control.disabled, text);
+    await act(async () => control.click());
+  };
+  await click("Set up tools");
+  assert.ok(document.querySelector('[role="dialog"]'));
+  const close = async () => { await act(async () => root.unmount()); element.remove(); };
+  return { state, engine, commands, element, editor, click, close };
+}
+
+it("reviews only new choices and returns to the same editor after the completed plan is acknowledged", async () => {
+  const { state, commands, editor, element, click, close } = await openTools();
+  try {
+    assert.deepEqual(commands.map(c => c.kind), ["check-onboarding"]);
+    const media = [...document.querySelectorAll(".ij-tool")].find(node => node.textContent?.includes("Picture"))!.querySelector("input")!;
+    await act(async () => { media.checked = true; media.click(); });
+    assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /D:\/Studio/);
+    assert.equal(commands.length, 1);
+    await click("Set up selected tools");
+    const next = { ...state.app.onboarding!.plan, media: true };
+    assert.deepEqual(commands[1], { kind: "save-onboarding", action: "extend", plan: next, review: onboardingReview(state.app, next) });
+    assert.ok(document.querySelector(".fy-tool-setup"));
+    await act(async () => __applyEventForTest({ type: "onboarding.changed", at: "2026-12-29T10:00:00Z",
+      onboarding: { plan: next, workspace: null, localModel: null } }));
+    assert.equal(document.querySelector(".fy-tool-setup"), null);
+    assert.equal(element.querySelector("textarea"), editor);
+    assert.equal(editor.value, "One<br>two");
+    assert.equal(commands.length, 2);
+  } finally { await close(); }
+});
+
+async function choose(index: number, value: string) {
+  const select = document.querySelectorAll(".fy-tool-setup select")[index]!;
+  await act(async () => {
+    Object.defineProperty(select, "value", { value, writable: true, configurable: true });
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+}
+
+it("stopping an explicitly started sign-in closes the sheet without sending work or changing setup", async () => {
+  const { state, commands, editor, element, click, close } = await openTools();
+  try {
+    await choose(0, "openai");
+    await click("ChatGPT Pro/Plus (browser)");
+    const waiting = structuredClone(state);
+    waiting.app.vendorAuth.signIn = { vendor: "openai", method: "Browser", phase: "waiting", instructions: "Complete sign-in", detail: null, codeEntry: false };
+    await act(async () => __setStateForTest(waiting));
+    await click("Stop waiting");
+    assert.deepEqual(commands.map(c => c.kind), ["check-onboarding", "refresh-vendor-auth", "begin-vendor-sign-in", "cancel-vendor-sign-in"]);
+    assert.equal(document.querySelector(".fy-tool-setup"), null);
+    assert.equal(element.querySelector("textarea"), editor);
+    assert.equal(editor.value, "One<br>two");
+  } finally { await close(); }
+});
+
+it("waits for an explicit model choice after sign-in and never sends the open draft", async () => {
+  const { state, commands, editor, element, click, close } = await openTools();
+  try {
+    await choose(0, "openai");
+    await click("ChatGPT Pro/Plus (browser)");
+    const linked = structuredClone(state);
+    linked.app.vendorAuth.vendors[0]!.connections = [{ kind: "stored", id: "test", label: "Account" }];
+    linked.app.health.harness = { status: "healthy" };
+    linked.app.harnessModels = [{ provider: "openai", id: "writing", displayName: "Writer", isDefault: true },
+      { provider: "other", id: "fallback", displayName: "Wrong account" }];
+    linked.app.harnessModelStatus = { status: "ready" };
+    await act(async () => __setStateForTest(linked));
+    assert.doesNotMatch(document.querySelector(".fy-tool-setup")!.textContent!, /Wrong account/);
+    assert.ok(document.querySelector<HTMLButtonElement>(".fy-tool-setup .ij-primary")!.disabled);
+    await choose(1, "openai/writing");
+    assert.equal(commands.some(c => c.kind === "save-onboarding"), false);
+    await click("Add tools");
+    const submission = commands.at(-1);
+    assert.ok(submission?.kind === "save-onboarding" && submission.action === "extend");
+    assert.equal(submission.plan.modelId, "openai/writing");
+    assert.equal(submission.plan.voice || submission.plan.media, false);
+    assert.doesNotMatch(JSON.stringify(commands), /One<br>two/);
+    await act(async () => __applyEventForTest({ type: "onboarding.changed", at: "2026-12-29T10:00:00Z",
+      onboarding: { plan: submission.plan, workspace: null, localModel: null } }));
+    assert.equal(document.querySelector(".fy-tool-setup"), null);
+    assert.equal(element.querySelector("textarea"), editor);
+  } finally { await close(); }
 });

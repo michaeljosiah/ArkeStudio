@@ -4,6 +4,7 @@ import { isRemoteSession } from "../lib/remote-session.js";
 import { useConnection, useSetup, useStoreSelector } from "../lib/store.js";
 import { VoiceLines } from "./local-models.js";
 import { isMoving, needsAttention, ProgressRow } from "./settings-downloads.js";
+import { ToolSetupButton } from "./tool-setup.js";
 
 /** Turn 304e. Only the coordinator can start or verify a tool. Expanding this view is a
  * local operation, so the editor, caret and unsent work stay mounted throughout. */
@@ -13,8 +14,7 @@ export function ToolProgress({ inEditor = false }: { inEditor?: boolean }) {
   const setup = useSetup();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const plan = app?.onboarding?.plan;
-  if (!app || isRemoteSession() || plan?.step !== "done" ||
-    (plan.writing === "none" && !plan.voice && !plan.media)) return null;
+  if (!app || isRemoteSession() || plan?.step !== "done") return null;
   const selected = onboardingComponents(plan, setup?.components ?? [], app.voiceRuntime?.backend ?? "voxa");
   const active = selected.filter(c => isMoving(c) || needsAttention(c));
   const offline = connection !== "open";
@@ -34,23 +34,27 @@ export function ToolProgress({ inEditor = false }: { inEditor?: boolean }) {
     : writer && !writer.ready ? changed ? "Check writer" : writer.detail
     : plan.voice && !voiceRunning ? "Check speech tools"
     : plan.media ? mediaRunning ? "Review recipes" : "Check media engine" : "Ready";
-  if (inEditor && !active.length && dismissed === headline) return null;
+  const quiet = (plan.writing === "none" && !plan.voice && !plan.media) ||
+    (inEditor && !active.length && dismissed === headline);
   return (
-    <details className="fy-tool-progress">
-      <summary>Optional tools · <span role="status">{headline}</span></summary>
-      <div className="fy-set">
-        {offline ? <p>Reconnect to see current progress. You can keep writing.</p> : <>
-          {writer && !writerPending && writer.detail !== headline &&
-            <p>Writing help · {changed ? "Your local service changed. Review the selected writer in Settings." : writer.detail}</p>}
-          {plan.voice && !active.some(c => c.engine === "voxa") && <VoiceLines />}
-          {plan.media && !active.some(c => c.id === "comfyui-runtime") && <p>Pictures and video · {mediaRunning
-            ? "Engine running. Check the recipe and its models before generating."
-            : "Check the media engine in Settings → Providers."}</p>}
-          {active.map(component => <ProgressRow key={component.id} component={component} progress={transferProgress(component)} />)}
-          {paused && <p>Resume when you’re ready. You can keep writing.</p>}
-          {!active.length && inEditor && <button type="button" className="fy-set__link" onClick={() => setDismissed(headline)}>Dismiss</button>}
-        </>}
-      </div>
-    </details>
+    <div className="fy-tool-progress">
+      <ToolSetupButton />
+      {!quiet && <details>
+        <summary>Optional tools · <span role="status">{headline}</span></summary>
+        <div className="fy-set">
+          {offline ? <p>Reconnect to see current progress. You can keep writing.</p> : <>
+            {writer && !writerPending && writer.detail !== headline &&
+              <p>Writing help · {changed ? "Your local service changed. Review the selected writer in Settings." : writer.detail}</p>}
+            {plan.voice && !active.some(c => c.engine === "voxa") && <VoiceLines />}
+            {plan.media && !active.some(c => c.id === "comfyui-runtime") && <p>Pictures and video · {mediaRunning
+              ? "Engine running. Check the recipe and its models before generating."
+              : "Check the media engine in Settings → Providers."}</p>}
+            {active.map(component => <ProgressRow key={component.id} component={component} progress={transferProgress(component)} />)}
+            {paused && <p>Resume when you’re ready. You can keep writing.</p>}
+            {!active.length && inEditor && <button type="button" className="fy-set__link" onClick={() => setDismissed(headline)}>Dismiss</button>}
+          </>}
+        </div>
+      </details>}
+    </div>
   );
 }

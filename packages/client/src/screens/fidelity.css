@@ -2618,7 +2618,31 @@ button.fy-emptycard:hover { background: var(--accent); border-color: var(--neutr
   font: var(--type-label);
   overflow-wrap: anywhere;
 }
+.fy-tool-progress::after { content: ""; display: block; clear: both; }
+.fy-tool-progress:has(> details) > .fy-tool-open { float: right; margin-left: 8px; }
+.fy-tool-progress > .fy-tool-open { min-height: 44px; }
 .fy-tool-progress summary { cursor: pointer; padding-block: 13px; min-height: 44px; }
+.ij.fy-tool-setup {
+  --launch-ink: var(--foreground);
+  --launch-ink-dim: var(--muted-foreground);
+  --launch-column: var(--background);
+  --launch-panel-line: var(--border);
+  --launch-action-bg: var(--foreground);
+  --launch-action-fg: var(--background);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 18px 22px;
+  height: auto;
+  min-height: 0;
+}
+.fy-tool-setup .ij-field { display: grid; gap: 8px; font: var(--type-label); }
+.fy-tool-setup .ij-field select { min-width: 0; color-scheme: inherit; }
+.fy-tool-setup .fy-set { display: block; }
+.fy-tool-setup .fy-set__field { flex-wrap: wrap; }
+.fy-tool-setup .fy-set__field input { min-width: 0; }
+.fy-tool-setup .ij-options input { flex-shrink: 0; }
+.fy-tool-setup .ij-facts > div { min-width: 0; }
+.fy-tool-setup .ij-actions button { flex-grow: 1; }
 [data-screen="bible"] > .fy-tool-progress {
   width: min(calc(100% - 40px), calc(var(--width-text) + 292px));
   margin: 8px auto 0;

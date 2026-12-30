@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { FrameSchema, NEW_ONBOARDING, type Frame } from "@arke-studio/contracts";
+import { FrameSchema, NEW_ONBOARDING, onboardingReview, type Frame } from "@arke-studio/contracts";
 import { Coordinator, type CoordinatorOptions } from "../../src/coordinator.js";
 import { AppSettingsFile } from "../../src/app-settings.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { tempDir } from "../tmp.js";
 
-async function start(root: string, options: Pick<CoordinatorOptions, "chooseWorldFolder" | "detectHarnesses"> = {}) {
+async function start(root: string, options: Pick<CoordinatorOptions, "chooseWorldFolder" | "detectHarnesses" | "setup"> = {}) {
   const provider = new FsWorldProvider(root); await provider.ensureAppRoot();
   const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, appVersion: "test", changeLogPath: join(root, "logs", "changes.jsonl"), ...options });
   const { port, token } = await coordinator.start(0);
@@ -30,6 +30,41 @@ function deferred() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+it("adds only the reviewed tool over the authenticated connection without reopening first run", async t => {
+  const root = await tempDir("arke-optional-tools-");
+  const file = new AppSettingsFile(join(root, "settings.json"));
+  const previous = { ...NEW_ONBOARDING, persona: "lightweight" as const, step: "done" as const, voice: true };
+  await file.setOnboarding(previous);
+  const session = await start(root, { setup: {
+    fetchStream: async () => { throw new Error("Unexpected download"); },
+    run: async () => ({ code: 1, output: "" }), which: async () => null, probeUrl: async () => false,
+    diskFreeMb: async () => 100000,
+  } });
+  try {
+    const setup = session.coordinator["setup"]!;
+    const run = t.mock.method(setup, "run", async () => {});
+    const queue = t.mock.method(setup, "installClosure");
+    session.coordinator["readModel"].seedAppConfig({ runtime: {
+      probes: { vramMb: 20000, memMb: 64000, diskFreeMb: 100000, accelerators: ["cuda"], platform: "win32" },
+      detectedAt: "2026-12-28T12:00:00Z", recommended: {},
+      models: [{ modelId: "picture", provider: "comfyui", displayName: "Pictures", capability: "image", locality: "local", fit: "runs-well" }],
+    } });
+    const plan = { ...previous, voice: false, media: true };
+    const request = { kind: "save-onboarding", action: "extend", plan };
+    session.send({ ...request, review: "stale" });
+    await session.until(f => f.kind === "event" && f.event.type === "command.failed" && f.event.command === "save-onboarding");
+    assert.equal(queue.mock.callCount(), 0);
+    assert.deepEqual((await file.load()).onboarding, previous);
+    const review = onboardingReview(session.coordinator.getState().app, plan);
+    session.send({ ...request, review });
+    await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.media);
+    assert.deepEqual((await file.load()).onboarding, { ...previous, media: true });
+    assert.deepEqual(queue.mock.calls.map(c => c.arguments[0]), ["comfyui-runtime"]);
+    assert.ok(run.mock.callCount() > 0);
+    assert.ok(session.frames.every(f => f.kind !== "event" || f.event.type !== "onboarding.changed" || f.event.onboarding.plan.step === "done"));
+  } finally { await session.close(); }
+});
 
 for (const persona of ["lightweight", "guided"] as const) it(`a ${persona} save keeps the workspace check delivered while its write is pending`, async t => {
   const root = await tempDir("arke-onboarding-overlap-");

@@ -197,7 +197,9 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("import-world"), requestId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("check-onboarding"), scope: z.literal("workspace").optional() }).strict(),
   z.object({ kind: z.literal("save-onboarding"), plan: OnboardingPlanSchema,
-    action: z.enum(["save", "install", "finish"]).default("save"),
+    action: z.enum(["save", "install", "finish", "extend"]).default("save"),
+    /** Only for extend. Bind the approval to the completed plan and reviewed destinations. */
+    review: z.string().min(1).optional(),
     /** Deliberate acceptance of a writer whose files were already present. Skip never sets this. */
     verifyLocal: z.literal(true).optional() }).strict(),
   StudioAssistantCommandSchema,

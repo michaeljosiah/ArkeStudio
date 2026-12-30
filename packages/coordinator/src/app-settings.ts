@@ -111,8 +111,14 @@ export class AppSettingsFile {
     await atomicWriteFile(this.path, JSON.stringify(settings, null, 2) + "\n");
   }
 
-  async setOnboarding(onboarding: OnboardingPlan, writingModel?: string, acceptedEndpoint?: string): Promise<AppSettings> {
+  async setOnboarding(onboarding: OnboardingPlan, writingModel?: string, acceptedEndpoint?: string,
+    extension?: { previous: OnboardingPlan; valid: () => boolean }): Promise<AppSettings> {
     return this.mutate(current => {
+      // Re-entry may overlap another window, account discovery or an explicit Settings
+      // change. Compare under the write lock and never reapply an older harness choice.
+      if (extension && (JSON.stringify(current.onboarding) !== JSON.stringify(extension.previous) ||
+        (extension.previous.writing === "none" && onboarding.writing !== "none" && current.harness.engine !== onboarding.harness) ||
+        !extension.valid())) throw new Error("Your tools changed. Review the selection again.");
       // Ordinary writing roles inherit this choice. Pinning every role here prevents later
       // Story writer changes from reaching them; existing explicit choices remain untouched.
       const agents = { ...current.agents };
@@ -120,7 +126,7 @@ export class AppSettingsFile {
         agents["story-writer"] = { ...agents["story-writer"], model: writingModel };
       }
       const settings: AppSettings = { ...current, onboarding, agents,
-        harness: onboarding.writing === "none" ? current.harness : { ...current.harness, engine: onboarding.harness } };
+        harness: extension || onboarding.writing === "none" ? current.harness : { ...current.harness, engine: onboarding.harness } };
       if (acceptedEndpoint && onboarding.writing === "local" && onboarding.modelId && onboarding.harness === "opencode") {
         settings.onboardingWriter = { id: randomUUID(), modelId: onboarding.modelId,
           endpoint: current.ollama.engineUrl === null ? null : acceptedEndpoint, checking: false };
