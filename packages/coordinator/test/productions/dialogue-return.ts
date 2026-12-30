@@ -179,7 +179,16 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   const takeId = segments[1]!.id, shotId = "sh_13";
   const stale = returnRestoration(production(), takeId, shotId);
   assert.ok(stale, "the dialogue choice belongs to this placement");
-  const [placement, sound] = timeline().history.undo.slice(-2);
+  // Compare the two versions on the Cut, then reject the same pass.
+  for (const sound of ["master", "take"] as const) {
+    const choice = returnVoiceChange(production(), artifacts, pass.id);
+    assert.ok(choice && choice.sound === sound);
+    await applyReturnConform(store, { ...base, requestId: ulid(), groupId: choice.groupId, sound, expectedDigest: choice.expectedDigest });
+    const preview = returnRestoration(production(), takeId, shotId);
+    assert.ok(preview, "returning to the master must keep picture restoration available");
+    assert.equal(preview.dialogue.length, sound === "take" ? 2 : 0);
+  }
+  const history = timeline().history.undo.slice(-4);
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", baseRevision: timeline().revision,
     sourceFingerprint: "", commands: [{ kind: "set-mix", mix: { duckingDb: -12 } }] });
   const mix = timeline().mix, reviews = production().reviews, takes = production().takes;
@@ -206,18 +215,20 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(capture().plan.audio, original.plan.audio);
   assert.deepEqual(timeline().mix, mix);
   assert.equal(timeline().revision, plan.baseRevision + 1);
-  assert.deepEqual(timeline().history.redo.slice(-2), [sound, placement]);
+  assert.deepEqual(timeline().history.redo.slice(-4), history.toReversed());
   const feedback = production().reviews;
   assert.deepEqual(feedback, [...reviews, { ts: feedback.at(-1)?.ts, takeId, shotId, decision: "reject", by: "user", citation }]);
   await assert.rejects(reject(plan.timelineHash), /changed/);
   await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, placed.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
-  await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
-  assert.deepEqual(capture().plan.audio, revised.plan.audio);
+  for (const expected of [revised, original, revised]) {
+    await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+    assert.deepEqual(capture().plan.audio, expected.plan.audio);
+  }
   assert.deepEqual(production().reviews, feedback);
   assert.deepEqual(timeline().mix, mix);
-  for (let i = 0; i < 2; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  for (let i = 0; i < 4; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
   await coordinator["changeLog"].drain();
@@ -455,6 +466,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   if (withPin) assert.ok(!restore.commands.some(item => item.kind === "place" && item.clip.source.kind === "shot"));
   state.timeline = applyTimelineCommands(state.timeline, restore.commands);
   assert.deepEqual(state.timeline.tracks, before);
+  assert.ok(placement(), "the confirmed slip and its inverse are both kept for Redo");
 
   // An early line with no head handle still fits entirely inside its
   // Dialogue clip. Only the pause before the next shot would change.

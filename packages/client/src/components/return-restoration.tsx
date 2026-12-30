@@ -85,7 +85,9 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
             <li key={clipId}>Restore master dialogue · {speaker} · Cut frame {startFrame}
               {source.takeSound?.pauseDigest && " · Restore approved timing"}</li>)}
         </ul>
-        <p>The take, review history and charge stay on file. {dialogue
+        <p>The take, review history and charge stay on file. {plan.soundUndos.length > 1
+          ? `Redo restores the picture first, then your ${plan.soundUndos.length} dialogue choices in order.`
+          : dialogue
           ? "Redo once for the picture and again for the take’s dialogue."
           : "You can redo this edit in the Cut."}</p>
         <Button size="sm" variant="outline" onClick={() => review(null)}>{rejection ? "Back" : "Cancel"}</Button>{" "}

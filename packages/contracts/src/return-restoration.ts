@@ -2,7 +2,7 @@ import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
 import { masterTracks } from "./return-voices.js";
-import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type ProductionTimeline, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -48,35 +48,43 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   if (!parsed.success || parsed.data.request.productionId !== production.meta.id) return null;
   const { request } = parsed.data;
   const mixes: TimelineChangeHistoryEntry[] = [];
-  let sound: TimelineChangeHistoryEntry | undefined;
+  const soundEdits: TimelineChangeHistoryEntry[] = [];
   for (const later of undo.slice(index + 1)) {
     if (later.kind !== "change" || changesOtherSettings(later)) return null;
     if (later.mix && !later.clips.length) mixes.push(later);
-    else if (!sound && !later.mix) sound = later;
+    else if (!later.mix && later.clips.length) soundEdits.push(later);
     else return null;
   }
-  // A confirmed voice switch can follow the picture placement. Move only
-  // independent mix edits out of the way, then prove its inverse restores
-  // exactly this pass's masters and any linked slip. Keep both Redo steps.
+  // The director can compare the two voices repeatedly. Prove each switch
+  // separately. Comparing just the endpoints would also hide a pair of
+  // opposite manual trims and move both of them onto Redo.
   const cues = new Map(request.dialogueCues?.map(cue => [cue.performanceId, cue]));
-  const dialogue = state.timeline.tracks.flatMap(track => track.clips.flatMap(clip => {
+  const voices = (cut: ProductionTimeline) => cut.tracks.flatMap(track => track.clips.flatMap(clip => {
     const read = clip.source;
     if (read.kind !== "performance" || read.takeSound?.takeId !== source.id) return [];
     const cue = cues.get(read.performanceId);
     return [{ clipId: clip.id, startFrame: clip.startFrame, source: read, speaker: cue?.speaker }];
   })).sort((a, b) => a.startFrame - b.startFrame);
-  if (!!sound !== !!dialogue.length) return null;
-  const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...mixes, entry] };
+  const dialogue = voices(state.timeline);
+  const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...mixes, entry, ...soundEdits] };
   let timeline = { ...state.timeline, history };
-  if (sound) {
-    if (request.sound !== "checked-return-or-master" || cues.size !== dialogue.length ||
-      dialogue.some(item => item.source.takeSound?.sourceHash !== source.mediaHash || !cues.delete(item.source.performanceId))) return null;
+  let playing = dialogue;
+  for (let i = soundEdits.length; i > 0; i--) {
     try {
-      const previous = undoTimelineHistory({ ...timeline, history: { ...history, undo: [...history.undo, sound] } });
-      if (!same(previous.tracks, masterTracks(production, state.timeline, source.id))) return null;
+      const previous = undoTimelineHistory(timeline);
+      const prior = voices(previous);
+      if (request.sound !== "checked-return-or-master" || !!playing.length === !!prior.length) return null;
+      const heard = playing.length ? playing : prior;
+      const expected = new Set(cues.keys());
+      if (expected.size !== heard.length || heard.some(item =>
+        item.source.takeSound?.sourceHash !== source.mediaHash || !expected.delete(item.source.performanceId))) return null;
+      const [take, masters] = playing.length ? [timeline, previous] : [previous, timeline];
+      if (!same(masters.tracks, masterTracks(production, take, source.id))) return null;
       timeline = { ...previous, revision: state.timeline.revision };
+      playing = prior;
     } catch { return null; }
   }
+  if (playing.length) return null;
   const scene = production.scenes.find(item => item.id === request.sceneId);
   const base = basePictureTrack(timeline);
   if (!scene || !base) return null;
@@ -156,7 +164,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   }
   if (!same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
   return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: mixes.length, changes,
-    dialogue, pictureUndo: timeline, sound,
+    dialogue, pictureUndo: timeline, soundUndos: soundEdits.reverse(),
     selections: entry.selections.map(change => ({ shotId: change.shotId, previous: change.before,
       picture: switched.has(change.shotId), continuity: continuity.has(change.shotId) })) };
 }

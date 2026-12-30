@@ -1371,11 +1371,11 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-Keep independent mix settings in order. For a single dialogue switch
-after placement, undo it in memory and compare every track against
-`masterTracks` for that pass alone. The result must restore exactly the
-named recordings and any linked picture slip. A later trim or combined
-mix and clip edit prevents the shortcut. Check each selected master
+Keep independent mix settings in order. Walk later dialogue switches
+backward in memory. Each step must alternate between this pass and
+its masters. Compare every track with `masterTracks` for that pass
+alone, including any linked picture slip. Even two manual trims that
+cancel each other prevent the shortcut. Check each restored master
 under the write gate. Commit the picture and sound inverses in one
 revision with the original entries on Redo, picture first. Ordinary
 Undo still handles one decision at a time.
