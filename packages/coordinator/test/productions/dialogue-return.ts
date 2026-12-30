@@ -139,7 +139,7 @@ export async function checkDialogue(store: WorldStore, filed: Take[], lines: str
       `guide ${index} must play once in its interval, got ${rises.length} rises, peak ${Math.max(...tone)}`);
   }
   assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001), "the pause is quiet");
-  const useVoices = () => checkVoiceChoice(store, pass, segments, index => checked(index, lines[index]!, .75));
+  const useVoices = () => checkVoiceChoice(store, pass, segments, (index, start = .75) => checked(index, lines[index]!, start));
   return { ...review(), useVoices };
 }
 
@@ -273,14 +273,14 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   // Dialogue clip. Only the pause before the next shot would change.
   for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
   const early = choice();
-  assert.ok(early?.checked?.pause, "review the new pause before using the voice");
-  assert.deepEqual(early.checked.pause.changes, [{ side: "after", master: 36, words: 42 }]);
-  assert.equal(early.checked.pause.shift, -6);
+  assert.ok(early?.checked?.pauses[0], "review the new pause before using the voice");
+  assert.deepEqual(early.checked.pauses[0].changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.equal(early.checked.pauses[0].shift, -6);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
   const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
   state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
-  assert.ok(choice()?.checked?.pause, "a caption that ends at the cue can stay in place");
+  assert.ok(choice()?.checked?.pauses[0], "a caption that ends at the cue can stay in place");
   caption.endFrame++;
   assert.equal(choice(), null, "a caption on the affected line needs another review");
   state.timeline.tracks.pop();
@@ -325,10 +325,10 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   const move = (18 + 6) / 24 - speech.words[0]!.startSec;
   for (const word of speech.words) { word.startSec += move; word.endSec += move; }
   const late = choice();
-  assert.ok(late?.checked?.pause, "a complete late line can be reviewed without a tail");
+  assert.ok(late?.checked?.pauses[0], "a complete late line can be reviewed without a tail");
   assert.equal(late.groupId, "dialogue-pause");
-  assert.equal(late.checked.pause.shift, 6);
-  assert.deepEqual(late.checked.pause.changes, [{ side: "after", master: 36, words: 30 }]);
+  assert.equal(late.checked.pauses[0].shift, 6);
+  assert.deepEqual(late.checked.pauses[0].changes, [{ side: "after", master: 36, words: 30 }]);
   assert.deepEqual(state.timeline.tracks, before);
   state.timeline = applyTimelineCommands(state.timeline, late.commands);
   state.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(state.timeline)));
@@ -388,7 +388,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     copy.remake!.record.snapshot = JSON.stringify(snapshot);
     const audition = returnDialogueAudition(copy);
     assert.ok(audition);
-    assert.equal(!!audition.dip, follows, `spot from ${startSec} to ${endSec}`);
+    assert.equal(!!audition.dips[0], follows, `spot from ${startSec} to ${endSec}`);
   }
   for (const edit of ["music", "held level", "short spot", "joined speech", "no ducking", "early dip", "long release"]) {
     const copy = structuredClone(mixReview);
@@ -402,11 +402,11 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     if (edit === "early dip") snapshot.plan.mix.lookAheadMs = 600;
     if (edit === "long release") snapshot.plan.mix.releaseMs = 600;
     copy.remake!.record.snapshot = JSON.stringify(snapshot);
-    assert.equal(returnDialogueAudition(copy)?.dip?.startFrame, edit === "music" ? 24 : undefined, edit);
+    assert.equal(returnDialogueAudition(copy)?.dips[0]?.startFrame, edit === "music" ? 24 : undefined, edit);
   }
   const use = returnVoiceChange(production, media, source.id);
-  assert.ok(use?.checked?.pause);
-  assert.deepEqual(use.checked.pause.dip, { startFrame: 24, endFrame: 60 });
+  assert.ok(use?.checked?.pauses[0]);
+  assert.deepEqual(use.checked.pauses[0].dip, { startFrame: 24, endFrame: 60 });
   const tracks = structuredClone(state.timeline.tracks);
   state.timeline = applyTimelineCommands(state.timeline, use.commands);
   const result = captureAnimaticRange(production, media, sceneId);
@@ -431,7 +431,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(restoredMix.range.plan.speech, mixed.range.plan.speech);
 }
 
-async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: (index: number) => Promise<void>) {
+async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[], matchWords: (index: number, start?: number) => Promise<void>) {
   const { timeline, production, productionId, coordinator, deliver, calls } = deliveryProbe(store, true);
   const choice = () => returnVoiceChange(production(), store.getBundle().artifacts, pass.id);
   const score = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!.decision.request;
@@ -480,24 +480,64 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await history("undo");
   await placePictures(2);
   const before = structuredClone(timeline().tracks);
-  assert.equal(choice(), null, "two changed entrances need a wider conform");
+  const revisions = () => animaticRows(store.getBundle(), productionId, score.sceneId)
+    .filter(row => row.key.startsWith("pause:")).map(row => row.value);
+  const early = choice();
+  assert.ok(early?.checked);
+  assert.equal(early.groupId, "dialogue-pause");
+  assert.deepEqual(early.checked.pauses.map(item => item.shift), [-6, -6]);
+  assert.deepEqual(early.checked.pauses.flatMap(item => item.changes), [{ side: "before", master: 36, words: 36 }]);
+  // A late question and early reply consume twelve frames of one pause.
+  await matchWords(0, 1);
+  const both = choice();
+  assert.ok(both?.checked);
+  assert.deepEqual(both.checked.pauses.map(item => item.shift), [6, -6]);
+  const exchange = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
+    groupId: both.groupId, sound: both.sound, requestId: ulid(), expectedDigest: both.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...exchange, expectedDigest: early.expectedDigest }), /Review the dialogue/);
+  await assert.rejects(applyReturnConform(store, { ...exchange, groupId: "dialogue" }), /Review the dialogue/);
+  assert.deepEqual(timeline().tracks, before);
+  await applyReturnConform(store, exchange);
+  await store.reload();
+  assert.deepEqual(revisions(), [
+    { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
+      changes: [{ side: "before", master: 36, words: 24 }] },
+  ]);
+  const changed = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(changed.ok);
+  const check = finalSceneForReview(production(), artifacts, changed.range);
+  assert.ok(check.ok && !check.reviewed);
+  assert.deepEqual(check.plan.audio.map(item => [item.path, item.sourceInSec]),
+    [[both.checked.sourcePath, .5], [both.checked.sourcePath, 3.5]]);
+  const partial = structuredClone(production());
+  if (partial.timeline?.status !== "ready") throw new Error("Expected a saved exchange");
+  const first = partial.timeline.timeline.tracks.flatMap(track => track.clips)
+    .find(clip => clip.source.kind === "performance" && clip.source.takeSound?.offsetSec === .5);
+  if (first?.source.kind !== "performance") throw new Error("Expected the returned question");
+  delete first.source.takeSound;
+  const broken = captureAnimaticRange(partial, artifacts, score.sceneId);
+  assert.ok(broken.ok);
+  assert.equal(finalSceneForReview(partial, artifacts, broken.range).ok, false, "the reply alone cannot keep a shared pause");
+  assert.match(filmDeliveryRefusal(partial, { ...broken.range.plan, preset: "master" }, artifacts) ?? "", /restore the master/);
+  await history("undo");
+  assert.deepEqual(timeline().tracks, before);
+  assert.deepEqual(revisions(), []);
   await matchWords(0);
   // Only the reply is early. It has no head handle across the verified
   // picture cut. Check the pause against the other speaker in this pass.
   const reply = choice();
-  assert.ok(reply?.checked?.pause);
+  assert.ok(reply?.checked?.pauses[0]);
   assert.equal(reply.groupId, "dialogue-pause");
   const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
     changes: [{ side: "before", master: 36, words: 30 }] };
-  assert.deepEqual(reply.checked.pause.changes, pause.changes);
+  assert.deepEqual(reply.checked.pauses[0].changes, pause.changes);
   assert.deepEqual(timeline().tracks, before, "a preview leaves both masters in place");
   const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: reply.groupId, sound: reply.sound, requestId: ulid(), expectedDigest: reply.expectedDigest } satisfies ClientMessage;
   await assert.rejects(applyReturnConform(store, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
   await applyReturnConform(store, confirm);
   await store.reload();
-  const revisions = () => animaticRows(store.getBundle(), productionId, score.sceneId)
-    .filter(row => row.key.startsWith("pause:")).map(row => row.value);
   assert.deepEqual(revisions(), [{ kind: "pause-revision", ...pause }]);
   const played = captureAnimaticRange(production(), artifacts, score.sceneId);
   assert.ok(played.ok);

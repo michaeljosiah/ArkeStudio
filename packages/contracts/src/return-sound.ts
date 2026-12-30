@@ -11,7 +11,6 @@ export interface ApprovedSound {
   sourceEnd: number;
   /** Only for an audition. Never evidence for watching with the master. */
   returnPath?: string;
-  dip?: { startFrame: number; endFrame: number };
 }
 
 // R-32. Only a continuous bed with automatic ducking follows the line.
@@ -50,7 +49,7 @@ export function approvedReturnSound(record: AnimaticApproval | undefined, fps: n
 /** SPEC-069 R-32, R-34–35, R-65. Compare a continuous pass in the scene
  * mix. Play the movie's sound just inside complete dialogue windows. Do
  * not retime a line, join across an omitted shot or change the saved Cut. */
-export function returnDialogueAudition(review: NonNullable<ReturnType<typeof topviewReturnReview>>): ApprovedSound | null {
+export function returnDialogueAudition(review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
   const { remake, sourceFrames, sourcePath, info, fps, slots, dialogue } = review;
   if (!remake || !sourceFrames || !sourcePath || !info?.hasAudio || !dialogue.heard.length) return null;
   const { record, request } = remake;
@@ -87,11 +86,14 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + slip / fps } : item);
-  const moved = timing.lines.findIndex(line => line.offset !== 0);
-  const line = timing.lines[moved];
-  const linked = !slip && line?.master && line.lastWordEnd === line.master.lastWordEnd + line.offset &&
-    timing.lines.every((item, i) => i === moved || item.offset === 0)
-    ? speechDip(sound.mix, voices[moved]!, line, fps) : null;
+  // Keep each dip with its own cue, including two voices in the same shot.
+  const mix = { ...sound.mix };
+  const dips = timing.lines.map((line, i) => {
+    if (slip || !line.offset || !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset) return;
+    const linked = speechDip(mix, voices[i]!, line, fps);
+    if (linked) mix.speech = linked.speech;
+    return linked?.dip;
+  });
   return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
-    ...(linked && { dip: linked.dip }), mix: { ...sound.mix, audio, speech: linked?.speech ?? sound.mix.speech } };
+    dips, mix: { ...mix, audio } };
 }
