@@ -1113,6 +1113,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
         const body = happyWanBody(request, hash => "handle-" + hash);
         assert.ok(!("allowCastAsComposition" in body));
         assert.ok(!JSON.stringify(body).includes(lamp.id), "prop identities stay local");
+        assert.ok(!JSON.stringify(body).includes("lookId"), "cast look identities stay local");
         assert.deepEqual(body.inputAudios, recordings.map((item, i) => ({ name: "Audio" + (i + 1), fileId: "handle-" + sha256(item.bytes) })));
         if (withdraw) {
           const id = "performance-reference/" + permit.decision.quote.id + "/1";
@@ -1173,13 +1174,10 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.equal((await service.run({ ...await approve(), allowCastAsComposition: undefined })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), guideBasis: "self" })).kind, "refused");
   assert.equal((await service.run({ ...await approve(), acceptsGuideSilence: true })).kind, "refused");
-  await t.test("a new prop reference with the same image and label needs a new decision (#3824, #3826)", async () => {
+  async function checkReferenceChange(path: string, edit: (raw: string) => string) {
     const old = await approve(), quoted = prices;
-    const path = "references/" + lamp.id + "/prop.json";
     const raw = await readFile(join(dir, path), "utf8");
-    const next = structuredClone(lamp);
-    next.states[0]!.reference!.id = "new-choice";
-    const changed = JSON.stringify(next);
+    const changed = edit(raw);
     const replace = (prior: string, content: string) => store.commit({ kind: "kit-edit", source: "form",
       files: [{ path, action: "replace", baseHash: sha256(prior), content }] });
     await replace(raw, changed);
@@ -1190,6 +1188,22 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
     assert.deepEqual(await readAudioRights(store), before);
     await replace(changed, raw);
     assert.equal((await service.run(old)).kind, "refused", "a stale approval cannot be replayed");
+  }
+  await t.test("a new prop reference with the same image and label needs a new decision (#3824, #3826)", async () => {
+    const next = structuredClone(lamp);
+    next.states[0]!.reference!.id = "new-choice";
+    await checkReferenceChange("references/" + lamp.id + "/prop.json", () => JSON.stringify(next));
+  });
+  await t.test("a different body reference using the wardrobe file needs a new decision (#3824, #3826)", async () => {
+    const shared = request.inputImages.filter(input => input.bindings.some(b => b.role === "body"));
+    assert.equal(shared.length, 1);
+    assert.deepEqual(shared[0]!.bindings.map(b => [b.role, b.lookId]), [["body", "coat"], ["wardrobe", "coat"]]);
+    await checkReferenceChange("references/maren-kest/kit.json", raw => {
+      const kit = JSON.parse(raw);
+      kit.looks.push({ ...kit.looks[0], id: "second-coat" });
+      kit.bodyReference = "second-coat";
+      return JSON.stringify(kit);
+    });
   });
   const approval = await approve();
   assert.deepEqual(await readAudioRights(store), before, "pricing grants no upload rights");

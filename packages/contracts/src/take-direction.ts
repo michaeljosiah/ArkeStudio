@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
+import { attachmentFor, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -17,10 +17,11 @@ export function takeCastPictures(world: WorldBundle, productionId: string, scene
   const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
   const sheet = world.sheets.find(item => item.id === id && !item.retired);
   const own = shotLookId(shot, id);
-  const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId, sceneId }, "video");
-  const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
-    look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
-  return { sheet, face: kit && mainPhotoFor(kit)?.file, body: bodyReferenceLook(kit)?.file, wardrobe: costume?.file };
+  const look = own ? shotLookIn(kit, own) : sheet && scopedLookFor(kit, { productionId, sceneId });
+  const costume = look?.kind === "costume" ? look : undefined;
+  const body = bodyReferenceLook(kit);
+  return { sheet, face: kit && mainPhotoFor(kit)?.file, body: body?.file, wardrobe: costume?.file,
+    lookIds: { body: body?.id, wardrobe: costume?.id } };
 }
 
 const presentation = {
@@ -153,9 +154,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   };
   const pieces = selected.map(({ piece, shot, props, people, places }) => {
     const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
-    const add = (role: TakeBinding["role"], subject: string, path?: string | null, propState?: TakeBinding["propState"]) => {
+    const add = (role: TakeBinding["role"], subject: string, path?: string | null, choice?: Pick<TakeBinding, "lookId" | "propState">) => {
       if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
-      else bindings.push({ role, subject, shotId, path, ...(propState && { propState }) });
+      else bindings.push({ role, subject, shotId, path, ...choice });
     };
     if (clipId === cameraClipId) {
       // The approved range already requires current Stage timing, framing and lens.
@@ -190,7 +191,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       if (!pictures.sheet) problems.add("Check the cast sheet for " + id + ".");
       for (const role of ["face", "body", "wardrobe"] as const) {
         const file = pictures[role];
-        add(role, subject, file && `references/${id}/${file}`);
+        add(role, subject, file && `references/${id}/${file}`, role === "face" ? undefined : { lookId: pictures.lookIds[role] });
       }
     }
     for (const prop of props) {
@@ -199,7 +200,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
         problems.add(`Shot ${shot.number} needs one state for ${prop.propName}. Choose it before building this take.`);
       }
       add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile,
-        { propId, stateId, referenceId, resolutionSource, overrideSource });
+        { propState: { propId, stateId, referenceId, resolutionSource, overrideSource } });
     }
     if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
     const placement = { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
