@@ -1283,10 +1283,14 @@ or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-For **Restore previous picture** only, later changes confined to master
+For a reviewed restoration, later changes confined to master
 mix settings can stay on Undo in their original order. The placement moves
 to Redo. A combined mix and clip edit prevents this shortcut.
-Rejection feedback remains separate.
+Take diagnostics restores picture alone. Client `reject-take-choice.tsx`
+also offers the same preview with a citation. For that explicit choice,
+`restore-topview-return` checks the sheet against the selected take and
+commits the rejection from `takes/review.ts` with the inverse. Redo leaves
+the feedback on file. Ordinary `reject-take` still records feedback alone.
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 At the first or last frame it checks two quiet steps on the available side

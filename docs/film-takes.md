@@ -1166,6 +1166,22 @@ This works for one shot or a group when the only later edits changed mix
 settings such as speech ducking or master loudness. If you trimmed a clip,
 switched a take or changed a track, review those edits on the Cut first.
 
+### Reject a shot and restore its previous picture
+
+In **Takes**, select the Topview clip in the Cut and choose **Reject**.
+Pick the sheet it drifted from and add a note if helpful. **Reject and
+keep picture** saves the feedback without changing the Cut.
+
+To put the earlier picture back, choose **Review restoration** on the
+host. Check the shots, trims and frame ranges. If you placed a pair
+together, both shots and their shared cut go back together. Choose
+**Reject and restore picture** to record feedback for the selected shot
+only and reverse the whole placement. **Redo** brings the placement back.
+The feedback stays on file either way.
+
+If the take has no recorded sheet, use **Take diagnostics** to restore
+the picture without feedback. The same limits on later edits apply.
+
 ## Plan the next take after placing footage
 
 Placing a return changes only the shots shown in the preview. If the
