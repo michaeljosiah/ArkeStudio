@@ -895,7 +895,9 @@ manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.
 For missing pictures, `captureAnimaticRange` returns the affected shot IDs and film
 frame intervals together. The inspector seeks on the Cut clock and links to each
-shot. These findings are derived from the preview and never saved in an approval.
+shot. When a chosen blockout has a usable replacement and no drawing, the
+gap identifies the exact clip for the existing Picture inspector. These
+findings come from the preview and are never saved in an approval.
 `animaticPictures` flags shared shot IDs while it resolves the drawing or
 blockout. In older films a clip can name its scene while the picture selection
 is still shared. Keep the gap and explain the conflict before another selection.

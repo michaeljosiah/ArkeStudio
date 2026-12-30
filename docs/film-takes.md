@@ -279,7 +279,9 @@ to the storyboard. **Edit Stage** opens the same shot. The Cut remembers
 your choice for that clip. **Undo** and **Redo** work after reopening.
 After changing the camera, staging, lens or aspect, export a new playblast
 and choose it again. Until then the Cut shows the drawing when available.
-If the drawing is gone, select the clip and choose **Use new blockout**.
+If the drawing is gone, open **Take Score timing** and choose **Select
+Picture clip** beside the gap. Playback pauses at the first missing frame.
+Check the shot in the inspector and choose **Use new blockout** to replace it.
 The gap stays visible until you choose the replacement.
 
 Review the scene again after changing its picture. The previous approval
