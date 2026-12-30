@@ -1216,6 +1216,10 @@ Cut. Check frames 420–1607 in the layout fixture and an exclusive end of 1608
 on the request. Compare the first and last frames and crossing sound with
 **Watch scene**. Check a temporary track inside and outside the range,
 an approved slate, the size limit and the separate whole-film action.
+Open **Export film** immediately after **Undo** and again after **Redo**.
+While the edit is pending, expect a waiting message without the old
+slate warning or export buttons. Check that the scene bounds and revision
+on the next export request match the new Cut. Waiting must send no request.
 
 To compare exact scene and episode seeks, run
 `node --import tsx --test --test-name-pattern="exact scene and episode" packages/contracts/test/delivery-scopes.test.ts`

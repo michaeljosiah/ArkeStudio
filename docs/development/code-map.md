@@ -1741,6 +1741,8 @@ its strict shape. Arke's `production-cut-export` asks for one with scope `range`
 from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
 cut is refused on the card in the export's words, and a card holding one raises the world to schema
 166 (`CUT_RANGE_SCHEMA_VERSION`). `cut.tsx` passes the open scene to `editor-export.tsx`.
+During Undo or Redo the sheet follows the Cut’s existing pending command
+before calculating scene, episode or film delivery from the saved edit.
 Its saved Picture stretch supplies the same frames as Watch scene. The sheet
 checks that window with the episode controls and sends just the two frame
 bounds through `store/takes.ts`. No in or out markers are needed. Start

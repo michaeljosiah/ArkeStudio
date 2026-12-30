@@ -59,6 +59,7 @@ function exportAudioStatus(production: ProductionBundle, plan: RenderPlan): stri
 
 export function ExportSheet({
   open,
+  pendingHistory,
   openScene,
   playable = false,
   onClose,
@@ -72,6 +73,7 @@ export function ExportSheet({
   commandsDisabled,
 }: {
   open: boolean;
+  pendingHistory?: "undo" | "redo" | undefined;
   openScene?: CutScene | null;
   /** Open with the playable edition unfolded, as Publish's Create edition asks. */
   playable?: boolean;
@@ -98,6 +100,15 @@ export function ExportSheet({
   // A copy that fits a size (issue 3354): off until chosen, its size kept as typed.
   const [fitsIn, setFitsIn] = useState<{ on: boolean; text: string }>({ on: false, text: String(SEND_COPY.defaultMb) });
   if (!open) return null;
+  // Undo and Redo can change the footage, sound and bounds together.
+  // Wait for the same revision as the Cut before describing any delivery.
+  if (pendingHistory) return (
+    <EditorDialog open title="Export film" onClose={onClose} labelledBy="export-sheet-title">
+      <div className="fy-exsheet" data-testid="export-sheet" role="status">
+        Waiting for {pendingHistory === "undo" ? "Undo" : "Redo"} to finish…
+      </div>
+    </EditorDialog>
+  );
   const ready = timelineState.status === "ready";
   let cut: ReturnType<typeof resolvePictureTimeline> | null = null;
   let blockedBy: string | null = null;
