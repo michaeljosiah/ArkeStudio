@@ -948,9 +948,11 @@ with a film offset and `delivery-scopes.test.ts` for both edit directions.
 
 #### Choose shots for a take
 
-In the offline supper scene, open **Animatic** and **Take Score timing**.
-On a phone, clear the clip selection and open **Details** first. Use the
-arrow keys in **Suggested takes** to choose shots 3 and 4. Check 108 frames,
+In the offline supper scene, play **Animatic** to the end. At 390 px,
+clear any clip selection and open **Details**. Check that the final
+scene is available and the clock stays at the end.
+Open **Take Score timing**. Use the arrow keys in **Suggested takes**
+to choose shots 3 and 4. Check 108 frames,
 a five-second request and a 12-frame trim. Select a different shot manually
 and return to a suggestion. No edit or quote should be sent. Run the client
 tests above with `test/cut-layout.test.tsx` for the phone sheet.

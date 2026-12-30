@@ -351,6 +351,32 @@ for (const size of [1360, 860, 390]) it(`offers a measured layout for a new scen
   assert.ok(message.kind === "timeline-assemble" && !message.again && message.sceneId === "sc_05" && message.assemblyDigest);
 });
 
+it("keeps the last scene available for review after phone playback reaches the end (#3823)", async t => {
+  width = dom.window.innerWidth = 390;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut", state => {
+    const saved = state.world!.productions[0]!.timeline;
+    assert.ok(saved?.status === "ready");
+    const picture = saved.timeline.tracks.find(track => track.kind === "picture")!;
+    saved.timeline.tracks = [picture];
+    picture.clips = [picture.clips[0]!, picture.clips[2]!].map((clip, i) => ({ ...clip, startFrame: i * 2, durationFrames: 1 }));
+  });
+  sent = [];
+  await click(all(".fy-cut-back .ui-btn").find(item => item.textContent === "Animatic")!);
+  const details = () => all(".fy-cut-tools button").find(item => item.textContent === "Details");
+  assert.ok(details());
+  await click(find('[aria-label="Next frame"]'));
+  assert.equal(details(), undefined, "an interior gap has no scene to review");
+  await click(find('[aria-label="Next frame"]'));
+  assert.ok(details());
+  await click(find('[aria-label="Next frame"]'));
+  assert.ok(details(), "the film has stopped but its final drawing can still be reviewed");
+  await click(details()!);
+  assert.match(find("dialog[open]").textContent!, /Scene 4 · The verse rises/);
+  assert.ok(all("dialog[open] .fy-taketiming button").some(item => item.textContent === "Take Score timing"));
+  assert.deepEqual(sent, []);
+});
+
 it("shows the exact scene replacement before losing hand edits in Animatic (#3822)", async () => {
   await mount("/cut?scene=sc_04", state => {
     season(state);

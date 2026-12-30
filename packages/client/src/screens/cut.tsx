@@ -1742,13 +1742,16 @@ function CutEditorScreen() {
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
   // On a phone the timeline stays on the whole film. Inspect the scene
   // under the playhead without changing the scope of trims or playback.
+  // Playback stops just past the last frame. Keep that frame available for review.
+  const reviewFrame = phone && playheadFrame > 0 && playheadFrame === secondsToFrames(filmSec, frameRate)
+    ? playheadFrame - 1 : playheadFrame;
   const timingScene = phone && animatic ? scenes.find(({ stretch }) =>
-    stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame) : openScene;
+    stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame) : openScene;
   // Missing pictures can prevent an animatic capture. The Cut still
   // knows the scene's current position, even after an earlier edit.
   const stretch = timingScene?.stretch;
-  const sceneFrame = stretch && stretch.startFrame <= playheadFrame && playheadFrame < stretch.endFrame
-    ? playheadFrame - stretch.startFrame : null;
+  const sceneFrame = stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame
+    ? reviewFrame - stretch.startFrame : null;
   const timing = animatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
