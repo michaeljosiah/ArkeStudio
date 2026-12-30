@@ -91,7 +91,7 @@ export function AnimaticReview({ production, range, decision, current, sceneId, 
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
     {range && current?.pauses.map(({ clipId, approvedFrame, workingFrame, changes }) =>
-      <div key={clipId} role="group" aria-label="Confirmed pause change">
+      <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
         <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
         <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
         {changes.map(({ side, master, words }) => <p key={side}>

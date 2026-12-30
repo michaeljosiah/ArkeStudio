@@ -1305,15 +1305,15 @@ shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
 blockout. Reviewing a changed pause leaves the picture in place.
-For one early or late line inside the original Dialogue interval, `changedPause`
-checks the measured neighbours, clip edges and overlapping mix, effects
-and subtitles. A late line uses a whole-picture slip first. Only a verified
-shortage of spare frames can send it to pause review.
-For one changed entrance in a continuous pass, `return-voices.ts` checks
-the handle in that shot’s verified window. Other lines must keep both
-measured word edges. Compare them as neighbours of the shifted line,
-including within the same pass. The command switches the voices together.
-Only the changed clip carries the pause digest and any speech dip.
+For a continuous pass, try a whole-picture slip first. Pause review
+requires a verified shortage of spare frames for every shifted line.
+`pausesByLine` in `return-voices.ts` uses `returnScenePauses` for the
+neighbours outside the pass and `returnLineGaps` for both measured edges
+inside it. Show a shared pause once, before the reply if it moved or
+after the preceding line if only that line moved. `changedPause`
+checks the overlapping mix, effects and subtitles for each shifted line.
+The command switches all voices together. Each shifted clip carries
+its own pause digest and any speech dip.
 `ReturnPauseDecision` shows the changes before it can send
 the `dialogue-pause` group through the human-only conform command. The
 ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
@@ -1322,8 +1322,8 @@ The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.
 `return-sound.ts` checks a steady ambience or music bed for automatic
-ducking under a single shifted line. `returnDialogueAudition` previews
-the measured speech region. After confirmation `takeSound.dip` holds
+ducking under each shifted line. `returnDialogueAudition` previews
+the measured speech regions. After confirmation `takeSound.dip` holds
 the same source frame bounds. `audioFromTimeline` resolves those frames
 into the shared preview and export speech regions. The editor keeps
 the background clips and mix settings intact. Without a confirmed dip

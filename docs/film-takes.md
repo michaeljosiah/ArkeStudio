@@ -1226,22 +1226,23 @@ If you chose a Stage blockout before placing the return, Studio keeps
 that choice on the shot. A slip changes where the footage starts.
 Restoring the master reverses that slip while the shot is unchanged.
 
-If a single line starts early or late and there isn’t enough spare footage
-to align it, choose **Review pause change**. Compare the two Cut frames
-for the first word and check each pause in frames.
-For example, if the reply comes six frames late, the pause before it grows
-by six frames and the pause after it shrinks by six.
+If lines start early or late and there isn’t enough spare footage to
+align them, choose **Review pause change**. Compare the approved and
+returned Cut frames for each first word. Studio shows the pause between
+two shifted lines once, before the second line.
+
+For example, the question ends just before frame 54 and the reply starts
+at frame 90. The approved pause lasts 36 frames.
+
+- If the reply alone starts six frames early, the pause drops to 30 frames.
+- If the question also ends six frames early, the pause stays at 36 frames.
+- If the question ends six frames late and the reply starts six frames
+  early, the pause drops to 24 frames.
+
 Listen with **Try return dialogue in mix**. **Cancel** leaves
 the Cut alone. **Confirm timing and use take dialogue** keeps the picture
-and uses the take’s dialogue for the whole pass. Other lines stay on their
-approved frames.
-
-For example, a two-shot take can have an on-time question and an early
-reply. If the reply starts at Cut frame 84 instead of 90 and the question
-ends just before frame 54, the pause shrinks from 36 to 30 frames. Listen
-to both voices before confirming. One **Undo** restores both recordings.
-If several lines need different timing changes, keep the masters while
-you review the edit.
+and uses the take’s dialogue for the whole pass. One **Undo** restores
+all the original recordings together.
 
 To find that decision later, open **Take Score timing** on the Cut.
 Under **Confirmed pause change**, compare the original and current

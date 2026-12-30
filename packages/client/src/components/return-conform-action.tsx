@@ -38,25 +38,26 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 }
 
 /** Keep the decision local until the director confirms this exact comparison. */
-export function ReturnPauseDecision({ pause, confirm, connected }: {
-  pause: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
+export function ReturnPauseDecision({ pauses, confirm, connected }: {
+  pauses: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
     changes: { side: "before" | "after"; master: number; words: number }[];
-    dip?: { startFrame: number; endFrame: number } | undefined };
+    dip?: { startFrame: number; endFrame: number } | undefined }[];
   confirm: () => void; connected: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
-  const frames = Math.abs(pause.shift);
   return <>
-    <p>{pause.speaker} starts {frames} {frames === 1 ? "frame" : "frames"} {pause.shift < 0 ? "early" : "late"}.
-      {" "}The first word moves from Cut frame {pause.approvedFrame} to {pause.workingFrame}.
-      There isn’t enough spare footage to align the line. Try return dialogue in mix and listen to the whole exchange.
-      Confirmation uses the take’s dialogue for every line in this pass. The picture and the other lines stay on their approved frames.</p>
-    {pause.dip && <p>Speech first lowers the background under the returned words at source frames {pause.dip.startFrame}–{pause.dip.endFrame - 1}.
-      The background clips stay in place.</p>}
-    {pause.changes.map(({ side, master, words }) => <p key={side}>
-      {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
-    </p>)}
+    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes }) => <div key={approvedFrame}>
+      <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
+        {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>
+      {changes.map(({ side, master, words }) => <p key={side}>
+        {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
+      </p>)}
+      {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
+        The background clips stay in place.</p>}
+    </div>)}
+    <p>There isn’t enough spare footage to align the dialogue. Try return dialogue in mix and listen to the whole exchange.
+      Confirmation uses the take’s dialogue for every line in this pass. The picture stays on its approved frames.</p>
     <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}
     <Button size="sm" disabled={!connected} onClick={confirm}>Confirm timing and use take dialogue</Button>
   </>;
@@ -72,7 +73,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Updating the Cut…</p> : !change ?
       <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p>
-      : change.checked?.pause ? <ReturnPauseDecision key={change.expectedDigest} pause={change.checked.pause} connected={connected}
+      : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected}
           confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
         Start picture and voice together there. Both cuts and the approved pauses stay in place.</>

@@ -552,10 +552,10 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
   const root = createRoot(container);
   const confirmed: number[] = [];
   const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
-    pause={{ speaker: "Ife", shift: -frames, approvedFrame: 120, workingFrame: 120 - frames,
+    pauses={[{ speaker: "Ife", shift: -frames, approvedFrame: 120, workingFrame: 120 - frames,
       ...(frames < 0 && { dip: { startFrame: 24, endFrame: 60 } }), changes: [
       { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
-    ] }} confirm={() => confirmed.push(frames)} />));
+    ] }]} confirm={() => confirmed.push(frames)} />));
   const click = (name: string) => act(async () => {
     const button = Array.from(container.querySelectorAll("button")).find(item => item.textContent === name);
     assert.ok(button, name);
@@ -574,7 +574,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await click("Review pause change");
     await draw(1);
     assert.doesNotMatch(container.textContent!, /Confirm timing/);
-    assert.deepEqual(confirmed, []);
+    assert.equal(confirmed.length, 0);
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 1 frame early/);
     await click("Confirm timing and use take dialogue");
@@ -588,6 +588,16 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.match(container.textContent!, /After the line · Master pause 54 frames · Return pause 48 frames · 6 frames shorter/);
     await click("Cancel");
     assert.deepEqual(confirmed, [1]);
+    await act(async () => root.render(<ReturnPauseDecision connected pauses={[
+      { speaker: "Ife", shift: 6, approvedFrame: 18, workingFrame: 24, changes: [] },
+      { speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84, changes: [{ side: "before", master: 36, words: 24 }] },
+    ]} confirm={() => confirmed.push(2)} />));
+    await click("Review pause change");
+    assert.match(container.textContent!, /Ife starts 6 frames late.*18 to 24.*Ada starts 6 frames early.*90 to 84/);
+    assert.match(container.textContent!, /Before the line · Master pause 36 frames · Return pause 24 frames · 12 frames shorter/);
+    assert.equal(container.textContent!.match(/Master pause/g)?.length, 1);
+    await click("Confirm timing and use take dialogue");
+    assert.deepEqual(confirmed, [1, 2]);
   } finally {
     await act(async () => root.unmount());
   }
@@ -1109,11 +1119,13 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   saved.plan.speech = [{ startSec: 1.5, endSec: 3.5 }, { startSec: 4.5, endSec: 6.5 }];
   reply.remake!.record.snapshot = JSON.stringify(saved);
   const audition = returnDialogueAudition(reply);
-  assert.deepEqual(audition?.dip, { startFrame: 88, endFrame: 130 });
+  assert.deepEqual(audition?.dips, [undefined, { startFrame: 88, endFrame: 130 }]);
   assert.deepEqual(audition?.mix.speech, [{ startSec: .5, endSec: 2.5 }, { startSec: 88 / 24, endSec: 130 / 24 }]);
   assert.deepEqual(audition?.mix.audio.map(item => item.sourceInSec), [.5, 1, 3.5]);
-  reply.dialogue.cues[0]!.master.firstWordFrame--;
-  assert.equal(returnDialogueAudition(reply)?.dip, undefined, "no automatic dip for two shifted entrances");
+  reply.dialogue.cues[0]!.master = { firstWordFrame: 12, lastWordEnd: 54 };
+  const both = returnDialogueAudition(reply);
+  assert.deepEqual(both?.dips, [{ startFrame: 16, endFrame: 58 }, { startFrame: 88, endFrame: 130 }]);
+  assert.deepEqual(both?.mix.speech, [{ startSec: 16 / 24, endSec: 58 / 24 }, { startSec: 88 / 24, endSec: 130 / 24 }]);
   for (const edit of ["short", "cut", "pause", "unmeasured"]) {
     const copy = structuredClone(late);
     if (edit === "short") copy.sourceFrames = 136;

@@ -3,7 +3,7 @@ import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
-import { previewReturnSlot, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
+import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
 import { returnDialogueAudition } from "./return-sound.js";
 import { returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
@@ -47,19 +47,34 @@ function originalMix(production: ProductionBundle) {
   return { ...production, timeline: { ...state, timeline } };
 }
 
-/** R-32. For a single shifted line with no spare footage, the approved
- * Dialogue window can still contain every word. Only an automatic dip
- * on a continuous bed can follow it without a wider conform. */
-function changedPause(timeline: ProductionTimeline, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  approved: AnimaticRange, takeId: string, index: number, clipId: string, passStart: number, dip: Choice["dip"]) {
+type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
+
+/** R-32. Measure each shared pause once, using both returned word edges.
+ * Show it before the reply if that moved, otherwise after the question. */
+function pausesByLine({ sceneSpeech, slots, dialogue }: Review) {
+  const outer = returnScenePauses(sceneSpeech, slots, dialogue);
+  const gaps = returnLineGaps(slots, dialogue);
+  if (!outer || gaps.length !== dialogue.cues.length - 1 || !outer.length && !gaps.length) return null;
+  const changes = dialogue.cues.map((): PauseRevision["changes"] => []);
+  for (const pause of outer) if (pause.side === "before") changes[0]!.push(pause);
+  for (const { cue, masterFrames, wordFrames } of gaps) {
+    if (masterFrames === undefined || wordFrames < 0) return null;
+    const reply = dialogue.cues[cue]!;
+    const moved = reply.firstWordFrame !== reply.master?.firstWordFrame;
+    changes[moved ? cue : cue - 1]!.push({ side: moved ? "before" : "after", master: masterFrames, words: wordFrames });
+  }
+  for (const pause of outer) if (pause.side === "after") changes.at(-1)!.push(pause);
+  return changes;
+}
+
+/** A shifted line must still fit its approved Dialogue window. Only an
+ * automatic dip on a continuous bed can follow it without a wider conform. */
+function changedPause(timeline: ProductionTimeline, review: Review, approved: AnimaticRange, takeId: string,
+  index: number, clipId: string, passStart: number, dip: Choice["dip"], changes: PauseRevision["changes"]) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[index];
-  if (!cue?.master || cue.firstWordFrame === undefined || !sceneSpeech) return null;
+  if (!cue?.master || cue.firstWordFrame === undefined || !sceneSpeech || changes.some(item => item.words < 0)) return null;
   const shift = cue.firstWordFrame - cue.master.firstWordFrame;
-  // All other lines are on their approved frames. Include them as neighbours
-  // even when they were ordered and returned in this same pass.
-  const changes = returnScenePauses(sceneSpeech, slots, { ...dialogue, cues: [cue] });
-  if (!changes?.length || changes.some(item => item.words < 0)) return null;
   // The saved mix is scene-local. Check subtitles and effects on today's
   // Cut clock, even after a different episode moves the entire scene.
   const from = (slots[0]!.sceneStart + cue.startFrame) / review.fps;
@@ -101,28 +116,31 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
     timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset)) return null;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
-  let pause: ReturnType<typeof changedPause> = null;
-  const moved = timing.lines.findIndex(line => line.offset !== 0);
-  if (moved >= 0) {
+  const pauses = [];
+  if (timing.lines.some(line => line.offset !== 0)) {
     if (original.timeline?.status !== "ready") return null;
-    const line = timing.lines[moved]!;
-    const slot = slots.find(item => item.takeStart <= line.startFrame && item.takeEnd >= line.endFrame);
-    if (!slot) return null;
-    const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
-    if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
-    if (audition.sourceIn) {
-      if (slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
-      slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
-    } else {
-      // Keep the cut if the shifted line has no handle. A second moved
-      // line or an unverified boundary needs a wider timing comparison.
+    const changes = audition.sourceIn ? null : pausesByLine(review);
+    for (const [i, line] of timing.lines.entries()) {
+      if (!line.offset) continue;
+      const slot = slots.find(item => item.takeStart <= line.startFrame && item.takeEnd >= line.endFrame);
+      if (!slot) return null;
+      const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
+      if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
+      if (audition.sourceIn) {
+        if (slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
+        slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
+        break;
+      }
+      // Keep picture fixed only when every shifted line lacks a handle.
       const window = review.mapping?.windows.find(item => item.clipId === clip.id);
-      if (!window || !previewReturnSlot(window, slot.takeStart) || previewReturnSlot(window, slot.takeStart + line.offset) ||
-        timing.lines.some((item, i) => i !== moved && item.offset !== 0)) return null;
-      pause = changedPause(state.timeline, review, approved, takeId, moved, clip.id, clip.startFrame - slot.takeStart, audition.dip);
+      if (!changes || !window || !previewReturnSlot(window, slot.takeStart) ||
+        previewReturnSlot(window, slot.takeStart + line.offset)) return null;
+      const pause = changedPause(state.timeline, review, approved, takeId, i, clip.id,
+        clip.startFrame - slot.takeStart, audition.dips[i], changes[i]!);
       if (!pause) return null;
+      pauses.push(pause);
     }
   }
   const guides = new Set(request.inputAudios.map(item => item.digest));
@@ -138,11 +156,11 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
       !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       Math.abs(voice.startSec * fps - range.sceneStart - cue.startFrame) > 1e-6 ||
       Math.abs(voice.endSec * fps - range.sceneStart - cue.endFrame) > 1e-6) return null;
-    const change = pause?.performanceId === cue.performanceId ? pause : null;
+    const change = pauses.find(item => item.performanceId === cue.performanceId);
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + (slip?.frames ?? 0)) / fps,
       ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });
   }
-  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pause };
+  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pauses };
 }
 
 export interface PauseRevision {
@@ -173,12 +191,22 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
       (choice.slip && slips.get(choice.slip.clipId) !== choice.slip.frames) ||
       plan.audio.some(item => item.path === pass.sourcePath && (!item.clipId || !pass.voices.has(item.clipId)))) return null;
     checked.set(clip.id, choice);
-    if (choice.pauseDigest && pass.pause) {
-      const { clipId, approvedFrame, workingFrame, changes } = pass.pause;
+    if (choice.pauseDigest) {
+      const pause = pass.pauses.find(item => item.digest === choice.pauseDigest);
+      if (!pause) return null;
+      const { clipId, approvedFrame, workingFrame, changes } = pause;
       pauses.push({ clipId, approvedFrame, workingFrame, changes });
     }
   }
-  return { checked, pauses };
+  // A shared pause no longer describes the mix if one of the two
+  // shifted voices has reverted to its master. Respect range exports.
+  for (const pass of passes.values()) {
+    if (!pass || pass.pauses.length < 2) continue;
+    for (const [id, choice] of pass.voices) {
+      if (choice.pauseDigest && heard.has(id) && checked.get(id)?.pauseDigest !== choice.pauseDigest) return null;
+    }
+  }
+  return { checked, pauses: pauses.sort((a, b) => a.workingFrame - b.workingFrame) };
 }
 
 export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
@@ -242,7 +270,7 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   const sound = checked ? "take" as const : "master" as const;
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
     approvalId: checked?.record.requestId ?? null, approvalDigest: checked?.record.digest ?? null }));
-  return { sound, commands, expectedDigest, checked, groupId: checked?.pause ? "dialogue-pause" : "dialogue",
+  return { sound, commands, expectedDigest, checked, groupId: checked?.pauses.length ? "dialogue-pause" : "dialogue",
     shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
     baseRevision: state.timeline.revision, timelineHash: state.hash };
 }
