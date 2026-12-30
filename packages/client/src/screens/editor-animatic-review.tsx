@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
-  deriveRehearsalLines, unrecordedFilmLines, type RehearsalLine, type SceneRecord, type WorldBundle,
+  filmReadingPlan, type RehearsalLine, type SceneRecord, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
@@ -75,13 +75,11 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
   const hold = playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : "";
   const world = useStoreSelector(store => store.state?.world);
   const scene = production.scenes.find(item => item.id === sceneId);
-  const missing = useMemo(() => {
-    if (!scene || !world || world.meta.worldId !== worldId || !decision || decision.ok || !decision.issues.some(item => item.missingLine)) return;
-    const lines = unrecordedFilmLines(production, sceneId, deriveRehearsalLines(scene, world.sheets));
-    const coverage = scoreCoverage(scene);
-    return new Map(lines.filter(line => !line.blockId || coverage.get(line.blockId)?.every(link => link.status === "fresh"))
-      .map(line => [line.id, line]));
-  }, [scene, world, worldId, production, sceneId, decision]);
+  const readings = useMemo(() => scene && world?.meta.worldId === worldId
+    ? filmReadingPlan(production, scene, world.sheets) : null, [scene, world, worldId, production]);
+  // An open recording or quote belongs to one speaker and one version of the words.
+  const lineKey = (line: RehearsalLine) => JSON.stringify([worldId, production.meta.id, line.id, line.speakerSheetId, line.text]);
+  const readingDisabled = disabled || busy || !!hold || !!active;
   const { opening, turns, narration } = useMemo(() => {
     if (!scene || !range?.slots[0]) return { opening: null, turns: [], narration: [] };
     return {
@@ -112,16 +110,14 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
       </div>)}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => {
-        const line = issue.missingLine && missing?.get(issue.missingLine);
-        // Keep an open capture on its own words even as neighbouring checks disappear.
-        return <li key={line ? JSON.stringify([worldId, production.meta.id, line.id, line.speakerSheetId, line.text]) : index}>
+        const line = issue.missingLine && readings?.missing.get(issue.missingLine);
+        return <li key={line ? lineKey(line) : index}>
           <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
             Go to scene frame {issue.startFrame - range.startFrame}
           </Button>{" "}
           Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
           {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
-          {line && world && scene && <MissingReading world={world} production={production} scene={scene} line={line}
-            disabled={disabled || busy || !!hold || !!active} />}
+          {line && world && scene && <ReadingActions world={world} production={production} scene={scene} line={line} disabled={readingDisabled} />}
           {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
             words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
         </li>;
@@ -182,6 +178,14 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     <OtherReadings key={sceneId} production={production} sceneId={sceneId} worldId={worldId} disabled={disabled || busy}
       urlFor={urlFor} active={active} listen={listen} hold={hold} />
+    {scene && world && !!readings?.retakes.length && <details>
+      <summary>Retake a line</summary>
+      <p>A new reading goes to Other readings for review. The cast, selected reading and Cut stay as they are.</p>
+      {active && <p>Close the audition before recording or requesting a quote.</p>}
+      <ul>{readings.retakes.map(line => <li key={lineKey(line)}>
+        <ReadingActions world={world} production={production} scene={scene} line={line} disabled={readingDisabled} retake />
+      </li>)}</ul>
+    </details>}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       {!!current?.pauses.length && <p>These measurements describe the approved readings. The Cut plays the confirmed changes above.</p>}
@@ -352,8 +356,8 @@ function readingPosition(scene: SceneRecord, shot: ReturnType<typeof orderedShot
   return "Shot " + shot.number + (lines.length > 1 ? " · Line " + (lines.findIndex(block => block.id === blockId) + 1) : "");
 }
 
-function MissingReading({ world, production, scene, line, disabled }: {
-  world: WorldBundle; production: ProductionBundle; scene: SceneRecord; line: RehearsalLine; disabled: boolean;
+const ReadingActions = memo(function ReadingActions({ world, production, scene, line, disabled, retake }: {
+  world: WorldBundle; production: ProductionBundle; scene: SceneRecord; line: RehearsalLine; disabled: boolean; retake?: boolean;
 }) {
   const sheet = world.sheets.find(item => item.id === line.speakerSheetId);
   const model = useLineReader(world, sheet);
@@ -365,13 +369,13 @@ function MissingReading({ world, production, scene, line, disabled }: {
   const review = sheet.name + " · " + readingPosition(scene, shot, line.blockId);
   const props = { world, production, scene, sheet, review, lines: [{ ...line, number: shot.number }], onClose: close };
   return <div role="group" aria-label={review}>
-    {review}{" "}
-    <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>Record a line</Button>
-    {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>Generate a line</Button>}
+    {review}{retake && <p>“{line.text}”</p>}{" "}
+    <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>{retake ? "Record again" : "Record a line"}</Button>
+    {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>{retake ? "Generate again" : "Generate a line"}</Button>}
     {open === "record" && <RecordLineSheet {...props} />}
     {open === "generate" && model && <GenerateLineSheet {...props} model={model} />}
   </div>;
-}
+});
 
 function recordingLength(seconds: number | null | undefined, rate: FrameRate) {
   if (!seconds || seconds <= 0) return "Length unknown";
@@ -439,7 +443,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
         disabled={disabled} alternateFor={selected} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
           expectedTextHash: target.authoredTextHash }} />}
       {words.status === "mismatch" && <p>Transcript “{words.comparison.observedText}”. {wordDifferences(words)}</p>}
-      {words.status === "match" && <p>Words match the script.</p>}
+      {words.status === "match" && <p>Transcript matches the script. Listen for missed or repeated words.</p>}
       {words.status === "exception" && <p>Reviewed exception · {words.check.reason}</p>}
       {words.status === "unavailable" && <p>No usable word comparison.</p>}
       {conflict && <p>{conflict}</p>}
@@ -450,7 +454,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
             label="Alternate reading" hash={read.provenance.outputHash}
             url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
             {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
-              <p>Listen through once. Choosing changes the selected reading for this line. The Cut and cast stay as they are.</p>
+              <p>Listen through. Check that the line is spoken once, in order. Choosing changes only the selected reading for this line.</p>
               <Button size="sm" disabled={disabled || busy || !heard}
                 onClick={() => choose(read.id, target.authoredTextHash, heard,
                   words.status === "exception" ? words.check.requestId : undefined)}>Choose for this line</Button>

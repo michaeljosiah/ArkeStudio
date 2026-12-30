@@ -952,10 +952,13 @@ determine whether the snapshot still applies. On refusal,
 `animaticDecision` returns the affected film intervals for missing or repeated
 readings, extra dialogue and unmeasured sources. For a missing selection,
 `AnimaticIssue.missingLine` identifies the occurrence by `performanceLineKey`.
-`editor-animatic-review.tsx` matches it to the same `deriveRehearsalLines`
-and `unrecordedFilmLines` used by the character dialog. Require current,
-unambiguous coverage. Another angle on the same block can already have
-a reading. Identical text on a different block cannot stand in for it.
+`editor-animatic-review.tsx` matches it to `filmReadingPlan` in contracts
+`rehearsal.ts`. It shares `deriveRehearsalLines` and the recorded occurrences
+with the character dialog's `unrecordedFilmLines`. Count each block once
+across angles, even if a different block uses the same words. Keep recorded
+lines in **Retake a line**. Target the angle with a selection among the
+current links. Skip changed or ambiguous coverage and conflicting selections.
+See the angle and coverage cases in `delivery-scopes.test.ts`.
 `scene-workspace/line-doors.tsx` shares capture, voice assignment, price
 and transfer confirmation. From the Cut, save with `select: false` for
 word checking and audition in Other readings. The character dialog keeps

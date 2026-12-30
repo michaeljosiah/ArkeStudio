@@ -1109,6 +1109,20 @@ it("locates imported dialogue without a script and a missing reading without cha
   assert.deepEqual(next.world!.productions[0]!.timeline, before);
 });
 
+async function openVerseTiming(size: number) {
+  const phone = size === 390;
+  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  if (phone) {
+    // Details follows the playhead. The film starts in the harbour, before the verse.
+    const playhead = find('[aria-label="Playhead"]');
+    await act(async () => {
+      (props(playhead) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead, key: "End" });
+    });
+    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
+  }
+  await click(find(".fy-taketiming button"));
+}
+
 for (const size of [1360, 390]) it(`prepares the exact missing reading from the Cut at ${size}px (#3819, #3823)`, async t => {
   width = dom.window.innerWidth = size;
   t.after(() => { width = dom.window.innerWidth = 1360; });
@@ -1133,16 +1147,7 @@ for (const size of [1360, 390]) it(`prepares the exact missing reading from the 
   });
   const before = structuredClone(mounted!.world!.productions[0]!);
   sent = [];
-  const phone = size === 390;
-  await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
-  if (phone) {
-    const playhead = find('[aria-label="Playhead"]');
-    await act(async () => {
-      (props(playhead) as { onKeyDown(event: unknown): void }).onKeyDown({ ...press, currentTarget: playhead, key: "End" });
-    });
-    await click(all(".fy-cut-tools button").find(item => item.textContent === "Details")!);
-  }
-  await click(find(".fy-taketiming button"));
+  await openVerseTiming(size);
   const actions = (text: string) => all('[aria-label="Animatic checks"] button').filter(item => item.textContent === text);
   assert.equal(actions("Record a line").length, 2, "the other angle already has a recording to review");
   assert.equal(actions("Generate a line").length, 2);
@@ -1174,6 +1179,67 @@ for (const size of [1360, 390]) it(`prepares the exact missing reading from the 
   assert.equal(actions("Generate a line").length, 1, "reconfirm coverage before requesting the new words");
   assert.equal(sent.length, 1);
   assert.deepEqual(mounted!.world!.productions[0], before);
+});
+
+for (const size of [1360, 390]) it(`retakes the recorded occurrence without changing a selection or its other angle at ${size}px (#3819)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    state.app.manifest = SHIPPED_MANIFEST;
+    const production = state.world!.productions[0]!;
+    production.meta.kind = size === 390 ? "series" : "film";
+    const scene = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    const speaker = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
+    speaker.voice = { provider: "google", model: "gemini-3.8-flash-tts", voiceId: "Charon", assignedAtVersion: 4 };
+    const text = "Wait.", hash = "sha256:" + sha256Hex(text);
+    const ids = ["blk_first", "blk_second", "blk_missing"];
+    scene.script = { blocks: ids.map(id => ({ id, kind: "dialogue", speaker: speaker.id, text })) };
+    for (const shot of scene.shots.slice(0, 2)) shot.covers = ids.map(blockId => ({ blockId, textDigest: hash }));
+    const makeRead = (shotId: string, blockId: string) => ({
+      id: "pf_" + ulid(), kind: "scratch", createdAt: new Date().toISOString(), file: "read.wav",
+      target: { productionId: production.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId,
+        blockId, speakerSheetId: speaker.id, authoredTextHash: hash },
+      provenance: { outputHash: hash, outputTechnical: { durationSec: 1 } },
+      transcript: { status: "compared", audioHash: hash, targetTextHash: hash, observedText: "Wait. Wait." },
+    } as typeof production.performances[number]);
+    const chosen = makeRead("sh_13", "blk_second");
+    production.performances = [makeRead("sh_12", "blk_first"), makeRead("sh_12", "blk_second"), chosen];
+    production.performanceReview.selections[performanceLineKey(chosen.target)] = {
+      performanceId: chosen.id, target: chosen.target, selectedBy: "user", selectedAt: chosen.createdAt,
+    };
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!);
+  sent = [];
+  await openVerseTiming(size);
+  const retakes = all(".fy-taketiming summary").find(item => item.textContent === "Retake a line");
+  assert.ok(retakes, "offer another reading even when the first recording failed its word check");
+  const panel = retakes.parentElement!;
+  panel.setAttribute("open", "");
+  const actions = (text: string) => [...panel.querySelectorAll("button")].filter(item => item.textContent === text);
+  assert.equal(actions("Record again").length, 2, "exclude the unrecorded block and count shared coverage once");
+  assert.equal(actions("Generate again").length, 2);
+  await click(actions("Record again")[0]!);
+  const dialog = () => find(".fy-editordialog__panel");
+  assert.match(dialog().textContent!, /Maren Kest.*Shot 12.*Line 1.*Wait\./);
+  await click(dialog().querySelector('[aria-label="Close"]')!);
+  await click(actions("Generate again")[1]!);
+  assert.match(dialog().textContent!, /Maren Kest.*Shot 13.*Line 2.*Wait\./);
+  assert.deepEqual(sent, []);
+  const quote = () => all(".fy-linedoor button").find(item => item.textContent === "Quote")!;
+  for (let i = 0; i < 100 && quote().hasAttribute("disabled"); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  await click(quote());
+  const request = ClientMessageSchema.parse(sent[0]);
+  assert.ok(request.kind === "prepare-performance-generation");
+  assert.deepEqual([request.shotId, request.blockId, request.expectedVoiceId], ["sh_13", "blk_second", "Charon"]);
+  const next = structuredClone(mounted!);
+  const page = next.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  page.script!.blocks[1]!.text = "Wait for me.";
+  await act(async () => __setStateForTest(next));
+  assert.equal(dialog(), null);
+  assert.equal(actions("Record again").length, 1, "do not order a retake with stale coverage");
+  assert.deepEqual(mounted!.world!.productions[0], before);
+  assert.equal(sent.length, 1);
 });
 
 it("saves a missing recording for review without selecting it, recasting or editing (#3819)", async t => {
@@ -1330,6 +1396,7 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   assert.equal(button("Choose for this line"), undefined);
   await click(button("Close audition"));
   await act(async () => __setStateForTest(matched));
+  assert.match(list.textContent!, /Transcript matches the script\. Listen for missed or repeated words\./);
   await click(button("Hear reading"));
   const play = await hearRecording("Alternate reading");
   const choose = () => button("Choose for this line");
