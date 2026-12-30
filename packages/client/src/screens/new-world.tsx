@@ -7,7 +7,7 @@ import { Working } from "../components/working.js";
 import { ApprovedGenesisContent, GenesisContentCards } from "../components/genesis-review.js";
 import { genesisMediaUrl } from "../lib/media.js";
 import { Button, Callout, cx, Select, Input, Textarea } from "../components/ui.js";
-import { useSearchParams, useNavigate } from "react-router";
+import { useLocation, useSearchParams, useNavigate } from "react-router";
 import { useRef, useState, useEffect } from "react";
 import {
   useStore, useGenesis, takeRejectedGenesisChat, listGenesisDrafts, loadGenesisDraft,
@@ -163,7 +163,9 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
   const { state, connection } = useStore();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [name, setName] = useState("");
+  const initial = useLocation().state?.firstWorldName;
+  const fromWelcome = !params.has("draft") && typeof initial === "string";
+  const [name, setName] = useState(() => fromWelcome ? initial.slice(0, 200) as string : "");
   const [logline, setLogline] = useState("");
   const [tone, setTone] = useState("");
   const [genre, setGenre] = useState("");
@@ -198,7 +200,7 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
   // so the price reviewed is the model the build runs on. Absent entries follow Settings.
   const [models, setModels] = useState<ModelChoices | undefined>(undefined);
   const [genMode, setGenMode] = useState<"form" | "chat">("form");
-  const modeTouchedRef = useRef(false);
+  const modeTouchedRef = useRef(fromWelcome);
   const genesisIdRef = useRef(draftId);
   const genesisId = genesisIdRef.current;
   const [message, setMessage] = useState("");
@@ -230,7 +232,10 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
     listGenesisDrafts();
     if (params.has("draft")) loadGenesisDraft(genesisId);
   }, [connection, genesisId]);
-  const canViewChat = harnessReady || Boolean(g?.blueprint || g?.turns.length);
+  const hasConversation = Boolean(g?.blueprint || g?.turns.length || g?.attachments.length || g?.rejectedChat || g?.chatPending);
+  const canViewChat = harnessReady || hasConversation;
+  const setup = state?.app.onboarding?.plan;
+  const manualStart = setup?.step === "done" && setup.writing === "none";
   const turns = g?.turns ?? [];
   const chatRunning = !!g?.chatPending || g?.status === "running";
   const blueprint = g?.blueprint ?? null;
@@ -241,11 +246,12 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
     if (connection === "open" && blueprint && !chatRunning && !g?.worldId && !g?.founding) reviewGenesisDraft(genesisId);
   }, [connection, blueprint, chatRunning, g?.worldId, g?.founding, genesisId]);
 
-  // With a healthy harness, talking is the front door (prototype 12a) — unless the author
-  // already picked the form themselves.
+  // A late health check must never take the form out from under the author. A saved
+  // conversation still opens in Chat even if writing was skipped during setup.
   useEffect(() => {
-    if (canViewChat && !modeTouchedRef.current) setGenMode("chat");
-  }, [canViewChat]);
+    if (!modeTouchedRef.current && (hasConversation || (harnessReady && !manualStart))) setGenMode("chat");
+  }, [hasConversation, harnessReady, manualStart]);
+  const keepForm = () => { if (genMode === "form") modeTouchedRef.current = true; };
 
   // A name typed alone is still a character: its one line is its name until one is written,
   // the fallback the conversation's own drafts get below. It was dropped instead (issue 2777).
@@ -628,7 +634,7 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
               </button>
             </span>
           </div>
-          <div className="fy-gate__body" style={{ gap: 14 }}>
+          <div className="fy-gate__body" style={{ gap: 14 }} onFocusCapture={keepForm} onInputCapture={keepForm} onClickCapture={keepForm}>
             {Object.entries(drafts).some(([, draft]) => (draft.turns.length || draft.blueprint?.name || draft.attachments.length) && !draft.worldId) && (
               <details>
                 <summary>Earlier drafts</summary>

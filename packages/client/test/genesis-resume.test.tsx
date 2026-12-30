@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { GenesisBlueprintSchema, newId, type DomainEvent } from "@arke-studio/contracts";
+import { GenesisBlueprintSchema, NEW_ONBOARDING, newId, type DomainEvent } from "@arke-studio/contracts";
 import { NewWorldScreen } from "../src/screens/new-world.js";
 import { __applyEventForTest, __setStateForTest, __setBridgeForTest, __stateForTest, genesisChat, reviewGenesisReadiness, useGenesis } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -29,6 +29,55 @@ it("holds the founding composer immediately and keeps review failures separate f
     assert.equal(genesisChat("gen-race", "Next"), true);
   } finally { __setBridgeForTest(null); __setStateForTest(FIXTURE_STATE); }
 });
+
+for (const start of ["manual", "focused form", "resumed draft"] as const) {
+  it(`keeps the author's choice as writing starts – ${start}`, async () => {
+    const dom = parseHTML("<!doctype html><html><body></body></html>");
+    Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
+    const state = structuredClone(FIXTURE_STATE);
+    if (start !== "focused form") {
+      state.app.onboarding = {
+        plan: { ...NEW_ONBOARDING, persona: "lightweight", step: "done" }, workspace: null, localModel: null,
+      };
+    }
+    state.app.health.harness = { status: "unavailable", reason: "Starting" };
+    __setStateForTest(state);
+    const sent: string[] = [];
+    __setBridgeForTest({ send: (raw: string) => sent.push(JSON.parse(raw).kind) } as unknown as ArkeBridge);
+    const container = dom.document.createElement("div"), root = createRoot(container);
+    try {
+      const genesisId = "gen-manual";
+      if (start === "resumed draft") {
+        const at = "2026-12-28T10:00:00.000Z";
+        __applyEventForTest({ type: "genesis.loaded", at, revision: 1, genesisId, conversationId: newId("cv"),
+          blueprint: GenesisBlueprintSchema.parse({ name: "Home", characters: [], locations: [], factions: [], threads: [], dropped: [] }),
+          turns: [{ id: newId("msg"), role: "user", text: "Bring Ade home.", at }], attachments: [], status: "completed" });
+      }
+      await act(async () => root.render(<MemoryRouter initialEntries={[start === "resumed draft" ? `/new?draft=${genesisId}` : "/new"]}><NewWorldScreen /></MemoryRouter>));
+      if (start === "resumed draft") {
+        assert.match(container.textContent!, /Bring Ade home/);
+        return;
+      }
+      const name = () => container.querySelector<HTMLInputElement>('input[aria-label="What this world is called"]');
+      const original = name();
+      assert.ok(original);
+      if (start === "focused form") {
+        await act(async () => { original.dispatchEvent(new dom.Event("focusin", { bubbles: true })); });
+      }
+      const ready = structuredClone(state);
+      ready.app.health.harness = { status: "healthy" };
+      ready.app.harnessModelStatus = { status: "ready" };
+      ready.app.harnessModels = start === "focused form" ? [{ id: "writer", provider: "ollama" }] : [];
+      await act(async () => __setStateForTest(ready));
+      assert.ok(name() === original, "keep the same input mounted across late readiness");
+      const chat = [...container.querySelectorAll("button")].find(b => b.textContent === "Chat");
+      assert.ok(chat);
+      await act(async () => chat.click());
+      assert.match(container.textContent!, /Start talking/);
+      assert.ok(!sent.includes("genesis-chat"));
+    } finally { await act(async () => root.unmount()); __setBridgeForTest(null); __setStateForTest(FIXTURE_STATE); }
+  });
+}
 
 it("offers a writing model without empty review sections on the founding front door", async () => {
   const dom = parseHTML("<!doctype html><html><body></body></html>");

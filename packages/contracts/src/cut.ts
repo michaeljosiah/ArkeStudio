@@ -399,6 +399,11 @@ export const PRESETS: Record<ExportPreset, { width: number; height: number; fps:
  */
 export const PICTURE_SEEK_LEAD_SEC = 1;
 
+// Three ticks per microsecond represent the Cut's 24, 25 and 30 fps and common
+// 1001-based source rates exactly. At 24 fps a whole-microsecond clock can
+// round a frame on the Viewer's tolerance boundary past it (#3828).
+const PICTURE_CLOCK = "settb=expr=1/3000000";
+
 /** Issue 1252: portrait productions start with a finishing preset, at their own frame rate. */
 export function defaultExportPreset(production: { aspect?: string }): ExportPreset {
   return production.aspect === "9:16" ? "vertical-master" : "review-cut";
@@ -832,15 +837,15 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
         // a film whose time base is its frame rate) that moved a frame which starts just after a
         // sample onto it: a reversed film opened a frame late, and so did a film of frame-long
         // ticks trimmed anywhere its in-point was not a whole number of them (issue 3808).
-        // So the stamps go to microseconds first, and a frame within the Viewer's own tolerance
+        // So the stamps go to the picture clock first, and a frame within the Viewer's own tolerance
         // of the sample counts as on it. A frame that starts exactly on a sample (every other
         // one at 2x) then falls the same way in the Viewer and here (SPEC-037 R-40).
         // Its last frame is also held before the frames are counted, not only after. `fps` ends
         // its output where the source ends, rounded as every stamp is, and at 4x the last source
         // frames sit closer than the film's: the frame the film should end on was never let out,
         // and the hold after it held the frame before.
-        const retime = speed === 1 && !reverse ? `settb=expr=1/1000000,setpts=PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`
-          : `settb=expr=1/1000000,setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
+        const retime = speed === 1 && !reverse ? `${PICTURE_CLOCK},setpts=PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`
+          : `${PICTURE_CLOCK},setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
         const conform = `${retime},fps=fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},trim=end_frame=${count}`;
         const sized = `format=gbrap,${framed}scale=${rect.width}:${rect.height}:flags=bilinear,setsar=1`;
         // `reverse` holds every frame it turns round, so it takes them as the source made them,
@@ -965,7 +970,8 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
   }
   // Convert the finished RGB picture before the look, subtitles or copy resize.
   // Implicit conversion can write BT.601 pixels without any colour tags (#3839).
-  filters.push(`[${last}]scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1[hd]`);
+  // Limit the picture here. An output -frames:v can stop the muxer before the last AAC packet (#3828).
+  filters.push(`[${last}]trim=end_frame=${endFrame - startFrame},scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1[hd]`);
   return { last: "hd", inputIndex };
 }
 
@@ -986,8 +992,9 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  * 3 is a delayed sound's timestamps counted again from its samples (R-19): the films it mends
  * were mixed with a take's sound at their start, or with none.
  * 4 places clips in samples and compensates the lookahead of every film limiter (#3828).
+ * 5 decodes the lead into a movie's audio trim before cutting its first samples (#3828).
  */
-export const MIX_GRAPH_REVISION = 4;
+export const MIX_GRAPH_REVISION = 5;
 
 /** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
 export function limiterFilter(ceilingDb: number): string {
@@ -1036,8 +1043,12 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * trim cuts it to the frame, and the margin keeps a seek's late first sample inside the read.
      */
     if (clip.loopSec !== undefined) args.push("-stream_loop", "-1");
-    // Windowed at the input so the source starts where the clip's own in-point says (R-19).
-    if (clip.sourceInSec !== undefined && clip.sourceInSec > 0) args.push("-ss", String(clip.sourceInSec));
+    // A direct seek into AAC can lose the opening samples of the word.
+    // Decode a short lead, trimming by timestamp before resetting the
+    // clock so a stream that starts late keeps all of its available sound.
+    const sourceIn = clip.sourceInSec ?? 0;
+    const lead = clip.loopSec === undefined && /\.(mp4|m4v|mov|m4a)$/i.test(clip.path) ? Math.min(sourceIn, .25) : 0;
+    if (sourceIn > lead) args.push("-ss", lead ? (sourceIn - lead).toFixed(6) : String(sourceIn));
     if (clip.loopSec !== undefined) args.push("-t", String(Number((d + OVERLAY_READ_MARGIN_SEC).toFixed(6))));
     args.push("-i", paths[i]!);
     // One frame at 24 fps is exactly 2,000 samples, but not a whole millisecond.
@@ -1088,7 +1099,8 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * ten. A loop's clock is counted from its samples before anything reads it (R-105); a sound read
      * once keeps the clock it always had, which the delay below relies on.
      */
-    const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," : "";
+    const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," :
+      lead ? `atrim=start=${lead.toFixed(6)},asetpts=PTS-STARTPTS,` : "";
     filters.push(
       `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
     );
@@ -1166,7 +1178,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
        * second of decoding and not the whole head of a long source, and the frames are chosen on
        * the clip's own clock below. A read from the file's start counts from its first frame, as
        * the compositor's does; a seek counts from where it landed, which FFmpeg measures from
-       * the file's start. The clock is in microseconds before anything is taken from it, as the
+       * the file's start. The clock changes before anything is taken from it, as the
        * compositor's is: in a film whose ticks are a frame long, taking the Viewer's tolerance
        * off a stamp moved it a whole frame, and every clip opened a frame late.
        */
@@ -1174,7 +1186,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
       if (seekSec > 0) args.push("-ss", seekSec.toFixed(6));
       if (item.outSec !== undefined) args.push("-to", String(item.outSec));
       args.push("-i", `${worldDir}/${item.path}`);
-      const clock = `settb=expr=1/1000000,${seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`}`;
+      const clock = `${PICTURE_CLOCK},${seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`}`;
       /*
        * Conformed to the shot's slot, which is what makes the slot binding (issue 450).
        *
@@ -1358,9 +1370,13 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    */
   const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy, master);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
+  // A limiter can flush the right samples with a gap in their timestamps. Count the
+  // delivered samples after it, so the last packet cannot lengthen a composited movie.
+  const countSamples = plan.effectRender !== undefined && audioGraph.hasAudio;
+  if (countSamples) filters.push("[aout]asetpts=N/SR/TB[delivered]");
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
-  if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
-  if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
+  if (audioGraph.hasAudio) args.push("-map", countSamples ? "[delivered]" : "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
+  if (plan.effectRender) args.push("-pix_fmt", "yuv420p");
   // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
   if (copy === undefined) args.push(...masterOutput(PRESETS[plan.preset].crf, plan.effectRender === undefined), outFile);
   else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));

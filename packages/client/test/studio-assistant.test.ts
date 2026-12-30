@@ -198,7 +198,8 @@ it("keeps drafts on close/world-independent history changes and restores only ob
   const before = h.sent.length; h.client.setConnected(true); assert.deepEqual(h.sent.slice(before).map(message => message.command.action), ["watch"]);
   assert.equal(h.sent.filter(message => message.command.action === "send").length, 1); h.client.dispose();
 });
-it("creates a new conversation without a watch update stealing its draft, then sends only after its correlated receipt", async () => {
+it("creates a new conversation without a watch update stealing its draft, then sends only after its correlated receipt", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = fixture(); h.deliver(state()); h.client.draft("An explicit request");
   const sending = h.client.send("provider/model"), create = h.sent.at(-1)!;
   assert.equal(await h.client.send("provider/model"), false, "a repeated press cannot create another thread/send");
@@ -218,7 +219,8 @@ it("an unconfirmed mutation retains the draft and is never automatically retried
   assert.equal(await h.client.send("provider/model"), false); assert.equal(h.client.getSnapshot().draft, "Retain after timeout");
   assert.match(h.client.getSnapshot().trouble!, /unconfirmed/); assert.equal(h.sent.filter(message => message.command.action === "send").length, 1); h.client.dispose();
 });
-it("keeps explicit model choices with their thread, including a newly created one", async () => {
+it("keeps explicit model choices with their thread, including a newly created one", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = fixture(); h.deliver(state([other])); h.client.select(null); h.client.draft("A new thread"); h.client.pickModel("provider/chosen");
   const sending = h.client.send("provider/chosen"); h.deliver(state([other, id])); h.reply(h.sent.at(-1)!, "ok", id);
   await new Promise(resolve => setImmediate(resolve)); h.reply(h.sent.at(-1)!, "accepted", id); assert(await sending);

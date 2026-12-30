@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, castCompositionMatches, orderedShots, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
-  type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
+  canonicalJson, castCompositionMatches, orderedShots, performanceLineKey, TopviewApprovalSchema, TopviewCheckSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
+  takeMediaInputs, type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
@@ -19,6 +19,7 @@ interface Host {
   store(): WorldStore | null | undefined;
   key(): Promise<string | null>;
   pricing(): TopviewPricing | undefined;
+  supportsCamera?(): boolean;
   enqueue(input: EnqueueInput): Promise<Job>;
 }
 interface Held {
@@ -38,11 +39,14 @@ export class TopviewTakes {
   private async current(check: Check) {
     const store = this.host.store();
     if (!store || store.worldId !== check.worldId) throw new Error("Reopen the approved world.");
-    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" });
+    const result = await inspectTakeScore(store, { ...check, kind: "inspect-take-score" }, this.host.supportsCamera?.());
     if (!result.ok) throw new Error(result.reason);
     if (result.digest !== check.digest) throw new Error("The request or references changed. Rebuild the Take Score.");
     if ((castCompositionMatches(result.request).length > 0) !== !!check.allowCastAsComposition) {
       throw new Error("Review the cast references used as composition frames before checking the price.");
+    }
+    if (result.request.inputAudios.some(input => input.boundarySilence) !== !!check.acceptsGuideSilence) {
+      throw new Error("Review the silence in the listed voice guides before checking the price.");
     }
     return { store, request: result.request };
   }
@@ -74,19 +78,26 @@ export class TopviewTakes {
     if (!guideBasis) throw new Error("Confirm cloud rights for the single-speaker guides.");
     const production = store.getBundle().productions.find(item => item.meta.id === request.productionId)!;
     const items: PerformanceAudioRequest[] = [];
+    // One uploaded file can stand for several spoken occurrences. Consume
+    // one cue per binding, checking every distinct selected performance.
+    const cues = (request.dialogueCues ?? []).map(cue => production.performances.find(item => item.id === cue.performanceId));
     for (const input of request.inputAudios) {
       for (const binding of input.bindings) {
-        const read = production.performances.find(item => item.target.shotId === binding.shotId &&
-          item.provenance.outputHash === input.digest && item.target.sceneId === request.sceneId &&
-          Object.values(production.performanceReview.selections).some(selection => selection.performanceId === item.id));
-        if (!read) throw new Error("The selected master changed.");
+        const index = cues.findIndex(item => item?.target.shotId === binding.shotId &&
+          item.provenance.outputHash === input.digest && item.target.sceneId === request.sceneId);
+        const read = index < 0 ? null : cues.splice(index, 1)[0];
+        if (!read || production.performanceReview.selections[performanceLineKey(read.target)]?.performanceId !== read.id) {
+          throw new Error("The selected master changed.");
+        }
         if (items.some(item => item.performanceId === read.id)) continue;
         const review = production.performanceReview.reviews.findLast(item => item.performanceId === read.id);
         if (review?.decision !== "accept") throw new Error("Select a reviewed master before sending a guide.");
         items.push({ performanceId: read.id, hash: input.digest, acceptedReviewAt: review.ts, intent: "voice-reference",
-          warningCodes: [], singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
+          warningCodes: input.boundarySilence ? ["boundary-silence"] : [],
+          singleSpeaker: true, noMusic: true, cloudBasis: guideBasis, source: "explicit" });
       }
     }
+    if (cues.length) throw new Error("Check every spoken line against its approved guide.");
     const cleared = await resolvePerformanceAudioReferences(store, request.productionId, request.sceneId, items, quoteId, false,
       { acknowledge: stage === "record", at: approvedAt });
     if (stage !== "review") {
@@ -107,6 +118,7 @@ export class TopviewTakes {
     this.quotes.delete(held.quote.id); // consume before any await, including a simultaneous second press
     const { quote, request, check } = held;
     if (approval.guideBasis !== check.guideBasis) throw new Error("Voice permissions changed. Review a new quote.");
+    if (approval.acceptsGuideSilence !== check.acceptsGuideSilence) throw new Error("Guide silence review changed. Review a new quote.");
     if (approval.allowCastAsComposition !== check.allowCastAsComposition) throw new Error("Composition choice changed. Review a new quote.");
     const budget = topviewBudget(request, quote);
     if (approval.budgetMicros !== budget) throw new Error(expired);
@@ -122,6 +134,15 @@ export class TopviewTakes {
     const scene = production.scenes.find(item => item.id === request.sceneId)!;
     const shots = orderedShots(scene);
     const coversShots = request.pieces.map(piece => piece.shotId);
+    // Feedback cites the sheet version at dispatch. One image can be
+    // both a drawing and a cast reference, so inspect every binding.
+    const referenced = new Set<string>();
+    for (const image of request.inputImages) for (const { role, path } of image.bindings) {
+      if (role !== "room" && role !== "face" && role !== "body" && role !== "wardrobe") continue;
+      const sheetId = /^references\/([^/]+)\//.exec(path)?.[1];
+      if (sheetId) referenced.add(sheetId);
+    }
+    const sheets = Object.fromEntries(world.sheets.filter(sheet => referenced.has(sheet.id)).map(sheet => [sheet.id, sheet.version]));
     const input: EnqueueInput = {
       provider: "topview", capability: "video", model: "topview-happywan", worldId: check.worldId,
       productionId: check.productionId, idempotencyKey: quote.id,
@@ -131,7 +152,7 @@ export class TopviewTakes {
       estimatedMicroUsd: topviewLedgerCost(budget, approval.microUsdPerCredit),
       params: { topviewDecision: decision, prompt: request.prompt, durationSec: request.duration, resolution: request.resolution,
         generationQuoteProduction: true,
-        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets: {} },
+        provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets },
         shotPlan: request.pieces.map(piece => ({ shotId: piece.shotId, number: shots.find(shot => shot.id === piece.shotId)!.number,
           startSec: piece.takeStart / request.frameRate, endSec: piece.takeEnd / request.frameRate })) },
     };
@@ -172,7 +193,7 @@ export class TopviewTakes {
     };
     const store = await validate(true);
     const bytes = new Map<string, Uint8Array>();
-    for (const input of [...decision.request.inputImages, ...decision.request.inputAudios]) {
+    for (const input of takeMediaInputs(decision.request)) {
       const path = await containedWorldFilePath(store.dir, input.bindings[0]!.path);
       const data = await readFile(path);
       if (sha256(data) !== input.digest) throw new Error("A reference changed before upload.");

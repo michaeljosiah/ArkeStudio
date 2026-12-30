@@ -35,6 +35,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { MemoryRouter, useNavigate } from "react-router";
 import { App } from "./App";
+import { CharacterDialog } from "./screens/scene-workspace/character-dialog";
 import { __setBridgeForTest, __setStateForTest, __connectionStatusForTest } from "./lib/store";
 import { scenesLayoutFixture } from "../test/scenes-layout-fixture";
 ${styles}
@@ -49,10 +50,17 @@ window.settleLayout=async()=>{
 };
 window.mountLayout=async(route="cast",mode="normal")=>{
  renderer?.unmount();const state=scenesLayoutFixture(mode),world=state.world;
+ const characterScene=route==="character" && world.productions[0].scenes.find(scene=>scene.id==="sc_04");
+ if(characterScene)characterScene.shots[1].audio={kind:"vo",speaker:"maren-kest",line:"A long line. ".repeat(18)+"Station".repeat(20)};
 
  const sheetRefs=Object.fromEntries(world.sheets.map(s=>[s.id,{tiles:6,productions:["saltlight","ledger"],artifacts:["a1","a2"],scenes:["s1","s2"],takesByVersion:{4:2},incomingLinks:[]}]));
  window.commands=[];const bridge={connect(){},send(raw){window.commands.push(JSON.parse(raw));},subscribe(){return()=>{};},coordinatorHttpBase:()=>location.origin};window.arke=bridge;__setBridgeForTest(bridge);__setStateForTest(state,{sheetRefs});__connectionStatusForTest("open");
- renderer=createRoot(document.getElementById("root"));flushSync(()=>renderer.render(<MemoryRouter initialEntries={["/w/"+world.meta.worldId+"/"+route]}><Navigation/><App/></MemoryRouter>));await window.settleLayout();
+ renderer=createRoot(document.getElementById("root"));
+ flushSync(()=>renderer.render(<MemoryRouter initialEntries={["/w/"+world.meta.worldId+"/"+route]}>
+  {characterScene ? <CharacterDialog world={world} production={world.productions[0]} scene={characterScene}
+    sheetId="maren-kest" onClose={()=>{}} onWrite={()=>false}/> : <><Navigation/><App/></>}
+ </MemoryRouter>));
+ await window.settleLayout();
 };
 window.measureLayout=()=>{
  const selectors=[".fy-scene-back",".fy-sw__centre",".fy-sw__context",".fy-sw__toolbar",".fy-swrow__band",".fy-swrow__frame",".fy-swrow__body",".fy-swrow__actions",".fy-shot__strip",".fy-shot__frame",".fy-shot__body",".fy-shot__section",".fy-shot__camera",".fy-swstage__viewport",".fy-swstage__timeline",".fy-sw__rail",".fy-ledger .fy-row",".fy-row__thumb","dialog[open]"];
@@ -112,7 +120,8 @@ try {
   const check=async(name)=>{const m=await js("window.measureLayout()");records.push({name,...m});await writeFile(join(dir,"measurements.json"),JSON.stringify(records,null,2));await capture(name);if(m.overflow)console.log(name,"overflow",m.sideways,await js('Array.from(document.querySelectorAll(".fy-sw__centre *,.fy-prodmain *")).filter(e=>{const r=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>innerWidth||r.left<0}).map(e=>({tag:e.tagName,class:e.className,width:e.getBoundingClientRect().width,x:e.getBoundingClientRect().x,sw:e.scrollWidth,cw:e.clientWidth,text:e.textContent.slice(0,80)}))'));if(!baseline && !name.startsWith("desktop-"))assert.equal(m.overflow,false,name+" overflow");return m;};
   const click=async selector=>{const point=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"nearest"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...point});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...point});await js("window.settleLayout()");};
   const keyPress=async(key,windowsVirtualKeyCode,modifiers=0)=>{
-    for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,modifiers});
+    for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,modifiers,
+      ...(key==="Enter" && type==="keyDown" ? {text:"\r"} : {})});
     await js("window.settleLayout()");
   };
   const escape=()=>keyPress("Escape",27);
@@ -145,6 +154,31 @@ try {
     if(only&&only!==name)continue;
     await size(width,height,touch);await cdp("Emulation.setTouchEmulationEnabled",{enabled:!process.argv.includes("--hover")});
     await js('document.documentElement.style.setProperty("--smoke-safe-bottom",'+JSON.stringify(width<600?"20px":"0px")+')');
+    if (!baseline && ["small","phone","desktop"].includes(name)) {
+      await js('window.mountLayout("character")');
+      await check(name+"-character");
+      const portrait = await js('document.querySelector(".fy-chardialog__picture").getBoundingClientRect().toJSON()');
+      const body = await js('document.querySelector(".fy-chardialog__body").getBoundingClientRect().toJSON()');
+      assert.ok(width < 760 ? portrait.bottom <= body.top : portrait.right <= body.left);
+      assert.ok(await js('document.querySelector(".fy-chardialog__body").scrollWidth <= document.querySelector(".fy-chardialog__body").clientWidth'));
+      const record = '.fy-chardialog__card[aria-label^="Record a line"]';
+      await click(record);
+      await keyPress("Tab",9);
+      assert.equal(await js('document.activeElement.matches(".fy-linedoor select")'),true);
+      await keyPress("Tab",9);
+      assert.equal(await js('document.activeElement.textContent'),"Next unrecorded line");
+      await keyPress("Enter",13);
+      assert.equal(await js('document.querySelector(".fy-linedoor select").value'),"sc_04/sh_13/legacy");
+      assert.ok(await js('(()=>{const d=document.querySelector(".fy-linedoor");return d.clientWidth>230 && d.scrollWidth<=d.clientWidth})()'));
+      await check(name+"-record");
+      await escape();
+      assert.equal(await js("document.activeElement.matches("+JSON.stringify(record)+")"),true);
+      await keyPress("Enter",13);
+      assert.equal(await js('document.activeElement.matches(".fy-linedoor__close")'),true);
+      await escape();
+      assert.equal(await js('document.querySelector(".fy-chardialog").open'),true);
+      assert.equal(await js("document.activeElement.matches("+JSON.stringify(record)+")"),true);
+    }
     for(const [label,route,mode] of [["scenes","p/saltlight/scenes","normal"],["scene","p/saltlight/scenes/sc_04?view=storyboard","normal"],["empty","p/saltlight/scenes/sc_04?view=storyboard","empty"],["shot","p/saltlight/scenes/sc_04/shots/sh_12","normal"],["stage","p/saltlight/scenes/sc_04/shots/sh_12?view=stage","normal"]]){
       await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:0,y:0});
       await js('window.mountLayout('+JSON.stringify(route)+','+JSON.stringify(mode)+')');await check(name+'-'+label);

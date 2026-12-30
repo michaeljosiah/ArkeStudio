@@ -30,24 +30,121 @@ it("compares endpoints and retains native flash and flare frames between quarter
   const review = returnPicture(source, "film", 30, 2)!;
   assert.equal(review.samples[1]!.frame, 3, "display the Cut frame containing the event");
   assert.equal(review.samples[1]!.at, .125, "seek the native timestamp, not the start of the Cut frame");
+  assert.equal(review.samples[1]!.endSec, 4 / 24, "the next native frame ends the finding");
+  const bad = structuredClone(scan.evidence);
+  bad.samples[1]!.endSec = bad.samples[1]!.at;
+  assert.equal(ReturnPictureSchema.safeParse(bad).success, false);
   assert.equal(returnPicture(source, "film", 30, 3), null);
   assert.equal(returnPicture({ ...source, mediaHash: "sha256:" + "b".repeat(64) }, "film", 30, 2), null);
 });
 
-it("flags a figure appearing beside a stationary shut door and disappearing again, without assigning an identity", () => {
+function shutDoor(visible: (frame: number) => boolean) {
   const picture = clip();
   for (const [i, frame] of picture.frames.entries()) {
     // Fixed door and handle. A separate silhouette arrives with no intervening motion.
     for (let y = 6; y < 20; y++) frame.fill(115, y * 40 + 3, y * 40 + 18);
     frame[10 * 40 + 15] = 180;
-    if (i < 10 || i >= 35) continue;
+    if (!visible(i)) continue;
     for (let y = 2; y < 6; y++) frame.fill(155, y * 40 + 25, y * 40 + 29);
     for (let y = 6; y < 22; y++) frame.fill(155, y * 40 + 23, y * 40 + 31);
   }
+  return picture;
+}
+
+it("flags a figure appearing beside a stationary shut door and disappearing again, without assigning an identity", () => {
+  const picture = shutDoor(i => i >= 10 && i < 35);
   const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
   assert.deepEqual(samples.flatMap(item => item.finding ? [[item.at, item.finding]] : []),
     [[10 / 24, "change"], [35 / 24, "change"]]);
   assert.equal(pictureExclusions(samples.map(item => ({ finding: item.finding }))).length, 1);
+});
+
+it("holds only the first and last native frames when a figure appears there alone (#3827)", () => {
+  const picture = shutDoor(i => i === 0 || i === 47);
+  picture.times[1] = .031;
+  picture.times[47] = 1.97;
+  const topviewPicture = scanReturnPicture(picture, 2, hash)!.evidence;
+  const source = { id: "source", mediaHash: hash, params: { topviewPicture } };
+  const held = returnPicture(source, "film", 25, 2)!.samples.filter(item => item.finding);
+  assert.deepEqual(held.map(item => [item.frame, item.at, item.endSec, item.finding]),
+    [[0, 0, .031, "change"], [49, 1.97, 2, "change"]]);
+  assert.deepEqual(pictureExclusions(held), ["Keep people and objects continuous. Do not make anyone or anything appear or vanish abruptly."]);
+});
+
+it("leaves edge motion, broad edits and the quiet side of a flare out of local change findings (#3827)", () => {
+  const moving = shutDoor(i => i === 0 || i === 47);
+  moving.frames[3]!.fill(87, 0, 100);
+  moving.frames[44]!.fill(87, 0, 100);
+  const broad = clip();
+  broad.frames[0]!.fill(175);
+  broad.frames[47]!.fill(175);
+  const light = clip();
+  for (const i of [1, 2, 3, 44, 45, 46]) light.frames[i]!.fill(240, 0, 80);
+  for (const picture of [moving, broad]) {
+    const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+    assert.deepEqual(samples.filter(sample => sample.finding), []);
+  }
+  assert.deepEqual(scanReturnPicture(light, 2, hash)!.evidence.samples.filter(sample => sample.finding), [
+    { at: 1 / 24, endSec: 4 / 24, finding: "flare" },
+    { at: 44 / 24, endSec: 47 / 24, finding: "flare" },
+  ]);
+});
+
+it("keeps the bright frames across a quarter second and a separate change when the light falls (#3827)", () => {
+  const picture = clip();
+  for (const i of [5, 6, 7]) picture.frames[i]!.fill(240, 0, 80);
+  for (const frame of picture.frames.slice(8)) frame.fill(155, 300, 440);
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [
+    { at: 5 / 24, endSec: 8 / 24, finding: "flare" },
+    { at: 8 / 24, endSec: 9 / 24, finding: "change" },
+  ]);
+});
+
+it("allows local fades and pulses across a strip sample for up to 200 ms", () => {
+  const picture = clip();
+  picture.times = picture.times.map((_, i) => i / 25);
+  for (const [i, frame] of picture.frames.entries()) frame.fill(60 + 20 * Math.max(0, Math.min(5, i - 4)), 0, 120);
+  const evidence = scanReturnPicture(picture, 1.92, hash)!.evidence;
+  const change = evidence.samples.find(item => item.finding)!;
+  assert.deepEqual(change, { at: .2, endSec: .4, finding: "change" });
+  change.finding = "flare";
+  assert.equal(ReturnPictureSchema.safeParse(evidence).success, true);
+  change.endSec = .41;
+  assert.equal(ReturnPictureSchema.safeParse(evidence).success, false);
+  change.finding = "change";
+  assert.equal(ReturnPictureSchema.safeParse(evidence).success, false);
+  picture.times = picture.times.map((_, i) => i / 24);
+  assert.ok(scanReturnPicture(picture, 2, hash)!.evidence.samples.every(item => !item.finding));
+});
+
+it("holds the whole fade once when one of its steps also counts as a jump", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) {
+    frame.fill(i < 5 ? 60 : i === 5 ? 80 : i === 6 ? 140 : 160, 0, 120);
+  }
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [{ at: 5 / 24, endSec: 8 / 24, finding: "change" }]);
+});
+
+it("keeps a flare on its own native frame during a local fade", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) frame.fill(60 + 25 * Math.max(0, Math.min(3, i - 4)), 0, 120);
+  picture.frames[6]!.fill(255, 400, 500);
+  const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+  assert.deepEqual(samples.filter(item => item.finding), [
+    { at: 5 / 24, endSec: 8 / 24, finding: "change" }, { at: 6 / 24, endSec: 7 / 24, finding: "flare" },
+  ]);
+});
+
+it("leaves sustained motion, broad fades and a brief return to the same picture alone (#3827)", () => {
+  const picture = clip();
+  for (const [i, frame] of picture.frames.entries()) {
+    frame.fill(60 + 24 * Math.max(0, Math.min(i - 2, 3)));
+    if (i >= 10 && i < 23) frame.fill(30, (i - 10) * 40, (i - 8) * 40);
+    if (i >= 32 && i < 35) frame.fill(132 - 25 * (2 - Math.abs(i - 33)), 0, 220);
+  }
+  assert.deepEqual(scanReturnPicture(picture, 2, hash)!.evidence.samples.filter(item => item.finding), []);
 });
 
 it("keeps a repeated fault excluded until both moments are reviewed on the matching approval", () => {

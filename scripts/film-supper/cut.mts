@@ -51,7 +51,7 @@ async function reviewDrawings(store: WorldStore, range: AnimaticRange) {
   assert.deepEqual(prop?.bindings.filter(b => b.role === "prop").map(b => b.shotId), ["sh_1", "sh_3"]);
   const approval = latestAnimatic(store.getBundle().productions[0]!, range.sceneId)!;
   assert.equal(approval.media.length, 7);
-  return async (current: WorldStore, restored: boolean) => {
+  return async (current: WorldStore) => {
     assert.deepEqual(latestAnimatic(current.getBundle().productions[0]!, range.sceneId), approval);
     for (const item of approval.media) {
       const path = retainedMediaPath(approval, item.path);
@@ -59,12 +59,8 @@ async function reviewDrawings(store: WorldStore, range: AnimaticRange) {
       assert.equal(sha256(await readFile(join(current.dir, path))), item.hash);
     }
     const next = await inspect(current);
-    if (restored) {
-      assert.ok(next.ok && next.digest === score.digest);
-      console.log("Verified retained drawings, mix, letter box, two guides and restored Take Score after Undo");
-    } else {
-      assert.ok(!next.ok && next.reason.includes("scene changed"));
-    }
+    assert.ok(next.ok, next.ok ? "" : next.reason);
+    assert.equal(next.digest, score.digest);
   };
 }
 
@@ -119,13 +115,13 @@ export async function rehearseCut(original: string, media: { ffmpeg: string; ffp
       await reopen();
       assert.ok(pictureAtSec(preview(), 0)!.path!.includes("/takes/" + switches[0]!.takeId + "/"));
       assert.deepEqual(preview().audio, drawings.audio);
-      await checkApproval?.(store, false);
+      await checkApproval?.(store);
       await applyHumanTimelineCommand(store, production().meta.id, { kind: "undo", baseRevision: timeline().revision });
       await reopen();
       assert.deepEqual(production().selections, saved);
       assert.deepEqual(preview().overlays, drawings.overlays);
       assert.deepEqual(preview().audio, drawings.audio);
-      await checkApproval?.(store, true);
+      await checkApproval?.(store);
 
       await apply(switches);
       for (const cut of [72, 66] as const) {

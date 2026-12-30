@@ -12,15 +12,19 @@ import {
   formatFrames,
   orderedShots,
   orderedTrackClips,
+  returnPictureHold,
   rippledEdit,
+  topviewSentTake,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
+  type RenderPictureLayer,
   type ResolvedPictureCut,
   type SourceLengthFrames,
   type TimelineClip,
   type TimelineClipCommand,
   type TimelineClipId,
+  type TimelineCommand,
 } from "@arke-studio/contracts";
 import { Portrait } from "../components/portrait.js";
 import { cx } from "../components/ui.js";
@@ -79,6 +83,7 @@ export function pictureClipViews(
   artifacts: readonly ArtifactSidecar[] = [],
   /** The name a placed file is known by (issue 1005); the record's label is the file name. */
   nameOf: (artifact: ArtifactSidecar) => string = (artifact) => artifact.file.split("/").pop() ?? artifact.file,
+  rehearsal?: readonly RenderPictureLayer[],
 ): PictureClipView[] {
   const base = basePictureTrack(timeline);
   if (base === null) return [];
@@ -88,23 +93,29 @@ export function pictureClipViews(
   // Before the first save the cut is the legacy derivation, which names shots and not clips; the
   // seeded record's clips are one per shot, so the shot is the join there.
   const byShot = new Map(played.map((entry) => [entry.shot.id, entry] as const));
+  const pictures = rehearsal && new Map(rehearsal.map(layer => [layer.clipId, layer]));
   return orderedTrackClips(base).map((clip) => {
     const shotId = clip.source.kind === "shot" ? clip.source.shotId : null;
     const entry = byClip.get(clip.id) ?? (shotId !== null ? byShot.get(shotId) : undefined);
     const artifact = clip.source.kind === "artifact" ? artifacts.find(item => clip.source.kind === "artifact" && item.id === clip.source.artifactId) : undefined;
     const mediaPath = artifact ? `artifacts/${artifact.file}` : entry?.media?.path;
+    const layer = shotId && !mediaPath ? pictures?.get(clip.id) : undefined;
+    const drawing = layer?.still ? layer.path : undefined;
+    const blockout = layer?.kind === "media" && !layer.still && layer.path
+      ? artifacts.find(item => item.kind === "video" && "artifacts/" + item.file === layer.path) : undefined;
+    const preview = blockout ? "Blockout" : drawing ? "Drawing" : null;
     const still = artifact !== undefined && artifact.kind !== "video";
     return {
       clip,
       label: clip.source.kind === "shot"
-        ? `${entry?.shot.title ?? clip.source.label}${mediaPath ? "" : " · no accepted take"}`
+        ? `${preview ? preview + " · " : ""}${entry?.shot.title ?? clip.source.label}${mediaPath || preview ? "" : " · no accepted take"}`
         : artifact ? nameOf(artifact) : clip.source.label,
       // A placed file's picture is its poster or itself (issue 1037); a take's is the frame beside it.
-      poster: artifact ? artifactPicturePath(artifact) : mediaPath ? posterize(mediaPath) : null,
+      poster: blockout ? artifactPicturePath(blockout) : artifact ? artifactPicturePath(artifact) : mediaPath ? posterize(mediaPath) : drawing ?? null,
       // The resolver's in-point already carries the clip's own source offset (contracts
       // `resolvePictureTimeline`); only the legacy derivation, which knows shots and not clips,
       // leaves the offset to be added here.
-      footage: mediaPath && !still
+      footage: blockout && layer?.path ? { path: layer.path, inSec: layer.sourceInSec } : mediaPath && !still
         ? { path: mediaPath, inSec: entry?.media?.inSec ?? clipSourceInSec(clip, frameRate) }
         : null,
       // A text clip has no file behind it and is never a gap: it always resolves (SPEC-065 R-3).
@@ -184,23 +195,26 @@ function PictureClip({ view, slug, frameRate, style, className, children, ...res
   const [missingFor, setMissingFor] = useState<string | null>(null);
   const pictureKey = `${slug ?? ""}|${view.poster ?? ""}`;
   const posterMissing = view.poster !== null && missingFor === pictureKey;
+  const rehearsal = view.gap && view.poster !== null ? view.footage ? "Blockout" : "Drawing" : null;
   return (
     <button ref={ref} type="button" className={className} style={style} data-in-sec={view.footage?.inSec}
-      data-source={view.clip.source.kind === "text" ? "text" : undefined} {...rest}>
+      data-source={view.clip.source.kind === "text" ? "text" : rehearsal?.toLowerCase()} {...rest}>
       {children}
       {view.clip.source.kind === "text" ? (
         // Text has no poster and no footage: a Film mark here would read as a missing picture,
         // so the chip carries a T and its first line (SPEC-065 R-33, turn 277 rule 3).
         <TextChip label={view.label} />
-      ) : view.gap ? (
-        <span className="fy-pictclip__gap">{view.label}</span>
+      ) : view.gap && (!rehearsal || (rehearsal === "Drawing" && posterMissing)) ? (
+        <span className="fy-pictclip__gap">{posterMissing ? "Drawing unavailable" : view.label}</span>
       ) : (
         <>
           {view.poster === null || posterMissing
             ? <div className="fy-portrait--fallback"><Film size={18} /></div>
             : <Portrait worldSlug={slug} path={view.poster} label="" radius={0} onAvailabilityChange={(available) => setMissingFor(available ? null : pictureKey)} />}
           <Filmstrip slug={slug} footage={view.footage} durationSec={view.clip.durationFrames * clipSpeed(view.clip) / frameRate} widthPx={width} reverse={view.clip.reverse === true} />
-          <span className="fy-cutseg__tag">{compact && view.clip.source.kind === "shot" ? view.clip.source.shotNumber : view.label.replace(/^shot /, "")}</span>
+          <span className="fy-cutseg__tag">{compact && view.clip.source.kind === "shot"
+            ? rehearsal ? `${rehearsal} ${view.clip.source.shotNumber}` : view.clip.source.shotNumber
+            : view.label.replace(/^shot /, "")}</span>
           {/* Many of a chapter's pieces play under the room with their own sound off: the lane says which (SPEC-038 R-90). */}
           {view.clip.audio === "mute" && <span className="fy-cutseg__mute">MUTE</span>}
         </>
@@ -782,15 +796,19 @@ function TimingRow({
 /** The immutable candidates for one shot, with their append-only review state (SPEC-039 R-22). */
 export function TakePicker({
   production,
-  shotId,
+  artifacts,
+  clip,
   disabled,
-  onSwitch,
+  onCommands,
 }: {
   production: ProductionBundle;
-  shotId: string;
+  artifacts: readonly ArtifactSidecar[];
+  clip: TimelineClip;
   disabled: boolean;
-  onSwitch: (takeId: string) => void;
+  onCommands: (commands: TimelineCommand[], label: string) => void;
 }) {
+  if (clip.source.kind !== "shot") return null;
+  const { shotId } = clip.source;
   const current = production.selections[shotId]?.acceptedTakeId ?? null;
   const reviewable = reviewableTakesForShot(production, shotId);
   const candidates = production.takes.filter(
@@ -810,6 +828,15 @@ export function TakePicker({
       {candidates.length === 0 && <p className="fy-cutinspect__note">No footage covers this shot yet.</p>}
       {candidates.map((take) => {
         const inUse = take.id === current;
+        const hold = returnPictureHold(production, take, artifacts);
+        // A checked voice can replace its master later. Never introduce
+        // the whole soundtrack over the approved mix on this first switch.
+        const muted = topviewSentTake(production, take, shotId)?.piece.clipId === clip.id;
+        const select = () => {
+          const commands: TimelineCommand[] = [{ kind: "switch-take", shotId, takeId: take.id }];
+          if (muted && clip.audio !== "mute") commands.push({ kind: "set-clip-audio", clipId: clip.id, audio: "mute" });
+          onCommands(commands, muted ? "Use muted take" : "Switch take");
+        };
         const decision = decisionFor(take.id);
         const takeIndex = reviewable.findIndex((candidate) => candidate.id === take.id);
         return (
@@ -824,12 +851,13 @@ export function TakePicker({
             <button
               type="button"
               className="fy-takepick__use"
-              disabled={disabled || inUse}
+              disabled={disabled || inUse || !!hold}
               aria-pressed={inUse}
-              onClick={() => onSwitch(take.id)}
+              onClick={select}
             >
-              {inUse ? "In use" : "Use"}
+              {inUse ? "In use" : muted ? "Use muted" : "Use"}
             </button>
+            {hold && <span className="fy-takepick__hold">{hold}</span>}
           </div>
         );
       })}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCanonicalAudioGraph, DEFAULT_MIX, type RenderAudioItem } from "@arke-studio/contracts";
+import { buildCanonicalAudioGraph, buildFfmpegArgs, DEFAULT_MIX, type RenderAudioItem } from "@arke-studio/contracts";
 import { createNodeMediaProcessRunner } from "../../src/media/node-media-host.js";
 
 /**
@@ -29,6 +29,39 @@ async function run(tool: "ffmpeg" | "ffprobe", args: string[]): Promise<Uint8Arr
   assert.equal(result.code, 0, result.stderr); return result.stdout;
 }
 
+test("delivers a cue in the last partial AAC packet of a composited scene (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-scene-tail-"));
+  try {
+    // The final 752 samples need another AAC packet. Put the only audible cue wholly inside it.
+    const frames = 91, totalSec = frames / 24, samples = frames * 2000;
+    await run("ffmpeg", ["-f", "lavfi", "-i", `aevalsrc=0.4*sin(2*PI*800*t)*gte(n\\,${samples - 600}):s=48000`,
+      "-af", `atrim=end_sample=${samples}`, "-ac", "2", "-frame_size", "4096", join(dir, "sound.flac")]);
+    const clip = (role: RenderAudioItem["role"], start: number, end: number): RenderAudioItem => ({
+      path: "sound.flac", role, gainDb: 0, startSec: start / 24, endSec: end / 24, sourceInSec: 0,
+    });
+    const out = join(dir, "scene.mp4");
+    const args = buildFfmpegArgs({ preset: "review-cut", frameRate: 24, items: [], overlays: [], totalSec,
+      audio: [clip("music", 71, 84), clip("dialogue", 0, 90), clip("ambience", 0, frames)],
+      effectRender: { rendererVersion: "software-rgba-v2", width: 128, height: 72, frameRate: 24, startFrame: 0, endFrame: frames,
+        pictureLayers: [], effectLayers: [], issues: [] } }, dir, out, "unused.ttf", []);
+    await run("ffmpeg", args);
+    const count = await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+      "stream=nb_read_frames", "-of", "csv=p=0", out]);
+    assert.equal(Number(new TextDecoder().decode(count)), frames);
+    const sound = await run("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries",
+      "stream=duration", "-of", "csv=p=0", out]);
+    assert.ok(Math.abs(Number(new TextDecoder().decode(sound)) - totalSec) <= 0.001, "MP4 duration to the millisecond");
+    const pcm = await run("ffmpeg", ["-i", out, "-map", "0:a:0", "-ac", "1", "-f", "s16le", "pipe:1"]);
+    assert.ok(pcm.length / 2 >= samples && pcm.length / 2 < samples + 1024);
+    const data = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    let peak = 0;
+    for (let i = samples - 480; i < samples; i++) peak = Math.max(peak, Math.abs(data.getInt16(i * 2, true)));
+    assert.ok(peak > 1000, "heard the last cue");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("keeps both ends of a cue on the Cut samples through one or two limiters (#3828)", { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-sound-edges-"));
   try {
@@ -53,6 +86,36 @@ test("keeps both ends of a cue on the Cut samples through one or two limiters (#
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a trimmed movie starts with the same AAC samples as a continuous decode (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-aac-edges-"));
+  try {
+    const pcm = async (args: string[]) => {
+      const bytes = await run("ffmpeg", [...args, "-f", "f32le", "pipe:1"]);
+      return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    };
+    for (const delay of [0, .3]) {
+      const path = join(dir, "take-" + delay + ".mp4");
+      await run("ffmpeg", ["-f", "lavfi", "-i", "color=size=64x36:rate=24:duration=4",
+        "-itsoffset", String(delay), "-f", "lavfi", "-i", "aevalsrc=0.1*sin(n/10):s=48000:d=4",
+        "-c:v", "mpeg4", "-c:a", "aac", path]);
+      for (const sourceInSec of [3.5, .125, .375]) {
+        // Use timestamps so a stream starting after the trim keeps its
+        // first samples. The Cut places them at the start of the clip.
+        const continuous = await pcm(["-i", path, "-map", "0:a", "-af",
+          `atrim=start=${sourceInSec},asetpts=PTS-STARTPTS,atrim=end_sample=4800`]);
+        const audio: RenderAudioItem[] = [{ path, role: "dialogue", gainDb: 0, startSec: 0,
+          endSec: .1, sourceInSec }];
+        const graph = buildCanonicalAudioGraph({ audio, totalSec: .1, mix: { ...DEFAULT_MIX }, speech: [] }, [path]);
+        const cut = await pcm([...graph.args, "-filter_complex", graph.filters.join(";"), "-map", "[aout]"]);
+        assert.equal(continuous.length, 4800);
+        assert.equal(cut.length, 9600);
+        const error = Math.max(...cut.map((sample, i) => Math.abs(sample - continuous[Math.floor(i / 2)]!)));
+        assert.ok(error < .002, `movie offset ${delay}, trim ${sourceInSec}, peak sample error ${error}`);
+      }
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 /** How much of one frequency a run of samples holds, as the amplitude of a sine at it. */

@@ -166,14 +166,14 @@ const graphOf = (pictureLayers: RenderPictureLayer[], startFrame = 0, endFrame =
 };
 
 test("the export reads a film at its own speed on the one clock, and re-times or turns round only the film that asks", () => {
-  assert.ok(graphOf([layer({})]).includes("format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/1000000,setpts=PTS-STARTPTS-1.0001/TB,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,settb=expr=1/24,setpts=N+24[ep0]"));
-  // At 1.25x the stamps are divided in microseconds, with the Viewer's own tolerance for a frame that starts on the sample.
+  assert.ok(graphOf([layer({})]).includes("format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/3000000,setpts=PTS-STARTPTS-1.0001/TB,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,settb=expr=1/24,setpts=N+24[ep0]"));
+  // At 1.25x the stamps are divided on the shared picture clock, with the Viewer's own tolerance for a frame that starts on the sample.
   const fast = graphOf([layer({ speed: 1.25 })]);
-  assert.ok(fast.includes("format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/1000000,setpts=(PTS-STARTPTS-1.0001/TB)/1.25,tpad=stop_mode=clone:stop_duration=3,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,settb=expr=1/24,setpts=N+24[ep0]"), fast);
+  assert.ok(fast.includes("format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/3000000,setpts=(PTS-STARTPTS-1.0001/TB)/1.25,tpad=stop_mode=clone:stop_duration=3,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,settb=expr=1/24,setpts=N+24[ep0]"), fast);
   assert.equal(fast.includes("reverse"), false);
   // Backwards: the same 48 frames read forwards from the window's start, then turned round before they are scaled.
   const back = graphOf([layer({ reverse: true })]);
-  assert.ok(back.includes("[1:v]settb=expr=1/1000000,setpts=(PTS-STARTPTS-1.0001/TB)/1,tpad=stop_mode=clone:stop_duration=3,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,reverse,format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/24,setpts=N+24[ep0]"), back);
+  assert.ok(back.includes("[1:v]settb=expr=1/3000000,setpts=(PTS-STARTPTS-1.0001/TB)/1,tpad=stop_mode=clone:stop_duration=3,fps=fps=24:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=48,reverse,format=gbrap,scale=1080:1920:flags=bilinear,setsar=1,settb=expr=1/24,setpts=N+24[ep0]"), back);
 });
 
 test("an export that opens or closes inside a reversed film reads the frames that part of it shows", () => {

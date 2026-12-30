@@ -1,4 +1,4 @@
-import { readdir, readFile, rename, stat } from "node:fs/promises";
+import { readdir, readFile, rename, rm, rmdir, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import {
@@ -20,6 +20,7 @@ import {
   segmentCutOf,
 } from "@arke-studio/contracts";
 import { atomicWriteFile } from "../world/atomic.js";
+import { containedWorldFilePath } from "../world/contained-file.js";
 import { hashMedia } from "../world/scan.js";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
@@ -327,9 +328,15 @@ export async function recordTakesFromJob(
       await stat(toExtendedLength(sourceMedia)).then((value) => fileIdentity(value) === prepared.identity, () => false) ? prepared : null;
     if (!mediaAlreadyMoved) await rename(toExtendedLength(sourceMedia), toExtendedLength(finalMedia));
     if (ready?.poster) await rename(toExtendedLength(join(dirname(sourceMedia), POSTER_NAME)), toExtendedLength(join(takeDir, POSTER_NAME))).catch(() => {});
-    const { rm } = await import("node:fs/promises");
     await rm(toExtendedLength(join(takeDir, ".keep")), { force: true }).catch(() => {});
-    await rm(toExtendedLength(dirname(join(store.dir, media))), { recursive: true, force: true }).catch(() => {});
+    // A pass consumes one file. Other outputs, a pending retry or a user's
+    // own files may still occupy the same folder. Remove only an empty
+    // landing directory belonging to this job, never its contents.
+    const landing = job.landing?.dir;
+    if (landing?.startsWith(`productions/${job.productionId}/incoming/`) && media === `${landing}/${mediaName}`) {
+      const moved = await containedWorldFilePath(store.dir, media, false, "landing", true).catch(() => null);
+      if (moved) await rmdir(toExtendedLength(dirname(moved))).catch(() => {});
+    }
 
     // Failed checksum work must not strand paid media after it has moved. Such a take remains
     // metadata-only; never attest its current bytes on a later read. Capture before diagnostics.

@@ -8,7 +8,7 @@ import {
   estimateMicroUsd,
   formatMicroUsd,
   goingInFor,
-  parseMentions,
+  takeShotCast,
   providerCreditsLabel,
   readDirection,
   scoreBeatPatch,
@@ -195,14 +195,13 @@ export function ShotDirection({
     return all.filter((line) => line.blockId !== undefined ? covered.has(line.blockId) : line.shotId === shot.id).map((line) => ({ ...line, shotId: shot.id }));
   }, [score, shot.id, shot.covers]);
   const clock = useMemo(() => scoreClock({ shots: [shot], lines, setUpOf: score.setUpOf, ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }) }), [shot, lines, score.setUpOf, scene.score?.sound]);
-  const cited = new Set(parseMentions(shot.description));
+  const { visible } = useMemo(() => takeShotCast(shot, world.sheets), [shot, world.sheets]);
   const markdown = useMemo(() => directionMarkdown({
     lines,
     spans: clock.lines,
     nameOf: (id) => names.get(id) ?? id,
-    onScreen: (id) => cited.has(id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lines, clock.lines, names, shot.description]);
+    onScreen: (id) => visible.has(id),
+  }), [lines, clock.lines, names, visible]);
 
   // What is typed is read back when the editor is left, as one write: a scene versions on each. A write
   // the page refuses because another of its writes is still landing (Going in, saved on the same blur)
@@ -330,7 +329,7 @@ export function ShotDirection({
           <ProposedDirection
             lines={lines}
             proposed={proposal.score}
-            heading={(line) => directionHeading(line, clock.lines.find((span) => span.key === line.key), (id) => names.get(id) ?? id, (id) => cited.has(id))}
+            heading={(line) => directionHeading(line, clock.lines.find((span) => span.key === line.key), (id) => names.get(id) ?? id, (id) => visible.has(id))}
             changed={changedStaves(lines, proposal.score)}
             onKeep={proposal.onKeep}
             onDiscard={proposal.onDiscard}

@@ -1,5 +1,5 @@
 import { arkeSpotted, ModelWorldChatActionSchema, nextShotIdIn, onlySpots, orderedShots, spottingLines, type ChatSetScorePatch, type ScorePatch, sceneCommandCandidate, sceneCommandBatchCandidate, shotDeleteBlockers,
-  ReviewDecisionSchema, SelectionsSchema, turnActionGroups, type ModelWorldChatAction, type NewShotId, type ReviewDecision, type SceneRecord,
+  ReviewDecisionSchema, scriptCoverageDigests, SelectionsSchema, shotCoverage, turnActionGroups, type ModelWorldChatAction, type NewShotId, type ReviewDecision, type SceneRecord,
   type Selections, type WorldBundle, type WorldChatDependencyPreview } from "@arke-studio/contracts";
 import { SceneCommandRefused, sceneCommandFrom } from "../productions/scene-commands.js";
 import { applySpineCommand } from "../productions/spine.js";
@@ -128,6 +128,17 @@ export function sequenceTurnActions(bundle: WorldBundle, actions: readonly Model
       if (member.ref) { created.set(member.ref, { productionId: action.productionId, sceneId: action.sceneId, shotIds: inserted }); allowedRefs.add(member.ref); }
     }
     const after = sceneCommandBatchCandidate(beforeBundle, action.productionId, before, commands.map(arkeSceneCommand), newShotId);
+    // Only new links supplied by the conversation. An existing shot may still need review.
+    const linked = commands.flatMap(command => command.kind === "insert-shot" && command.shot.covers?.length ? [command.shot.covers] : []);
+    if (linked.length) {
+      const { digests, ambiguous } = scriptCoverageDigests(after);
+      for (const covers of linked) {
+        const ids = covers.map(cover => cover.blockId);
+        if (new Set(ids).size !== ids.length || ids.some(id => ambiguous.has(id)) || shotCoverage({ covers }, digests) !== "fresh") {
+          throw new Error("A new shot needs one current citation per covered block. Read get_scene again and copy each citation into covers.");
+        }
+      }
+    }
     const blockers = shotDeletionBlockers(beforeBundle, action.productionId, before, commands);
     if (blockers.length > 0) throw new SceneCommandRefused(blockers);
     group.scene = { before, after, beforeBundle };

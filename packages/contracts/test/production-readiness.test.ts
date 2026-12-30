@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { RENDER_PLAN_NO_TEXT_CASES } from "./fixtures/render-plan-no-text-cases.js";
 import { activeShotFrame, deriveProductionReadiness, ProductionBundleSchema, ProductionReadinessSchema, ProductionPlanRequestSchema, SheetSchema,
   TakeSchema, ArtifactSidecarSchema, RoutingSchema, PerformanceRecordSchema, performanceLineKey, productionExportFingerprint,
-  cutRangeFingerprint, isCutRangeFingerprint,
+  cutRangeFingerprint, isCutRangeFingerprint, filmDeliveryOptions,
   newId, seedStoryPictureTimeline, applyTimelineCommands, productionShape, type ReadinessExport, type ReadinessWorld, type ProductionBundle } from "../src/index.js";
 
 const WORLD = "01J8F3K2QW9VZX4N7M0RTYB6HC", AT = "2026-10-04T00:00:00Z";
@@ -52,6 +52,20 @@ function image(w: ReadinessWorld) {
 function doneExport(w: ReadinessWorld,p: ProductionBundle): ReadinessExport { const shape=productionShape(p.meta); return {id:"done",worldId:w.meta.worldId,productionId:p.meta.id,
   deliveryKind:shape.hasChapters ? "manuscript" : shape.isBranching ? "interactive" : "video",
   status:"done",createdAt:AT,output:"exports/film.mp4",sourceFingerprint:productionExportFingerprint(w,p)}; }
+
+it("keeps an exported draft visible without counting it as a finished film (#3828)", () => {
+  const p = production(), w = world(), receipt = doneExport(w, p);
+  const result = () => deriveProductionReadiness(w, p, [receipt]);
+  const check = () => result().checks.find(item => item.key === "export")!;
+  assert.equal(check().status, "ready");
+  receipt.filmDelivery = { timelineRevision: 1, options: filmDeliveryOptions("master"), draftSlateFrame: 0 };
+  assert.equal(check().status, "missing");
+  assert.match(check().detail, /Draft.*Cut frame 0/);
+  receipt.filmDelivery = { timelineRevision: 1, options: filmDeliveryOptions("master"), draftReviewFrame: 0 };
+  assert.equal(check().status, "missing");
+  assert.match(check().detail, /Draft awaiting final review at Cut frame 0/);
+  assert.equal(result().lastExport?.output, receipt.output);
+});
 
 it("uses the accepted artifact slot written by still acceptance and refuses retired or foreign images", () => {
   const p=production(),w=world(),artifact=image(w); p.meta.format="stills";

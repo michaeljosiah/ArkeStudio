@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import { returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { isRemoteSession } from "../lib/remote-session.js";
+import { send, useConnection } from "../lib/store.js";
+import { onEvent } from "../lib/store/events.js";
+import { pauseComparison } from "./return-conform-preview.js";
+import { Button } from "./ui.js";
+
+function useConform(worldId: string, productionId: string | undefined, sourceInFrame?: number) {
+  const connected = useConnection() === "open";
+  const pending = useRef<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => onEvent("return-conform.result", event => {
+    if (event.worldId !== worldId || event.requestId !== pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice(event.reason);
+  }), [worldId]);
+  useEffect(() => {
+    if (connected || !pending.current) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect and check the Cut before continuing.");
+  }, [connected]);
+  function apply(sourceId: string, expectedDigest: string, groupId: string, sound?: "take" | "master") {
+    if (!productionId || !connected || pending.current || isRemoteSession()) return;
+    const requestId = ulid();
+    pending.current = requestId;
+    setNotice("");
+    setBusy(true);
+    if (send({ kind: "apply-return-conform", requestId, worldId, productionId, sourceId, expectedDigest, groupId, sourceInFrame, ...(sound ? { sound } : {}) })) return;
+    pending.current = null;
+    setBusy(false);
+    setNotice("Reconnect to Studio to update the Cut.");
+  }
+  return { busy, notice, connected, apply };
+}
+
+/** Keep the decision local until the director confirms this exact comparison. */
+export function ReturnPauseDecision({ pause, confirm, connected }: {
+  pause: { speaker: string; shift: number; changes: { side: "before" | "after"; master: number; words: number }[] };
+  confirm: () => void; connected: boolean;
+}) {
+  const [reviewing, setReviewing] = useState(false);
+  if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
+  return <>
+    <p>{pause.speaker} starts {-pause.shift} {pause.shift === -1 ? "frame" : "frames"} early.
+      There is no earlier footage. Try return dialogue in mix and listen to the whole line.
+      Keeping this voice changes the pause. The picture and the other lines stay in place.</p>
+    {pause.changes.map(({ side, master, words }) => <p key={side}>
+      {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
+    </p>)}
+    <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}
+    <Button size="sm" disabled={!connected} onClick={confirm}>Confirm timing and use take dialogue</Button>
+  </>;
+}
+
+export function ReturnVoiceAction({ world, production, sourceId }: {
+  world: WorldBundle; production: ProductionBundle; sourceId: string;
+}) {
+  const { busy, notice, connected, apply } = useConform(world.meta.worldId, production.meta.id);
+  const change = returnVoiceChange(production, world.artifacts, sourceId);
+  if (isRemoteSession()) return null;
+  return <section aria-label="Dialogue on the Cut">
+    {notice && <p role="status">{notice}</p>}
+    {busy ? <p role="status">Updating the Cut…</p> : !change ?
+      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p>
+      : change.checked?.pause ? <ReturnPauseDecision key={change.expectedDigest} pause={change.checked.pause} connected={connected}
+          confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
+      <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
+        Start picture and voice together there. Both cuts and the approved pauses stay in place.</>
+        : change.restorePicture ? "Restore the recordings and the original picture start together."
+        : change.sound === "take"
+        ? "The words and measured line edges match. Listen for the right speakers and any stray sound. Replace only those voices on the Cut. Keep the recordings on file."
+        : "The Cut plays the take during dialogue. Restore the original recordings without changing the picture."}</p>
+      <Button size="sm" disabled={!connected} onClick={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)}>
+        {change.shift ? "Use picture and dialogue from frame " + change.shift
+          : change.restorePicture ? "Restore master and picture start"
+          : change.sound === "take" ? "Use checked take dialogue" : "Restore master dialogue"}
+      </Button>
+    </>}
+  </section>;
+}
+
+/** Active only after the director compares or plays a proposed cut.
+ * No spend, sound replacement or delivery approval is part of this edit. */
+export function ReturnConformAction({ world, review, groupId, sourceInFrame, disabled }: {
+  world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
+  sourceInFrame?: number | undefined;
+}) {
+  const productionId = review.retake?.record.productionId;
+  const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
+  const production = world.productions.find(item => item.meta.id === productionId);
+  const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
+  if (!groupId && !notice && !busy) return null;
+  return <section aria-label="Apply proposed picture">
+    {notice && <p role="status">{notice}</p>}
+    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null :
+      sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame) ?
+      <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :
+      !change || isRemoteSession() ?
+      <p>Preview only. Check the filed segments, picture findings and current edit in Studio.</p> : <>
+      <p>{sourceInFrame === undefined ? "Replace the picture in" :
+        <>Use source frames {sourceInFrame}–{change.proposal.sourceEnd - 1} for</>}{" "}
+        scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
+        Keep the approved sound. The return stays muted. Undo restores picture and timing together.</p>
+      <Button size="sm" disabled={disabled || !connected} onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>
+        {sourceInFrame === undefined ? "Use proposed cuts muted" : "Use slot muted"}
+      </Button>
+    </>}
+  </section>;
+}

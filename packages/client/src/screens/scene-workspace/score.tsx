@@ -1,30 +1,43 @@
-import { useMemo, type CSSProperties } from "react";
+import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
+  actionLinkChoices,
   characterLabels,
+  openingFinding,
+  narrationFindings,
+  pickableSheets,
+  turnFindings,
   planCast,
   sceneScore,
   sceneUnderLook,
+  scoreCoverage,
+  takeShotCast,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
   type SceneScore,
   type ScoreLine,
+  type ScriptBlock,
   type Sheet,
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { ChevronDown, Pulse, Sparkle } from "../../components/icons.js";
-import { Button } from "../../components/ui.js";
+import { Button, Select } from "../../components/ui.js";
 import { usePopover } from "../../components/menu.js";
 import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
+import type { SceneWriter } from "./scene-writer.js";
+
+// Keep the chapter editor off the startup path until the director opens coverage.
+const ScoreWords = lazy(() => import("./score-words.js").then(module => ({ default: module.ScoreWords })));
+const DialogueShots = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.DialogueShots })));
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
  * Read is a screenplay with pictures: each beat on a rule with the strip of its cut, and each line
- * beside the picture of the set-up it plays on. Everything here is read from what the scene holds
- * (`sceneScore`); nothing is written from it yet.
+ * beside the picture of the set-up it plays on. Shot coverage makes individual repairs through
+ * the same scene writer as the storyboard.
  */
 
 /** A colour from the cast palette as CSS: the Plan's numbers, never a literal in the source. */
@@ -70,6 +83,73 @@ export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | n
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
+function LinkAction({ scene, blockId, write }: {
+  scene: SceneRecord;
+  blockId: string;
+  write: SceneWriter["write"] | undefined;
+}) {
+  const [shotId, setShotId] = useState("");
+  const choices = useMemo(() => actionLinkChoices(scene, blockId), [scene, blockId]);
+  const choice = choices.find(item => item.shot.id === shotId);
+  if (!choices.length) return null;
+  return (
+    <div>
+      <Select label="Choose a shot for this action" value={choice?.shot.id ?? ""} disabled={!write}
+        onChange={event => setShotId(event.currentTarget.value)}>
+        <option value="">Link a shot…</option>
+        {choices.map(({ shot, duplicates }) => (
+          <option key={shot.id} value={shot.id}>Shot {shot.number} · {shot.title}{duplicates ? ` · ${duplicates} links` : ""}</option>
+        ))}
+      </Select>
+      {choice ? (
+        <Button size="sm" variant="outline" disabled={!write}
+          onClick={() => write?.({ kind: "edit-shot", shotId: choice.shot.id, change: choice.confirm() })}>
+          {choice.duplicates ? "Keep one link to this action" : "Link shot"}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** One speaker per script block, however many shots cover it. Never save the display text with mentions expanded. */
+function LineSpeaker({ block, shotId, characters, write }: {
+  block: ScriptBlock;
+  shotId: string;
+  characters: ReadonlyMap<string, string>;
+  write: SceneWriter["write"] | undefined;
+}) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const current = block.speaker && characters.has(block.speaker);
+  if (!characters.size) return <p>Add a character to choose a speaker.</p>;
+  if (current && characters.size === 1) return null;
+  if (choice === null) return (
+    <div><Button size="sm" variant="ghost" disabled={!write} onClick={() => setChoice("")}>
+      {current ? "Change speaker" : "Choose speaker"}
+    </Button></div>
+  );
+  // set-beat-line trims the text and limits its length. A speaker repair must never change a word.
+  const exact = block.text.trim() === block.text && block.text.length <= 16_000;
+  const speaker = choice !== block.speaker && characters.has(choice) ? choice : "";
+  return (
+    <div>
+      {exact ? <>
+        <Select label="Choose a speaker for this line" value={speaker} disabled={!write}
+          onChange={event => setChoice(event.currentTarget.value)}>
+          <option value="">Choose a speaker…</option>
+          {[...characters].map(([id, name]) => (
+            <option key={id} value={id} disabled={id === block.speaker}>{name} · @{id}</option>
+          ))}
+        </Select>
+        <Button size="sm" variant="outline" disabled={!write || !speaker}
+          onClick={() => speaker && write?.({ kind: "set-beat-line", shotId, blockId: block.id, text: block.text, speaker })}>
+          Save speaker
+        </Button>
+      </> : <p>Check the line length and surrounding spaces in the script before changing the speaker.</p>}
+      <Button size="sm" variant="ghost" disabled={!write} onClick={() => setChoice(null)}>Cancel</Button>
+    </div>
+  );
+}
+
 export function SceneScoreRead({
   world,
   production,
@@ -79,6 +159,8 @@ export function SceneScoreRead({
   newShotIds,
   onOpenShot,
   onOpenBeat,
+  write,
+  refusalVersion = 0,
   proposed = false,
 }: {
   world: WorldBundle;
@@ -91,12 +173,26 @@ export function SceneScoreRead({
   onOpenShot: (shotId: string) => void;
   /** Opens a beat on its clock, in Direct. */
   onOpenBeat?: (index: number) => void;
+  write?: SceneWriter["write"] | undefined;
+  refusalVersion?: number;
   /** Arke's Score, waiting on its card: drawn on a dashed, hatched ground (turn 292f). */
   proposed?: boolean;
 }) {
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
+  const [showCoverage, setShowCoverage] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
+  const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
+  const blocks = useMemo(() => new Map(coverage ? scene.script?.blocks.map(block => [block.id, block]) : []), [coverage, scene]);
+  const characters = useMemo(() => new Map(coverage ? pickableSheets(world.sheets, production.meta.id)
+    .filter(sheet => sheet.type === "character" && !sheet.retired).map(sheet => [sheet.id, sheet.name]) : []), [coverage, world.sheets, production.meta.id]);
+  const opening = canReview && showCoverage ? openingFinding(production, scene) : null;
+  const narration = useMemo(() => coverage ? narrationFindings(production, scene, { coverage }) : [], [coverage, production, scene]);
+  const turns = useMemo(() => new Map(coverage
+    ? turnFindings(production, scene, { score, coverage }).map(note => [note.beat, note.message])
+    : []), [coverage, production, scene, score]);
   const picture = (shotId: string): string | null => {
     const path = shotPicturePath(production, artifacts, shotId);
     return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
@@ -124,10 +220,14 @@ export function SceneScoreRead({
     );
   };
   const line = (entry: ScoreLine) => {
+    const links = entry.blockId ? coverage?.get(entry.blockId) : undefined;
+    const block = entry.blockId && links?.length && links.every(link => link.status !== "ambiguous") ? blocks.get(entry.blockId) : undefined;
+    const address = `${world.meta.worldId}/${production.meta.id}/${scene.id}/${entry.blockId}`;
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
-      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}>
+      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}
+        data-score-block={entry.blockId} tabIndex={planning && coverage ? -1 : undefined}>
         {still(entry.shotId, "line")}
         {entry.kind === "dialogue" ? (
           <div className="fy-score__say" style={colour === undefined ? undefined : ({ "--who": colour } as CSSProperties)}>
@@ -137,12 +237,58 @@ export function SceneScoreRead({
         ) : (
           <p className="fy-score__act">{entry.text}</p>
         )}
+        {links ? (
+          <div className="fy-score__coverage">
+            {narration.filter(note => note.blockId === entry.blockId).map(note =>
+              <p key={note.message}>Suggestion · {note.message}</p>)}
+            {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
+              <div key={shot.id}>
+                <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+                {entry.kind === "dialogue" && status === "fresh" && <span>
+                  {!entry.speaker || !labels.has(entry.speaker) ? "Check speaker"
+                    : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
+                </span>}
+                {status === "ambiguous" ? <span>Ambiguous link</span> : null}
+                {confirm ? <>
+                  <span>Text changed</span>
+                  <Button size="sm" variant="outline" disabled={!write}
+                    aria-label={`Confirm shot ${shot.number} still covers this line`}
+                    onClick={() => write?.({ kind: "edit-shot", shotId: shot.id, change: confirm() })}>Still covers this line</Button>
+                </> : null}
+              </div>
+            ))}
+            {block?.kind === "dialogue" && links[0] ? (
+              <LineSpeaker key={`${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
+            ) : null}
+            {block && links[0] && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
+              <Suspense fallback={null}>
+                <ScoreWords key={address} address={address} block={block} shotId={links[0].shot.id} version={scene.version}
+                  write={write} refusalVersion={refusalVersion} />
+              </Suspense>
+            ) : null}
+            {entry.kind === "action" && entry.blockId ? (
+              <LinkAction key={`${scene.id}:${scene.version}`} scene={scene} blockId={entry.blockId} write={write} />
+            ) : null}
+          </div>
+        ) : null}
       </li>
     );
   };
   return (
     <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read" data-proposed={proposed || undefined}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
+      {canReview ? (
+        <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
+      ) : null}
+      {coverage && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
+      {coverage && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
+        <DialogueShots key={scene.id} scene={scene} world={world} productionId={production.meta.id}
+          characters={characters} coverage={coverage} />
+      </Suspense>}
+      {opening && <p className="fy-score__act">
+        Suggestion · {opening.message}{" "}
+        <Button size="sm" variant="ghost" onClick={() => onOpenShot(opening.about)}>Open first shot</Button>
+      </p>}
       {score.beats.map((beat, index) => (
         <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
           <header className="fy-score__beathead">
@@ -154,6 +300,7 @@ export function SceneScoreRead({
             {beat.feel === undefined ? null : <span className="fy-score__feel" title={beat.feel}><Pulse size={13} />{beat.feel}</span>}
             {beat.shotIds.length === 0 ? null : <span className="fy-score__strip">{beat.shotIds.map((shotId) => <span key={shotId}>{still(shotId, "strip")}</span>)}</span>}
           </header>
+          {turns.has(beat.number) && <p className="fy-score__act">Suggestion · {turns.get(beat.number)}</p>}
           <ol className="fy-score__lines">{beat.lines.map(line)}</ol>
         </section>
       ))}
