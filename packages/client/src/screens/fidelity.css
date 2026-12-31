@@ -2618,6 +2618,16 @@ button.fy-emptycard:hover { background: var(--accent); border-color: var(--neutr
   font: var(--type-label);
   overflow-wrap: anywhere;
 }
+.fy-context-ai { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; padding: 4px 0; font: var(--type-label); }
+.fy-context-ai > svg { color: var(--muted-foreground); flex: none; }
+.fy-context-ai > span { flex: 1 1 120px; min-width: 0; }
+.fy-context-ai > button { min-height: 40px; }
+.fy-context-ai .fy-tool-open { font-weight: 600; }
+.fy-context-ai-sheet { margin-left: auto; height: min(100%, 100dvh); max-height: 100dvh; }
+.fy-editordialog:has(> .fy-context-ai-sheet) { justify-content: flex-end; align-items: stretch; padding: 0; }
+.fy-context-ai-sheet .fy-tool-setup { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.fy-context-ai-sheet .ij-actions { position: sticky; bottom: 0; z-index: 1; background: var(--background); padding-block: 8px; border-top: 1px solid var(--border); }
+.fy-context-ai-sheet ul { max-height: 150px; overflow-y: auto; padding-left: 20px; font: var(--type-meta); }
 .fy-tool-progress::after { content: ""; display: block; clear: both; }
 .fy-tool-progress:has(> details) > .fy-tool-open { float: right; margin-left: 8px; }
 .fy-tool-progress > .fy-tool-open { min-height: 44px; }

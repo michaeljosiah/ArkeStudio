@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
 import type { ArkeBridge } from "../src/arke-bridge.js";
-import { ReferenceKitSchema } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, ReferenceKitSchema } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { castLayoutFixture } from "./cast-layout-fixture.js";
@@ -18,8 +18,9 @@ Object.assign(dom.HTMLElement.prototype, { scrollIntoView(this: Element) { scrol
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; dom.document.body.replaceChildren(); width = 390; scrolled.clear(); __setBridgeForTest(null); });
-async function mount(route: string, empty = false, modern = false, indexed = false) {
+async function mount(route: string, empty = false, modern = false, indexed = false, contextual = false) {
   const state = castLayoutFixture();
+  if (contextual) { state.app.onboarding = { plan: { ...NEW_ONBOARDING, persona: "lightweight", step: "done" }, workspace: null, localModel: null }; state.world!.referenceKits = []; }
   if (empty) state.world!.sheets = state.world!.sheets.filter(s => s.type !== "character");
   if (modern) state.world!.referenceKits = [ReferenceKitSchema.parse({ sheetId: "maren-kest", tiles: [],
     mainPhoto: { file: "photo.png", source: "upload" },
@@ -98,4 +99,12 @@ for (const indexed of [false, true]) it(`uses the kit count in sheet reach with 
   assert.ok(label);
   assert.equal(label.previousElementSibling?.textContent, "3");
   assert.equal(label.getAttribute("title"), "1 main photo · 1 sheet · 1 look");
+});
+
+it("offers portrait help only while a character has no chosen main photo", async () => {
+  await mount("cast/maren-kest", false, false, false, true);
+  assert.match(dom.document.querySelector(".fy-context-ai")?.textContent ?? "", /AI portrait tools/);
+  await act(async () => root!.unmount()); root = undefined; dom.document.body.replaceChildren();
+  await mount("cast/maren-kest", false, true, false, true);
+  assert.equal(dom.document.querySelector(".fy-context-ai"), null);
 });

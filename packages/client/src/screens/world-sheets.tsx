@@ -1,3 +1,4 @@
+import { ToolSetupButton } from "./tool-setup-button.js";
 // A world's sheets: cast, locations and factions — the grids, a sheet, its edit and a new one (issue 2816).
 import {
   type Sheet, worldSheets, type PendingSheet, pendingWorldSheets, pendingSheets, legacyVoiceModel,
@@ -1123,7 +1124,9 @@ function SheetDetail({ screenId, kindLabel }: { screenId: string; kindLabel: str
             <span className="fy-designcard__title">Main photo</span>
             <span className={`fy-dot fy-designcard__desktop-dot fy-dot--${mainPhoto ? "ok" : "sketch"}`} />
             <span className="fy-designcard__note"><span className={`fy-dot fy-designcard__compact-dot fy-dot--${mainPhoto ? "ok" : "sketch"}`} />{mainPhoto ? "Chosen" : "Not made yet"}</span>
+
           </div>
+            {!mainPhoto && <ToolSetupButton context="portrait" readyActions={<button type="button" className="fy-set__link" onClick={() => navigate(`/w/${worldId}/cast/${sheet.id}/kit`)}>Open identity tools</button>} />}
         </div>
       </div>
       <button

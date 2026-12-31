@@ -81,7 +81,7 @@ export function onboardingReview(app: ClientState["app"], added: OnboardingPlan)
   return JSON.stringify([app.onboarding?.plan, added,
     added.writing === "local" ? [app.ollama?.source, app.ollama?.url] : null,
     added.media ? [app.comfyui?.engine.source, app.comfyui?.engine.location] : null,
-    files.map(c => [c.id, c.installLocation, c.sizeMb, c.installedMb, componentIsSettled(c.state)])]);
+    files.map(c => [c.id, c.installLocation, c.sizeMb, c.installedMb, c.licence, c.caveat, componentIsSettled(c.state)])]);
 }
 
 /** The account catalogue comes from the running harness; no generation is used as a sign-in probe. */

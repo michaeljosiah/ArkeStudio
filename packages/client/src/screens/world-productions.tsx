@@ -1,3 +1,4 @@
+import { ToolSetupButton } from "./tool-setup-button.js";
 // A world's productions: the list and a new production (issue 2816).
 import {
   type ProductionBundle, type WorldBundle, productionShape, orderedShots, beatPictureShotId,
@@ -378,6 +379,7 @@ export function NewProductionScreen() {
   const question = door === null ? null : KIND_QUESTION[door];
   const isAudioDrama = door === "write" && videoKind === AUDIO_DRAMA_KIND;
   const isSoundtrack = door === "listen" && videoKind === "soundtrack";
+  const aiContext = door === "write" ? isAudioDrama ? "voice" : isGraphicNovel ? "graphic" : videoKind === "book" ? "writing" : undefined : door === "listen" ? "music" : undefined;
   // What a soundtrack can be for: the world's productions that are not music, each with its kind and length.
   const scored = (world?.productions ?? []).filter((entry) => !productionShape(entry.meta).isMusic);
   const stories = adaptableStories(world?.productions ?? []);
@@ -518,6 +520,7 @@ export function NewProductionScreen() {
             media on step one, and a micro drama was then asked for a SERIES name here as well —
             two fields for one thing, since the second already defaulted to the first.
           */}
+          {aiContext && <ToolSetupButton key={aiContext} context={aiContext} />}
           {phone && <label className="fy-production-step__name" htmlFor="production-name">Name</label>}
           <Input
             id="production-name"
