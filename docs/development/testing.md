@@ -1288,6 +1288,14 @@ Cut frame 84, covering source frames 60–107. Reject the combined edit,
 redo it and reopen. Check the single citation, unchanged cost, 72 decoded
 picture frames and the audio against the mix across both pauses.
 
+For an on-time question and an early reply, try just the question at
+source frame zero. Changing its measured start after preview must block
+placement. With the original measurement, reopen and check that only the
+question uses the returned picture and dialogue. Keep the reply on its
+original picture and master. Review restoration and undo the combined
+edit. In `topview-return.test.tsx` also audition an on-time second shot.
+Check that a master-only order does not offer that audition.
+
 In `return-conform.test.ts`, reject one segment with a citation and
 restore both shots across two mix edits. Verify the old selections, cut
 and one new review after reopen. Redo must preserve that feedback.

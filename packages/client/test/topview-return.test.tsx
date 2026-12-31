@@ -1390,6 +1390,29 @@ it("hears a reply one second early on its approved frame without playing the ski
     assert.equal(button(listen), undefined);
     await click("Restore plan");
     assert.equal(button(listen), undefined);
+    // The same measured reply can be on its original frame. It still
+    // needs its own audition when the reaction is outside this pass.
+    const exact = structuredClone(current);
+    exact.remake!.request.sound = "checked-return-or-master";
+    exact.findings = [];
+    exact.slots[0]!.filed!.outSec = exact.slots[1]!.filed!.inSec = 50 / 24;
+    exact.mapping = returnWindows(exact.slots, { ...scan, cuts: [50 / 24] }, exact.fps, scan.durationSec);
+    exact.dialogue = compareReturnWords(request.dialogueCues, [
+      { text: "Stay", frame: 3, endFrame: 17, probability: .95 },
+      { text: "Wait", frame: 68, endFrame: 80, probability: .95 }, { text: "here", frame: 92, endFrame: 105, probability: .95 },
+    ]);
+    exact.dialogue.cues[1]!.master = current.dialogue.cues[1]!.master;
+    await act(async () => root.render(<ReturnMonitor world={world} review={exact} />));
+    await click("Compare first word with master");
+    await click("Try slot dialogue in mix · Start at source frame 50");
+    expectPictureFrame(video, 50);
+    await advance(133);
+    assert.ok(paused);
+    await click("Restore plan");
+    assert.deepEqual(sent, []);
+    assert.equal(returnDialogueAudition({ ...exact, findings: current.findings }, { clipId: "two", start: 50 }), null);
+    exact.remake!.request.sound = "mute-return-keep-master";
+    assert.equal(returnDialogueAudition(exact, { clipId: "two", start: 50 }), null);
     const placed = structuredClone(current);
     placed.retake = { record, sourceId: take.id, resolution: 720 };
     placed.conform = returnSlotConform(current.mapping.windows[1]!, preview.start)!;
