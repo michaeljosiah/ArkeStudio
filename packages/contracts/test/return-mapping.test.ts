@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
-  ReturnSyncReviewSchema, type ProductionBundle, type TimelineClip,
+  returnDialogue, returnSpeechWindow, ReturnSyncReviewSchema, type ProductionBundle, type Take, type TakeRequest, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -19,6 +19,41 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("checks a complete line across three pictures once, on the original source clock (#3827)", () => {
+  const shots = ["sh_before", "sh_start", "sh_insert", "sh_end", "sh_after"];
+  const edges = [0, 1, 2, 2.25, 3, 4];
+  const source = { id: "tk_source", kind: "clip", provider: "topview", jobId: "jb_one",
+    coversShots: shots, media: "pass.mp4", mediaHash: "hash" } as Take;
+  const parts = shots.map((shotId, i) => ({ id: "tk_" + i, kind: "clip", provider: "topview", jobId: source.jobId, params: {},
+    coversShots: [shotId], segment: { passTakeId: source.id, inSec: edges[i], outSec: edges[i + 1] } } as Take));
+  const takes = [source, ...parts];
+  const slots = parts.map((take, i) => ({ shotId: shots[i]!, segmentId: take.id }));
+  const request = { pieces: slots, frameRate: 24, durationFrames: 96, inputAudios: [],
+    dialogueCues: [{ ...guide(24), endFrame: 72 }] } as unknown as TakeRequest;
+  const span = { startSec: 1, endSec: 3 };
+  assert.deepEqual(parts.map(take => returnSpeechWindow(takes, take, request)), [null, span, span, span, null]);
+  const checks = Object.fromEntries(parts.map((take, i) => [take.id, {
+    takeId: take.id, shotId: shots[i], sourceHash: source.mediaHash,
+    returnSpeech: i === 0 || i === 4 ? { startSec: edges[i], endSec: edges[i + 1], words: [] } :
+      { ...span, words: [{ text: "Wait", startSec: .875, endSec: 1.125, probability: .95 }] },
+  }]));
+  const film = { takes, takeChecks: checks } as unknown as ProductionBundle;
+  const read = () => returnDialogue(film, source, request, slots);
+  assert.deepEqual(read().heard, [word(45)]);
+  assert.deepEqual(read().differences, []);
+  assert.ok(returnDialogue(film, source, request, slots.slice(0, 2)).unavailable);
+  const otherJob = parts.map(part => part === parts[2] ? { ...part, jobId: "jb_two" } : part);
+  assert.equal(returnSpeechWindow(otherJob, parts[1]!, request), null);
+  checks.tk_2!.returnSpeech = { startSec: 2, endSec: 2.25, words: [] };
+  assert.ok(read().unavailable, "a partial recheck cannot reuse another shot's result");
+  checks.tk_1!.returnSpeech = { startSec: 1, endSec: 2, words: [{ text: "Wait", startSec: .5, endSec: .75, probability: .95 }] };
+  checks.tk_3!.returnSpeech = { startSec: 2.25, endSec: 3, words: [] };
+  assert.deepEqual(read().heard, [word(36)], "older checks with adjoining individual windows still play");
+  parts[2]!.segment!.inSec += .1;
+  assert.ok(read().unavailable, "an uncovered interval must be checked again");
+  assert.equal(returnSpeechWindow(takes, parts[1]!, request), null);
+});
 
 it("keeps visible speech optional and separate from off-screen and reopened decisions (#3816)", () => {
   const decision = ReturnSyncReviewSchema.shape.decision;

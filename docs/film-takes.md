@@ -1487,6 +1487,13 @@ at its own frame. Listen to the whole take for the right speakers,
 off-screen lines, repeats and background noise. Recognition can miss a
 repeat or mistake a sound for a word. It cannot tell you who spoke.
 
+If a line continues over a picture cut, Studio listens across the cut.
+For example, a reaction shot can start halfway through the last word
+of a question. The comparison shows that word once, where it started.
+If you change the cut or the checks disagree, choose **Check again**
+for each shot that shares the line. Listen through the reaction before deciding
+whether to use the returned voice.
+
 Look for **Check pace** beside a line in **Take diagnostics**. Select
 **Last spoken frame** to see where a longer or shorter line ends.
 When Studio has individual word times, it also shows the word that moved
