@@ -145,32 +145,23 @@
   .fy-worldconditions__edit .ui-btn, .fy-buildnotice__act { min-height: 44px; }
 }
 
-/* First save, turn 304c. Reuse the production picker's tilts, type and keyboard focus. */
-.fy-first-save{margin:12px auto 24px;padding-inline:clamp(20px,5vw,70px);text-align:center;max-width:1100px}
+/* Turn 305c: compact illustrated steps in the normal World overview. */
+.fy-first-save{margin:12px auto 24px;padding-inline:clamp(20px,5vw,70px);text-align:center;max-width:1200px}
 .fy-first-save p{display:flex;align-items:center;justify-content:center;gap:7px;color:var(--muted-foreground);font:var(--type-meta);overflow-wrap:anywhere}
 .fy-first-save p svg{flex:none}
-.fy-first-save h2{font:var(--type-h2);margin:26px 0 0;text-wrap:balance}
+.fy-first-save h2{font:var(--type-h2);margin:18px 0 0;text-wrap:balance}
 .fy-first-save h2:focus{outline:none}
-.fy-first-save .fy-production-doors{grid-template-columns:repeat(3,minmax(0,1fr));padding:20px 0 12px}
-.fy-first-save .fy-door{display:flex;flex-direction:column}
-.fy-first-save .fy-door__print{position:relative;min-width:0}
-.fy-first-save .fy-door__print img{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px)}
-.fy-first-save .fy-door--0 img{object-position:50% 30%}
-.fy-first-save .fy-door .fy-mono,.fy-first-save .fy-door__go{color:var(--muted-foreground)}
-.fy-first-save .fy-door__body{height:auto}
-.fy-first-save .fy-door__pad{flex:1;display:flex;flex-direction:column}
-.fy-first-save .fy-door__go{margin-top:auto;padding-top:16px}
-.fy-first-save .fy-door:hover .fy-door__go{color:var(--foreground)}
+.fy-first-save__steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:14px 0 8px;text-align:left}
+.fy-first-save__step{display:flex;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.fy-first-save__step>img{width:80px;height:64px;object-fit:cover;object-position:center;border:4px solid var(--muted);border-radius:8px;flex:none}
+.fy-first-save__copy{display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
+.fy-first-save__copy strong{font:600 var(--text-md)/1.25 var(--font-sans)}
+.fy-first-save__copy span{display:flex;align-items:center;gap:4px;color:var(--muted-foreground);font:var(--type-meta)}
+.fy-first-save__step .ui-btn{flex:none;min-height:44px}
 .fy-first-save>.ui-btn{min-height:44px}
+@media(max-width:1100px){.fy-first-save__steps{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){
   .fy-first-save{max-width:580px;text-align:left}
   .fy-first-save p{justify-content:flex-start}
-  .fy-first-save h2{margin-top:18px}
-  .fy-first-save .fy-production-doors{grid-template-columns:minmax(0,1fr);padding:14px 0 6px;gap:12px}
-  .fy-first-save .fy-door{display:grid;grid-template-columns:32% minmax(0,1fr);gap:12px;align-items:stretch;padding:10px}
-  .fy-first-save .fy-door__print{width:100%;height:100%;min-height:118px;aspect-ratio:auto;transform:none;overflow:hidden}
-  .fy-first-save .fy-door__print img{inset:0;width:100%;height:100%}
-  .fy-first-save .fy-door .fy-mono{margin-top:0}
-  .fy-first-save .fy-door__go{padding-top:10px}
 }
-@media(prefers-reduced-motion:reduce){.fy-first-save .fy-door{animation:none;transition:none}}
+@media(max-width:390px){.fy-first-save__step{gap:8px;padding:8px}.fy-first-save__step>img{width:48px;height:56px}}

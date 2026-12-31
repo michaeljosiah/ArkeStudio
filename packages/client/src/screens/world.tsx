@@ -1,8 +1,8 @@
 import { PHONE_QUERY, useCompact } from "../lib/media-query.js";
 import { CharacterHeader } from "./character-reference.js";
-import { FirstWorldActions } from "./first-world-actions.js";
+import { FirstWorldActions, useFirstWorldGuidance, type FirstWorldGuidance } from "./first-world-actions.js";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useOutletContext } from "react-router";
 import {
   deriveCut, designatedCompilation, mainPhotoFor, referenceKitCounts, pendingSheets,
   pendingWorldSheets, unattendedProposalsOf, productionShape, worldSheets, type ReferenceKit,
@@ -56,6 +56,7 @@ export function WorldLayout() {
   const path = location.pathname.replace(/\/+$/, "");
   const world = useOpenWorldGuard(worldId);
   const refusal = useWorldOpenRefusal(worldId);
+  const firstWorldGuidance = useFirstWorldGuidance(worldId, world !== null && !refusal);
   // One Cast tab for the world's three kinds of sheet (design 54c). The ledgers keep their
   // addresses — /cast, /locations, /factions — and a chip row on each moves between them, so
   // the tab lights on all three.
@@ -98,7 +99,7 @@ export function WorldLayout() {
           {refusal ? (
             <WorldOpenRefusal worldId={worldId!} reason={refusal.reason} stranded />
           ) : world ? (
-            <Outlet />
+            <Outlet context={firstWorldGuidance} />
           ) : (
             <>
               <AppChrome back={{ label: "Worlds", to: "/worlds" }} />
@@ -165,7 +166,7 @@ export function WorldLayout() {
         </WorldNavigation>
         <WorldConditionBanners />
         {refusal ? <WorldOpenRefusal worldId={worldId!} reason={refusal.reason} /> :
-          world ? <Outlet /> : <WorldOpening worldId={worldId} />}
+          world ? <Outlet context={firstWorldGuidance} /> : <WorldOpening worldId={worldId} />}
       </div>
     </div>
   );
@@ -279,6 +280,7 @@ function updatedLater(candidate: string, current: string): boolean {
 
 /** The world hub (prototype 1c): hero, the cast fanned like held cards, and two ways in. */
 export function WorldOverviewScreen() {
+  const guidance = useOutletContext<FirstWorldGuidance>();
   const { worldId } = useParams();
   const world = useOpenWorldGuard(worldId);
   const navigate = useNavigate();
@@ -419,8 +421,9 @@ export function WorldOverviewScreen() {
           four controls over an image the hero does not even show, under the world's own title.
         */}
       </div>
-      {!runningBuild && <FirstWorldActions key={world.meta.worldId} worldId={world.meta.worldId}
-        folder={clientState?.app.onboarding?.workspace?.path} />}
+      {!runningBuild && guidance && <FirstWorldActions key={world.meta.worldId} worldId={world.meta.worldId}
+        folder={clientState?.app.onboarding?.workspace?.path} guidance={guidance}
+        completed={[cast.length > 0, !!world.bible?.present && world.bible.text.trim().length > 0, world.productions.length > 0]} />}
       <div className="fy-worldcast__head">
         <span className="fy-hero__eyebrow">Cast · {cast.length}</span>
         <Link to={`/w/${worldId}/cast`}>All <ArrowRight size={14} /></Link>
