@@ -5,7 +5,7 @@ import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
 import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
-import { returnPictureChange, returnSlotClip } from "./return-picture-edit.js";
+import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
 import type { AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
@@ -112,7 +112,8 @@ function pausePicture(timeline: ProductionTimeline, review: Review,
   for (const part of review.conform?.slots ?? review.slots) {
     if (part.takeEnd <= line.startFrame || part.takeStart >= line.endFrame) continue;
     const duration = part.takeEnd - part.takeStart;
-    const clip = returnSlotClip(timeline, part.shotId, part.clipId, duration);
+    // Reviewing a different pause leaves the picture frames and their fades in place.
+    const clip = singleShotClip(timeline, part.shotId, part.clipId, duration);
     const window = review.mapping?.windows.find(item => item.clipId === part.clipId);
     if (!clip || clip.audio !== "mute" || !window) return null;
     passStart ??= clip.startFrame - part.takeStart;

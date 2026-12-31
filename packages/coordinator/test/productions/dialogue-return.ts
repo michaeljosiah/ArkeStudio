@@ -787,6 +787,8 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     hash: "sha256:" + sha256Hex("room"), mediaInfo: { hasAudio: true, durationSec: 6 } };
   const media = [...artifacts, room];
   delete production.selections[piece.shotId]!.acceptedTakeId;
+  // The pause changes while the picture keeps both original Cut edges.
+  if (!withPin) picture().fade = { inFrames: 12, outFrames: 12 };
   state.timeline.tracks.push({ id: "tr_room", name: "Room", kind: "ambience", muted: false, order: 8, clips: [
     { id: "cl_room", startFrame: picture().startFrame, sourceInFrames: 0, durationFrames: 144,
       source: { kind: "artifact", artifactId: room.id, label: "Room" } },
@@ -838,6 +840,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(use.checked.pauses[0].dip, { startFrame: 24, endFrame: 60 });
   const tracks = structuredClone(state.timeline.tracks);
   state.timeline = applyTimelineCommands(state.timeline, use.commands);
+  if (!withPin) assert.deepEqual(picture().fade, { inFrames: 12, outFrames: 12 });
   const result = captureAnimaticRange(production, media, sceneId);
   assert.ok(result.ok);
   const plan = result.range.plan;

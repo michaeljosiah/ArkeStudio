@@ -1407,7 +1407,11 @@ pass with matching cuts can replace consecutive pictures in one edit.
 Require exact filed boundaries as well as full measured coverage. Exclude
 any unused tail and keep nonconsecutive shots separate.
 `returnPictureEdits` translates a measured proposal into
-ordinary Cut commands. Shorten before moving and lengthen last to keep
+ordinary Cut commands. A shot with a fade requires the original source
+interval and both approved Cut edges. Keep the fade on the same clip.
+In `return-voices.ts`, a pause review may use that fixed picture.
+Slipping the picture and voice together still requires a clip without a fade.
+Shorten before moving and lengthen last to keep
 neighbours clear. The planner needs matching filed segments and rejects
 unavailable tail frames. It has no write authority.
 After comparison, `components/return-conform-action.tsx` can request a
