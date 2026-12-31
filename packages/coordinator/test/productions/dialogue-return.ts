@@ -156,9 +156,19 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
         return { text, startSec, endSec: startSec + .25, probability: .95 };
       })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
       if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
+      let segment: Buffer | undefined;
       await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
         const { samples, rate } = readSpeechWav(bytes);
-        return { text: words.map(word => word.text).join(" "), seconds: samples.length / rate, words,
+        // The repeat check may ask for just one side of a pause. Return
+        // only words in the supplied samples, timed from that excerpt.
+        const pcm = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+        segment ??= pcm;
+        const offset = segment.indexOf(pcm);
+        assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
+        const start = offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
+        const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
+          .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
+        return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
           engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
       } }, store.closingSignal);
     }

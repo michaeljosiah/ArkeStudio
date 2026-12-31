@@ -66,21 +66,31 @@ export async function transcribeReading(bytes: Uint8Array, text: string,
   };
   signal.throwIfAborted();
   const whole = checked(await transcribe(bytes));
-  const expected = spokenWords(text).join(" ");
-  const matches = (heard: string) => spokenWords(heard).join(" ") === expected;
-  if (!expected || !matches(whole) || !speechWavMediaInfo(bytes)) return whole;
+  if (spokenWords(whole).join(" ") !== spokenWords(text).join(" ")) return whole;
+  const repeated = await repeatedSpeech(bytes, whole, value => value, async part => checked(await transcribe(part)));
+  return repeated ? checked(repeated.join(" ")) : whole;
+}
 
+/** The two local readings must each match the entire first observation.
+ * A returned segment can cross a scripted line. Compare its measured words
+ * with the Score only after joining the segments on their source clock. */
+export async function repeatedSpeech<T>(bytes: Uint8Array, whole: T, text: (part: T) => string,
+  read: (wav: Uint8Array, startSec: number, durationSec: number) => Promise<T>): Promise<[T, T] | undefined> {
+  const expected = spokenWords(text(whole)).join(" ");
+  if (!expected || !speechWavMediaInfo(bytes)) return;
   const pcm = readSpeechWav(bytes), spans = soundSpans(pcm);
   let longest = 0, split = 0;
   for (let i = 1; i < spans.length; i++) {
     const end = spans[i - 1]!.end, gap = spans[i]!.start - end;
     if (gap > longest) { longest = gap; split = end + gap / 2; }
   }
-  if (!split) return whole;
-  const first = checked(await transcribe(writeSpeechWav(sliceSpeech(pcm, 0, split))));
-  if (!matches(first)) return whole;
-  const second = checked(await transcribe(writeSpeechWav(sliceSpeech(pcm, split, speechSeconds(pcm)))));
-  return matches(second) ? checked(first + " " + second) : whole;
+  if (!split) return;
+  const left = sliceSpeech(pcm, 0, split);
+  const first = await read(writeSpeechWav(left), 0, speechSeconds(left));
+  if (spokenWords(text(first)).join(" ") !== expected) return;
+  const right = sliceSpeech(pcm, split, speechSeconds(pcm));
+  const second = await read(writeSpeechWav(right), speechSeconds(left), speechSeconds(right));
+  if (spokenWords(text(second)).join(" ") === expected) return [first, second];
 }
 
 /** Reading a cache never invokes recognition. Unavailable entries remain evidence, not hits

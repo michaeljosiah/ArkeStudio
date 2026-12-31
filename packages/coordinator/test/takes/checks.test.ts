@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
+import { compareReturnWords, currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
 import {
   alike, askedCamera, askedPlaceStill, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeOutside, judgeStillness, judgeSync, judgeWords, outsideSlides,
   recordTakeChecks, spokenWords, stillHolds,
@@ -450,6 +450,52 @@ async function landed(options: { soundKind?: string; dissolve?: boolean; topview
 }
 
 describe("a take checked when it lands", () => {
+  it("measures both readings when a Topview transcript collapsed a repeat across a pause (#3827)", async () => {
+    const { store, take, ports, tools, takeId } = await landed({ topview: true });
+    const samples = new Float32Array(88000).fill(.2, 8000, 36000).fill(.2, 52000, 80000);
+    const audio = writeSpeechWav({ rate: 16000, samples });
+    const local = { ...ports, tools: { ...tools, speechAudio: async () => ({ bytes: audio, durationSec: 5.5 }) } };
+    const current = () => currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
+    const signal = new AbortController().signal;
+    const calls: number[] = [];
+    const speech = async (bytes: Uint8Array) => {
+      const result = await ports.speech(bytes);
+      calls.push(result.seconds);
+      const words = result.words.slice(0, 5);
+      return { ...result, words, text: words.map(w => w.text).join(" ") };
+    };
+    await checkTake(store, "saltlight", takeId, { ...local, speech }, signal);
+    assert.deepEqual(calls, [5.5, 2.75, 2.75]);
+    const words = current().returnSpeech!.words;
+    assert.equal(words.length, 10);
+    assert.deepEqual(words[5], word("the", 3.25));
+    assert.equal(current().items.find(item => item.id === "unwritten-voice")?.result, "fix");
+    const cue = { performanceId: "first", speaker: "Maren", text: "The verse under the water.",
+      startFrame: 0, endFrame: 66, wholeReading: true };
+    const frames = words.map(({ text, startSec, endSec, probability }) =>
+      ({ text, probability, frame: Math.floor(startSec * 24), endFrame: Math.ceil(endSec * 24) }));
+    const extra = compareReturnWords([cue], frames).differences;
+    assert.equal(extra.length, 5);
+    assert.deepEqual(extra[0], { kind: "extra", text: "the", frame: 78 });
+    assert.deepEqual(compareReturnWords([cue, { ...cue, performanceId: "second", startFrame: 66, endFrame: 132 }], frames).differences, []);
+
+    // A sound either side of a pause need not be a second voice.
+    calls.length = 0;
+    await checkTake(store, "saltlight", takeId, { ...local, speech: async bytes => {
+      const part = await speech(bytes);
+      return calls.length === 3 ? { ...part, words: [], text: "" } : part;
+    } }, signal);
+    assert.deepEqual(calls, [5.5, 2.75, 2.75]);
+    assert.deepEqual(current().returnSpeech!.words, words.slice(0, 5));
+
+    // A failed part cannot leave the whole-file false match as timing evidence.
+    await checkTake(store, "saltlight", takeId, { ...local, speech: async bytes => {
+      if (bytes.length < audio.length) throw new Error("No timing");
+      return speech(bytes);
+    }, transcribe: async () => "The verse under the water" }, signal);
+    assert.equal(current().returnSpeech, undefined);
+  });
+
   it("keeps the existing local word times for Topview once, without inventing times on text fallback (#3827)", async () => {
     const { store, take, ports, takeId } = await landed({ topview: true });
     const evidence = () => currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)?.returnSpeech;

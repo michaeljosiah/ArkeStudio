@@ -1327,8 +1327,12 @@ leave the Cut unchanged. A sync review still requires its own viewing.
 ### Use the take’s own dialogue
 
 If you requested spoken dialogue, check the words in each returned shot.
-Listen to the whole take for the right speakers, off-screen lines, extra
-voices and background noise. A transcript cannot tell you who spoke.
+For a Topview shot with a pause, Studio checks whether the same words
+were spoken on both sides. If so, it compares both readings with the
+Take Score. A scripted repeat belongs there. An extra reading shows up
+at its own frame. Listen to the whole take for the right speakers,
+off-screen lines, repeats and background noise. Recognition can miss a
+repeat or mistake a sound for a word. It cannot tell you who spoke.
 
 Look for **Check pace** beside a line in **Take diagnostics**. Select
 **Last spoken frame** to see where a longer or shorter line ends.
