@@ -6964,6 +6964,7 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-chardialog__foot { display: flex; align-items: center; gap: 8px; }
 /* The two doors (R-14): a sheet over the dialog's body, closed by Escape before the dialog is. */
 .fy-linedoor { position: absolute; inset: 0; left: 300px; display: flex; flex-direction: column; gap: 12px; padding: 22px 24px 20px; background: var(--background); overflow-y: auto; }
+.fy-editordialog__panel > .fy-linedoor { position: static; overflow-wrap: anywhere; }
 .fy-linedoor__head { display: flex; align-items: center; gap: 10px; font: 650 17px var(--font-sans); letter-spacing: -0.02em; }
 .fy-linedoor__head > span { flex: 1; }
 .fy-linedoor__close { flex: none; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--neutral-400); font: 400 16px var(--font-sans); cursor: pointer; }
@@ -6971,6 +6972,8 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-linedoor__line > select { flex: 1; min-width: 0; }
 .fy-linedoor__text { margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; font: 400 12px/1.5 var(--font-sans); }
 .fy-linedoor__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fy-linedoor__actions:has(input), .fy-linedoor__actions:has(span) { align-items: center; font-size: var(--text-sm); }
+.fy-linedoor__actions input[type="number"] { width: 108px; padding: 6px; color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 6px; }
 .fy-linedoor__note { margin: 0; font: 400 10px var(--font-mono); color: var(--neutral-400); }
 .fy-linedoor__keep { display: flex; flex-direction: column; gap: 8px; font: 400 11.5px var(--font-sans); }
 .fy-linedoor__keep > label { display: flex; align-items: center; gap: 8px; }

@@ -65,7 +65,7 @@ export interface AudioMediaTools {
   probe(input: { absolutePath: string; expectedHash?: string; signal: AbortSignal }): Promise<{
     sourceHash: string; technical: AudioTechnical; hasAudio: boolean;
   }>;
-  preparePcmWav(input: { sourcePath: string; expectedSourceHash: string; destinationPath: string;
+  preparePcmWav(input: { sourcePath: string; expectedSourceHash: string; destinationPath: string; webmCapture?: boolean;
     range?: AudioRange; gainDb?: number; signal: AbortSignal }): Promise<{
       outputHash: string; technical: AudioTechnical; toolVersion: string;
   }>;
@@ -115,13 +115,27 @@ export function createAudioMediaTools(runner: MediaProcessRunner): AudioMediaToo
       const { sourcePath, destinationPath, expectedSourceHash, signal } = input;
       if (sourcePath === destinationPath) throw new AudioMediaError("unsupported-media");
       const source = await probe({ absolutePath: sourcePath, expectedHash: expectedSourceHash, signal });
-      if (!source.hasAudio || !source.technical.durationSec) throw new AudioMediaError("unsupported-media");
+      if (!source.hasAudio) throw new AudioMediaError("unsupported-media");
       const range = input.range === undefined ? undefined : AudioRangeSchema.parse(input.range);
-      if (range && range.outSec > source.technical.durationSec) throw new AudioMediaError("unsupported-media");
+      let seconds = source.technical.durationSec;
+      if (seconds === null && input.webmCapture && !range && source.technical.codec === "opus" &&
+        source.technical.container?.split(",").includes("webm")) {
+        // MediaRecorder writes live WebM without a duration. Count decoded samples on a
+        // continuous clock before reserving the WAV, even when the recorder clock jumped.
+        const progress = await run("ffmpeg", ["-v", "error", "-nostdin", "-xerror", "-progress", "pipe:1",
+          "-protocol_whitelist", "file,pipe", "-format_whitelist", "matroska,webm", "-i", sourcePath,
+          "-map", "0:a:0", "-vn", "-af", "asetpts=N/SR/TB", "-t", String(MAX_AUDIO_BYTES / 96_000),
+          "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "null", "-"], signal);
+        const last = progress.trim().split("progress=continue").at(-1)!;
+        const elapsed = /^out_time_us=(\d+)$/m.exec(last);
+        if (!elapsed || !last.endsWith("progress=end")) throw new AudioMediaError("malformed-output");
+        seconds = Number(elapsed[1]) / 1_000_000;
+      }
+      if (!seconds || (range && range.outSec > seconds)) throw new AudioMediaError("unsupported-media");
       if (input.gainDb !== undefined && (!Number.isFinite(input.gainDb) || input.gainDb < -60 || input.gainDb > 20)) {
         throw new AudioMediaError("unsupported-media");
       }
-      const duration = range ? range.outSec - range.inSec : source.technical.durationSec;
+      const duration = range ? range.outSec - range.inSec : seconds;
       if (duration * 96_000 > MAX_AUDIO_BYTES - 4096) throw new AudioMediaError("output-too-large");
       // Reserve exclusively before invoking ffmpeg; cleanup must never unlink a pre-existing file.
       const reservation = await open(destinationPath, "wx");

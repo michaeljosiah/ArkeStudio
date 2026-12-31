@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DomainEvent } from "@arke-studio/contracts";
+import { captureAnimaticRange, ulid, type DomainEvent } from "@arke-studio/contracts";
+import { assembleScene } from "./assemble.js";
 import { Coordinator } from "../../src/coordinator.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import type { BoundaryFrameMaker } from "../../src/takes/boundary.js";
@@ -77,6 +78,57 @@ function result(events: DomainEvent[], requestId?: string) {
 }
 
 describe("importing a shot frame", () => {
+  it("fills only a current empty Cut slot and protects a newer choice across reopen (#3821)", async () => {
+    const source = await sourceFile("drawing.png", framePngBytes());
+    let release!: (paths: string[]) => void;
+    const pending = new Promise<string[]>(resolve => { release = resolve; });
+    let delay = false;
+    const { coordinator, provider, events, asked } = await harness(() => {
+      if (!delay) return [source];
+      delay = false;
+      return pending;
+    });
+    try {
+      const sceneId = "sc_04", shotId = "sh_13";
+      const bundle = () => provider.openStore()!.getBundle();
+      const film = () => bundle().productions.find(item => item.meta.id === PRODUCTION)!;
+      await assembleScene(provider.openStore()!, PRODUCTION, sceneId);
+      const before = structuredClone(film());
+      const gap = captureAnimaticRange(before, bundle().artifacts, sceneId);
+      assert.ok(!gap.ok && gap.pictureGaps?.some(item => item.shotId === shotId && item.canDraw));
+      const version = before.scenes.find(scene => scene.id === sceneId)!.version;
+      const choose = (requestId: string, sceneVersion = version) => coordinator.dispatch({
+        kind: "import-shot-frame", worldId: WORLD_ID, productionId: PRODUCTION, shotId, requestId, emptySlot: { sceneId, sceneVersion },
+      });
+      const stale = ulid();
+      await choose(stale, version + 1);
+      assert.equal(result(events, stale)?.disposition, "rejected");
+      assert.equal(asked.length, 0);
+      const older = ulid(), newer = ulid();
+      delay = true;
+      const waiting = choose(older);
+      await choose(newer);
+      assert.deepEqual(result(events, newer)?.failures, []);
+      const selected = film().selections[shotId]?.startFrameArtifactId;
+      assert.ok(selected);
+      release([source]);
+      await waiting;
+      assert.match(result(events, older)?.failures[0]?.reason ?? "", /kept as a Variant/);
+      await choose(ulid());
+      assert.equal(asked.length, 2, "do not open a replacement picker on a stale gap");
+      await provider.close();
+      await provider.loadWorld(WORLD_ID);
+      assert.equal(film().selections[shotId]?.startFrameArtifactId, selected);
+      assert.deepEqual(film().selections[SHOT], before.selections[SHOT]);
+      assert.deepEqual(film().timeline, before.timeline);
+      assert.equal(film().takes.length, before.takes.length + 2);
+      assert.equal(film().reviews.length, before.reviews.length + 1);
+    } finally {
+      release([]);
+      await provider.close();
+    }
+  });
+
   it("keeps a zero-cost user/upload Variant and accepts it through the drawn-frame path", async () => {
     const bytes = framePngBytes();
     const source = await sourceFile("my-opening-frame.png", bytes);

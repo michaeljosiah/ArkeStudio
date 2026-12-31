@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type ReturnScenePause, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
-import { pauseComparison } from "./return-conform-preview.js";
+import { scenePauseComparison } from "./return-conform-preview.js";
 import { Button } from "./ui.js";
 
 function useConform(worldId: string, productionId: string | undefined, sourceInFrame?: number) {
@@ -40,19 +40,19 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 /** Keep the decision local until the director confirms this exact comparison. */
 export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }: {
   pauses: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
-    changes: { side: "before" | "after"; master: number; words: number }[];
+    cues?: string[];
+    changes: ReturnScenePause[];
     dip?: { startFrame: number; endFrame: number } | undefined }[];
   confirm: () => void; connected: boolean; withPicture?: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   return <>
-    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes }) => <div key={approvedFrame}>
+    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes, cues }) => <div key={approvedFrame}>
       <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
         {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>
-      {changes.map(({ side, master, words }) => <p key={side}>
-        {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
-      </p>)}
+      {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
+      {cues?.map((text, index) => <p key={index}>Sound cue · {text} follows the first word to Cut frame {workingFrame}.</p>)}
       {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
         The background clips stay in place.</p>}
     </div>)}
@@ -87,7 +87,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
         pauses={pair.checked.pauses} connected={connected} confirm={place} />
         : <Button size="sm" disabled={!connected} onClick={place}>Use picture and checked dialogue</Button>}
     </> : !change ?
-      <p>Keep the master. Use the complete muted picture and check each line’s words, first word and end against the approved recordings.</p>
+      <p>Check each line against its master. To try one shot from a longer take, look for Compare first word with master in Slot preview.</p>
       : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected}
           confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
@@ -107,18 +107,41 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
 
 /** Active only after the director compares or plays a proposed cut.
  * No spend, sound replacement or delivery approval is part of this edit. */
-export function ReturnConformAction({ world, review, groupId, sourceInFrame, disabled }: {
+export function ReturnConformAction({ world, review, groupId, sourceInFrame, firstWord, disabled }: {
   world: WorldBundle; review: NonNullable<ReturnType<typeof topviewReturnReview>>; groupId?: string | undefined; disabled: boolean;
-  sourceInFrame?: number | undefined;
+  sourceInFrame?: number | undefined; firstWord?: boolean;
 }) {
   const productionId = review.retake?.record.productionId;
   const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
   const production = world.productions.find(item => item.meta.id === productionId);
   const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
+  const master = firstWord && change && change.shiftedMaster && !isRemoteSession() ? change : null;
+  const sourceId = review.retake?.sourceId;
+  const pair = useMemo(() => firstWord && groupId && sourceInFrame !== undefined && production && sourceId && !isRemoteSession() &&
+    returnPictureAndVoices(production, world.artifacts, sourceId, { clipId: groupId, start: sourceInFrame }),
+  [firstWord, groupId, sourceInFrame, production, world.artifacts, sourceId]);
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}
-    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null :
+    {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair || master ? <>
+      {pair && <>
+        <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
+          The checked dialogue replaces the master in this shot. Other shots and approved pauses stay in place.
+          Undo restores the picture and recording together.</p>
+        <Button size="sm" disabled={disabled || !connected}
+          onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
+          Use this shot and checked dialogue
+        </Button>
+      </>}
+      {master && <>
+        <p>Use source frames {master.proposal.sourceIn}–{master.proposal.sourceEnd - 1} with the original recording.
+          The movie stays muted. Watch with master to check sync before delivery.</p>
+        <Button size="sm" variant="outline" disabled={disabled || !connected}
+          onClick={() => apply(master.sourceId, master.expectedDigest, master.groupId)}>
+          Use this shot with master dialogue
+        </Button>
+      </>}
+    </> :
       sourceInFrame !== undefined && slotShiftsDialogue(review, groupId, sourceInFrame) ?
       <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :
       !change || isRemoteSession() ?

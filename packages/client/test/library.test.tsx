@@ -651,13 +651,137 @@ describe("Library saved performances (#2100)", () => {
       const row = screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12:blk_again"]')!;
       assert.match(row.textContent!, /Line 2/);
       await act(async () => action(screen, "Review placement")!.click());
-      assert.match(row.textContent!, /Dialogue already plays here/);
+      assert.match(row.textContent!, /Cut frames 0–47 · Dialogue already plays here/);
       assert.ok(action(screen, "Place selected read")!.disabled);
       await typeInto(row.querySelector<HTMLInputElement>('input[type="number"]')!, "2");
       await act(async () => action(screen, "Place selected read")!.click());
       const messages = screen.sent.filter(message => message.kind === "place-selected-performance");
       assert.deepEqual(messages.map(message => [message.performanceId, message.leadInSec]), [[second.id, 2]]);
     } finally { await close(screen); }
+  });
+
+  it("reviews a cue move without losing Locate, changing the recording or replacing an edited clip (#3820)", async () => {
+    for (const edited of [false, true]) {
+      const state = stateWithPerformance(), production = state.world!.productions[0]!;
+      const saved = production.timeline;
+      if (saved?.status !== "ready") throw new Error("fixture timeline");
+      production.meta.kind = "film";
+      saved.hash = "saved-cut";
+      const lane = saved.timeline.tracks.find(track => track.id === "tr_performance")!;
+      const clip = lane.clips[0]!;
+      assert.ok(clip.source.kind === "performance");
+      clip.source.label = "Performance " + PERFORMANCE;
+      clip.source.leadInSec = .25;
+      clip.startFrame = 6;
+      if (edited) clip.gainDb = -3;
+      lane.clips.push({ id: "cl_bell", startFrame: 60, durationFrames: 6, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Bell" }, role: "ambience" });
+      const before = structuredClone(saved.timeline);
+      const screen = await mount(state, "?library=audio");
+      try {
+        await settleWording();
+        await act(async () => rowButton(screen, "line:sh_12").click());
+        assert.ok(action(screen, "Locate in timeline"));
+        const open = () => act(async () => action(screen, "Review timing")!.click());
+        const sent = () => screen.sent.filter(message => message.kind === "place-selected-performance");
+        await open();
+        assert.ok(action(screen, "Move reading on Cut")!.disabled);
+        const lead = () => lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
+        if (edited) {
+          assert.match(lineRow(screen).textContent!, /Review the existing edit/);
+          assert.deepEqual(sent(), []);
+          continue;
+        }
+        assert.equal(lead().value, "0.25");
+        await typeInto(lead(), String(.5 + 1 / 48000));
+        assert.match(lineRow(screen).textContent!, /another clip on this lane/);
+        assert.ok(action(screen, "Move reading on Cut")!.disabled);
+        await typeInto(lead(), "0.5");
+        assert.match(lineRow(screen).textContent!, /Cut frames 6–53.*12–59/);
+        await act(async () => action(screen, "Cancel")!.click());
+        assert.deepEqual(sent(), []);
+        await open();
+        assert.equal(lead().value, "0.25");
+        await typeInto(lead(), "0.5");
+        const move = action(screen, "Move reading on Cut")!;
+        await act(async () => { move.click(); move.click(); });
+        assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.expectedTimelineHash]), [[PERFORMANCE, .5, "saved-cut"]]);
+        assert.deepEqual(saved.timeline, before);
+      } finally { await close(screen); }
+    }
+  });
+
+  it("reviews both sides of an approved overlap and sends one placement only for the intact pair (#3820)", async () => {
+    for (const edit of ["none", "reply", "mix", "wording", "link", "collision"]) {
+      const state = stateWithPerformance(), production = state.world!.productions[0]!;
+      const saved = production.timeline, first = production.performances[0]!;
+      if (saved?.status !== "ready" || first.kind !== "generated-tts") throw new Error("fixture");
+      production.meta.kind = "film";
+      saved.hash = "paired-cut";
+      const shot = orderedShots(production.scenes.find(scene => scene.id === "sc_04")!).find(item => item.id === "sh_13")!;
+      const text = "I hear it too.";
+      shot.audio = { kind: "dialogue", speaker: "maren-kest", line: edit === "wording" ? "New words" : text };
+      const target = { ...first.target, shotId: shot.id, authoredTextHash: "sha256:" + createHash("sha256").update(text).digest("hex") };
+      const id = "pf_01J8E0000000000000000000P2";
+      production.performances.push({ ...first, id, target, authoredText: text });
+      const review = production.performanceReview;
+      review.reviews.push({ ...review.reviews[0]!, performanceId: id });
+      review.selections["sc_04/sh_13/legacy"] = { ...review.selections["sc_04/sh_12/legacy"]!, performanceId: id, target };
+      const clip = saved.timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+      assert.ok(clip.source.kind === "performance");
+      clip.source.label = "Performance " + PERFORMANCE;
+      clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_13" };
+      clip.source.leadInSec = 2.5;
+      clip.startFrame = 60;
+      const timing = DialogueTimingIntentSchema.parse({});
+      if (edit !== "link") timing.overflow = { mode: "overlap", withShotId: "sh_12" };
+      saved.timeline = applyTimelineCommands(saved.timeline, [
+        { kind: "add-track", trackId: "tr_reply", trackKind: "dialogue", name: "Reply" },
+        { kind: "place", trackId: "tr_reply", clip: { id: "cl_reply", startFrame: 102, durationFrames: 48, sourceInFrames: 0,
+          source: { ...clip.source, performanceId: id, shotId: shot.id, label: "Performance " + id, leadInSec: .25, timing } } },
+      ]);
+      const reply = saved.timeline.tracks.find(track => track.id === "tr_reply")!;
+      if (edit === "mix") reply.clips[0]!.gainDb = -3;
+      if (edit === "collision") reply.clips.push({ id: "cl_bell", startFrame: 154, durationFrames: 6, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Bell" }, role: "ambience" });
+      const before = structuredClone(saved.timeline);
+      const screen = await mount(state, "?library=audio");
+      try {
+        await settleWording();
+        const row = edit === "reply" ? "line:sh_13" : "line:sh_12";
+        await act(async () => rowButton(screen, row).click());
+        const open = () => act(async () => action(screen, "Review timing")!.click());
+        const lead = () => screen.container.querySelector<HTMLInputElement>(`[data-library-item="${row}"] input[type="number"]`)!;
+        const sent = () => screen.sent.filter(item => item.kind === "place-selected-performance");
+        await open();
+        await typeInto(lead(), edit === "reply" ? "-0.25" : "2.75");
+        assert.equal(!!action(screen, "Move reading on Cut"), false);
+        const move = () => action(screen, "Move both readings on Cut")!;
+        if (edit === "reply") {
+          assert.match(screen.container.textContent!, /102–149.*90–137.*60–107.*48–95/);
+          await act(async () => move().click());
+          assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.partner?.performanceId, m.partner?.leadInSec]),
+            [[id, -.25, PERFORMANCE, 2]]);
+          continue;
+        }
+        if (edit !== "none") {
+          assert.ok(move().disabled, edit);
+          assert.deepEqual(sent(), []);
+          continue;
+        }
+        assert.match(lineRow(screen).textContent!, /60–107.*66–113.*I hear it too.*102–149.*108–155/);
+        await act(async () => action(screen, "Cancel")!.click());
+        assert.deepEqual(sent(), []);
+        await open();
+        assert.ok(move().disabled);
+        await typeInto(lead(), "2.75");
+        await act(async () => { move().click(); move().click(); });
+        assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.timing.overflow, m.partner]), [
+          [PERFORMANCE, 2.75, clip.source.timing.overflow, { performanceId: id, leadInSec: .5, timing }],
+        ]);
+        assert.deepEqual(saved.timeline, before);
+      } finally { await close(screen); }
+    }
   });
 
   it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
@@ -763,6 +887,8 @@ describe("Library saved performances (#2100)", () => {
       const lead = lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
       await typeInto(lead, "300");
       assert.ok(action(screen, "Place selected read")!.disabled);
+      const from = saved.timeline.frameRate * 300;
+      assert.ok(lineRow(screen).textContent!.includes(`Cut frames ${from}–${from + saved.timeline.frameRate * 2 - 1}`));
       assert.match(lineRow(screen).textContent!, /extend Picture/);
       await act(async () => action(screen, "Cancel")!.click());
       assert.equal(screen.sent.some(message => message.kind === "place-selected-performance"), false);

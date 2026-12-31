@@ -503,6 +503,7 @@ import { importAudioStudioMedia } from "./productions/audio-studio-import.js";
 import { decideEditorRequest, EditorRequestRefused, readEditorRequest } from "./productions/editor-requests.js";
 import {
   acceptStill,
+  emptyShotFrameCheck,
   fileDrawnFrame,
   recordUploadedShotFrameTake,
   reviewAppendFor,
@@ -11075,6 +11076,12 @@ export class Coordinator {
           this.rejectEnqueue(msg.requestId, msg.kind, "That shot is no longer available.");
           return;
         }
+        const precondition = emptyShotFrameCheck(store, msg);
+        const stale = precondition?.();
+        if (stale) {
+          this.rejectEnqueue(msg.requestId, msg.kind, stale);
+          return;
+        }
         const expectedArtifactId = current.selections[msg.shotId]?.startFrameArtifactId ?? null;
         const expectedTakeId = current.selections[msg.shotId]?.startFrameTakeId ?? null;
 
@@ -11138,6 +11145,7 @@ export class Coordinator {
             by: "user",
             expectedArtifactId,
             expectedTakeId,
+            precondition,
             toPng: this.opts.boundaryFrameMaker,
             requirePng: true,
           });
@@ -18158,13 +18166,14 @@ export class Coordinator {
         catch (error) { this.rejectEnqueue(msg.requestId, msg.kind, describeCoordinatorError(error)); }
         return;
       }
+      case "keep-guide-reading":
       case "keep-performance-recording": {
         const store = this.opts.provider.openStore?.();
         try {
           if (!store || store.worldId !== msg.worldId) throw new Error("Open the recording's world first.");
           if (!this.opts.audioMediaTools || !this.opts.performanceSpool) throw new Error("Keeping a performance requires desktop audio preparation.");
           const performance = await keepPerformanceRecording(store, this.opts.audioMediaTools, this.opts.performanceSpool, msg,
-            this.voiceService ? bytes => this.voiceService!.transcribe(bytes, "audio/wav") : undefined);
+            this.voiceService ? bytes => this.voiceService!.transcribe(bytes, "audio/wav", store.closingSignal) : undefined);
           // Keep selects (SPEC-044 R-15). A step that fails after the record landed names itself;
           // the record stays and nothing is retried against a scene that moved.
           let reason: string | undefined;
@@ -18177,7 +18186,9 @@ export class Coordinator {
             productionId: msg.productionId, status: "kept", performance, ...(reason ? { reason } : {}) });
         } catch {
           this.emit({ type: "performance.result", at: this.nowIso(), requestId: msg.requestId, worldId: msg.worldId,
-            productionId: msg.productionId, status: "refused", reason: "The recording could not be kept. Check the current authored line, desktop audio tools and capture, then retry. Existing performances are retained." });
+            productionId: msg.productionId, status: "refused", reason: msg.kind === "keep-guide-reading"
+              ? "Check the muted guide, excerpt and current line, then try again. Existing readings are unchanged."
+              : "The recording could not be kept. Check the current authored line, desktop audio tools and capture, then retry. Existing performances are retained." });
         }
         return;
       }

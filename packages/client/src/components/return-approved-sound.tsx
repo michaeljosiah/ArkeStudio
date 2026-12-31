@@ -14,8 +14,13 @@ export function ReturnApprovedSound({ sound, video, slug, running, onMediaError,
 }) {
   const { mix, record, sourceIn, returnPath } = sound;
   const timeRef = useMemo(() => ({
-    get current() { return Math.max(0, (video.current?.currentTime ?? 0) - sourceIn / mix.frameRate); },
-  }), [video, sourceIn, mix.frameRate]);
+    get current() {
+      // A late picture callback can let the mixer run past the passage.
+      // Stop at its silent end so the master keeps its played ranges until review.
+      const at = (video.current?.currentTime ?? 0) - sourceIn / mix.frameRate;
+      return Math.min(mix.totalSec, Math.max(0, at));
+    },
+  }), [video, sourceIn, mix.frameRate, mix.totalSec]);
   const discontinuityRef = useRef(0);
   const urlFor = useCallback((path: string) => {
     if (returnPath && path === returnPath) return mediaUrl(slug, path);

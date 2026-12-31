@@ -19,8 +19,27 @@ import { acceptTake } from "../../src/takes/review.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { wav } from "../audio/helpers.js";
+import { tempDir } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
-import { hasMediaTools } from "./dialogue-return.js";
+import { dialogueReturn, hasMediaTools } from "./dialogue-return.js";
+
+it("decodes fresh dialogue when two returns share a picture cut (#3828)", { skip: !hasMediaTools }, async t => {
+  const dir = await tempDir("repeat-return-"), path = join(dir, "voice.wav");
+  await writeFile(path, wav(Array.from({ length: 12000 }, (_, i) => Math.round(6000 * Math.sin(i / 12)))));
+  const ffmpeg = process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe = process.env.ARKE_FFPROBE ?? "ffprobe";
+  const { agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffprobe, slateFont: "", workerPath: "" });
+  async function heard(delay: number) {
+    const movie = join(dir, "filed-" + delay + ".mp4");
+    await writeFile(movie, await dialogueReturn(dir, [{ path }, { path }], 24, 3, [delay, 3000 + delay]));
+    const audio = (await tools.probe(movie, t.signal)).streams.find(stream => stream.kind === "audio");
+    assert.ok(audio);
+    const samples = await tools.monoAudio!(movie, audio, 0, 6, 16000, t.signal);
+    return [0, .5, 3, 3.5].map(at => samples.subarray((at + .05) * 16000, (at + .15) * 16000)
+      .some(sample => Math.abs(sample) > .05));
+  }
+  assert.deepEqual(await heard(0), [true, false, true, false]);
+  assert.deepEqual(await heard(500), [false, true, false, true]);
+});
 
 for (const early of [6, 0]) it(early
   ? "conforms a filed pass once and reopens with one Undo for both picture and timing (#3827)"

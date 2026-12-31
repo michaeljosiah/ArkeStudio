@@ -6,6 +6,11 @@ import { Copy, Maximize2, More, ChevronUp, ChevronDown, Plus, Trash } from "../.
 import { ImageDownload } from "../../components/image-actions.js";
 import { ReadAloudButton } from "../../components/read-aloud.js";
 
+/** The desktop coordinator opens the picker. The renderer never receives a file path. */
+export function canImportShotFrame() {
+  return typeof window !== "undefined" && !!window.arke;
+}
+
 /** Turn 138: image controls share one hover/focus toolbar; the popover clears the row's clip. */
 export function FrameActions({ shotNumber, title, slug, framePath, variants, disabled, canUpload, canClear, onPreview, onVariants, onUpload, onClear, readAloud, order }: {
   order?: { onUp: (() => void) | null; onDown: (() => void) | null; onInsert: () => void; onDelete: () => void };

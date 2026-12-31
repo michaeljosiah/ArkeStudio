@@ -14,6 +14,13 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  drawingRehearsal,
+  returnSlotClip,
+  sceneDialogueGuides,
+  sceneScore,
+  sceneSoundBoard,
+  scoreClock,
+  soundBoardRead,
   calculateDialogueTiming,
   performanceClipFrames,
   secondsToFrames,
@@ -23,6 +30,8 @@ import {
   finalSceneForReview,
   episodeAnimaticProgress,
   filmReviewEvidence,
+  filmReadingPlan,
+  screenplayEntryShots,
   filmDraftReason,
   FilmDeliveryReviewSchema,
   filmDeliveryOptions,
@@ -33,6 +42,7 @@ import {
   STAGE_CAMERA_EVALUATOR_VERSION,
   stageSourceFingerprintInput,
   matchesAnimatic,
+  sceneMaterial,
   animaticPictureChanges,
   animaticScriptChanges,
   animaticSoundChanges,
@@ -332,6 +342,62 @@ function production(over: Partial<ProductionBundle> = {}): ProductionBundle {
   };
 }
 
+it("offers screenplay entry only on unambiguous film and episode shots (#3818)", () => {
+  const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);
+  const film = production({ scenes: [page] });
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots);
+  for (const kind of ["interactive", "visual-novel", "music-video", "stills"]) {
+    assert.deepEqual(screenplayEntryShots({ ...film, meta: { ...film.meta, kind } }, page), []);
+  }
+  const first = page.shots[0]!;
+  assert.deepEqual(screenplayEntryShots(film, { ...page, shots: [first, first] }), []);
+  for (const kind of [" Dialogue ", "VO"]) {
+    first.audio = { kind, line: "Look up." };
+    assert.deepEqual(screenplayEntryShots(film, page), [], "preserve spoken words in Read");
+  }
+  first.audio = { kind: "sfx", line: "water on stones" };
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots, "effects are not spoken words");
+  first.covers = [{ blockId: "blk_line-1", textDigest: "sha256:" + sha256Hex("Look up.") }];
+  assert.deepEqual(screenplayEntryShots(film, page), [], "a new line must not inherit a missing block's links");
+  const line = { kind: "action" as const, id: "blk_line-1", text: "Look up." };
+  page.script = { blocks: [line] };
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots);
+  page.script.blocks.push(line);
+  assert.deepEqual(screenplayEntryShots(film, page), []);
+});
+
+it("keeps a retake on one current angle and a first reading on its own occurrence (#3819)", () => {
+  const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);
+  const value = production({ scenes: [page] });
+  const speaker = { id: "ife", type: "character" as const };
+  const text = "It has.", textDigest = "sha256:" + sha256Hex(text);
+  const blockId = "blk_answer";
+  page.script = { blocks: [blockId, "blk_again"].map(id => ({ id, kind: "dialogue", speaker: speaker.id, text })) };
+  const first = page.shots[0]!, second = page.shots[1]!;
+  first.covers = [{ blockId, textDigest }, { blockId: "blk_again", textDigest }];
+  second.covers = [{ blockId, textDigest }];
+  const select = (shotId: string) => {
+    const target = { productionId: value.meta.id, sceneId: page.id, sceneVersion: 1, shotId,
+      speakerSheetId: speaker.id, authoredTextHash: textDigest, blockId };
+    value.performanceReview.selections["sc_a/" + shotId + "/" + blockId] = {
+      target, performanceId: "pf_" + ulid(), selectedAt: AT, selectedBy: "user",
+    };
+  };
+  const plan = () => filmReadingPlan(value, page, [speaker]);
+  select(second.id);
+  assert.deepEqual([...plan().missing.keys()], ["sc_a/sh_1/blk_again"]);
+  assert.deepEqual(plan().retakes.map(line => line.id), ["sc_a/sh_2/blk_answer"]);
+  assert.deepEqual(filmReadingPlan(value, page, []).retakes, []);
+  assert.deepEqual(filmReadingPlan({ ...value, meta: { ...value.meta, kind: "music-video" } }, page, [speaker]).retakes, []);
+  first.covers.push({ blockId, textDigest });
+  assert.deepEqual(plan().retakes, [], "ambiguous coverage");
+  first.covers.pop();
+  select(first.id);
+  assert.deepEqual(plan().retakes, [], "two live selections need resolving");
+  first.covers.shift();
+  assert.deepEqual(plan().retakes.map(line => line.shotId), [second.id], "ignore a shot that no longer covers this block");
+});
+
 function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
   assert.equal(result.ok, true, "reason" in result ? String((result as { reason?: string }).reason) : "");
   return result as Extract<T, { ok: true }>;
@@ -391,6 +457,47 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(draftSlateFrame(value, render(entire)), null, "a placed still is black under an image, never a slate");
   });
 
+  it("keeps picture fades during drawing rehearsal and protects linked or reviewed footage (#3822)", () => {
+    const value = production();
+    const take = value.takes.find(item => item.id === TAKE_C)!;
+    take.mediaHash = value.takeMediaInfo[TAKE_C]!.sourceHash;
+    value.selections.sh_4 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    const clip = basePictureTrack(timeline)!.clips[2]!;
+    clip.fade = { inFrames: 12 };
+    clip.audio = "mute";
+    value.timeline = { status: "ready", timeline };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const range = capture();
+    const preview = () => drawingRehearsal(value, [board], range, clip.id);
+    assert.match(preview()?.reason ?? "", /Choose a drawing/);
+    value.selections.sh_3!.startFrameArtifactId = PLATE;
+    value.selections.sh_4!.startFrameTakeId = TAKE_C;
+    assert.match(preview()?.reason ?? "", /Another shot/);
+    delete value.selections.sh_4!.startFrameTakeId;
+    const next = value.takes[0]!;
+    next.continuedFrom = TAKE_C;
+    assert.match(preview()?.reason ?? "", /Another shot/);
+    delete next.continuedFrom;
+    take.continuedFrom = TAKE_A;
+    assert.equal(preview(), null);
+    delete take.continuedFrom;
+    take.params.topviewDecision = {};
+    assert.equal(preview(), null);
+    delete take.params.topviewDecision;
+    const plan = preview();
+    assert.ok(plan?.command);
+    assert.equal(returnSlotClip(timeline, "sh_3", clip.id, clip.durationFrames), null, "never retime a fade");
+    const edited = applyTimelineCommands(timeline, [plan.command], { selections: [plan.change] });
+    assert.deepEqual(edited.tracks, timeline.tracks);
+    value.timeline.timeline = edited;
+    value.selections.sh_3 = plan.change.after;
+    const after = capture();
+    assert.equal(after.slots[0]!.sourceId, PLATE);
+    assert.deepEqual(after.plan.audio, range.plan.audio);
+    assert.deepEqual(after.slots[1], range.slots[1]);
+  });
+
   it("keeps only the chosen shot still in delivery, on its own clock, outside generation (#3828)", () => {
     const value = production();
     value.selections.sh_4 = { trimInSec: 0, startFrameArtifactId: PLATE };
@@ -419,7 +526,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(provisional, snapshot), false);
     assert.deepEqual(animaticPictureChanges(provisional, range)?.map(change => change.after?.kind), ["Final still"]);
     assert.equal(sceneFootageIssue(value, range), null);
-    assert.deepEqual(suggestTakeGroups(range).map(group => group.slots.map(slot => slot.number)), [[1]]);
+    assert.deepEqual(suggestTakeGroups(range), [], "existing footage and a final still need no generation");
     assert.equal(takeTiming(range, [clip.id]).ok, false);
     const path = "artifacts/drawing.png";
     assert.deepEqual(render(episode).overlays, [{ path, startSec: 4, endSec: 6, still: true }]);
@@ -720,11 +827,31 @@ describe("one timeline, three delivery scopes (#682)", () => {
         provenance: { outputHash: board.hash, outputTechnical: { durationSec: clip.durationFrames / 24, sampleRateHz: 48000 } },
       } as ProductionBundle["performances"][number]);
       value.performanceReview.selections["sc_a/" + shot.id + "/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+      value.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: AT });
       clip.source = { kind: "performance", performanceId: id, shotId: shot.id, sourceHash: board.hash, label: speaker, leadInSec,
         timing: DialogueTimingIntentSchema.parse(index === 0 ? { overflow: { mode: "across-cuts" } } : {}) };
     }
     const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
     assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    const unavailable = captureAnimaticRange({ ...value, performances: value.performances.slice(1) }, input.artifacts, "sc_a");
+    assert.ok(!unavailable.ok);
+    assert.match(unavailable.reason, /Cut frames 12–107 · .*recording.*missing.*choose another reading/);
+    const repeated = structuredClone(value);
+    assert.ok(repeated.timeline?.status === "ready");
+    const tracks = repeated.timeline.timeline.tracks;
+    const question = tracks.find(track => track.id === "tr_ade")!;
+    const copy = structuredClone(question);
+    const clip = copy.clips[0]!;
+    clip.id = "cl_repeat";
+    tracks.push({ ...copy, id: "tr_repeat", order: tracks.length });
+    const duplicate = captureAnimaticRange(repeated, input.artifacts, "sc_a");
+    assert.ok(!duplicate.ok);
+    assert.match(duplicate.reason, /Duplicate dialogue placements at Cut frames 12–107\. Keep one/);
+    assert.doesNotMatch(duplicate.reason, /Move one/);
+    clip.startFrame++;
+    const moved = captureAnimaticRange(repeated, input.artifacts, "sc_a");
+    assert.ok(!moved.ok);
+    assert.match(moved.reason, /Cut frames 13–108.*trim moved/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const request = directTake(world, value, selected, ids.slice(1, 2), 720);
     assert.equal(request.dialogueCues?.[0]?.endFrame, 108 - cut);
@@ -745,6 +872,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(alternate.transcript?.status === "compared");
     alternate.transcript.audioHash = alternate.provenance.outputHash;
     longer.performances.push(alternate);
+    longer.performanceReview.reviews.push({ target: alternate.target, performanceId: alternate.id,
+      decision: "accept", by: "user", requestId: alternate.id.slice(3), ts: AT });
     choice.performanceId = alternate.id;
     const leadInSec = 0.25 - 0.6;
     reply.source = { ...reply.source, performanceId: alternate.id, sourceHash: alternate.provenance.outputHash, leadInSec };
@@ -795,6 +924,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const recut = ok(buildRenderPlan({ ...input, production: replacement, timeline: replacement.timeline })).plan;
     assert.deepEqual(recut.items, delivery.items);
     assert.deepEqual(recut.audio, revised.plan.audio);
+    // Compare the two voice-overs on the actual edit that feeds each decode.
+    // Actions and the click still have their own time. Never infer dialogue from them.
+    const score = sceneScore({ scene: page, beats: [shots.map(shot => shot.id)], defaults: undefined, nameOf: id => id });
+    const lines = score.beats.flatMap(beat => beat.lines);
+    function compareReadings(film: ProductionBundle, plan: RenderPlan, reaction: number) {
+      assert.ok(film.timeline?.status === "ready");
+      const direct = scoreClock({ shots: page.shots, lines, saved: { production: film, sceneId: page.id } });
+      const sound = sceneSoundBoard({ production: film, sceneId: page.id, timeline: film.timeline.timeline, score, shots })!;
+      assert.equal(direct.cut[1]!.start * fps, reaction);
+      assert.equal(sound.shots[1]!.atSec * fps, reaction);
+      const samples = (start: number, end: number) => [Math.round(start * 48000), Math.round(end * 48000)] as const;
+      const expected = plan.audio.filter(item => item.role === "dialogue").map(item => samples(item.startSec, item.endSec));
+      assert.equal(expected.length, 2);
+      assert.deepEqual(direct.lines.filter(item => item.cutFrames).map(item => samples(item.start, item.end)), expected);
+      assert.deepEqual(sound.lanes.flatMap(lane => lane.lines.map(item => samples(item.atSec, item.endSec))), expected);
+      assert.deepEqual(soundBoardRead(sound).lines.map(item => item.cutFrames),
+        expected.map(([start, end]) => ({ start: Math.floor(start / 2000), end: Math.ceil(end / 2000) })));
+    }
+    compareReadings({ ...value, timeline: muteReaction(timeline) }, delivery, cut);
+    compareReadings(replacement, recut, cut);
     if (process.env.ARKE_TEST_FFMPEG) {
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, recut, cut, [cues[0], cues[1], ["ife", 147.6, 222]]);
@@ -856,6 +1005,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const next = applyTimelineCommands(timeline, commands, { selections, sourceLength: sourceLengthFramesFor(mapped, input.artifacts) });
     const applied = ok(buildRenderPlan({ ...input, production: mapped, timeline: { status: "ready", timeline: next } })).plan;
     assert.deepEqual(applied.audio, selected.plan.audio);
+    compareReadings({ ...mapped, timeline: { status: "ready", timeline: next } }, applied, actual);
     assert.equal(applied.totalSec, preview.totalSec);
     const movie = `productions/bell-watch/takes/${pass.id}/clip.mp4`;
     assert.deepEqual(applied.items.slice(0, 2).map(item => item.type === "clip" && item.path), [movie, movie]);
@@ -915,6 +1065,54 @@ describe("one timeline, three delivery scopes (#682)", () => {
         assert.deepEqual(at(plan, frame - start), at(film, frame), `scope at ${start}, Cut frame ${frame}`);
       }
     }
+  });
+
+  it("sets aside only a whole independent dialogue guide and keeps the episode mix reversible (#3822)", () => {
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_1", durationSec: 4 }]),
+      scene("sc_b", 2, [{ id: "sh_2", durationSec: 6 }])], episodes: [episode("ep_one", 1, ["sc_a", "sc_b"])],
+      selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE }, sh_2: { trimInSec: 0, startFrameArtifactId: PLATE } } });
+    value.meta.kind = "series";
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const source = { kind: "artifact" as const, artifactId: BELLS, label: "Voices" };
+    timeline.tracks.push({ id: "tr_voice", name: "Voices", kind: "dialogue", order: 1, muted: false,
+      levelDb: -2, ducks: false, temporary: true, clips: [
+        { id: "cl_before", source, startFrame: 0, durationFrames: 70, sourceInFrames: 0 },
+        { id: "cl_mix", source, startFrame: 100, durationFrames: 149, sourceInFrames: 12, gainDb: -3,
+          soundFade: { inFrames: 4, outFrames: 5 } },
+      ] });
+    const artifacts = [board, { ...board, id: BELLS, file: "voices.wav", kind: "audio" as const,
+      mediaInfo: { durationSec: 12, hasAudio: true } }];
+    const { range } = ok(captureAnimaticRange(value, artifacts, "sc_b"));
+    const choices = () => sceneDialogueGuides(value, range, artifacts);
+    assert.equal(choices().length, 1);
+    const track = timeline.tracks.at(-1)!;
+    const [before, mix] = track.clips;
+    assert.ok(before && mix);
+    const saved = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(
+      applyTimelineCommands(timeline, choices()[0]!.commands("cl_kept")))));
+    const guide = saved.tracks.at(-1)!;
+    assert.equal(guide.muted, true);
+    assert.equal(guide.levelDb, -2);
+    assert.equal(guide.ducks, false);
+    assert.equal(guide.temporary, true);
+    assert.deepEqual(guide.clips, [{ ...mix, id: "cl_kept", role: "dialogue" }]);
+    const episodeAudio = (cut: typeof timeline) => ok(buildAnimaticPreview({ production: value, artifacts,
+      timeline: { status: "ready", timeline: cut }, preset: "review-cut", scope: { kind: "episode", episodeId: "ep_one" } })).plan.audio;
+    assert.deepEqual(episodeAudio(saved), episodeAudio(timeline).filter(item => item.clipId !== mix.id));
+    const undone = undoTimelineHistory(saved);
+    assert.deepEqual(undone.tracks, timeline.tracks);
+    assert.deepEqual(redoTimelineHistory(undone).tracks, saved.tracks);
+    for (const change of [{ startFrame: 99 }, { durationFrames: 151 }, { linkedClipId: before.id },
+      { anchor: { clipId: before.id, atFrame: 0 } }, { source: { ...source, artifactId: PLATE } }]) {
+      track.clips[1] = { ...mix, ...change };
+      assert.deepEqual(choices(), []);
+    }
+    track.clips[1] = mix;
+    before.performanceSourceClipId = mix.id;
+    assert.deepEqual(choices(), []);
+    delete before.performanceSourceClipId;
+    assert.deepEqual(sceneDialogueGuides(value, range, [board]), []);
   });
 
   it("seeks to the same drawing, footage and sound on exact scene and episode frames (#3822)", () => {
@@ -1009,7 +1207,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const groups = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.map(slot => slot.number));
     Object.assign(slots[0]!, { path: "artifacts/rail.mp4", still: false });
     Object.assign(slots[1]!, { path: "productions/film/footage.mp4", still: false });
-    assert.deepEqual(groups(), [[1, 2, 3]], "footage and a drawing can share the group with one blockout");
+    assert.deepEqual(groups(), [[1], [3]], "ordinary footage separates the two references");
+    assert.deepEqual(suggestTakeGroups({ ...range, slots }).map(group => group.slots[0]!.startFrame),
+      [slots[0]!.startFrame, slots[2]!.startFrame], "keep the gap on the film clock");
+    assert.equal(ok(takeTiming({ ...range, slots }, slots.map(slot => slot.clipId))).pieces.length, 3);
     slots[1]!.path = "artifacts/dolly.mp4";
     range.plan.audio.push({ path: "guide.wav", startSec: .8, endSec: 1.2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
     assert.deepEqual(groups(), [[1], [2, 3]]);
@@ -1424,6 +1625,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const receipt = { finalReviewIds: [value.finalSceneReviews[0]!.requestId] };
     assert.deepEqual(evidence(episode), receipt);
     assert.deepEqual(one(range.startFrame), receipt);
+    timeline.tracks.push({ id: "tr_before", name: "Previous scene", kind: "dialogue", order: 2, muted: false, clips: [
+      { id: "cl_before", startFrame: 0, durationFrames: range.startFrame, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Earlier voice" } },
+    ] });
+    assert.equal(capture().plan.speech.at(-1)?.endSec, 0);
+    assert.deepEqual(evidence(episode), receipt, "an earlier voice cannot duck silence");
+    const existing = ok(review());
+    const { revision: _revision, ...render } = existing.plan;
+    const old = JSON.stringify({ ...capture(), plan: render, sources: [...existing.media], approvalId,
+      approvalDigest: value.animaticApprovals[0]!.digest });
+    const saved = value.finalSceneReviews[0]!;
+    saved.digest = "sha256:" + sha256Hex(sceneMaterial(old, "legacy"));
+    assert.notEqual(saved.digest, existing.digest);
+    assert.deepEqual(evidence(episode), receipt, "keep an exact review written with all neighbouring speech");
+    saved.digest = existing.digest;
+    timeline.tracks.pop();
     const firstEpisode = { kind: "episode" as const, episodeId: "ep_one" };
     const second = value.episodes[1]!;
     value.scenes.push(scene("sc_waiting", 3, [{ id: "sh_5" }]));
@@ -1522,6 +1739,48 @@ describe("one timeline, three delivery scopes (#682)", () => {
     for (const value of [{}, { ...prior, sceneId: "sc_b" }, { ...prior, productionId: "other" },
       { ...prior, script: { blocks: [one, one] } }]) {
       assert.equal(animaticScriptChanges({ ...saved, snapshot: JSON.stringify(value) }, page), null);
+    }
+  });
+
+  it("keeps scene approval only when neighbouring speech cannot change the mix (#3817)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const files = [board, { ...board, id: BELLS, kind: "audio" as const, file: "guide.wav", mediaInfo: { durationSec: 10, hasAudio: true } }];
+    const capture = (id: string) => ok(captureAnimaticRange(value, files, id)).range;
+    const join = capture("sc_b").startFrame;
+    const source = { kind: "artifact" as const, artifactId: BELLS, label: "Guide" };
+    for (const sceneId of ["sc_a", "sc_b"]) {
+      const first = sceneId === "sc_a";
+      timeline.tracks.push({ id: "tr_voice", kind: "dialogue", name: "Other scene", order: 1, muted: true, clips: [
+        { id: "cl_voice", startFrame: first ? join : join - 25, durationFrames: 25, sourceInFrames: 0, source },
+      ] });
+      const voice = timeline.tracks.at(-1)!;
+      timeline.tracks.push({ id: "tr_bed", kind: "ambience", name: "Room", order: 2, muted: true, clips: [
+        { id: "cl_bed", startFrame: 0, durationFrames: 238, sourceInFrames: 0, source },
+      ] });
+      const room = timeline.tracks.at(-1)!;
+      for (const enabled of [false, true]) {
+        room.muted = !enabled;
+        voice.muted = true;
+        const saved = ok(animaticDecision(value, capture(sceneId)));
+        voice.muted = false;
+        const working = capture(sceneId);
+        assert.equal(working.plan.speech.length, 1, "preserve the full envelope in the player");
+        const current = ok(animaticDecision(value, working));
+        assert.equal(matchesAnimatic(saved, current.snapshot), !enabled);
+        assert.equal(matchesAnimatic(current, saved.snapshot), !enabled, "reopen an existing approval");
+        if (enabled) assert.ok(audioAtSec(working.plan, first ? working.plan.totalSec - .01 : 0)[0]!.effectiveGainDb < 0);
+      }
+      room.ducks = false;
+      const held = ok(animaticDecision(value, capture(sceneId)));
+      voice.muted = true;
+      assert.ok(matchesAnimatic(held, ok(animaticDecision(value, capture(sceneId))).snapshot), "room level held under speech");
+      voice.muted = false;
+      voice.clips[0]!.startFrame += first ? -1 : 1;
+      assert.equal(animaticDecision(value, capture(sceneId)).ok, false, "one frame of the guide is audible");
+      timeline.tracks.splice(-2);
     }
   });
 
@@ -1927,6 +2186,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: BELLS };
     const lost = capture();
     assert.ok(!lost.ok && lost.pictureGaps?.length === 1 && !lost.pictureGaps[0]!.canDraw);
+    value.selections.sh_2 = { trimInSec: 0, startFrameTakeId: TAKE_A };
+    const legacy = capture();
+    assert.ok(!legacy.ok && legacy.pictureGaps?.length === 1 && !legacy.pictureGaps[0]!.canDraw);
     value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots.length, 2);
     assert.equal(before.totalSec, 5);
@@ -2009,6 +2271,54 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const first = basePictureTrack(timeline)!.clips.find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_1")!;
     first.durationFrames--;
     assert.equal(early("sh_2").ok, false, "one frame without picture");
+  });
+
+  it("keeps a ready scene and episode playable when a distant reading is missing (#3823)", () => {
+    const value = production({ selections: {}, takes: [] });
+    value.meta.kind = "series";
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { startFrameArtifactId: PLATE, trimInSec: 0 };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const scene = (id: string) => captureAnimaticRange(value, [board], id);
+    const episode = (episodeId: string) => buildAnimaticPreview({ production: value, timeline: value.timeline, artifacts: [board],
+      scope: { kind: "episode", episodeId }, preset: "review-cut" });
+    const ready = ok(scene("sc_b")), expected = ok(episode("ep_two"));
+    const clip = { id: "cl_missing", startFrame: 0, durationFrames: 25, sourceInFrames: 0,
+      source: { kind: "performance", performanceId: "pf_01J8G0000000000000000000P1", shotId: "sh_1", sourceHash: board.hash,
+        label: "Missing line", leadInSec: 0, timing: DialogueTimingIntentSchema.parse({}) } } satisfies TimelineClip;
+    timeline.tracks.push({ id: "tr_dialogue", kind: "dialogue", name: "Dialogue", order: 1, muted: false, clips: [clip] });
+    const missing = scene("sc_a");
+    assert.ok(!missing.ok);
+    assert.match(missing.reason, /Cut frames 0–24 · .*recording is missing/);
+    assert.equal(episode("ep_one").ok, false);
+    assert.equal(buildAnimaticPreview({ production: value, timeline: value.timeline, artifacts: [board],
+      scope: { kind: "production" }, preset: "review-cut" }).ok, false);
+    assert.deepEqual(ok(scene("sc_b")), ready);
+    assert.deepEqual(ok(episode("ep_two")), expected);
+    const picture = basePictureTrack(timeline)!.clips.find(item => item.source.kind === "shot" && item.source.shotId === "sh_3")!;
+    picture.performanceSourceClipId = clip.id;
+    assert.equal(scene("sc_b").ok, false, "a picture in this scene names the missing master");
+    delete picture.performanceSourceClipId;
+    clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_3" };
+    assert.equal(scene("sc_b").ok, false, "keep the named partner");
+    clip.source.timing.overflow = { mode: "forbid" };
+    timeline.mix = { ...timeline.mix, releaseMs: 3000 };
+    assert.equal(scene("sc_b").ok, false, "the director extended the speech release");
+    timeline.mix.releaseMs = DEFAULT_MIX.releaseMs;
+    clip.source.shotId = "sh_3";
+    assert.equal(scene("sc_b").ok, false, "the shot still needs its recording after an edit moved the clip");
+    clip.source.shotId = "sh_2";
+    clip.startFrame = 50;
+    clip.durationFrames = 37;
+    assert.equal(scene("sc_b").ok, false, "speech release can still duck the next scene");
+    clip.durationFrames = 39;
+    assert.equal(scene("sc_b").ok, false, "one frame crosses into the next scene");
+    clip.source.shotId = "sh_4";
+    clip.startFrame = 188;
+    assert.equal(scene("sc_a").ok, true, "an unavailable later line stays in its own scene too");
+    clip.source.shotId = "sh_3";
+    clip.startFrame = 88;
+    assert.equal(scene("sc_a").ok, false, "the next line can duck the end of this scene");
   });
 
   it("retains mutual dialogue approval across an episode boundary without delivering the partner's excluded sound (#895)", () => {

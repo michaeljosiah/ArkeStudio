@@ -3,13 +3,14 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
+import { soundFrames } from "./dialogue-timing.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
 import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
-import { productionAspect } from "./production-shape.js";
+import { productionAspect, productionShape } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { applyTimelineCommands, basePictureTrack, holdDialogueStart, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
+import { applyTimelineCommands, AUDIO_TRACK_KINDS, basePictureTrack, holdDialogueStart, newAudioTrack, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
   TimelineOperationRefused, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 import { productionFrameRate } from "./world.js";
 import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
@@ -73,13 +74,6 @@ export function animaticContinuity(production: ProductionBundle, range: Animatic
   });
 }
 
-/** Include partial frames on either edge without adding a frame for rounding error.
- * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
-export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
-  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
-  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
-}
-
 // R-20, R-36. Follow the actual mix after mute, solo and range trimming.
 // A track label is editorial metadata. It does not alter the approved sound.
 export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
@@ -96,6 +90,62 @@ export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
     const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
     return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
   }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
+/** An imported mix can share Dialogue with the rest of the episode. Only
+ * move a whole, independent clip. The rendered cue alone is windowed. */
+export function sceneDialogueGuides(production: ProductionBundle, range: AnimaticRange, artifacts: readonly ArtifactSidecar[]) {
+  if (production.timeline?.status !== "ready" || range.productionId !== production.meta.id) return [];
+  const { timeline } = production.timeline;
+  const audible = new Set(range.plan.audio.filter(item => item.role === "dialogue").map(item => item.clipId));
+  const linked = new Set(timeline.tracks.flatMap(track => track.clips.flatMap(clip => [clip.linkedClipId, clip.performanceSourceClipId])));
+  return timeline.tracks.flatMap(track => {
+    if (!AUDIO_TRACK_KINDS.has(track.kind) || track.muted || track.rides?.length) return [];
+    return track.clips.flatMap(clip => {
+      const { source, startFrame, durationFrames } = clip;
+      if (source.kind !== "artifact" || !audible.has(clip.id) || range.cues[clip.id]?.sourceId !== source.artifactId ||
+        clip.anchor || clip.linkedClipId || clip.performanceSourceClipId || linked.has(clip.id) || startFrame < range.startFrame ||
+        startFrame + durationFrames > range.endFrame) return [];
+      const file = artifacts.find(item => item.id === source.artifactId);
+      if (file?.kind !== "audio" || file.origin.by !== "user") return [];
+      const added = newAudioTrack(timeline);
+      return [{ clip, track: track.name, revision: timeline.revision,
+        // Undo records one track per clip ID. Preserve the file, trims and
+        // mix settings under a fresh placement on the muted track.
+        commands(id: TimelineClip["id"]): TimelineClipCommand[] {
+          return [
+            { ...added, name: "Guide · " + source.label },
+            { kind: "set-track", trackId: added.trackId, muted: true, levelDb: track.levelDb, ducks: track.ducks, temporary: track.temporary },
+            { kind: "delete", clipId: clip.id },
+            { kind: "place", trackId: added.trackId, clip: { ...clip, id, role: "dialogue" } },
+          ];
+        } }];
+    });
+  });
+}
+
+/** R-11. Audition the dry source of a muted dialogue guide, within its
+ * saved trim. No track mix or speech separation is applied to the copy. */
+export function mutedDialogueGuides(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string) {
+  const shape = productionShape(production.meta);
+  if (shape.medium !== "video" || (shape.kind !== "film" && shape.kind !== "series") || production.spine ||
+    production.timeline?.status !== "ready") return [];
+  const { timeline } = production.timeline;
+  const scene = sceneStretches(production, timeline).get(sceneId);
+  if (!scene || timeline.frameRate !== productionFrameRate(production.meta)) return [];
+  return timeline.tracks.flatMap(track => !track.muted || !AUDIO_TRACK_KINDS.has(track.kind) ? [] :
+    track.clips.flatMap(clip => {
+      const { source, startFrame, durationFrames, sourceInFrames } = clip;
+      if (clip.role !== "dialogue" || source.kind !== "artifact" || clip.linkedClipId || clip.performanceSourceClipId ||
+        clip.loop || clip.speed || clip.reverse || clip.anchor || startFrame < scene.startFrame ||
+        startFrame + durationFrames > scene.endFrame) return [];
+      const file = artifacts.find(item => item.id === source.artifactId);
+      if (file?.kind !== "audio" || file.origin.by !== "user" || file.retiredAt || !file.mediaInfo?.hasAudio ||
+        artifacts.some(item => item.supersedes === file.id)) return [];
+      const inSec = sourceInFrames / timeline.frameRate;
+      const outSec = Math.min(file.mediaInfo.durationSec, (sourceInFrames + durationFrames) / timeline.frameRate);
+      return outSec > inSec ? [{ clipId: clip.id, revision: timeline.revision, file, label: source.label, inSec, outSec }] : [];
+    }));
 }
 
 type Refusal = { ok: false; reason: string };
@@ -225,12 +275,13 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     } else {
       const ambiguous = preview.ambiguousShotIds?.has(shot.id);
       // A missing selection needs repair. Offer a new drawing only for an empty slot.
-      const canDraw = !ambiguous && !picture?.path && !selection?.acceptedTakeId && !selection?.startFrameArtifactId &&
+      const canDraw = !ambiguous && !picture?.path && !selection?.acceptedTakeId && !selection?.startFrameArtifactId && !selection?.startFrameTakeId &&
         clip.source.kind === "shot" && !clip.source.animaticBlockoutId && !clip.source.finalStillId;
       const replacement = !ambiguous && !selection?.acceptedTakeId && !picture?.path && preview.choices?.get(clip.id)?.blockoutId;
       const repair = ambiguous
         ? "Another shot shares this ID. Check a backup for distinct shot IDs before choosing a picture."
         : selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
+        : selection?.startFrameTakeId ? "Check the selected opening frame on the shot."
         : picture?.path ? "Check the selected picture source."
         : replacement ? "The blockout changed. Check the shot before choosing Use new blockout."
         : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))
@@ -348,6 +399,12 @@ export function isStagePicture(slot: Pick<Slot, "still" | "path">) {
   return !slot.still && slot.path.startsWith("artifacts/");
 }
 
+/** Plan from the approved reference when available. Existing footage can
+ * play in a timing preview but cannot supply a composition or Stage camera. */
+export function canSuggestTake(slot: Slot) {
+  return !slot.finalStill && (slot.still || isStagePicture(slot));
+}
+
 /** SPEC-069 R-22, R-70. Suggest a partition, never a booking. At each cut compare
  * up to three neighbours plus the best remaining groups. In order, avoid
  * splitting speech, isolated shots, extra paid seconds, breaking a shared
@@ -359,7 +416,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
   best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
   for (let i = slots.length - 1; i >= 0; i--) {
-    if (slots[i]!.finalStill) {
+    if (!canSuggestTake(slots[i]!)) {
       best[i] = { ...best[i + 1]!, end: i + 1 };
       continue;
     }
@@ -368,7 +425,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
     let cameras = 0;
     for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
       const last = slots[end - 1]!, rest = best[end]!;
-      if (last.finalStill) break;
+      if (!canSuggestTake(last)) break;
       if (isStagePicture(last) && ++cameras > 1) break;
       const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
       if (seconds === null && end > i + 1) break;
@@ -386,7 +443,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   }
   const groups = [];
   for (let i = 0; i < slots.length; i = best[i]!.end) {
-    if (slots[i]!.finalStill) continue;
+    if (!canSuggestTake(slots[i]!)) continue;
     const { end, seconds } = best[i]!;
     groups.push({ slots: slots.slice(i, end), seconds });
   }

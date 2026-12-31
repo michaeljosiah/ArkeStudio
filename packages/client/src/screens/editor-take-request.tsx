@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { creditText, dialogueRequestIssue, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
+import { castCompositionMatches, creditText, dialogueRequestIssue, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
   resolvePerformanceLine, sha256Hex, type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
-import { TopviewApproval } from "./editor-topview.js";
+import { CompositionMatch, TopviewApproval } from "./editor-topview.js";
 import { useTakePreviews } from "./take-previews.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
@@ -135,13 +135,22 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   </>;
 }
 
-function referenceLabel(score: TakeRequest, binding: TakeBinding) {
+function ReferenceUse({ score, binding }: { score: TakeRequest; binding: TakeBinding }) {
   const shot = binding.role === "guide" ? "Recorded for " + binding.shotId : binding.shotId;
   const room = binding.role !== "room" ? "" : binding.viewId ? " · View " + binding.viewId : binding.lookId ? " · Plate " + binding.lookId : "";
+  const look = (binding.role === "body" || binding.role === "wardrobe") && binding.lookId ? " · Look " + binding.lookId : "";
   const playback = binding.playsIn ? " · Plays over " + binding.playsIn.join(", ") : "";
   const frames = takeReferencePieces(score.pieces, binding).map(piece => piece.takeStart + "–" + (piece.takeEnd - 1));
   const picture = frames.length ? " · Take picture frames " + frames.join(", ") : "";
-  return `${binding.role} · ${binding.subject}${room} · ${shot}${playback}${picture}`;
+  const label = `${binding.role} · ${binding.subject}${room}${look} · ${shot}${playback}${picture}`;
+  const prop = binding.propState;
+  if (binding.role !== "prop" || !prop) return <p>{label}</p>;
+  return <details>
+    <summary>{label} · Prop IDs</summary>
+    <p>Prop · {prop.propId}</p>
+    {prop.stateId && <p>State · {prop.stateId}</p>}
+    {prop.referenceId && <p>Reference · {prop.referenceId}</p>}
+  </details>;
 }
 
 function ScorePlan({ score }: { score: TakeRequest }) {
@@ -163,6 +172,7 @@ function ScorePlan({ score }: { score: TakeRequest }) {
 export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
   const { request: score, quote, approval, approvedAt } = decision;
   if (!matchesSentTake(decision)) return <p>Sent Take Score unavailable. The saved request, approval or quote changed.</p>;
+  const matches = castCompositionMatches(score);
   return <details aria-label="Sent Take Score" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
     <summary>Sent Take Score · {score.provider} {score.model}</summary>
     <p>Scene {score.sceneId} · {score.resolution}p · {score.aspectRatio} · {score.frameRate} fps · {score.duration} s</p>
@@ -177,7 +187,8 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
       {takeMediaInputs(score).map(item => <li key={item.name}>
         <strong>{item.name}</strong>{item.durationSec && <> · {item.durationSec.toFixed(3)} s</>}
         {approval.compositionLikenesses?.includes(item.digest) && <p>Director marked and kept a likeness in this picture.</p>}
-        {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
+        {matches.filter(match => match.name === item.name).map(match => <CompositionMatch key={match.name} {...match} />)}
+        {item.bindings.map((binding, i) => <ReferenceUse key={i} score={score} binding={binding} />)}
         <code>{item.digest}</code>
       </li>)}
     </ol>
@@ -320,7 +331,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
               {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
               Listen to the full guide before keeping the pause.
             </p>}
-            {item.bindings.map((binding, i) => <p key={i}>{referenceLabel(score, binding)}</p>)}
+            {item.bindings.map((binding, i) => <ReferenceUse key={i} score={score} binding={binding} />)}
             <details><summary>Source files and digest</summary>
               {item.bindings.map((binding, i) => <p key={i}>{binding.path}</p>)}{item.digest}
             </details>

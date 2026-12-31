@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, effectiveFraming, framingClause, orderedShots,
+  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, cutFrames, effectiveFraming, framingClause, orderedShots,
   performanceLineKey, pickableArtifacts, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
   scoreCoverage, sha256Hex, stagePlayblastIsStale, stageSourceFingerprintInput,
   type ProductionBundle, type SceneRecord, type SceneScore, type ScoreLine, type WorldBundle,
@@ -25,7 +25,7 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
 }) {
   const shots = orderedShots(scene);
   const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
-  const board = timeline && sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots, spots: scene.score?.spots });
+  const board = timeline && sceneSoundBoard({ production, artifacts: world.artifacts, timeline, sceneId: scene.id, score, shots, spots: scene.score?.spots });
   const capture = useMemo(() => captureAnimaticRange(production, world.artifacts, scene.id), [production, world.artifacts, scene.id]);
   const frames = useMemo(() => timeline && animaticPictures(production, world.artifacts, timeline).frames, [production, world.artifacts, timeline]);
   const shelf = pickableArtifacts(artifactsForProduction(world.artifacts, production.meta.id));
@@ -40,6 +40,7 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
   const takes = new Map(production.takes.map(take => [take.id, take]));
   const chosen = Object.entries(production.performanceReview.selections).filter(([, entry]) => entry.target.sceneId === scene.id && entry.performanceId);
   const readings = new Map(production.performances.map(item => [item.id, item]));
+  const placed = new Map(board?.lanes.flatMap(row => row.lines.map(line => [line.key, line] as const)));
 
   function reading(line: ScoreLine) {
     const matches = chosen.filter(([, { target }]) => line.blockId ? target.blockId === line.blockId : !target.blockId && target.shotId === line.shotId);
@@ -54,11 +55,14 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       read.target.speakerSheetId !== line.speaker || words.speakerSheetId !== read.target.speakerSheetId ||
       "sha256:" + sha256Hex(words.text) !== read.target.authoredTextHash) return "Reading needs review";
     const length = read.provenance.outputTechnical.durationSec;
-    return length ? "Recording · " + seconds(length) : "Recording length unknown";
+    const label = length ? "Recording · " + seconds(length) : "Recording length unknown";
+    const range = !proposed && placed.get(line.key)?.cutFrames;
+    return range ? label + " · " + cutFrames(range) : label;
   }
 
   const showLine = (line: ScoreLine) => {
     const stave = line.staves;
+    const cueFrame = proposed ? undefined : placed.get(line.key)?.cueFrame;
     // A new beat can begin halfway through one shot, or before there is a picture.
     const beat = score.beats.find(item => item.lines[0] === line);
     return <div key={line.key} className="fy-direction-sheet__line">
@@ -73,7 +77,9 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       {stave?.eyes && <p><b>Eyes</b> {stave.eyes}</p>}
       {stave?.listener && <p><b>Listener</b> {stave.listener}</p>}
       {stave?.pauseSec !== undefined && <p><b>Pause</b> {seconds(stave.pauseSec)}</p>}
-      {sound?.cues?.filter(cue => cue.blockId === line.blockId).map((cue, i) => <p key={i}><b>Sound</b> {cue.text}</p>)}
+      {sound?.cues?.filter(cue => cue.blockId === line.blockId).map((cue, i) => <p key={i}><b>Sound</b> {cue.text}
+        {cueFrame !== undefined && <> · Cut frame {cueFrame}</>}
+      </p>)}
     </div>;
   };
   const unplaced = lines.filter(line => !line.shotId);
@@ -147,8 +153,9 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       {sound?.bed && <p>{sound.bed}</p>}
       {sound?.music && <p><b>Music</b> {sound.music}</p>}
       {board && board.cues.map(({ spot, atSec, endSec, outside }) => <p key={spot.id}>
-        {outside ? "Outside the Cut" : atSec === undefined ? "Scene" : seconds(atSec)}
+        {outside ? (spot.followWord ? "Check first word and duration" : "Outside the Cut") : atSec === undefined ? "Scene" : seconds(atSec)}
         {endSec !== undefined && <>–{seconds(endSec)}</>} · {spot.dip ? "Falls away" : spot.none ? "No music" : spot.what ?? spot.lane}
+        {spot.followWord && atSec !== undefined && <> · First word at Cut frame {board.startFrame + Math.round(atSec * board.frameRate)}</>}
       </p>)}
       {!sound && (!board || !board.cues.length) && <p>No scene cues yet</p>}
     </footer>

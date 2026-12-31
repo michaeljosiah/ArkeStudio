@@ -8,7 +8,7 @@ import type { WorldStore } from "../world/store.js";
 import { readAudioBytes } from "./media-tools.js";
 import { currentPerformanceTarget, performanceTarget, readPerformance } from "./performances.js";
 import { audioWorldPath } from "./storage.js";
-import { compareAudioTranscript, type AudioTranscriber } from "./transcript-comparison.js";
+import { compareAudioTranscript, transcribeReading, type AudioTranscriber } from "./transcript-comparison.js";
 
 type Request = Extract<ClientMessage, { kind: "check-performance-words" }>;
 type LocalSpeech = AudioTranscriber & { transcribeWords?: (wav: Uint8Array, signal: AbortSignal) => Promise<AcousticWords> };
@@ -58,11 +58,23 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
     if (!aligned.ok || aligned.words.at(-1)!.endSec > duration) {
       throw new Error("Local timing could not place every word confidently. The word check is unchanged.");
     }
-    speech = { startSec: aligned.words[0]!.startSec, endSec: aligned.words.at(-1)!.endSec, engine: measured.data.engine };
+    const endSec = aligned.words.at(-1)!.endSec;
+    speech = { startSec: aligned.words[0]!.startSec, endSec, engine: measured.data.engine };
+    // A compound may align as one acoustic unit but several script words.
+    // Keep its outer bounds without assigning the parts guessed starts.
+    const tokens = spokenWords(initial.text);
+    if (tokens.length > 1 && tokens.length === aligned.words.length && aligned.words.every((word, i, all) =>
+      spokenWords(word.text).join(" ") === tokens[i] && word.startSec < endSec &&
+      (i === 0 || word.startSec > all[i - 1]!.startSec))) {
+      speech.wordStartsSec = aligned.words.map(word => word.startSec);
+    }
   } else if (!measureTiming && !exception && initial.words.status === "unchecked") {
     if (!transcriber) throw new Error("Start local speech recognition and check again.");
     try {
-      observedText = await transcriber.transcribe(initial.bytes, initial.read.file.endsWith(".mp3") ? "audio/mpeg" : "audio/wav", store.closingSignal);
+      const signal = store.closingSignal;
+      observedText = initial.read.file.endsWith(".mp3")
+        ? await transcriber.transcribe(initial.bytes, "audio/mpeg", signal)
+        : await transcribeReading(initial.bytes, initial.text, bytes => transcriber.transcribe(bytes, "audio/wav", signal), signal);
     } catch { throw new Error("Local speech recognition failed. Check the voice service and try again."); }
     if (typeof observedText !== "string" || observedText.length > 100_000) throw new Error("Local speech recognition returned an unusable transcript.");
   }

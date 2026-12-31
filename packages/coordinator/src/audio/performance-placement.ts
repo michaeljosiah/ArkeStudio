@@ -1,7 +1,8 @@
 import { ProposalManager } from "../gate/proposals.js";
 import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, sameShotReading } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
-import { audibleTracks, calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceClipFrames, secondsToFrames,
+import { audibleTracks, calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, missingReadOutsideMix,
+  performanceClipFrames, sceneStretches, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle,
   type RenderPlan, deliveredEffectLayers } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -77,20 +78,28 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     if (sha256(raw) !== request.expectedTimelineHash) throw new Error("The cut changed. Review the current placement before applying again.");
     if (latest.performanceReview.selectionHash !== request.expectedSelectionHash) throw new Error("The performance selection changed. Review the selected sources again.");
     for (const { performance } of placements) await validateSelectedRead(store, latest, performance);
-    const timings = placedPerformanceTimings(latest).filter(p => !placements.some(placed =>
-      placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const allSlots = dialogueSlots(latest);
+    // Use the same boundary as scene playback. A pair spanning scenes
+    // or a line outside this scene still needs the whole Cut checked.
+    const sceneId = placements[0]!.performance.target.sceneId;
+    const scene = sceneStretches(latest, timeline).get(sceneId);
+    const scoped = scene && placements.every(({ performance, calculated }) =>
+      performance.target.sceneId === sceneId && allSlots.some(s => s.shotId === calculated.shotId && s.sceneId === sceneId) &&
+      calculated.speechStartSec >= scene.startFrame / timeline.frameRate && calculated.speechEndSec <= scene.endFrame / timeline.frameRate);
+    const timings = placedPerformanceTimings(latest, scoped ? scene : undefined).filter(p => !placements.some(placed =>
+      placed.calculated.shotId === p.shotId && placed.calculated.blockId === p.blockId));
     const problems = dialogueTimingProblems([...timings,...placements.map(p => p.calculated)],allSlots,Math.max(0,...allSlots.map(s => s.endSec)),
       { tracks: audibleTracks(timeline), frameRate: timeline.frameRate, takes: latest.takes });
     if (problems.length) throw new Error(problems.join(" "));
   });
 }
 
-export function placedPerformanceTimings(production: ProductionBundle): DialogueTiming[] {
+export function placedPerformanceTimings(production: ProductionBundle, range?: { startFrame: number; endFrame: number }): DialogueTiming[] {
   if (production.timeline?.status !== "ready") return [];
+  const outside = range && missingReadOutsideMix(production, production.timeline.timeline, range);
   const slots = dialogueSlots(production), result: DialogueTiming[] = [];
   for (const track of production.timeline.timeline.tracks) for (const clip of track.clips) {
-    if (clip.source.kind !== "performance") continue;
+    if (clip.source.kind !== "performance" || outside?.(clip)) continue;
     const source = clip.source;
     const performance = production.performances.find(p => p.id === source.performanceId);
     const slot = slots.filter(s => s.shotId === source.shotId);

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, lstat, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { MAX_PERFORMANCE_RECORDING_BYTES, performanceRecordingExtension } from "@arke-studio/contracts";
 
-const LIMIT = 128 * 1024 * 1024;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 /** Process-owned opaque claims: neither renderer paths nor a prior process's ids are accepted. */
@@ -56,9 +56,10 @@ export function createPerformanceSpool(appRoot: string) {
         const bytes = input.bytes instanceof Uint8Array ? input.bytes : input.bytes instanceof ArrayBuffer ? new Uint8Array(input.bytes) : null;
         const mime = typeof input.contentType === "string" ? input.contentType.toLowerCase() : "";
         if (!bytes?.byteLength) return { ok: false, reason: "The recording contains no audio bytes." };
-        if (bytes.byteLength > LIMIT) return { ok: false, reason: "The recording exceeds the 128 MiB capture limit." };
-        if (!["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].includes(mime)) return { ok: false, reason: "This recorder format is unsupported." };
-        const spoolId = randomUUID(), absolutePath = join(root, spoolId, mime === "audio/mp4" ? "recording.m4a" : "recording.webm");
+        if (bytes.byteLength > MAX_PERFORMANCE_RECORDING_BYTES) return { ok: false, reason: "The recording exceeds the 128 MiB capture limit." };
+        const extension = performanceRecordingExtension(mime);
+        if (!extension) return { ok: false, reason: "This recording format is unsupported." };
+        const spoolId = randomUUID(), absolutePath = join(root, spoolId, `recording.${extension}`);
         await mkdir(join(root, spoolId));
         await writeFile(absolutePath, bytes, { flag: "wx" });
         entries.set(spoolId, { absolutePath, contentType: mime, sizeBytes: bytes.byteLength, claimed: false });

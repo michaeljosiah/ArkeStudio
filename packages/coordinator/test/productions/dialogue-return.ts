@@ -4,9 +4,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
-  findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
+  findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
-  audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  confirmedCueFrames, migrateLegacyScene, orderedShots, sceneScore, scoreClock,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -24,7 +25,9 @@ import { acceptPass, acceptTake } from "../../src/takes/review.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
+import { sha256 } from "../../src/world/text-files.js";
 import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { sceneSoundRows } from "../../src/world-chat/scene-sound-read.js";
 import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 import { readCompletedExports } from "../../src/productions/export-receipts.js";
 
@@ -35,30 +38,78 @@ const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffp
 
 /** An offline provider double. Keep the two-second guides on their
  * original clock even when the picture cuts to the reaction early. */
-export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3) {
-  const out = join(dir, "return-" + cut + ".mp4");
+export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3, starts = [500, 3500], insert?: number) {
+  // The same cut can carry new readings. FFmpeg on Windows can refuse
+  // an existing path and still exit successfully, leaving the old sound.
+  const out = join(dir, "return-" + ulid() + ".mp4");
+  const duration = insert ? 9 : 6;
+  const pictures = ["testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
+    "smptebars=size=320x180:rate=" + fps + ":duration=" + ((insert ?? duration) - cut)];
+  if (insert) pictures.push("color=black:size=320x180:rate=" + fps + ":duration=" + (duration - insert));
+  const n = pictures.length;
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
-    "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
-    "-f", "lavfi", "-i", "smptebars=size=320x180:rate=" + fps + ":duration=" + (6 - cut),
+    ...pictures.flatMap(source => ["-f", "lavfi", "-i", source]),
     ...recordings.flatMap(read => ["-i", read.path]),
-    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]adelay=500[a];[3:a]adelay=3500[b];[a][b]amix=normalize=0,apad=whole_dur=6[s]",
+    "-filter_complex", pictures.map((_, i) => `[${i}:v]`).join("") + `concat=n=${n}:v=1:a=0[v];` +
+      `[${n}:a]adelay=${starts[0]}[a];[${n + 1}:a]adelay=${starts[1]}[b];[a][b]amix=normalize=0,apad=whole_dur=${duration}[s]`,
     "-map", "[v]", "-map", "[s]", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac", out],
   { windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, String(result.stderr));
   return readFile(out);
 }
 
+// The cue windows are longer than the words. A six-frame delay to the
+// question and six-frame advance of the reply lengthen both scene holds.
+const laterQuestion = { side: "before", sceneEdge: true, master: 18, words: 24 };
+const earlierReply = { side: "after", sceneEdge: true, master: 30, words: 36 };
+
+export async function checkSegmentWords(store: WorldStore, shots: Take[], lines: string[],
+  questionFrame: number, replyFrame: number, shortReply = false) {
+  for (const take of shots) {
+    const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
+      const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25;
+      return { text, startSec, endSec: startSec + .25, probability: .95 };
+    }));
+    if (shortReply) words.at(-1)!.endSec -= 2 / 24;
+    let segment: Buffer | undefined;
+    let origin = 0;
+    await checkTake(store, "saltlight", take.id, { tools: { ...tools, speechAudio: (...args) => {
+      origin = args[2];
+      segment = undefined;
+      return tools.speechAudio!(...args);
+    } }, now: () => store.now(), speech: async bytes => {
+      const { samples, rate } = readSpeechWav(bytes);
+      // The repeat check may ask for just one side of a pause. Return
+      // only words in the supplied samples, timed from that excerpt.
+      const pcm = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+      segment ??= pcm;
+      const offset = segment.indexOf(pcm);
+      assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
+      const start = origin + offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
+      const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
+        .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
+      return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
+        engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
+    } }, store.closingSignal);
+  }
+}
+
 /** A second local movie cuts to the reaction during the question. The
  * approved voice windows and both word checks stay on the same clock. */
 export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: { path: string }[], lines: string[]) {
   const productionId = "saltlight", sceneId = "sc_04";
-  const { production, timeline, coordinator } = deliveryProbe(store);
-  const landing = "productions/saltlight/incoming/" + ulid();
-  await mkdir(join(store.dir, landing), { recursive: true });
-  await writeFile(join(store.dir, landing, "pass.mp4"), await dialogueReturn(store.dir, recordings, 24, 2.25));
-  const [pass, ...segments] = await recordTakesFromJob(store, { ...job, id: "jb_" + ulid(),
-    landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"] }, 0,
-    { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
+  const { production, timeline, coordinator, deliver } = deliveryProbe(store, true);
+  async function fileCut(cut: number, starts?: number[]) {
+    const landing = "productions/saltlight/incoming/" + ulid();
+    await mkdir(join(store.dir, landing), { recursive: true });
+    await writeFile(join(store.dir, landing, "pass.mp4"), await dialogueReturn(store.dir, recordings, 24, cut, starts));
+    return recordTakesFromJob(store, { ...job, id: "jb_" + ulid(),
+      landing: { dir: landing }, landedFiles: [landing + "/pass.mp4"] }, 0,
+      { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
+  }
+  const [pass, ...segments] = await fileCut(2.25);
+  const checkWords = (question: number, reply: number, shots = segments, short = false) =>
+    checkSegmentWords(store, shots, lines, question, reply, short);
   assert.ok(pass);
   assert.deepEqual(segments.map(take => take.segment?.inSec), [0, 2.25]);
   const artifacts = store.getBundle().artifacts;
@@ -87,6 +138,20 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(timeline().tracks, held);
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null, "no timed words yet");
+  // The reaction starts at 54, halfway through "light" (51–57).
+  // The recognizer only reports whole words contained in the audio it received.
+  await checkWords(21, 87);
+  await store.reload();
+  const across = review().dialogue;
+  assert.deepEqual(across.differences, []);
+  assert.deepEqual(across.heard.filter(word => word.text === "light?").map(word => [word.frame, word.endFrame]), [[51, 57]]);
+  assert.deepEqual(across.cues.map(cue => cue.firstWordFrame), [21, 87]);
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id)?.groupId, "dialogue-pause");
+  assert.deepEqual(capture().slots, original.slots);
+  const disagree = structuredClone(production());
+  disagree.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.text = "air";
+  assert.match(topviewReturnReview(disagree, pass, "sh_12", artifacts)!.dialogue.unavailable!, /recheck/i);
+  assert.equal(returnPictureAndVoices(disagree, artifacts, pass.id), null);
   await checkWords(24, 84);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
@@ -145,20 +210,6 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 54/);
   mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
   assert.match(checkMix()!, /needs review at Cut frame 12/);
-  async function checkWords(questionFrame: number, replyFrame: number) {
-    for (const take of segments) {
-      const { inSec, outSec } = take.segment!;
-      const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
-        const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
-        return { text, startSec, endSec: startSec + .25, probability: .95 };
-      })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
-      await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
-        const { samples, rate } = readSpeechWav(bytes);
-        return { text: words.map(word => word.text).join(" "), seconds: samples.length / rate, words,
-          engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
-      } }, store.closingSignal);
-    }
-  }
   await checkWords(18, 90);
   const voices = returnVoiceChange(production(), artifacts, pass.id);
   assert.ok(voices?.checked, JSON.stringify(review().dialogue));
@@ -191,9 +242,9 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await store.reload();
   assert.deepEqual(animaticRows(store.getBundle(), productionId, sceneId)
     .filter(row => row.key.startsWith("pause:")).map(row => row.value), [
-    { kind: "pause-revision", clipId: placed.slots[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: placed.slots[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: placed.slots[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-      changes: [{ side: "before", master: 36, words: 24 }] },
+      changes: [{ side: "before", master: 36, words: 24 }, earlierReply] },
   ]);
   const revised = finalSceneForReview(production(), artifacts, capture());
   if (!revised.ok) throw new Error(revised.reason);
@@ -257,10 +308,146 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   for (let i = 0; i < 4; i++) await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
+  // This return cuts a whole second early. Keep the first drawing and
+  // its master. Use only the reply from the longer, measured segment.
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  assert.deepEqual(timeline().mix, original.plan.mix);
+  const [early, ...shots] = await fileCut(2, [0, 2500]);
+  assert.ok(early && shots[1]?.segment);
+  assert.equal(shots[1].segment.inSec, 2);
+  await checkWords(6, 66, shots);
+  const clipId = original.slots[1]!.clipId;
+  const preview = { clipId, start: 48 };
+  const proposal = () => returnPictureAndVoices(production(), artifacts, early.id, preview);
+  const compared = () => topviewReturnReview(production(), early, "sh_13", artifacts)!;
+  assert.deepEqual(compared().dialogue.cues[1]!.master?.wordStarts, [90, 96, 102, 108]);
+  assert.equal(returnCadence(compared().dialogue).size, 0, "a one-second slip keeps the pace");
+  const rushed = structuredClone(production());
+  for (const shot of shots) {
+    const checked = rushed.takeChecks![shot.id]!.returnSpeech!;
+    checked.words.at(-4)!.endSec -= 2 / 24;
+    checked.words.at(-3)!.startSec -= 2 / 24;
+  }
+  const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
+  assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
+  // A shorter reading cannot replace the voice. Keep the same measured
+  // start for picture and review the original recording against those frames.
+  const earlier = returnPictureChange(production(), compared(), clipId, 48)!;
+  await checkWords(6, 66, shots, true);
+  assert.equal(proposal(), null);
+  const muted = returnPictureChange(production(), compared(), clipId, 48);
+  assert.ok(muted?.shiftedMaster);
+  assert.notEqual(muted.expectedDigest, earlier.expectedDigest);
+  assert.equal(returnPictureChange(production(), compared(), clipId, 49), null);
+  const keep = { ...base, sourceId: early.id, requestId: ulid(), groupId: clipId, sourceInFrame: 48,
+    expectedDigest: muted.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...keep, expectedDigest: earlier.expectedDigest }), /changed/);
+  await assert.rejects(applyReturnConform(store, { ...keep, sourceInFrame: 49 }), /changed/);
+  assert.deepEqual(production().selections, originalSelections);
+  await applyReturnConform(store, keep);
+  await store.reload();
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(capture().slots[0], original.slots[0]);
+  assert.equal(capture().slots[1]!.sourceInSec, 2);
+  assert.equal(returnVoiceChange(production(), artifacts, early.id), null);
+  assert.match(filmDeliveryRefusal(production(), { ...capture().plan, preset: "master" }, artifacts)!, /needs review at Cut frame 84/);
+  assert.deepEqual(returnSyncIntervals(compared()).map(({ interval }) =>
+    [interval.clipId, interval.sourceIn, interval.sourceEnd]), [[clipId, 60, 108]]);
+  const undoMuted = returnRestoration(production(), shots[1].id, "sh_13");
+  assert.ok(undoMuted && !undoMuted.combined);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision,
+    restoreReturn: { takeId: shots[1].id, shotId: "sh_13", timelineHash: undoMuted.timelineHash } });
+  await store.reload();
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  await checkWords(6, 66, shots);
+  const partial = proposal();
+  assert.ok(partial, JSON.stringify([compared().dialogue, compared().findings]));
+  assert.equal(partial.switches.length, 1);
+  assert.equal(partial.checked.voices.size, 1);
+  assert.deepEqual(partial.checked.pauses, []);
+  const use = { ...base, sourceId: early.id, requestId: ulid(), sound: "picture-and-take",
+    groupId: clipId, sourceInFrame: preview.start, expectedDigest: partial.expectedDigest } satisfies ClientMessage;
+  assert.ok(ClientMessageSchema.safeParse(use).success);
+  await assert.rejects(applyReturnConform(store, { ...use, sourceInFrame: 49 }), /changed/);
+  await assert.rejects(applyReturnConform(store, { ...use, groupId: original.slots[0]!.clipId }), /changed/);
+  assert.deepEqual(production().selections, originalSelections);
+  const beforeReply = structuredClone(timeline().tracks);
+  await applyReturnConform(store, use);
+  await store.reload();
+  assert.equal(timeline().revision, partial.baseRevision + 1);
+  assert.deepEqual(production().selections.sh_12, originalSelections.sh_12);
+  assert.equal(production().selections.sh_13?.acceptedTakeId, shots[1].id);
+  const aligned = capture();
+  assert.deepEqual(aligned.slots[0], original.slots[0]);
+  assert.deepEqual(aligned.plan.audio[0], original.plan.audio[0]);
+  assert.deepEqual(aligned.slots.map(item => item.startFrame), [0, 72]);
+  assert.equal(aligned.slots[1]!.sourceInSec, 2);
+  assert.equal(aligned.plan.audio.length, 2);
+  assert.deepEqual(aligned.plan.audio.slice(1).map(item => [item.path, item.startSec, item.sourceInSec, item.endSec]),
+    [[partial.sourcePath, 3.5, 2.5, 5.5]]);
+  assert.equal(filmDeliveryRefusal(production(), { ...aligned.plan, preset: "master" }, artifacts), null);
+  const manual = structuredClone(production());
+  assert.ok(manual.timeline?.status === "ready");
+  manual.timeline.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === clipId)!.sourceInFrames++;
+  assert.match(filmDeliveryRefusal(manual, { ...aligned.plan, preset: "master" }, artifacts)!, /restore the master/);
+  const pcm = await tools.dialoguePcm!(aligned.plan, aligned.plan.audio.map(item => join(store.dir, item.path)), store.closingSignal);
+  assert.equal(pcm.length, 6 * 16000);
+  assert.ok(pcm.subarray(40100, 55900).every(sample => Math.abs(sample) < .001));
+  for (const [index, start] of [8000, 56000].entries()) {
+    const tone = pcm.subarray(start, start + 32000);
+    const rises = tone.filter((sample, i) => i && tone[i - 1]! <= .02 && sample > .02);
+    assert.ok(Math.abs(rises.length - 96000 / (2 * Math.PI * (9 + index))) < 4);
+  }
+  assert.deepEqual(returnSyncIntervals(compared()).map(({ interval }) =>
+    [interval.clipId, interval.sourceIn, interval.sourceEnd]), [[clipId, 60, 108]]);
+  const restore = returnVoiceChange(production(), artifacts, early.id);
+  assert.equal(restore?.sound, "master");
+  await applyReturnConform(store, { ...base, sourceId: early.id, requestId: ulid(), groupId: restore.groupId,
+    sound: restore.sound, expectedDigest: restore.expectedDigest });
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(capture().slots, aligned.slots);
+  assert.match(filmDeliveryRefusal(production(), { ...capture().plan, preset: "master" }, artifacts)!, /needs review at Cut frame 84/);
+  assert.ok(returnRestoration(production(), shots[1].id, "sh_13"));
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  const inverse = returnRestoration(production(), shots[1].id, "sh_13");
+  assert.ok(inverse?.combined && inverse.dialogue.length === 1 && inverse.selections.length === 1);
+  assert.deepEqual(inverse.changes.map(({ from, to }) => [from.sourceInFrames, from.sourceFrame, to.sourceFrame]),
+    [[0, 48, null]], "the untrimmed reply starts at movie frame 48 and restores a drawing");
+  const feedbackBefore = production().reviews.length;
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", requestId: ulid(), baseRevision: timeline().revision,
+    restoreReturn: { takeId: shots[1].id, shotId: "sh_13", timelineHash: inverse.timelineHash, citation } });
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(timeline().tracks, beforeReply);
+  await applyHumanTimelineCommand(store, productionId, { kind: "redo", baseRevision: timeline().revision });
+  await store.reload();
+  assert.deepEqual(capture().plan.audio, aligned.plan.audio);
+  assert.deepEqual(capture().slots, aligned.slots);
+  assert.equal(production().reviews.length, feedbackBefore + 1);
+  assert.equal(production().reviews.at(-1)?.takeId, shots[1].id);
+  assert.equal(production().takes.find(item => item.id === early.id)?.cost.actualMicroUsd, 0);
+  const exported = await deliver(72, 144);
+  assert.ok(exported?.status === "done" && exported.output, exported?.error ?? "Expected a three-second reply");
+  const file = join(store.dir, exported.output);
+  const frames = spawnSync(ffprobe, ["-v", "error", "-select_streams", "v:0", "-count_frames",
+    "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", file], { windowsHide: true, timeout: 30000 });
+  assert.equal(Number(frames.stdout), 72, String(frames.stderr));
+  const decoded = spawnSync(ffmpeg, ["-nostdin", "-v", "error", "-i", file, "-vn", "-af",
+    "pan=mono|c0=0.5*c0+0.5*c1,aresample=16000", "-f", "f32le", "pipe:1"], { windowsHide: true, timeout: 30000 });
+  assert.equal(decoded.status, 0, String(decoded.stderr));
+  assert.ok(decoded.stdout.length >= 48000 * 4);
+  let signal = 0, noise = 0;
+  for (let i = 0; i < 48000; i++) {
+    const x = pcm[48000 + i]!;
+    signal += x * x;
+    noise += (decoded.stdout.readFloatLE(i * 4) - x) ** 2;
+  }
+  assert.ok(noise < signal * .02, "one reply at its original level and frame, including both pauses");
   await coordinator["changeLog"].drain();
 }
 
-export function fileDialogue(store: WorldStore, job: Job, entry: LedgerEntry) {
+export function fileDialogue(store: WorldStore, job: Job, entry: Pick<LedgerEntry, "actualMicroUsd" | "actualSource">) {
   return recordTakesFromJob(store, job, entry.actualMicroUsd, {
     mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal),
   }, entry.actualSource);
@@ -386,6 +573,44 @@ export function deliveryProbe(store: WorldStore, encode = false) {
   return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
 }
 
+/** The three patterns have no visible speakers. Check the full scene on the episode clock. */
+export async function checkThreeShotExport(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  start: number, plan: RenderPlan) {
+  const { productionId, coordinator, deliver } = deliveryProbe(store, true);
+  for (const { interval } of returnSyncIntervals(review)) {
+    await reviewReturnSync(store, { kind: "review-return-sync", worldId: store.worldId, productionId,
+      requestId: ulid(), previousId: null, interval, decision: { kind: "offscreen" } });
+  }
+  const result = await deliver(start, start + 216);
+  await coordinator["changeLog"].drain();
+  assert.ok(result?.status === "done" && result.output, result?.error ?? "Expected a nine-second export");
+  const output = join(store.dir, result.output), signal = store.closingSignal;
+  const frames = async (path: string) => {
+    const video = (await tools.probe(path, signal)).streams.find(stream => stream.kind === "video")!;
+    const { frames } = await tools.grayFrames!(path, video, 0, 10, { fps: null, edge: 64 }, signal);
+    assert.equal(frames.length, 216);
+    return frames;
+  };
+  const expected = await frames(join(store.dir, review.sourcePath!)), actual = await frames(output);
+  for (const [i, frame] of actual.entries()) {
+    const difference = frame.reduce((sum, pixel, j) => sum + Math.abs(pixel - expected[i]![j]!), 0);
+    assert.ok(difference / frame.length < 8, "wrong picture at scene frame " + i);
+  }
+  const audio = (await tools.probe(output, signal)).streams.find(stream => stream.kind === "audio")!;
+  const decoded = await tools.pcmAudio!(output, audio, 0, 9, { rate: 16000, channels: 2 }, signal);
+  const mix = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), signal);
+  assert.equal(mix.length, 9 * 16000);
+  assert.equal(decoded.length, mix.length * 2);
+  for (const channel of [0, 1]) {
+    let noise = 0, signalPower = 0;
+    for (const [i, value] of mix.entries()) {
+      noise += (decoded[2 * i + channel]! - value) ** 2;
+      signalPower += value * value;
+    }
+    assert.ok(noise < signalPower * .02, "both readings once with the original pauses, channel " + channel + " error " + noise / signalPower);
+  }
+}
+
 /** Feed just the bed through the export mixer so the speech cannot mask its level. */
 function checkRoomDip(plan: RenderPlan) {
   const audio = plan.audio.filter(item => item.clipId === "cl_room");
@@ -459,9 +684,11 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.equal(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue), null,
     "at the original start the last six frames of speech would be missing");
   assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, 12), [
+    { side: "before", sceneEdge: true, master: 18, words: 30 },
     { side: "after", master: 36, words: 24 },
   ], "the other line belongs to the scene even though it was outside this order");
   assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, change.shift), [
+    { side: "before", sceneEdge: true, master: 18, words: 18 },
     { side: "after", master: 36, words: 36 },
   ]);
   scan.cuts = [3];
@@ -501,14 +728,54 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.ok(placement(), "the confirmed slip and its inverse are both kept for Redo");
 
   // An early line with no head handle still fits entirely inside its
-  // Dialogue clip. Only the pause before the next shot would change.
+  // Dialogue clip. Compare both the opening hold and the gap to the reply.
   for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
   const early = choice();
   assert.ok(early?.checked?.pauses[0], "review the new pause before using the voice");
-  assert.deepEqual(early.checked.pauses[0].changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.deepEqual(early.checked.pauses[0].changes, [
+    { side: "before", sceneEdge: true, master: 18, words: 12 }, { side: "after", master: 36, words: 42 }]);
   assert.equal(early.checked.pauses[0].shift, -6);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
+  if (!withPin) {
+    // Leave the full reaction in the scene, but give it no reply. The
+    // three-second order must use both edges of the six-second scene.
+    const solo = structuredClone(production);
+    const scene = solo.scenes.find(item => item.id === sceneId)!;
+    assert.ok("shots" in scene && scene.script && solo.timeline?.status === "ready");
+    scene.script.blocks.pop();
+    scene.shots[1]!.covers = [];
+    const reply = review.sceneSpeech![1]!.performanceId;
+    for (const track of solo.timeline.timeline.tracks) {
+      track.clips = track.clips.filter(({ source }) => source.kind !== "performance" || source.performanceId !== reply);
+    }
+    delete solo.selections[piece.shotId]!.acceptedTakeId;
+    const range = captureAnimaticRange(solo, artifacts, sceneId);
+    assert.ok(range.ok);
+    const pinned = animaticDecision(solo, range.range);
+    assert.ok(pinned.ok);
+    const approval = latestAnimatic(solo, sceneId)!;
+    approval.snapshot = pinned.snapshot;
+    const sent = structuredClone(decision);
+    approval.digest = sent.request.approvalDigest = "sha256:" + sha256Hex(pinned.snapshot);
+    sent.quote.digest = sent.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(sent.request));
+    solo.takes.find(item => item.id === source.id)!.params.topviewDecision = sent;
+    solo.selections[piece.shotId]!.acceptedTakeId = source.id;
+    const tracks = structuredClone(solo.timeline.timeline.tracks);
+    const offer = returnVoiceChange(solo, artifacts, source.id);
+    assert.ok(offer?.checked);
+    assert.equal(offer.groupId, "dialogue-pause");
+    assert.deepEqual(solo.timeline.timeline.tracks, tracks);
+    const changes = [{ side: "before", sceneEdge: true, master: 18, words: 12 },
+      { side: "after", sceneEdge: true, master: 90, words: 96 }];
+    assert.deepEqual(offer.checked.pauses[0]?.changes, changes);
+    solo.timeline.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(
+      applyTimelineCommands(solo.timeline.timeline, offer.commands))));
+    const rows = animaticRows({ ...store.getBundle(), productions: [solo] }, productionId, sceneId);
+    assert.deepEqual(rows.find(item => item.key.startsWith("pause:"))?.value, { kind: "pause-revision",
+      clipId: piece.clipId, approvedFrame: picture().startFrame + 18, workingFrame: picture().startFrame + 12, changes });
+    assert.deepEqual(undoTimelineHistory(solo.timeline.timeline).tracks, tracks);
+  }
   const caption = { id: "cu_reply" as const, text: "Reply", startFrame: picture().startFrame, endFrame: picture().startFrame + 12 };
   state.timeline.tracks.push({ kind: "subtitle", id: "tr_titles", name: "Titles", order: 9, muted: false, clips: [], cues: [caption] });
   assert.ok(choice()?.checked?.pauses[0], "a caption that ends at the cue can stay in place");
@@ -559,7 +826,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.ok(late?.checked?.pauses[0], "a complete late line can be reviewed without a tail");
   assert.equal(late.groupId, "dialogue-pause");
   assert.equal(late.checked.pauses[0].shift, 6);
-  assert.deepEqual(late.checked.pauses[0].changes, [{ side: "after", master: 36, words: 30 }]);
+  assert.deepEqual(late.checked.pauses[0].changes, [laterQuestion, { side: "after", master: 36, words: 30 }]);
   assert.deepEqual(state.timeline.tracks, before);
   state.timeline = applyTimelineCommands(state.timeline, late.commands);
   state.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(state.timeline)));
@@ -568,7 +835,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     .filter(row => row.key.startsWith("pause:")).map(row => row.value);
   assert.deepEqual(revisions(), [{ kind: "pause-revision", clipId: piece.clipId,
     approvedFrame: picture().startFrame + 18, workingFrame: picture().startFrame + 24,
-    changes: [{ side: "after", master: 36, words: 30 }] }]);
+    changes: [laterQuestion, { side: "after", master: 36, words: 30 }] }]);
   const played = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(played.ok);
   assert.equal(filmDeliveryRefusal(production, { ...played.range.plan, preset: "master" }, artifacts), null);
@@ -589,6 +856,8 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     hash: "sha256:" + sha256Hex("room"), mediaInfo: { hasAudio: true, durationSec: 6 } };
   const media = [...artifacts, room];
   delete production.selections[piece.shotId]!.acceptedTakeId;
+  // The pause changes while the picture keeps both original Cut edges.
+  if (!withPin) picture().fade = { inFrames: 12, outFrames: 12 };
   state.timeline.tracks.push({ id: "tr_room", name: "Room", kind: "ambience", muted: false, order: 8, clips: [
     { id: "cl_room", startFrame: picture().startFrame, sourceInFrames: 0, durationFrames: 144,
       source: { kind: "artifact", artifactId: room.id, label: "Room" } },
@@ -640,6 +909,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.deepEqual(use.checked.pauses[0].dip, { startFrame: 24, endFrame: 60 });
   const tracks = structuredClone(state.timeline.tracks);
   state.timeline = applyTimelineCommands(state.timeline, use.commands);
+  if (!withPin) assert.deepEqual(picture().fade, { inFrames: 12, outFrames: 12 });
   const result = captureAnimaticRange(production, media, sceneId);
   assert.ok(result.ok);
   const plan = result.range.plan;
@@ -718,12 +988,41 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.ok(early?.checked);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(early.checked.pauses.map(item => item.shift), [-6, -6]);
-  assert.deepEqual(early.checked.pauses.flatMap(item => item.changes), [{ side: "before", master: 36, words: 36 }]);
+  assert.deepEqual(early.checked.pauses.flatMap(item => item.changes), [
+    { side: "before", sceneEdge: true, master: 18, words: 12 }, { side: "before", master: 36, words: 36 }, earlierReply]);
   // A late question and early reply consume twelve frames of one pause.
   await matchWords(0, 1);
   const both = choice();
   assert.ok(both?.checked);
   assert.deepEqual(both.checked.pauses.map(item => item.shift), [6, -6]);
+  const cueFrames = (bundle = store.getBundle()) => {
+    const film = bundle.productions.find(item => item.meta.id === productionId)!;
+    const scene = film.scenes.find(item => item.id === score.sceneId)!;
+    const shots = orderedShots(scene);
+    const view = sceneScore({ scene, beats: [shots.map(item => item.id)], defaults: undefined, nameOf: id => id });
+    const clock = scoreClock({ shots, lines: view.beats.flatMap(beat => beat.lines), sound: scene.score!.sound!,
+      saved: { production: film, sceneId: scene.id, artifacts } });
+    const rows = sceneSoundRows(bundle, productionId, scene.id);
+    const frames = clock.cues.slice(0, 2).map(cue => Math.round(cue.at * 24));
+    assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch", "Room dip", "Box closes"]);
+    assert.deepEqual(clock.cues.slice(2).map(cue => cue.cutFrame), frames);
+    assert.deepEqual(rows.filter(item => item.key.startsWith("line:")).map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
+    const spots = rows.filter(item => item.key.startsWith("cue:")).map(item => item.value as { sceneAtSec: number; sceneEndSec?: number });
+    assert.deepEqual(spots.map(item => item.sceneAtSec * 24), frames);
+    assert.equal(spots[0]!.sceneEndSec, spots[0]!.sceneAtSec + .5);
+    return frames;
+  };
+  assert.deepEqual(cueFrames(), [18, 90], "the sound marks follow first words, not the heads of the files");
+  assert.deepEqual(both.checked.pauses.map(item => item.cues), [["Bell", "Room dip"], ["Latch", "Box closes"]]);
+  const renamed = structuredClone(production());
+  renamed.scenes.find(item => item.id === score.sceneId)!.score!.sound!.cues![0]!.text = "Knock";
+  const recheck = returnVoiceChange(renamed, artifacts, pass.id);
+  assert.notEqual(recheck?.expectedDigest, both.expectedDigest, "a renamed sound cannot use the earlier comparison");
+  const longer = structuredClone(production());
+  longer.scenes.find(item => item.id === score.sceneId)!.score!.spots![0]!.endSec = 1;
+  const longerDip = returnVoiceChange(longer, artifacts, pass.id);
+  assert.ok(longerDip?.checked);
+  assert.notEqual(longerDip.expectedDigest, both.expectedDigest, "a longer dip needs a new comparison even with the same label");
   const exchange = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: both.groupId, sound: both.sound, requestId: ulid(), expectedDigest: both.expectedDigest } satisfies ClientMessage;
   await assert.rejects(applyReturnConform(store, { ...exchange, expectedDigest: early.expectedDigest }), /Review the dialogue/);
@@ -731,10 +1030,23 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(timeline().tracks, before);
   await applyReturnConform(store, exchange);
   await store.reload();
+  assert.deepEqual(cueFrames(), [24, 84], "only the two confirmed words move their cue marks");
+  const draft = structuredClone(store.getBundle());
+  const draftFilm = draft.productions.find(item => item.meta.id === productionId)!;
+  const scene = draftFilm.scenes.find(item => item.id === score.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a linear scene");
+  scene.shots.push({ id: "sh_new", number: 14, title: "Another angle", description: "The latch.", durationSec: 3 });
+  scene.version++;
+  const layout = captureAnimaticRange(draftFilm, artifacts, score.sceneId);
+  assert.ok(!layout.ok && layout.layout?.unplaced.length === 1);
+  assert.deepEqual(cueFrames(draft), [24, 84], "drafting an angle keeps confirmed words in Direct and Chat");
+  assert.deepEqual(captureAnimaticRange(draftFilm, artifacts, score.sceneId), layout, "the draft still needs placement");
+  draftFilm.scenes[draftFilm.scenes.indexOf(scene)] = migrateLegacyScene(scene);
+  assert.deepEqual(cueFrames(draft), [24, 84], "an unplaced angle in Flow keeps the same timing");
   assert.deepEqual(revisions(), [
-    { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-      changes: [{ side: "before", master: 36, words: 24 }] },
+      changes: [{ side: "before", master: 36, words: 24 }, earlierReply] },
   ]);
   const changed = captureAnimaticRange(production(), artifacts, score.sceneId);
   assert.ok(changed.ok);
@@ -748,6 +1060,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     .find(clip => clip.source.kind === "performance" && clip.source.takeSound?.offsetSec === .5);
   if (first?.source.kind !== "performance") throw new Error("Expected the returned question");
   delete first.source.takeSound;
+  assert.equal(confirmedCueFrames(partial, artifacts, score.sceneId), undefined);
+  assert.equal(confirmedCueFrames({ ...partial, scenes: draftFilm.scenes }, artifacts, score.sceneId), undefined,
+    "ignoring a draft picture cannot restore a broken pair of voices");
   const broken = captureAnimaticRange(partial, artifacts, score.sceneId);
   assert.ok(broken.ok);
   assert.equal(finalSceneForReview(partial, artifacts, broken.range).ok, false, "the reply alone cannot keep a shared pause");
@@ -755,18 +1070,27 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await history("undo");
   assert.deepEqual(timeline().tracks, before);
   assert.deepEqual(revisions(), []);
+  assert.deepEqual(cueFrames(), [18, 90]);
   await matchWords(0);
   // Only the reply is early. It has no head handle across the verified
   // picture cut. Check the pause against the other speaker in this pass.
   const reply = choice();
   assert.ok(reply?.checked?.pauses[0]);
   assert.equal(reply.groupId, "dialogue-pause");
-  const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-    changes: [{ side: "before", master: 36, words: 30 }] };
+  const shared = { side: "before", master: 36, words: 30 };
+  const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84, changes: [shared, earlierReply] };
   assert.deepEqual(reply.checked.pauses[0].changes, pause.changes);
   assert.deepEqual(timeline().tracks, before, "a preview leaves both masters in place");
   const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: reply.groupId, sound: reply.sound, requestId: ulid(), expectedDigest: reply.expectedDigest } satisfies ClientMessage;
+  // An older preview omitted the closing hold. Refresh it, but preserve
+  // the saved clip identity of an already confirmed edit.
+  const oldPreview = sha256(canonicalJson({ takeId: pass.id, sound: reply.sound, commands: reply.commands,
+    timeline: reply.timelineHash, approvalId: score.approvalId, approvalDigest: score.approvalDigest }));
+  await assert.rejects(applyReturnConform(store, { ...confirm, expectedDigest: oldPreview }), /Review the dialogue/);
+  assert.deepEqual(timeline().tracks, before);
+  assert.equal(reply.checked.pauses[0].digest, sha256(canonicalJson({ takeId: pass.id, approval: score.approvalDigest,
+    performanceId: score.dialogueCues![1]!.performanceId, first: 84, end: 108, shift: -6, changes: [shared] })));
   await assert.rejects(applyReturnConform(store, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
   await applyReturnConform(store, confirm);
   await store.reload();
@@ -1124,21 +1448,35 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
   assert.ok(first && second && review.sourcePath);
   assert.deepEqual([first, second].map(({ interval }) => [interval.sourceIn, interval.sourceEnd]),
     [[.5 * fps, 2.5 * fps], [3.5 * fps, 5.5 * fps]]);
+  assert.equal(first.master.first, .75 * fps, "approved words, not the guide edge or returned voice");
+  assert.equal(first.master.last, review.dialogue.cues[0]!.master!.lastWordEnd - 1);
+  const unmeasured = structuredClone(review);
+  delete unmeasured.remake!.speech;
+  assert.deepEqual(returnSyncIntervals(unmeasured)[0]?.master, { first: undefined, last: undefined });
   // One voice carries into a reaction, overlapping the reply. Derive
   // both sides from the approved mix even if returned words differ.
   const crossing = structuredClone(review);
   const snapshot = JSON.parse(crossing.remake!.record.snapshot);
   snapshot.plan.audio[0].endSec = 3.51;
   crossing.remake!.record.snapshot = JSON.stringify(snapshot);
+  crossing.remake!.speech![0]!.end = 3 * fps + 1;
+  assert.deepEqual(returnSyncIntervals(crossing).slice(0, 2).map(item => item.master), [
+    { first: .75 * fps, last: undefined }, { first: undefined, last: 3 * fps },
+  ]);
   assert.deepEqual(returnSyncIntervals(crossing).map(({ interval: p }) => [p.takeId, p.sourceIn, p.sourceEnd]), [
     [first.interval.takeId, .5 * fps, 3 * fps], [second.interval.takeId, 3 * fps, Math.ceil(3.51 * fps)],
     [second.interval.takeId, 3.5 * fps, 5.5 * fps],
   ]);
   crossing.mapping!.windows[1]!.suggestedIn = null;
   assert.equal(returnSyncIntervals(crossing).length, 1, "no decision can refer to a short shot");
+  const mouth = { first: { source: first.interval.sourceIn - 1, master: first.master.first } };
   const request = { kind: "review-return-sync", worldId: store.worldId, productionId: "saltlight", requestId: ulid(),
-    previousId: null, interval: first.interval, decision: { kind: "exception", reason: "The cut hides the last syllable." } } satisfies ClientMessage;
+    previousId: null, interval: first.interval, decision: { kind: "exception", mouth, reason: "The cut hides the last syllable." } } satisfies ClientMessage;
   const { interval } = request;
+  for (const change of [{ master: interval.sourceIn }, { source: 3 * fps }, { master: undefined }]) {
+    await assert.rejects(reviewReturnSync(store, { ...request, decision: { kind: "matched",
+      mouth: { first: { ...mouth.first, ...change } } } }), /visible frames/);
+  }
   await assert.rejects(reviewReturnSync(store, { ...request, decision: { ...request.decision, reason: " " } }));
   for (const change of [{ sourceIn: interval.sourceIn + 1 }, { sceneStart: interval.sceneStart + 1 },
     { takeId: second.interval.takeId }, { approvalId: ulid() }, { masterHash: second.interval.masterHash }]) {
@@ -1157,11 +1495,12 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
   await assert.rejects(reviewReturnSync(store, { ...request, requestId: ulid() }), /Another sync/);
   const reopen = { ...request, requestId: ulid(), previousId: request.requestId, decision: { kind: "reopen" } } satisfies ClientMessage;
   await reviewReturnSync(store, reopen);
-  await reviewReturnSync(store, { ...request, requestId: ulid(), previousId: reopen.requestId, decision: { kind: "repair" } });
+  await reviewReturnSync(store, { ...request, requestId: ulid(), previousId: reopen.requestId, decision: { kind: "repair", mouth } });
   await reviewReturnSync(store, { ...request, requestId: ulid(), interval: second.interval, decision: { kind: "offscreen" } });
   const path = join(store.dir, "productions", request.productionId, "return-sync.jsonl");
   const raw = await readFile(path, "utf8");
   const rows = parseReturnSyncReviews(raw, request.productionId);
+  assert.deepEqual(rows[0]?.decision, request.decision);
   assert.equal(returnSyncIntervals(review, rows)[0]?.latest?.decision.kind, "repair");
   assert.equal(returnSyncIntervals({ ...review, sourceHash: interval.masterHash }, rows)[0]?.latest, undefined);
   assert.equal(returnSyncIntervals(crossing, rows)[0]?.latest, undefined);
@@ -1212,6 +1551,22 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
     assert.equal(timeline().revision, revision, "a sync review needs no Undo or edit after placement");
     assert.equal((await deliver(13, 14))?.status, "done", "the resolved passage can now be delivered in place");
     assert.equal(calls(), 4);
+    // Moving one previously watched frame over another word does not
+    // carry the sync decision with it. The original passage stays reviewed.
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "commands", baseRevision: timeline().revision,
+      sourceFingerprint: storyTimelineFingerprint(production), commands: [
+        { kind: "add-track", trackId: "tr_insert", trackKind: "picture", name: "Cutaway" },
+        { kind: "place", trackId: "tr_insert", clip: { id: "cl_insert", startFrame: 13, durationFrames: 1,
+          sourceInFrames: 14, audio: "mute", source: { kind: "take", takeId: interval.takeId, label: "Reaction" } } },
+      ] });
+    await saved.reload();
+    const shifted = await deliver(13, 14);
+    assert.equal(shifted?.status, "failed");
+    assert.match(shifted.error ?? "", /timing changed at Cut frame 13.*source frame 13/);
+    assert.equal(calls(), 4, "no encode of the wrong source frame");
+    await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
+    assert.equal((await deliver(13, 14))?.status, "done", "Undo restores the exact reviewed frames");
+    assert.equal(calls(), 5);
     await coordinator["changeLog"].drain();
     await applyHumanTimelineCommand(saved, request.productionId, { kind: "undo", baseRevision: timeline().revision });
   } finally { await saved.close(); }

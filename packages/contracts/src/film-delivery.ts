@@ -212,9 +212,10 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     // A verified conform splits sync review at the measured cut. Do not
     // carry a decision across a different division of the same line.
     const startFrame = Math.round(sceneStart * plan.frameRate);
-    const moved = request.pieces.some(piece => positions.get(piece.clipId) !== startFrame + piece.sceneStart);
-    const conform = moved ? placedReturnConform(production, pass, request, startFrame) : null;
-    const pieces = conform?.slots ?? request.pieces;
+    // A single reply may have slipped inside its segment without a moved cut.
+    const conform = request.pieces.length > 1 ? placedReturnConform(production, pass, request, startFrame) : null;
+    const pieces = conform ? request.pieces.map(piece => conform.slots.find(part => part.clipId === piece.clipId) ?? piece)
+      : request.pieces;
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {
@@ -259,18 +260,22 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         // Older approvals without the retained guide cannot offer this
         // comparison. Keep their recording and overlap checks above.
         if (!decision && !latest.media.some(file => file.path === path && file.hash === input?.digest)) continue;
-        if (!decision || decision === "repair" || decision === "reopen") {
-          // The same pass can supply a cutaway, even in reverse. Only hold
-          // samples of the unresolved footage under this line.
-          const limit = Math.ceil(end * plan.frameRate - 1e-6);
-          for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
-            const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
-            if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
-            const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+        // The same pass can supply a cutaway, even in reverse. Within the
+        // watched passage, match each source frame to its place in the line.
+        const limit = Math.ceil(end * plan.frameRate - 1e-6);
+        for (let i = Math.floor(from * plan.frameRate + 1e-6); i < limit; i++) {
+          const sample = Math.floor(picture.sourceAt(i) * request.frameRate + 1e-6);
+          if (sample < frames.sourceIn || sample >= frames.sourceEnd) continue;
+          const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
+          if (!decision || decision === "repair" || decision === "reopen") {
             const reason = decision === "repair" ? "needs repair" : decision === "reopen" ? "review reopened" : "needs review";
             return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
               ". Check the return with the master or choose a review cut.";
           }
+          const sceneFrame = Math.floor((frame - startFrame) * request.frameRate / plan.frameRate + 1e-6);
+          const expected = frames.sourceIn + sceneFrame - frames.sceneStart;
+          if (sample !== expected) return cue.speaker + " · Picture timing changed at Cut frame " + frame +
+            ". Restore source frame " + expected + " instead of " + sample + ", use a cutaway or choose a review cut.";
         }
       }
     }

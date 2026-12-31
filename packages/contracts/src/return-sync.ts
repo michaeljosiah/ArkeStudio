@@ -14,11 +14,17 @@ const intervalSchema = z.object({
   sourceIn: frame, sourceEnd: frame, sceneStart: frame,
 }).strict().refine(item => item.sourceIn < item.sourceEnd);
 
+// Source frames are inclusive. A cut or occlusion can hide either edge.
+const edge = z.object({ source: frame, master: frame.optional() }).strict();
+const mouth = z.object({ first: edge.optional(), last: edge.optional() }).strict()
+  .refine(({ first, last }) => first && last ? first.source <= last.source : !!(first || last)).optional();
+
 const review = {
   requestId: UlidSchema, productionId: SlugSchema, previousId: UlidSchema.nullable(), interval: intervalSchema,
   decision: z.discriminatedUnion("kind", [
-    z.object({ kind: z.enum(["matched", "repair", "offscreen", "reopen"]) }).strict(),
-    z.object({ kind: z.literal("exception"), reason: z.string().trim().min(1).max(500) }).strict(),
+    z.object({ kind: z.enum(["offscreen", "reopen"]) }).strict(),
+    z.object({ kind: z.enum(["matched", "repair"]), mouth }).strict(),
+    z.object({ kind: z.literal("exception"), reason: z.string().trim().min(1).max(500), mouth }).strict(),
   ]),
 };
 export const ReviewReturnSyncSchema = z.object({
@@ -73,7 +79,7 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
   if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
   const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
   return mapping.windows.flatMap((window, i) => {
-    const part = review.conform?.slots[i];
+    const part = review.conform?.slots.find(item => item.clipId === window.clipId);
     if (!part && window.suggestedIn !== window.plannedIn) return [];
     const slot = part ? { ...part, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart } : window;
     const takeId = slots.length === 1 ? retake.sourceId : slots[i]?.segmentId;
@@ -91,7 +97,14 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
       const interval = { sourceId: retake.sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
         takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, ...frames };
       const line = remake.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
-      return [{ interval, masterPath, label: line ? line.speaker + " · " + line.text : cue.label,
+      // R-2. Compare against measured speech in the approved scene, even
+      // on a silent return. Never substitute a cut or the edge of a file.
+      const speech = remake.speech?.find(item => item.performanceId === performanceId);
+      const masterAt = (at: number) => at >= frames.sceneStart && at < frames.sceneStart + frames.sourceEnd - frames.sourceIn
+        ? frames.sourceIn + at - frames.sceneStart : undefined;
+      const master = { first: speech && masterAt(speech.start), last: speech && masterAt(speech.end - 1) };
+      const picture = { start: slot.plannedIn, end: slot.plannedIn + slot.duration };
+      return [{ interval, masterPath, master, picture, label: line ? line.speaker + " · " + line.text : cue.label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });
@@ -114,6 +127,15 @@ export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewRe
   const { picture, dialogue, fps } = review;
   if (!picture) return [];
   const lines: string[] = pictureExclusions(picture.samples);
+  const { editCutCount, sourceFrames, decision: { request } } = review;
+  if (editCutCount !== null) {
+    const expected = request.pieces.length - 1;
+    if (editCutCount < expected) lines.push("Keep every planned shot separate. Do not merge shots.");
+    if (editCutCount > expected) lines.push("Cut only at the planned shot boundaries. Do not add cuts.");
+  }
+  if (sourceFrames !== null && sourceFrames < request.durationFrames) {
+    lines.push("Hold the final shot through the full planned duration. Do not end early.");
+  }
   // Completed checks can hear no words at all. Incomplete checks set unavailable.
   if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
     dialogue.heard.every(word => word.probability >= .5)) {

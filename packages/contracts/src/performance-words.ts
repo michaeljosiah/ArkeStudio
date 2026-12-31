@@ -13,8 +13,11 @@ export const PerformanceWordCheckSchema = z.object({
   comparison: AudioTranscriptComparisonSchema.refine(value => value.status === "compared"),
   speech: z.object({
     startSec: z.number().finite().nonnegative(), endSec: z.number().finite().positive(),
+    wordStartsSec: z.array(z.number().finite().nonnegative()).min(2).max(1024).optional(),
     engine: AcousticWordsSchema.shape.engine,
-  }).strict().refine(span => span.endSec > span.startSec && span.engine.id === MEASURED_WORD_TIMING_ENGINE).optional(),
+  }).strict().refine(span => span.endSec > span.startSec && span.engine.id === MEASURED_WORD_TIMING_ENGINE &&
+    (!span.wordStartsSec || span.wordStartsSec.every((start, i, all) =>
+      start < span.endSec && (i === 0 ? start === span.startSec : start > all[i - 1]!)))).optional(),
   reason: z.string().trim().min(1).max(1000).optional(),
 }).strict().refine(item => !item.reason || !item.speech);
 export type PerformanceWordCheck = z.infer<typeof PerformanceWordCheckSchema>;

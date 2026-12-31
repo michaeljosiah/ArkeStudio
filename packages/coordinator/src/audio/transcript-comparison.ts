@@ -1,9 +1,10 @@
-import { AudioTranscriptComparisonSchema, FullSha256Schema, type AudioTranscriptComparison } from "@arke-studio/contracts";
+import { AudioTranscriptComparisonSchema, FullSha256Schema, spokenWords, type AudioTranscriptComparison } from "@arke-studio/contracts";
 import { audioHash } from "./qc.js";
 import { readFile, stat } from "node:fs/promises";
 import type { WorldStore } from "../world/store.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { audioWorldPath } from "./storage.js";
+import { readSpeechWav, sliceSpeech, soundSpans, speechSeconds, speechWavMediaInfo, writeSpeechWav } from "./speech-wav.js";
 
 export const AUDIO_TEXT_NORMALIZATION_VERSION = 1;
 export interface AudioTranscriberIdentity { id: string; version: string }
@@ -49,6 +50,47 @@ export function compareAudioTranscript(input: { audioHash: string; authoredText:
   return AudioTranscriptComparisonSchema.parse({ status: "compared", ...base, transcriber: { id: input.transcriber.id, version: input.transcriber.version,
     normalizationVersion: AUDIO_TEXT_NORMALIZATION_VERSION }, observedText: input.observedText,
     result: authored === observed ? "exact" : "mismatch", differences, boundaryAlignment: "unavailable" });
+}
+
+/** SPEC-069 R-65. Local recognition can collapse a repeated line into one.
+ * Check one internal pause and use the two actual transcripts only when
+ * each side independently contains the complete line and nothing else. */
+export async function transcribeReading(bytes: Uint8Array, text: string,
+  transcribe: (audio: Uint8Array) => Promise<string>, signal: AbortSignal): Promise<string> {
+  const checked = (result: string) => {
+    signal.throwIfAborted();
+    if (typeof result !== "string" || result.length > 100_000 || normalize(result).split(" ").length > 2000) {
+      throw new Error("audio-text-too-large");
+    }
+    return result;
+  };
+  signal.throwIfAborted();
+  const whole = checked(await transcribe(bytes));
+  if (spokenWords(whole).join(" ") !== spokenWords(text).join(" ")) return whole;
+  const repeated = await repeatedSpeech(bytes, whole, value => value, async part => checked(await transcribe(part)));
+  return repeated ? checked(repeated.join(" ")) : whole;
+}
+
+/** The two local readings must each match the entire first observation.
+ * A returned segment can cross a scripted line. Compare its measured words
+ * with the Score only after joining the segments on their source clock. */
+export async function repeatedSpeech<T>(bytes: Uint8Array, whole: T, text: (part: T) => string,
+  read: (wav: Uint8Array, startSec: number, durationSec: number) => Promise<T>): Promise<[T, T] | undefined> {
+  const expected = spokenWords(text(whole)).join(" ");
+  if (!expected || !speechWavMediaInfo(bytes)) return;
+  const pcm = readSpeechWav(bytes), spans = soundSpans(pcm);
+  let longest = 0, split = 0;
+  for (let i = 1; i < spans.length; i++) {
+    const end = spans[i - 1]!.end, gap = spans[i]!.start - end;
+    if (gap > longest) { longest = gap; split = end + gap / 2; }
+  }
+  if (!split) return;
+  const left = sliceSpeech(pcm, 0, split);
+  const first = await read(writeSpeechWav(left), 0, speechSeconds(left));
+  if (spokenWords(text(first)).join(" ") !== expected) return;
+  const right = sliceSpeech(pcm, split, speechSeconds(pcm));
+  const second = await read(writeSpeechWav(right), speechSeconds(left), speechSeconds(right));
+  if (spokenWords(text(second)).join(" ") === expected) return [first, second];
 }
 
 /** Reading a cache never invokes recognition. Unavailable entries remain evidence, not hits

@@ -2,14 +2,15 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
+  effectiveAudioRole, filmReadingPlan, sceneDialogueGuides, type RehearsalLine, type SceneRecord, type TimelineClipCommand, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
-  animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
+  animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage, screenplayEntryShots,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
-import { pauseComparison } from "../components/return-conform-preview.js";
+import { scenePauseComparison } from "../components/return-conform-preview.js";
 import { openActivityPanel } from "../lib/activity-panel.js";
 import { send, useStoreSelector } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -19,10 +20,29 @@ import { planSpans } from "../lib/plan-playback.js";
 import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useCutTransport } from "./editor-transport.js";
 import { Audition, SoundApproval, type Listening } from "./editor-sound-approval.js";
+import { GenerateLineSheet, RecordLineSheet, useLineReader } from "./scene-workspace/line-doors.js";
+
+function DialogueGuide({ guide, disabled, onCommands }: {
+  guide: ReturnType<typeof sceneDialogueGuides>[number];
+  disabled: boolean;
+  onCommands: NonNullable<ReviewProps["onCommands"]>;
+}) {
+  const [review, setReview] = useState(false);
+  const { source, startFrame, durationFrames } = guide.clip;
+  return <div role="group" aria-label="Set aside dialogue">
+    <p>{source.label} · Cut frames {startFrame}–{startFrame + durationFrames - 1} · {guide.track}</p>
+    {review ? <>
+      <p>Move this recording to its own muted track. Other clips stay in place. Undo puts it back.</p>
+      <Button size="sm" variant="ghost" onClick={() => setReview(false)}>Cancel</Button>
+      <Button size="sm" disabled={disabled} onClick={() => onCommands(guide.commands(`cl_${ulid()}`), "Set aside dialogue guide")}>Move to muted track</Button>
+    </> : <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setReview(true)}>Set aside as guide</Button>}
+  </div>;
+}
 
 type ReviewProps = {
   production: ProductionBundle;
   range: AnimaticRange | null;
+  missingPictures?: boolean;
   incompleteAudio?: ReturnType<typeof temporaryAudio>;
   decision: ReturnType<typeof animaticDecision> | null;
   current: ReturnType<typeof approvedTakeRange>;
@@ -33,10 +53,11 @@ type ReviewProps = {
   playing?: boolean;
   pauseCut?: () => void;
   onSeek: (seconds: number) => void;
+  onCommands?: (commands: TimelineClipCommand[], label: string) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, incompleteAudio, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const temporary = range ? temporaryAudio(production, range.plan) : incompleteAudio;
@@ -71,15 +92,33 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
   const record = history.find(item => item.requestId === selected);
   const [active, listen] = useState("");
   const hold = playing ? "Pause the Cut to listen." : record ? "Close the approval comparison to listen." : "";
+  const world = useStoreSelector(store => store.state?.world);
+  const scene = production.scenes.find(item => item.id === sceneId);
+  const readings = useMemo(() => scene && world?.meta.worldId === worldId
+    ? filmReadingPlan(production, scene, world.sheets) : null, [scene, world, worldId, production]);
+  // An open recording or quote belongs to one speaker and one version of the words.
+  const lineKey = (line: RehearsalLine) => JSON.stringify([worldId, production.meta.id, line.id, line.speakerSheetId, line.text]);
+  const readingDisabled = disabled || busy || !!hold || !!active;
+  // Start recording with missing pictures. Keep the same keyed
+  // controls when the last picture arrives during a recording.
+  const checks = decision && !decision.ok && range
+    ? decision.issues.map(issue => ({ issue, line: issue.missingLine ? readings?.missing.get(issue.missingLine) : undefined }))
+    : missingPictures && readings ? Array.from(readings.missing.values(), line => ({ issue: undefined, line })) : [];
+  const importedDialogue = decision && !decision.ok && range?.plan.audio.some(item => item.role === "dialogue");
+  // Keep the route to the screenplay when the guide is set aside first.
+  const mutedDialogue = range && production.timeline?.status === "ready" && production.timeline.timeline.tracks.some(track =>
+    track.muted && track.clips.some(clip => clip.source.kind === "artifact" && effectiveAudioRole(track, clip) === "dialogue" &&
+      clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame));
+  const guides = useMemo(() => importedDialogue && range && world?.meta.worldId === worldId
+    ? sceneDialogueGuides(production, range, world.artifacts) : [], [importedDialogue, range, production, world, worldId]);
   const { opening, turns, narration } = useMemo(() => {
-    const scene = production.scenes.find(item => item.id === sceneId);
     if (!scene || !range?.slots[0]) return { opening: null, turns: [], narration: [] };
     return {
       opening: openingFinding(production, scene, range.slots[0].shotId),
       narration: narrationFindings(production, scene, { order: range.slots.map(slot => slot.shotId) }),
       turns: turnFindings(production, scene, { shotIds: new Set(range.slots.map(slot => slot.shotId)) }),
     };
-  }, [production, range, sceneId]);
+  }, [production, range, scene]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
     <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
     {temporary && temporary.length > 0 && <details>
@@ -95,24 +134,32 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
       <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
         <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
         <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
-        {changes.map(({ side, master, words }) => <p key={side}>
-          {side === "before" ? "Before the line" : "After the line"} · {pauseComparison(master, words)}
-        </p>)}
+        {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
         <Button size="sm" variant="ghost" onClick={() => onSeek(workingFrame / range.plan.frameRate)}>
           Go to Cut frame {workingFrame}
         </Button>
       </div>)}
-    {decision && !decision.ok && range && (decision.issues.length
-      ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => <li key={index}>
-        <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
-          Go to scene frame {issue.startFrame - range.startFrame}
-        </Button>{" "}
-        Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
-        {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
-        {issue.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
+    {(importedDialogue || mutedDialogue || missingPictures) && scene &&
+      !scene.script?.blocks.some(block => block.kind === "dialogue") && screenplayEntryShots(production, scene).length > 0 &&
+      <p><Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score`}>Open screenplay</Link>
+        {" "}and choose Shot coverage → Add dialogue if this scene has spoken lines.
+        {importedDialogue && " Keep the imported track for reference while you prepare the readings."}</p>}
+    {!!checks.length && <ul aria-label="Animatic checks">{checks.map(({ issue, line }, index) =>
+      <li key={line ? lineKey(line) : index}>
+        {issue && range ? <>
+          <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
+            Go to scene frame {issue.startFrame - range.startFrame}
+          </Button>{" "}
+          Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
+          {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
+        </> : <>“{line?.text}”</>}
+        {line && world && scene && <ReadingActions world={world} production={production} scene={scene} line={line} disabled={readingDisabled} />}
+        {issue?.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
-      </li>)}</ul>
-      : <p>{decision.reason}</p>)}
+      </li>)}</ul>}
+    {onCommands && guides.map(guide => <DialogueGuide key={JSON.stringify([worldId, production.meta.id, sceneId, guide.revision, guide.clip.id])}
+      guide={guide} disabled={readingDisabled} onCommands={onCommands} />)}
+    {decision && !decision.ok && range && !checks.length && <p>{decision.reason}</p>}
     {range && decision && decision.speechTrims.length > 0 && <ul aria-label="Trimmed speech">
       {decision.speechTrims.map(({ performanceId, reason, frames }) => <li key={performanceId}>
         {reason}{" "}
@@ -168,6 +215,14 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
     {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     <OtherReadings key={sceneId} production={production} sceneId={sceneId} worldId={worldId} disabled={disabled || busy}
       urlFor={urlFor} active={active} listen={listen} hold={hold} />
+    {scene && world && !!readings?.retakes.length && <details>
+      <summary>Retake a line</summary>
+      <p>A new reading goes to Other readings for review. The cast, selected reading and Cut stay as they are.</p>
+      {active && <p>Close the audition before recording or requesting a quote.</p>}
+      <ul>{readings.retakes.map(line => <li key={lineKey(line)}>
+        <ReadingActions world={world} production={production} scene={scene} line={line} disabled={readingDisabled} retake />
+      </li>)}</ul>
+    </details>}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
       {!!current?.pauses.length && <p>These measurements describe the approved readings. The Cut plays the confirmed changes above.</p>}
@@ -332,6 +387,33 @@ function PendingTakes({ worldId, productionId, sceneId, range }: {
   </section>;
 }
 
+function readingPosition(scene: SceneRecord, shot: ReturnType<typeof orderedShots>[number], blockId?: string) {
+  const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
+    shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
+  return "Shot " + shot.number + (lines.length > 1 ? " · Line " + (lines.findIndex(block => block.id === blockId) + 1) : "");
+}
+
+const ReadingActions = memo(function ReadingActions({ world, production, scene, line, disabled, retake }: {
+  world: WorldBundle; production: ProductionBundle; scene: SceneRecord; line: RehearsalLine; disabled: boolean; retake?: boolean;
+}) {
+  const sheet = world.sheets.find(item => item.id === line.speakerSheetId);
+  const model = useLineReader(world, sheet);
+  const connected = useStoreSelector(store => store.connection === "open");
+  const [open, setOpen] = useState<"record" | "generate" | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  const shot = orderedShots(scene).find(item => item.id === line.shotId);
+  if (!sheet || !shot) return null;
+  const review = sheet.name + " · " + readingPosition(scene, shot, line.blockId);
+  const props = { world, production, scene, sheet, review, lines: [{ ...line, number: shot.number }], onClose: close };
+  return <div role="group" aria-label={review}>
+    {review}{retake && <p>“{line.text}”</p>}{" "}
+    <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>{retake ? "Record again" : "Record a line"}</Button>
+    {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>{retake ? "Generate again" : "Generate a line"}</Button>}
+    {open === "record" && <RecordLineSheet {...props} />}
+    {open === "generate" && model && <GenerateLineSheet {...props} model={model} />}
+  </div>;
+});
+
 function recordingLength(seconds: number | null | undefined, rate: FrameRate) {
   if (!seconds || seconds <= 0) return "Length unknown";
   const frames = performanceClipFrames(seconds, rate);
@@ -386,12 +468,10 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (words.status === "stale") return [];
     const conflict = readingSelectionConflict(scene, target, selections);
     const shot = shots.find(item => item.id === target.shotId)!;
-    const lines = scene.script?.blocks.filter(block => block.kind === "dialogue" && block.text.trim() &&
-      shot.covers?.some(cover => cover.blockId === block.id)) ?? [];
     const speaker = sheet?.name ?? target.speakerSheetId;
     const source = read.kind === "scratch" ? "Recording" : read.kind === "generated-tts" ? "Generated voice" : "Converted voice";
     return [<li key={read.id}>
-      Shot {shot.number}{lines.length > 1 && ` · Line ${lines.findIndex(block => block.id === target.blockId) + 1}`} · {speaker} · “{line.text}”
+      {readingPosition(scene, shot, target.blockId)} · {speaker} · “{line.text}”
       <p>{source} · {new Date(read.createdAt).toLocaleString()} · {read.id.slice(-6)}</p>
       <p>Whole recording · {recordingLength(read.provenance.outputTechnical.durationSec, rate)}
         {selected && <><br />Selected recording · {recordingLength(recordings.get(selected)?.provenance.outputTechnical.durationSec, rate)}</>}
@@ -400,7 +480,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
         disabled={disabled} alternateFor={selected} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
           expectedTextHash: target.authoredTextHash }} />}
       {words.status === "mismatch" && <p>Transcript “{words.comparison.observedText}”. {wordDifferences(words)}</p>}
-      {words.status === "match" && <p>Words match the script.</p>}
+      {words.status === "match" && <p>Transcript matches the script. Listen for missed or repeated words.</p>}
       {words.status === "exception" && <p>Reviewed exception · {words.check.reason}</p>}
       {words.status === "unavailable" && <p>No usable word comparison.</p>}
       {conflict && <p>{conflict}</p>}
@@ -411,7 +491,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
             label="Alternate reading" hash={read.provenance.outputHash}
             url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
             {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
-              <p>Listen through once. Choosing changes the selected reading for this line. The Cut and cast stay as they are.</p>
+              <p>Listen through. Check that the line is spoken once, in order. Choosing changes only the selected reading for this line.</p>
               <Button size="sm" disabled={disabled || busy || !heard}
                 onClick={() => choose(read.id, target.authoredTextHash, heard,
                   words.status === "exception" ? words.check.requestId : undefined)}>Choose for this line</Button>

@@ -1,6 +1,7 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { isDuckable, windowPlan, type RenderAudioItem, type RenderPlan } from "./render-plan.js";
-import { previewReturnSlot, returnSoundRange, returnTiming } from "./return-mapping.js";
+import type { ReturnDialogue } from "./return-dialogue.js";
+import { previewReturnSlot, returnCueSlip, returnSoundRange, returnTiming } from "./return-mapping.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -11,6 +12,18 @@ export interface ApprovedSound {
   sourceEnd: number;
   /** Only for an audition. Never evidence for watching with the master. */
   returnPath?: string;
+}
+
+// R-34. The Score rounds a whole reading to picture frames. Its exact
+// duration stays in the guide. A rounded-up end cannot cover another word.
+export function matchesReturnVoiceWindow(voice: Pick<RenderAudioItem, "startSec" | "endSec">,
+  cue: ReturnDialogue["cues"][number], fps: number, origin: number, shift: number) {
+  const start = voice.startSec * fps - origin, end = voice.endSec * fps - origin;
+  return !!cue.guide && cue.wholeReading && cue.guide.sourceInSec === 0 &&
+    Math.abs(voice.endSec - voice.startSec - cue.guide.sourceOutSec) < 1e-6 &&
+    Math.round(start) === cue.startFrame && Math.round(end) === cue.endFrame &&
+    cue.firstWordFrame !== undefined && cue.firstWordFrame - shift >= start - 1e-6 &&
+    cue.lastWordEnd !== undefined && cue.lastWordEnd - shift <= end + 1e-6;
 }
 
 // R-32. Only a continuous bed with automatic ducking follows the line.
@@ -46,26 +59,38 @@ export function approvedReturnSound(record: AnimaticApproval | undefined, fps: n
   } catch { return null; }
 }
 
-/** SPEC-069 R-32, R-34–35, R-65. Compare a continuous pass in the scene
- * mix. Play the movie's sound just inside complete dialogue windows. Do
- * not retime a line, join across an omitted shot or change the saved Cut. */
-export function returnDialogueAudition(review: NonNullable<ReturnType<typeof topviewReturnReview>>) {
+/** SPEC-069 R-32, R-34–35, R-65. Compare a continuous pass or one
+ * measured shot in the scene mix. Keep guide frames on the original
+ * order and movie frames on the selected interval. */
+export function returnDialogueAudition(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  preview?: { clipId: string; start: number }) {
   const { remake, sourceFrames, sourcePath, info, fps, slots, dialogue } = review;
   if (!remake || !sourceFrames || !sourcePath || !info?.hasAudio || !dialogue.heard.length) return null;
   const { record, request } = remake;
-  const range = returnSoundRange(slots, 0, sourceFrames);
-  if (!range || range.sourceIn !== 0 || range.sourceEnd !== request.durationFrames) return null;
-  const timing = returnTiming(dialogue, 0, range.sourceEnd);
-  if (!timing?.lines.length || timing.lines.length !== dialogue.cues.length) return null;
-  // Try the same slip for the entire movie only when both edges of
-  // every measured line and all the scanned picture cuts agree. Keep
-  // the original audition when that would move a pause or lose a frame.
-  const shift = timing.shift ?? 0;
   const windows = review.mapping?.windows;
-  const slip = shift > 0 && range.sourceEnd + shift <= sourceFrames &&
-    timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift) &&
-    windows?.length === slots.length && windows.every(slot => previewReturnSlot(slot, slot.plannedIn + shift))
-    ? shift : 0;
+  const slot = preview && windows?.find(item => item.clipId === preview.clipId);
+  if (preview && !slot) return null;
+  const range = slot ? { sourceIn: slot.plannedIn, sourceEnd: slot.plannedIn + slot.duration, sceneStart: slot.sceneStart }
+    : returnSoundRange(slots, 0, sourceFrames);
+  if (!range || (!slot && (range.sourceIn !== 0 || range.sourceEnd !== request.durationFrames))) return null;
+  const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
+  const lines = slot ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
+  if (!timing?.lines.length || timing.lines.length !== lines.length) return null;
+  const shift = timing.shift ?? 0;
+  const aligned = timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift);
+  let slip = 0;
+  if (slot) {
+    // The head of a later shot can precede its planned cut. Never borrow
+    // another line or audition an arbitrary trim as a measured match.
+    const cue = returnCueSlip(slot, dialogue);
+    if (cue?.kind !== "fits" || !cue.measured || !cue.shift || !aligned || cue.start !== preview?.start ||
+      cue.start + slot.duration > sourceFrames) return null;
+    slip = cue.shift;
+  } else if (shift > 0 && aligned && range.sourceEnd + shift <= sourceFrames &&
+    windows?.length === slots.length && windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {
+    slip = shift;
+  }
+  const sourceIn = range.sourceIn + slip;
   const sound = approvedReturnSound(record, fps, range);
   if (!sound) return null;
   const { cues } = JSON.parse(record.snapshot) as AnimaticRange;
@@ -73,19 +98,18 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   if (sound.mix.audio.some(item => item.role !== "dialogue" &&
     record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
   const voices = sound.mix.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
-  if (voices.length !== dialogue.cues.length) return null;
+  if (voices.length !== lines.length) return null;
   for (const [i, voice] of voices.entries()) {
-    const cue = dialogue.cues[i]!, line = timing.lines[i]!;
+    const cue = lines[i]!;
     const input = request.inputAudios.find(item => item.name === cue.guide?.name);
     if (!voice.clipId || cues?.[voice.clipId]?.sourceId !== cue.performanceId || !input ||
       !input.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       !record.media.some(item => item.path === voice.path && item.hash === input.digest) ||
       voice.loopSec || voice.sourceInSec || voice.startSec < (voices[i - 1]?.endSec ?? 0) ||
-      Math.round(voice.startSec * fps) !== cue.startFrame || Math.round(voice.endSec * fps) !== cue.endFrame ||
-      line.firstWordFrame - slip < voice.startSec * fps - 1e-6 || line.lastWordEnd - slip > voice.endSec * fps + 1e-6) return null;
+      !matchesReturnVoiceWindow(voice, cue, fps, -range.sourceIn, slip)) return null;
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
-    ? { ...item, path: sourcePath, sourceInSec: item.startSec + slip / fps } : item);
+    ? { ...item, path: sourcePath, sourceInSec: item.startSec + sourceIn / fps } : item);
   // Keep each dip with its own cue, including two voices in the same shot.
   const mix = { ...sound.mix };
   const dips = timing.lines.map((line, i) => {
@@ -94,6 +118,6 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     if (linked) mix.speech = linked.speech;
     return linked?.dip;
   });
-  return { ...sound, sourceIn: slip, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
+  return { ...sound, sourceIn, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
     dips, mix: { ...mix, audio } };
 }

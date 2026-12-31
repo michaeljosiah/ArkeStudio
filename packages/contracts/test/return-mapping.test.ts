@@ -1,9 +1,9 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
-  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
-  type ProductionBundle, type TimelineClip,
+  compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
+  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
+  DialogueTimingIntentSchema, returnDialogue, returnSpeechWindow, ReturnSyncReviewSchema, type ProductionBundle, type Take, type TakeRequest, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -19,6 +19,84 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("checks a complete line across three pictures once, on the original source clock (#3827)", () => {
+  const shots = ["sh_before", "sh_start", "sh_insert", "sh_end", "sh_after"];
+  const edges = [0, 1, 2, 2.25, 3, 4];
+  const source = { id: "tk_source", kind: "clip", provider: "topview", jobId: "jb_one",
+    coversShots: shots, media: "pass.mp4", mediaHash: "hash" } as Take;
+  const parts = shots.map((shotId, i) => ({ id: "tk_" + i, kind: "clip", provider: "topview", jobId: source.jobId, params: {},
+    coversShots: [shotId], segment: { passTakeId: source.id, inSec: edges[i], outSec: edges[i + 1] } } as Take));
+  const takes = [source, ...parts];
+  const slots = parts.map((take, i) => ({ shotId: shots[i]!, segmentId: take.id }));
+  const request = { pieces: slots, frameRate: 24, durationFrames: 96, inputAudios: [],
+    dialogueCues: [{ ...guide(24), endFrame: 72 }] } as unknown as TakeRequest;
+  const span = { startSec: 1, endSec: 3 };
+  assert.deepEqual(parts.map(take => returnSpeechWindow(takes, take, request)), [null, span, span, span, null]);
+  const checks = Object.fromEntries(parts.map((take, i) => [take.id, {
+    takeId: take.id, shotId: shots[i], sourceHash: source.mediaHash,
+    returnSpeech: i === 0 || i === 4 ? { startSec: edges[i], endSec: edges[i + 1], words: [] } :
+      { ...span, words: [{ text: "Wait", startSec: .875, endSec: 1.125, probability: .95 }] },
+  }]));
+  const film = { takes, takeChecks: checks } as unknown as ProductionBundle;
+  const read = () => returnDialogue(film, source, request, slots);
+  assert.deepEqual(read().heard, [word(45)]);
+  assert.deepEqual(read().differences, []);
+  assert.ok(returnDialogue(film, source, request, slots.slice(0, 2)).unavailable);
+  const otherJob = parts.map(part => part === parts[2] ? { ...part, jobId: "jb_two" } : part);
+  assert.equal(returnSpeechWindow(otherJob, parts[1]!, request), null);
+  checks.tk_2!.returnSpeech = { startSec: 2, endSec: 2.25, words: [] };
+  assert.ok(read().unavailable, "a partial recheck cannot reuse another shot's result");
+  checks.tk_1!.returnSpeech = { startSec: 1, endSec: 2, words: [{ text: "Wait", startSec: .5, endSec: .75, probability: .95 }] };
+  checks.tk_3!.returnSpeech = { startSec: 2.25, endSec: 3, words: [] };
+  assert.deepEqual(read().heard, [word(36)], "older checks with adjoining individual windows still play");
+  parts[2]!.segment!.inSec += .1;
+  assert.ok(read().unavailable, "an uncovered interval must be checked again");
+  assert.equal(returnSpeechWindow(takes, parts[1]!, request), null);
+});
+
+it("keeps visible speech optional and separate from off-screen and reopened decisions (#3816)", () => {
+  const decision = ReturnSyncReviewSchema.shape.decision;
+  const accepts = (mouth: unknown, kind = "matched") => decision.safeParse({ kind, mouth }).success;
+  assert.ok(decision.safeParse({ kind: "matched" }).success, "older review");
+  assert.ok(accepts({ last: { source: 0 } }));
+  assert.ok(accepts({ first: { source: 4 }, last: { source: 4 } }, "repair"));
+  assert.ok(!accepts({}));
+  assert.ok(!accepts({ first: { source: 7 }, last: { source: 6 } }));
+  assert.ok(!accepts({ first: { source: 7, master: -1 } }));
+  assert.ok(!accepts({ first: { source: .5 } }));
+  for (const kind of ["offscreen", "reopen"]) assert.ok(!accepts({ last: { source: 6 } }, kind));
+});
+
+it("keeps the exact recording end when the Take Score rounds to a picture frame (#3828)", () => {
+  const cue = { ...guide(72), endFrame: 127, firstWordFrame: 94, lastWordEnd: 116,
+    guide: { name: "Audio2", sourceInSec: 0, sourceOutSec: 2.28, startSample: 0, endSample: 109440 } };
+  const voice = { startSec: 4, endSec: 4 + 2.28 };
+  assert.ok(matchesReturnVoiceWindow(voice, cue, 24, 24, 0));
+  assert.ok(matchesReturnVoiceWindow({ startSec: 0, endSec: 2.28 }, cue, 24, -72, 0), "same reply in a shot audition");
+  assert.ok(!matchesReturnVoiceWindow({ ...voice, endSec: voice.endSec - 1 / 48000 }, cue, 24, 24, 0));
+  assert.ok(!matchesReturnVoiceWindow(voice, { ...cue, endFrame: 126 }, 24, 24, 0));
+  assert.ok(!matchesReturnVoiceWindow(voice, { ...cue, lastWordEnd: 127 }, 24, 24, 0), "the last word would be trimmed");
+  assert.ok(matchesReturnVoiceWindow(voice, { ...cue, lastWordEnd: 127 }, 24, 24, 1), "a measured slip covers it");
+  const shorter = { ...cue, endFrame: 126, guide: { ...cue.guide, sourceOutSec: 2.26, endSample: 108480 } };
+  assert.ok(matchesReturnVoiceWindow({ ...voice, endSec: 6.26 }, shorter, 24, 24, 0), "round down without cutting samples");
+});
+
+it("distinguishes a changed pace from a shifted start and follows repeated words (#3827)", () => {
+  const cues = [guide(0), { ...guide(36, "Wait, wait here"), endFrame: 60 }];
+  const dialogue = compareReturnWords(cues, [word(0), word(12), word(20), word(24, "here")]);
+  const master = dialogue.cues[1]!.master = { firstWordFrame: 36, lastWordEnd: 54, wordStarts: [36, 42, 48] };
+  assert.deepEqual([...returnCadence(dialogue)], [[1, { durationDelta: 0, word: { text: "Wait", frame: 20, delta: 2 } }]]);
+  master.wordStarts[1] = 44;
+  assert.equal(returnCadence(dialogue).size, 0, "the whole reply is early");
+  dialogue.cues[1]!.master = { firstWordFrame: 36, lastWordEnd: 55 };
+  assert.equal(returnCadence(dialogue).get(1)?.durationDelta, -1, "earlier masters retain the outside edges");
+  dialogue.heard[2]!.probability = .49;
+  assert.equal(returnCadence(dialogue).size, 0);
+  dialogue.heard[2]!.probability = .95;
+  dialogue.differences.push({ kind: "extra", text: "now", frame: 32 });
+  assert.equal(returnCadence(dialogue).size, 0);
+});
 
 it("names the expected speaker on returned word frames, leaving pauses and ambiguous frames alone (#3827)", () => {
   const cues = [guide(72), { ...guide(90, "Yes"), speaker: "Ade" }];
@@ -69,6 +147,37 @@ it("groups only a continuous, fully filed match and leaves unused tail frames ou
   assert.deepEqual(preview([pair[0]!, { ...pair[1]!, filed: null }]), []);
 });
 
+it("keeps a picture fade on an exact return and refuses to move or shorten it (#3827)", () => {
+  const pair = [slot("1", 0, 48, 10), slot("2", 48, 96, 58)];
+  const timeline = savedPicture(pair);
+  const clips = timeline.tracks[0]!.clips;
+  clips[0]!.fade = { inFrames: 12 };
+  clips[1]!.fade = { outFrames: 8 };
+  const [match] = returnPictureProposals({ slots: pair, cuts: [48], fps: 24, info: null, findings: [],
+    dialogue: compareReturnWords([], []), mapping: returnWindows(pair, scan(96, 48), 24, 4) });
+  assert.ok(match);
+  const edits = returnPictureEdits(timeline, pair, match);
+  assert.ok(edits);
+  const next = applyTimelineCommands(timeline, edits);
+  assert.deepEqual(next.tracks[0]!.clips, clips.map(clip => ({ ...clip, audio: "mute" })));
+  assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+  const tail = [slot("1", 0, 48, 10, 0, 50)];
+  const single = savedPicture(tail);
+  const slip = returnSlotConform(returnWindows(tail, scan(50), 24, 50 / 24).windows[0]!, 1);
+  assert.ok(slip && returnPictureEdits(single, tail, slip));
+  single.tracks[0]!.clips[0]!.fade = { inFrames: 12 };
+  assert.equal(returnPictureEdits(single, tail, slip), null, "even a one-frame slip changes the faded picture");
+  const moved = structuredClone(pair);
+  moved[0]!.filed!.outSec = moved[1]!.filed!.inSec = 40 / 24;
+  const [change] = returnConforms(returnWindows(moved, scan(96, 40), 24, 4).windows);
+  assert.ok(change);
+  assert.equal(returnPictureEdits(timeline, moved, change), null);
+  delete clips[0]!.fade;
+  assert.equal(returnPictureEdits(timeline, moved, change), null);
+  delete clips[1]!.fade;
+  assert.ok(returnPictureEdits(timeline, moved, change));
+});
+
 it("keeps outer frames and clip identities through one Undo and Redo (#3827)", () => {
   for (const [a, b, c] of [[15, 37, 80], [66, 120, 155], [24, 118, 126], [66, 81, 164]] as const) {
     const slots = [slot("1", 0, 48, 10, 0, a), slot("2", 48, 96, 58, a, b),
@@ -90,6 +199,31 @@ it("keeps outer frames and clip identities through one Undo and Redo (#3827)", (
     assert.deepEqual(redoTimelineHistory(undone).tracks, changed.tracks);
     assert.deepEqual(timeline, before);
   }
+});
+
+it("holds the exact sample between two moved edges only for a reviewed group (#3827)", () => {
+  const slots = [slot("1", 0, 48, 0, 0, 52), slot("2", 48, 96, 48, 52, 92), slot("3", 96, 144, 96, 92, 144)];
+  const timeline = savedPicture(slots);
+  const leadInSec = .5 + 1 / 48000;
+  const read = { id: "cl_read", startFrame: 731 + 60, durationFrames: 18, sourceInFrames: 0,
+    source: { kind: "performance", performanceId: "pf_01J8G0000000000000000000P1", shotId: "sh_2",
+      label: "Reply", sourceHash: "sha256:" + "a".repeat(64), leadInSec, timing: DialogueTimingIntentSchema.parse({}) } } satisfies TimelineClip;
+  timeline.tracks.push({ id: "tr_dialogue", kind: "dialogue", name: "Dialogue", order: 1, muted: false, clips: [read] });
+  const [plan] = returnConforms(returnWindows(slots, scan(144, 52, 92), 24, 6).windows);
+  assert.ok(plan);
+  const edits = returnPictureEdits(timeline, slots, plan);
+  assert.ok(edits);
+  assert.throws(() => applyTimelineCommands(timeline, edits, { effectAuthority: "human" }), /without changing its end/);
+  assert.throws(() => applyTimelineCommands(timeline, edits, { reviewedConform: true }), /requires a human/);
+  const options = { effectAuthority: "human", reviewedConform: true } as const;
+  const next = applyTimelineCommands(timeline, edits, options);
+  const held = next.tracks[1]!.clips[0]!;
+  assert.ok(held.source.kind === "performance");
+  assert.equal(Math.round(held.source.leadInSec * 48000), 16001);
+  assert.equal(held.startFrame, read.startFrame);
+  assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+  read.startFrame++;
+  assert.throws(() => applyTimelineCommands(timeline, edits, options), /existing dialogue placement/);
 });
 
 it("keeps the reaction outside a conform and refuses an unfiled tail, manual trim or changed picture", () => {
@@ -309,6 +443,30 @@ it("compares both pauses around a single shot, including an early reply without 
   };
   const early = reply(6);
   const before = structuredClone({ scene, shots, early });
+  // The only reading sits well inside the scene. Neither the shot edges
+  // nor the guide margins are the approved start and end of the scene.
+  const solo = [{ ...scene[1]!, sceneFrames: 288 }];
+  assert.deepEqual(returnScenePauses(solo, shots, early), [
+    { side: "before", sceneEdge: true, master: 186, words: 162 },
+    { side: "after", sceneEdge: true, master: 96, words: 120 },
+  ]);
+  assert.deepEqual(returnScenePauses(solo, shots, reply(54), 24), [
+    { side: "before", sceneEdge: true, master: 186, words: 186 },
+    { side: "after", sceneEdge: true, master: 96, words: 96 },
+  ]);
+  assert.equal(returnScenePauses([{ ...scene[1]!, sceneFrames: 191 }], shots, early), null);
+  assert.equal(returnScenePauses(solo, shots, reply(0), 1), null);
+  const measured = scene.map(line => ({ ...line, sceneFrames: 288 }));
+  assert.deepEqual(returnScenePauses(measured.slice(0, 2), shots, early), [
+    { side: "before", sceneEdge: true, master: 186, words: 162 },
+    { side: "after", master: 54, words: 78 },
+  ], "opening line and the next speaker outside the order");
+  assert.deepEqual(returnScenePauses(measured.slice(1), shots, early), [
+    { side: "before", master: 91, words: 67 },
+    { side: "after", sceneEdge: true, master: 96, words: 120 },
+  ], "last reply and the previous speaker outside the order");
+  assert.deepEqual(returnScenePauses(measured, shots, early), returnScenePauses(scene, shots, early));
+  assert.equal(returnScenePauses(measured.slice(1).map(line => ({ ...line, sceneFrames: 220 })), shots, early), null);
   assert.deepEqual(returnScenePauses(scene, shots, early), [
     { side: "before", master: 91, words: 67 },
     { side: "after", master: 54, words: 78 },
@@ -324,4 +482,5 @@ it("compares both pauses around a single shot, including an early reply without 
   assert.equal(returnScenePauses([...scene, { performanceId: "other", start: 180, end: 191 }], shots, early), null);
   early.heard[0]!.probability = .3;
   assert.equal(returnScenePauses(scene, shots, early), null);
+  assert.equal(returnScenePauses(solo, shots, early), null);
 });

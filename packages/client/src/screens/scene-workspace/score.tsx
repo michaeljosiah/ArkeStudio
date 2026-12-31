@@ -10,6 +10,7 @@ import {
   planCast,
   sceneScore,
   sceneUnderLook,
+  screenplayEntryShots,
   scoreCoverage,
   takeShotCast,
   type ArtifactSidecar,
@@ -183,7 +184,10 @@ export function SceneScoreRead({
   const heading = sceneHeading(world, scene);
   const [showCoverage, setShowCoverage] = useState(false);
   const [planning, setPlanning] = useState(false);
-  const canReview = !proposed && !newShotIds.size && !!scene.script?.blocks.length;
+  const saved = !proposed && !newShotIds.size;
+  const entryShots = useMemo(() => saved ? screenplayEntryShots(production, scene) : [], [saved, production, scene]);
+  const canReview = saved && (!!scene.script?.blocks.length || !!entryShots.length);
+  const newLine = `${world.meta.worldId}/${production.meta.id}/${scene.id}/new`;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const blocks = useMemo(() => new Map(coverage ? scene.script?.blocks.map(block => [block.id, block]) : []), [coverage, scene]);
   const characters = useMemo(() => new Map(coverage ? pickableSheets(world.sheets, production.meta.id)
@@ -280,8 +284,12 @@ export function SceneScoreRead({
       {canReview ? (
         <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
       ) : null}
-      {coverage && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
-      {coverage && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
+      {coverage && entryShots.length > 0 && <Suspense fallback={null}>
+        <ScoreWords key={newLine} address={newLine}
+          add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
+      </Suspense>}
+      {!!coverage?.size && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
+      {!!coverage?.size && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
         <DialogueShots key={scene.id} scene={scene} world={world} productionId={production.meta.id}
           characters={characters} coverage={coverage} />
       </Suspense>}

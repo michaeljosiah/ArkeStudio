@@ -1,0 +1,10 @@
+/* Two phone-width faults found while testing this export. They are not in the approved page.
+   Remove the link to this file in index.html to see the approved page exactly. */
+
+/* The Undersong was missing from the returning Worlds list, so the filled world could not be opened. */
+@container win (max-width: 680px) {
+  .sim .fy-home-cards .fy-home-drift--featured { display: block; }
+
+  /* Settings opened with keyboard focus outside it, so Escape did nothing at first. The title stays out of sight but can take focus. */
+  .sim .fy-settings .fy-settings__rail .fy-settings__title { display: block; position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}

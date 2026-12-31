@@ -4,6 +4,9 @@ import { join } from "node:path";
 import {
   AUDIO_TRACK_KINDS,
   animaticPictures,
+  basePictureTrack,
+  captureAnimaticRange,
+  drawingRehearsal,
   assembleSceneCommands,
   assembleSceneWithReads,
   sceneAssemblyDigest,
@@ -47,6 +50,8 @@ import {
 } from "@arke-studio/contracts";
 import { applyTakeAcceptance, takeRejection } from "../takes/review.js";
 import { returnSelectionRefusal } from "./return-delivery.js";
+import { hashFile } from "./package-writer.js";
+import { containedWorldFilePath } from "../world/contained-file.js";
 import { refuseUnknownEffectAudioBindings, refuseUnsupportedEffectRender } from "./effect-bindings.js";
 import { markEditorRequestHistory, readRequestFile, requestFileInput } from "./editor-request-file.js";
 import { refuseUnpaintableText } from "./editor-text-cache.js";
@@ -128,6 +133,21 @@ const canonical = (value: unknown) => canonicalJson(value);
 
 function sameSelection(a: ShotSelection | null | undefined, b: ShotSelection | null | undefined): boolean {
   return canonical(a ?? null) === canonical(b ?? null);
+}
+
+/** Recheck even on Redo. A new continuation or missing file need not move the Cut revision. */
+async function checkedRehearsal(store: WorldStore, production: ProductionBundle, sceneId: string, clipId: string) {
+  const { artifacts } = store.getBundle();
+  const capture = captureAnimaticRange(production, artifacts, sceneId);
+  const plan = capture.ok && drawingRehearsal(production, artifacts, capture.range, clipId);
+  if (!plan || !plan.command) throw new TimelineCommandRefused("The take, drawing or edit changed. Review the shot again.");
+  for (const source of plan.media) {
+    const file = await containedWorldFilePath(store.dir, source.path).then(path => hashFile(path)).catch(() => null);
+    if (!file?.bytes || !("sha256:" + file.sha256).startsWith(source.hash)) {
+      throw new TimelineCommandRefused("Restore the original take and drawing before rehearsing this shot.");
+    }
+  }
+  return plan;
 }
 
 /**
@@ -410,12 +430,27 @@ async function writeTimeline(
         // detachment from selections read under this gate, never from a renderer snapshot.
         const pictures = clipCommands.filter(edit => edit.kind === "choose-animatic-picture");
         if (pictures.length || clipCommands.some(edit => edit.kind === "detach-audio")) {
-          boundedBy = { ...production, selections: SelectionsSchema.parse(JSON.parse(await readOptional(store, selectionsPath) ?? "{}")) };
+          const selectionsRaw = await readOptional(store, selectionsPath);
+          boundedBy = { ...production, selections: SelectionsSchema.parse(JSON.parse(selectionsRaw ?? "{}")) };
+          const edit = pictures.find(item => item.setAside);
+          if (edit?.setAside) {
+            if (command.commands.length !== 1 || !raw || production.timeline?.status !== "ready" || production.timeline.hash !== sha256(raw)) {
+              throw new TimelineCommandRefused("Review one shot on the saved Cut before changing its picture.");
+            }
+            const plan = await checkedRehearsal(store, boundedBy, edit.setAside.sceneId, edit.clipId);
+            if (canonical(plan.command) !== canonical(edit)) {
+              throw new TimelineCommandRefused("The take, drawing or edit changed. Review the shot again.");
+            }
+            // Keep the take and its review. Undo restores the exact selection including its trim.
+            selectionChanges = [plan.change];
+            boundedBy = { ...boundedBy, selections: applySelectionChanges(boundedBy.selections, selectionChanges) };
+            files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(boundedBy.selections, null, 2) + "\n"));
+          }
         }
+        const reviewedConform = switches.length > 0 && !!checkBatch && command.reviewedConform === true;
         if (switches.length > 0) {
           const reviewsRaw = await readOptional(store, reviewsPath);
           const selectionsRaw = await readOptional(store, selectionsPath);
-          const reviewedConform = !!checkBatch && command.reviewedConform === true;
           const planned = planTakeSwitches(
             production,
             store.getBundle().artifacts,
@@ -443,6 +478,7 @@ async function writeTimeline(
         refuseUnknownLibraryItems(clipCommands, boundedBy, store.getBundle().artifacts);
         next = applyTimelineCommands(current, clipCommands, {
           effectAuthority,
+          reviewedConform,
           label,
           selections: selectionChanges,
           sourceLength: sourceLengthFramesFor(boundedBy, store.getBundle().artifacts),
@@ -503,6 +539,15 @@ async function writeTimeline(
             // Undo still restores the prior selection. Redo cannot reinstate
             // a returned picture whose watched exception was reopened.
             const id = change.after?.acceptedTakeId;
+            if (command.kind === "redo" && changes.length === 1 && change.before?.acceptedTakeId &&
+              change.after?.acceptedTakeId === null && change.after.startFrameArtifactId) {
+              const scene = production.scenes.find(item => orderedShots(item).some(shot => shot.id === change.shotId));
+              const clip = basePictureTrack(current)?.clips.find(item =>
+                item.source.kind === "shot" && item.source.shotId === change.shotId);
+              if (!scene || !clip) throw new TimelineCommandRefused("Check the shot on Picture before rehearsing.");
+              const plan = await checkedRehearsal(store, { ...production, selections: live }, scene.id, clip.id);
+              if (!sameSelection(plan.change.after, change.after)) throw new TimelineCommandRefused("Review the drawing again.");
+            }
             if (command.kind === "redo" && id && id !== change.before?.acceptedTakeId) {
               const take = production.takes.find(item => item.id === id);
               const hold = take && returnPictureHold(production, take);

@@ -3,10 +3,12 @@ import { artifactShortHash } from "../artifacts/short-hash.js";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import {
+  captureAnimaticRange,
   orderedShots,
   TAKE_MEDIA_IDENTITY_SCHEMA_VERSION,
   ulid,
   type ArtifactSidecar,
+  type ClientMessage,
   type ProductionBundle,
   type ReviewDecision,
   type Take,
@@ -108,6 +110,24 @@ export type DrawnFrameOutcome =
    */
   | { ok: true; superseded: true; shotId: string; reason: string }
   | { ok: false; reason: string };
+
+/** A Cut import can only fill the gap the director saw. Check before opening
+ * the picker and again inside the ordinary still acceptance gate. */
+export function emptyShotFrameCheck(store: WorldStore, request: Extract<ClientMessage, { kind: "import-shot-frame" }>): WorldStatePrecondition | undefined {
+  const { emptySlot, productionId, shotId } = request;
+  if (!emptySlot) return undefined;
+  return () => {
+    const world = store.getBundle();
+    const production = world.productions.find(item => item.meta.id === productionId);
+    const scene = production?.scenes.find(item => item.id === emptySlot.sceneId);
+    if (!production || scene?.version !== emptySlot.sceneVersion) return "The scene changed. Check the shot on the Cut.";
+    const capture = captureAnimaticRange(production, world.artifacts, scene.id);
+    if (capture.ok || !capture.pictureGaps?.some(gap => gap.shotId === shotId && gap.canDraw)) {
+      return "The picture slot changed. Check the shot on the Cut.";
+    }
+    return null;
+  };
+}
 
 /**
  * Keep a hand-picked image as an immutable production take before accepting it. It is deliberately

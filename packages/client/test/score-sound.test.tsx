@@ -59,6 +59,7 @@ describe("the Score's Sound view", () => {
     assert.deepEqual(lines.map(line => line.getAttribute("title")), ["Wait.", "You have something on your lips."]);
     assert.deepEqual(lines.map(line => (line as HTMLElement).style.left), ["0%", `${(2 / 6) * 100}%`]);
     assert.deepEqual(lines.map(line => line.getAttribute("data-timed")), ["false", "false"], "untimed until cues come");
+    assert.match(view.textContent!, /Outlined lines use rehearsal timing/);
     assert.equal(lines[1]!.querySelector(".fy-score__added")?.textContent, "+");
     assert.deepEqual([...view.querySelectorAll(".fy-sound__row[data-lane]")].map(row => row.getAttribute("data-lane")), [speaker, "effect", "room", "music"]);
   });

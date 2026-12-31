@@ -9,6 +9,11 @@ import { onEvent } from "../lib/store/events.js";
 type Result = Extract<DomainEvent, { type: "topview.result" }>["result"];
 type Basis = "self" | "authorized" | "licensed";
 
+export function CompositionMatch({ name, compositions, cast }: ReturnType<typeof compositionReview>["matches"][number]) {
+  return <p>{name} · {compositions.map(item => item.subject).join(", ")} · Same image as{" "}
+    {[...new Set(cast.map(item => item.subject + " · " + item.role))].join(", ")}.</p>;
+}
+
 export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, sentQuote, marked, setMarked, busy, setBusy, resetRemake }: {
   score: TakeRequest; worldId: string; digest: string; disabled: boolean;
   lastQuote: RefObject<TopviewQuote | null>;
@@ -160,10 +165,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
     </>}
     {needsOverride && <>
       <strong>Likeness in a composition picture</strong>
-      {matches.map(({ name, compositions, cast }) => <p key={name}>
-        {name} · {compositions.map(item => item.subject).join(", ")} · Same image as{" "}
-        {[...new Set(cast.map(item => item.subject + " · " + item.role))].join(", ")}.
-      </p>)}
+      {matches.map(match => <CompositionMatch key={match.name} {...match} />)}
       <p>The model may copy a face, build or costume. Replace the picture in the shot with featureless figures, or keep this choice for this request.</p>
       <label><input type="checkbox" name="castComposition" disabled={locked} checked={allowCast} onChange={event => {
         setAllowCast(event.target.checked);

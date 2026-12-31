@@ -13,7 +13,8 @@ import { SHIPPED_MANIFEST } from "../../../providers/src/manifest-data.js";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { writeFile, readFile, rename, lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createNodeMediaProcessRunner } from "../../src/media/node-media-process.js";
 import { orderedShots, resolvePerformanceLine, performanceLineKey, ulid } from "@arke-studio/contracts";
 import { WorldStore } from "../../src/world/store.js";
 import { reviewPerformance, clearPerformanceSelection, selectKeptPerformance, choosePerformance } from "../../src/audio/performance-review.js";
@@ -23,6 +24,78 @@ import { readAudioRights } from "../../src/audio/rights.js";
 import { createAudioMediaTools } from "../../src/audio/media-tools.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { wav } from "./helpers.js";
+
+it("keeps the original audio file and a measured alternative for one line without transfer or selection (#3819)", { skip: !process.env.ARKE_FFMPEG }, async t => {
+  const ffmpeg = process.env.ARKE_FFMPEG!;
+  const runner = createNodeMediaProcessRunner({ ffmpeg, ffprobe: process.env.ARKE_FFPROBE ?? "ffprobe" });
+  const tools = createAudioMediaTools(runner);
+  const dir = await makeTempWorld();
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = store.getBundle().productions[0]!;
+  const scene = production.scenes.find(s => orderedShots(s).some(shot => resolvePerformanceLine(s, shot.id).ok))!;
+  const shot = orderedShots(scene).find(s => resolvePerformanceLine(scene, s.id).ok)!;
+  const rights = await readAudioRights(store);
+  for (const [extension, contentType] of [["wav", "audio/wav"], ["mp3", "audio/mpeg"], ["m4a", "audio/mp4"]] as const) {
+    const absolutePath = join(dir, "actor." + extension);
+    const encoded = await runner.run("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i",
+      "sine=frequency=440:sample_rate=44100:duration=1.375", "-ac", "2", absolutePath],
+      { signal: store.closingSignal, timeoutMs: 30000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
+    assert.equal(encoded.code, 0, encoded.stderr);
+    const original = await readFile(absolutePath);
+    const spool = { async claim() { return { absolutePath, contentType, sizeBytes: original.length }; }, async discard() {} };
+    const record = await keepPerformanceRecording(store, tools, spool, { kind: "keep-performance-recording", requestId: ulid(),
+      worldId: store.worldId, productionId: production.meta.id, sceneId: scene.id, shotId: shot.id, expectedSceneVersion: scene.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "authorized", select: false }, async () => "Other words.");
+    const source = record.provenance.source;
+    assert.ok(source.kind === "performance-recording");
+    assert.equal(source.sourceFile, "source." + extension);
+    assert.deepEqual(await readFile(join(dir, "productions", production.meta.id, "performances", record.id, source.sourceFile)), original);
+    assert.equal(record.provenance.outputTechnical.sampleRateHz, 48000);
+    assert.equal(record.provenance.outputTechnical.channels, 1);
+    assert.ok(Math.abs(record.provenance.outputTechnical.durationSec! - 1.375) < .025);
+    assert.equal(record.transcript?.status, "compared");
+    assert.equal(record.cloudBasis, undefined);
+    await store.close();
+    store = await WorldStore.open(dir);
+    const current = store.getBundle().productions.find(item => item.meta.id === production.meta.id)!;
+    assert.deepEqual(current.performances.find(read => read.id === record.id), record);
+    assert.deepEqual(current.performanceReview, production.performanceReview);
+    assert.deepEqual(current.timeline, production.timeline);
+    assert.deepEqual(await readAudioRights(store), rights);
+  }
+});
+
+it("measures a streamed WebM reading without a duration header and keeps it for review (#3819)", { skip: !process.env.ARKE_FFMPEG }, async t => {
+  const ffmpeg = process.env.ARKE_FFMPEG!;
+  const runner = createNodeMediaProcessRunner({ ffmpeg,
+    ffprobe: process.env.ARKE_FFPROBE ?? join(dirname(ffmpeg), process.platform === "win32" ? "ffprobe.exe" : "ffprobe") });
+  const tools = createAudioMediaTools(runner);
+  const dir = await makeTempWorld();
+  const store = await WorldStore.open(dir); t.after(() => store.close());
+  const production = store.getBundle().productions[0]!;
+  const scene = production.scenes.find(s => orderedShots(s).some(shot => resolvePerformanceLine(s, shot.id).ok))!;
+  const shot = orderedShots(scene).find(s => resolvePerformanceLine(scene, s.id).ok)!;
+  const absolutePath = join(dir, "capture.webm");
+  const encoded = await runner.run("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i",
+    "sine=frequency=440:sample_rate=48000:duration=1.375", "-ac", "2", "-c:a", "libopus", "-live", "1", absolutePath],
+    { signal: store.closingSignal, timeoutMs: 30000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
+  assert.equal(encoded.code, 0, encoded.stderr);
+  const probe = await tools.probe({ absolutePath, signal: store.closingSignal });
+  assert.equal(probe.technical.durationSec, null);
+  const spool = { async claim() { return { absolutePath, contentType: "audio/webm", sizeBytes: probe.technical.sizeBytes! }; }, async discard() {} };
+  const record = await keepPerformanceRecording(store, tools, spool, { kind: "keep-performance-recording", requestId: ulid(),
+    worldId: store.worldId, productionId: production.meta.id, sceneId: scene.id, shotId: shot.id, expectedSceneVersion: scene.version,
+    spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self", select: false });
+  assert.equal(record.provenance.source.sourceMediaHash, probe.sourceHash);
+  assert.equal(record.provenance.outputTechnical.durationSec, 1.375);
+  assert.equal(record.provenance.outputTechnical.sampleRateHz, 48000);
+  assert.equal(record.cloudBasis, undefined);
+  await store.reload();
+  const saved = store.getBundle().productions.find(item => item.meta.id === production.meta.id)!;
+  assert.deepEqual(saved.performances, [record]);
+  assert.deepEqual(saved.performanceReview, production.performanceReview);
+});
 
 it("keeps one immutable scratch through retries and reopen without selecting picture or voice", async t => {
   const dir = await makeTempWorld();

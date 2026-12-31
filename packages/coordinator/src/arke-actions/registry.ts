@@ -861,6 +861,7 @@ const CLIENT_COMMAND_METADATA = {
   "review-performance": humanOnly("Only the person can audition and review a performance.", "performance"),
   "purge-performance": humanOnly("Only the person can purge performance media.", "performance"),
   "keep-performance-recording": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions."),
+  "keep-guide-reading": humanOnly("Only the director can choose and attest to a guide excerpt."),
   "resume-character-voice-sample": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions.", "voice-sample"),
   "prepare-character-voice-sample": action("production", "generation", "voice", "spend-and-compute", ["sheets", "voices", "voice-samples"]),
   "accept-character-voice-sample": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions.", "voice-sample"),

@@ -101,7 +101,99 @@ function withScript(): ClientState {
   return state;
 }
 
+async function openLineEntry(state: ClientState) {
+  const m = await mount(state, SCENE_PATH + "?view=score");
+  const button = (label: string) => all(m, ".fy-score button").find(el => el.textContent === label)! as HTMLButtonElement;
+  assert.ok(button("Shot coverage"));
+  await act(async () => { button("Shot coverage").click(); await import("../src/screens/scene-workspace/score-words.js"); });
+  const select = async (label: string, value: string) => act(async () => {
+    const field = q(m, `.fy-score__words-editor select[aria-label="${label}"]`)!;
+    Object.defineProperty(field, "value", { configurable: true, value });
+    field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const field = () => {
+    const node = q(m, ".fy-score__words-editor textarea") as unknown as Record<string, { value: string; onChange(event: { currentTarget: { value: string } }): void }>;
+    return node[Object.keys(node).find(key => key.startsWith("__reactProps$"))!]!;
+  };
+  return { m, button, select, field };
+}
+
 describe("the Score tab", () => {
+  for (const kind of ["film", "series"] as const) it(`starts a screenplay on a saved ${kind} shot and keeps the Cut intact (#3818)`, async () => {
+    const state = structuredClone(FIXTURE_STATE);
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    production.meta.kind = kind;
+    const scene = production.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    delete scene.script;
+    for (const shot of scene.shots) { delete shot.audio; delete shot.covers; }
+    const shot = scene.shots[1]!;
+    const before = structuredClone(production);
+    const commands = captureCommands();
+    const { m, button, select, field } = await openLineEntry(state);
+    assert.equal(button("Suggest dialogue shots"), undefined);
+    const dialogue = kind === "series";
+    await click(button(dialogue ? "Add dialogue" : "Add action"));
+    const text = dialogue ? "Can you see the light?" : "A light moves across the water.";
+    await act(async () => field().onChange({ currentTarget: { value: text } }));
+    assert.ok(button("Save words").disabled);
+    await select("Shot for this line", shot.id);
+    if (dialogue) {
+      assert.ok(button("Save words").disabled);
+      await select("Who speaks", "maren-kest");
+    }
+    await click(button("Shot coverage"));
+    await click(button("Shot coverage"));
+    assert.equal(field().value, text);
+    assert.deepEqual(commands(), []);
+    await click(button("Save words"));
+    assert.ok(button("Save words").disabled);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "set-beat-line", shotId: shot.id, text, ...(dialogue && { speaker: "maren-kest" }) });
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    assert.equal(command.kind, "set-beat-line");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, { ...command, textDigest: `sha256:${sha256Hex(text)}` });
+    const block = next.script!.blocks[0]!;
+    assert.equal(block.kind, dialogue ? "dialogue" : "action");
+    const links = scoreCoverage(next).get(block.id)!;
+    assert.deepEqual(links.map(link => [link.shot.id, link.status]), [[shot.id, "fresh"]]);
+    assert.deepEqual(production, before);
+    const saved = structuredClone(state);
+    saved.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0] = { ...next, version: scene.version + 1 };
+    await act(async () => __setStateForTest(saved));
+    assert.equal(q(m, ".fy-score__words-editor"), null);
+    assert.ok(q(m, ".fy-score")!.textContent?.includes(text));
+    assert.ok(button("Add dialogue"));
+    assert.equal(commands().length, 1);
+  });
+
+  it("keeps a repeated line after a refusal or unrelated scene change (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    const scene = production.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const line = scene.script!.blocks[1]!;
+    const commands = captureCommands();
+    const { m, button, select, field } = await openLineEntry(state);
+    await click(button("Add dialogue"));
+    await select("Shot for this line", scene.shots[0]!.id);
+    await select("Who speaks", line.speaker!);
+    await act(async () => field().onChange({ currentTarget: { value: line.text } }));
+    await click(button("Save words"));
+    assert.deepEqual(commands()[0]!.command, { kind: "set-beat-line", shotId: scene.shots[0]!.id, text: line.text, speaker: line.speaker });
+    await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+      worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "Try again." }));
+    assert.equal(button("Save words").disabled, false);
+    assert.match(q(m, ".fy-score__words-editor")!.textContent!, /not saved/);
+    await click(button("Save words"));
+    const moved = structuredClone(state);
+    moved.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!.version++;
+    await act(async () => __setStateForTest(moved));
+    assert.equal(field().value, line.text);
+    assert.ok(button("Save words").disabled, "the existing citation does not confirm a second line");
+    await click(button("Discard draft"));
+    assert.equal(q(m, ".fy-score__words-editor"), null);
+    assert.equal(commands().length, 2);
+  });
+
   it("drafts only the selected exchange in scene chat and preserves unsent words (#3851)", async () => {
     const state = withScript();
     const person = state.world!.sheets.find(sheet => sheet.id === "maren-kest")!;
@@ -510,6 +602,8 @@ describe("the Score tab", () => {
 
   it("reads a scene with no script from its shots", async () => {
     const m = await mount();
+    assert.equal(all(m, ".fy-score button").some(button => button.textContent === "Shot coverage"), false,
+      "do not hide existing shot dialogue by starting a partial script");
     const lines = all(m, ".fy-score__line");
     assert.deepEqual(lines.map((line) => [line.dataset.kind, line.querySelector(".fy-score__words, .fy-score__act")?.textContent]), [
       ["action", "Maren grips the rail of The Vigil."],

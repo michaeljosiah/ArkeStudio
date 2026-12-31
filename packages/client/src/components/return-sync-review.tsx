@@ -9,6 +9,7 @@ import { Button } from "./ui.js";
 
 export type Passage = ReturnType<typeof returnSyncIntervals>[number];
 type Decision = ReturnSyncReview["decision"];
+type Mouth = NonNullable<Extract<Decision, { kind: "exception" }>["mouth"]>;
 const label = { matched: "Matched", repair: "Needs repair", offscreen: "Deliberately off-screen",
   exception: "Reviewed exception", reopen: "Needs review" };
 
@@ -49,8 +50,14 @@ export function watchSync(passage: Passage, sound: ApprovedSound) {
   };
 }
 
-export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, watch, watched, playing, repairs }: {
-  passages: Passage[]; worldId: string; productionId: string; seek: (frame: number) => void;
+function difference(frames: number) {
+  if (!frames) return "same frame";
+  const count = Math.abs(frames);
+  return count + (count === 1 ? " frame" : " frames") + (frames < 0 ? " early" : " late");
+}
+
+export function ReturnSyncReviewPanel({ passages, worldId, productionId, frame, seek, watch, watched, playing, repairs }: {
+  passages: Passage[]; worldId: string; productionId: string; frame: number | null; seek: (frame: number) => void;
   watch: (item: Passage) => void; watched: string | null; playing: boolean;
   repairs?: (item: Passage) => ReactNode;
 }) {
@@ -59,6 +66,7 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, w
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [reason, setReason] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, Mouth | undefined>>({});
   useEffect(() => { setReason(""); }, [watched]);
   useEffect(() => onEvent("return-sync.result", event => {
     if (event.worldId !== worldId || event.requestId !== pending.current) return;
@@ -76,6 +84,10 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, w
   const disabled = remote || !connected || playing || saving;
   const decide = (item: Passage, decision: Decision) => {
     if (disabled || pending.current || (decision.kind !== "reopen" && watched !== keyOf(item))) return;
+    const mouth = drafts[keyOf(item)];
+    if (mouth && (decision.kind === "matched" || decision.kind === "repair" || decision.kind === "exception")) {
+      decision = { ...decision, mouth };
+    }
     const requestId = ulid();
     pending.current = requestId;
     setSaving(true);
@@ -95,11 +107,37 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, w
       const decision = item.latest?.decision;
       const open = !decision || decision.kind === "reopen";
       const key = keyOf(item);
+      const marks = open ? drafts[key] : "mouth" in decision ? decision.mouth : undefined;
+      const inShot = frame !== null && frame >= item.picture.start && frame < item.picture.end;
       const heading = item.shotId + " · source frames " + sourceIn + "–" + (sourceEnd - 1);
       return <div role="group" aria-label={heading} key={key} style={{ marginBlock: 8, overflowWrap: "anywhere" }}>
         <strong>{heading} · {label[decision?.kind ?? "reopen"]}</strong>
         <p>{item.label} · Scene frames {sceneStart}–{sceneStart + sourceEnd - sourceIn - 1}</p>
         {decision?.kind === "exception" && <p>{decision.reason}</p>}
+        {(marks || (open && !remote)) && <details>
+          <summary>Visible speech{marks ? " · marked" : " · optional"}</summary>
+          {open && <p>Step through source frames {item.picture.start}–{item.picture.end - 1}.
+            Mark the first and last mouth movements you can see. Leave hidden frames unmarked.
+            Watch with master to save the marks with your decision.</p>}
+          {(["first", "last"] as const).map(edge => {
+            const mark = marks?.[edge];
+            if (!open && !mark) return null;
+            const master = mark ? mark.master : item.master[edge];
+            const valid = inShot && (edge === "first" ? frame <= (marks?.last?.source ?? Infinity)
+              : frame >= (marks?.first?.source ?? 0));
+            return <div key={edge} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginBlock: 4 }}>
+              {open && <Button size="sm" variant="outline" disabled={disabled || !valid} onClick={() => {
+                if (valid) setDrafts({ ...drafts, [key]: { ...marks, [edge]: { source: frame, master } } });
+              }}>Mark {edge}</Button>}
+              {mark && <Button size="sm" variant="ghost" onClick={() => seek(mark.source)}>
+                {edge === "first" ? "First" : "Last"} visible frame {mark.source}</Button>}
+              <span>{master === undefined ? "No measured " + edge + " word here" :
+                "Master " + master + (mark ? " · " + difference(mark.source - master) : "")}</span>
+            </div>;
+          })}
+          {open && marks && <Button size="sm" variant="ghost" disabled={disabled}
+            onClick={() => setDrafts({ ...drafts, [key]: undefined })}>Clear marks</Button>}
+        </details>}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           <Button size="sm" variant="outline" onClick={() => seek(sourceIn)}>Go to frame {sourceIn}</Button>
           <Button size="sm" variant="outline" aria-disabled={playing || saving}
@@ -110,8 +148,10 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, seek, w
         {open && watched === key && <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBlock: 6 }}>
             {(["matched", "repair", "offscreen"] as const).map(kind =>
-              <Button key={kind} size="sm" disabled={disabled} onClick={() => decide(item, { kind })}>{label[kind]}</Button>)}
+              <Button key={kind} size="sm" disabled={disabled || (!!marks && kind === "offscreen")}
+                onClick={() => decide(item, { kind })}>{label[kind]}</Button>)}
           </div>
+          {marks && <p>Clear the visible marks to choose off-screen.</p>}
           <label>Reason for a sync exception
             <textarea style={{ width: "100%" }} maxLength={500} value={reason} disabled={disabled}
               onInput={event => setReason(event.currentTarget.value)} />

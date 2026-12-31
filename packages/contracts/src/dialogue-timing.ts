@@ -67,7 +67,7 @@ export function calculateDialogueTiming(slot: DialogueSlot, measuredSec: number 
   intent = parsed.data;
   if (slot.endSec <= slot.startSec) return { ok: false, reason: "The picture slot must have positive duration." };
   const sourceInSec = intent.sourceRange?.inSec ?? 0, sourceOutSec = intent.sourceRange?.outSec ?? measuredSec;
-  if (sourceOutSec > measuredSec || sourceInSec >= measuredSec) return { ok: false, reason: "The source range exceeds the measured performance." };
+  if (sourceOutSec > measuredSec || sourceInSec >= measuredSec) return { ok: false, reason: "The source range exceeds the measured performance. Review the trim or choose another reading." };
   if (intent.overflow.mode === "overlap" && intent.overflow.withShotId === slot.shotId) return { ok: false, reason: "A dialogue overlap cannot name its own shot." };
   const spokenSec = sourceOutSec-sourceInSec, speechStartSec = slot.startSec+leadInSec;
   if (intent.overflow.mode === "across-cuts" && (slot.source !== "timeline-clip" || !slot.sceneId || speechStartSec >= slot.endSec)) {
@@ -93,6 +93,30 @@ export function performanceSound(production: ProductionBundle, source: Extract<T
   return { path: root + "/takes/" + pass.id + "/" + pass.media, offsetSec: choice.offsetSec, hash: choice.sourceHash };
 }
 
+/** Include partial frames on either edge without adding a frame for rounding error.
+ * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
+export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
+  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
+  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
+}
+
+export function cutFrames({ start, end }: { start: number; end: number }) {
+  return end === start + 1 ? `Cut frame ${start}` : `Cut frames ${start}–${end - 1}`;
+}
+
+/** Without a usable recording the saved clip is the only reliable interval. */
+export function soundClipRefusal(clip: TimelineClip, reason: string) {
+  const where = cutFrames({ start: clip.startFrame, end: clip.startFrame + clip.durationFrames });
+  return { ok: false as const, reason: `${where} · ${reason}` };
+}
+
+function speechIssue(timing: DialogueTiming, rate: FrameRate | undefined, reason: string,
+  startSec = timing.speechStartSec, endSec = timing.speechEndSec) {
+  if (!rate) return reason;
+  const window = { startSec: Math.max(startSec, timing.speechStartSec), endSec: Math.min(endSec, timing.speechEndSec) };
+  return `${cutFrames(soundFrames(window, rate))} · ${reason}`;
+}
+
 /** Include the last audible sample in both the placement preview and the saved clip. */
 export function performanceClipFrames(spokenSec: number, rate: FrameRate): number {
   // Ignore floating-point noise at an exact boundary. A billionth of a
@@ -106,19 +130,21 @@ export function performanceClipTiming(clip: TimelineClip, performances: readonly
   const source = clip.source;
   if (source.kind !== "performance") return { ok: false, reason: `${clip.id}: not a performance placement` };
   const performance = performances.find(p => p.id === source.performanceId);
-  if (!performance || performance.target.shotId !== source.shotId || performance.provenance.outputHash !== source.sourceHash) return { ok: false, reason: `${clip.id}: performance identity is missing or changed` };
+  if (!performance || performance.target.shotId !== source.shotId || performance.provenance.outputHash !== source.sourceHash) {
+    return soundClipRefusal(clip, "The recording is missing or changed. Restore it or choose another reading and review its placement.");
+  }
   const slot = slots.filter(s => s.shotId === source.shotId);
-  if (slot.length !== 1) return { ok: false, reason: `${clip.id}: choose one picture slot for this dialogue` };
+  if (slot.length !== 1) return soundClipRefusal(clip, "Place the shot once on Picture before placing this reading.");
   if ((source.leadInSec < 0 || source.timing.overflow.mode === "across-cuts") && slot[0]!.sceneId !== performance.target.sceneId) {
-    return { ok: false, reason: "Check the scene for this reading before playing it across cuts." };
+    return soundClipRefusal(clip, "Check the scene for this reading before playing it across cuts.");
   }
   const calculated = calculateDialogueTiming(slot[0]!, performance.provenance.outputTechnical.durationSec, source.leadInSec, source.timing);
-  if (!calculated.ok) return calculated;
+  if (!calculated.ok) return soundClipRefusal(clip, calculated.reason);
   const timing = calculated.timing, halfFrame = framesToSeconds(1, frameRate) / 2 + 0.000001;
   if (Math.abs(framesToSeconds(clip.startFrame, frameRate) - timing.speechStartSec) > halfFrame ||
     Math.abs(framesToSeconds(clip.sourceInFrames, frameRate) - timing.sourceInSec) > halfFrame ||
     Math.abs(framesToSeconds(clip.durationFrames, frameRate) - timing.spokenSec) > 2 * halfFrame) {
-    return { ok: false, reason: `${clip.id}: picture or dialogue trim moved; review the performance placement again` };
+    return soundClipRefusal(clip, "The picture or dialogue trim moved. Review the performance placement again.");
   }
   return { ok: true, timing: { ...timing, blockId: performance.target.blockId }, performance };
 }
@@ -134,49 +160,71 @@ export function sameShotReading(production: ProductionBundle, performanceId: str
 
 // SPEC-069 R-12. A reaction changes the picture under a single continuous
 // reading. It grants no permission for another voice to talk over it.
-export function continuousDialoguePicture(timing: DialogueTiming, slots: readonly DialogueSlot[]): boolean {
+export function dialoguePictureIssue(timing: DialogueTiming, slots: readonly DialogueSlot[], rate?: FrameRate) {
+  const reason = "The read needs continuous Picture in this scene. Adjust the lead-in or extend Picture first.";
   const start = slots.findIndex(slot => slot.shotId === timing.shotId);
   const first = slots[start];
-  if (!first?.sceneId || timing.speechStartSec >= first.endSec) return false;
+  if (!first?.sceneId || timing.speechStartSec >= first.endSec) return speechIssue(timing, rate, reason);
   let end = first.endSec;
   for (let i = start + 1; end + edgeTolerance < timing.speechEndSec; i++) {
     const next = slots[i];
-    if (!next || next.sceneId !== first.sceneId || next.startSec !== end) return false;
+    if (!next || next.sceneId !== first.sceneId) return speechIssue(timing, rate, reason, end);
+    if (next.startSec !== end) return speechIssue(timing, rate, reason, Math.min(end, next.startSec), Math.max(end, next.startSec));
     end = next.endSec;
   }
-  return true;
+  return null;
+}
+
+export function continuousDialoguePicture(timing: DialogueTiming, slots: readonly DialogueSlot[]): boolean {
+  return dialoguePictureIssue(timing, slots) === null;
 }
 
 /** Imported voices have no performance timing intent. Check their actual Cut intervals too. */
-export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming, takes: ProductionBundle["takes"]): boolean {
+export function dialogueOverlapIssue(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming, takes: ProductionBundle["takes"]) {
   const startSec = framesToSeconds(clip.startFrame, rate);
-  const endSec = framesToSeconds(clip.startFrame + clip.durationFrames, rate);
-  if (startSec + edgeTolerance >= timing.speechEndSec || endSec <= timing.speechStartSec + edgeTolerance) return false;
+  let endSec = framesToSeconds(clip.startFrame + clip.durationFrames, rate);
+  if (startSec + edgeTolerance >= timing.speechEndSec || endSec <= timing.speechStartSec + edgeTolerance) return null;
   const source = clip.source;
-  if (source.kind !== "take") return true;
-  const segment = takes.find(take => take.id === source.takeId)?.segment;
-  if (!segment) return true;
-  const sourceIn = segment.inSec + (source.offsetSec ?? 0) + clipSourceInSec(clip, rate);
-  const [played] = segmentSoundWindow({ startSec, endSec }, sourceIn, segment.outSec);
-  return !!played && played.endSec > timing.speechStartSec + edgeTolerance;
+  if (source.kind === "take") {
+    const segment = takes.find(take => take.id === source.takeId)?.segment;
+    if (segment) {
+      const sourceIn = segment.inSec + (source.offsetSec ?? 0) + clipSourceInSec(clip, rate);
+      const [played] = segmentSoundWindow({ startSec, endSec }, sourceIn, segment.outSec);
+      if (!played || played.endSec <= timing.speechStartSec + edgeTolerance) return null;
+      endSec = played.endSec;
+    }
+  }
+  return speechIssue(timing, rate, "Dialogue already plays here. Review the overlap in the Cut.", startSec, endSec);
+}
+
+export function dialogueIntersects(clip: TimelineClip, rate: FrameRate, timing: DialogueTiming, takes: ProductionBundle["takes"]): boolean {
+  return dialogueOverlapIssue(clip, rate, timing, takes) !== null;
 }
 
 export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots: readonly DialogueSlot[], timelineEndSec: number,
   mix?: Pick<ProductionTimeline, "tracks" | "frameRate"> & Pick<ProductionBundle, "takes">): string[] {
   const problems: string[] = [];
+  const rate = mix?.frameRate;
   for (const timing of timings) {
     const own = slots.filter(s => s.shotId === timing.shotId);
-    if (own.length !== 1) problems.push(`${timing.shotId}: choose one unambiguous picture placement.`);
-    if (timing.speechEndSec > timelineEndSec + edgeTolerance) problems.push(`${timing.shotId}: speech exceeds the production timeline by ${timing.speechEndSec-timelineEndSec}s.`);
-    if (timing.audioOverflowSec > 0 && timing.intent.overflow.mode === "forbid") problems.push(`${timing.shotId}: speech exceeds its slot by ${timing.audioOverflowSec}s; review an overlap or extend picture.`);
-    if (timing.intent.overflow.mode === "across-cuts") {
-      if (!continuousDialoguePicture(timing, slots)) {
-        problems.push("The read needs continuous Picture in this scene. Adjust the lead-in or extend Picture first.");
-      }
+    if (own.length !== 1) problems.push(speechIssue(timing, rate, "Choose one picture placement for this reading."));
+    const pastEnd = timing.speechEndSec > timelineEndSec + edgeTolerance;
+    const overflow = timing.audioOverflowSec > 0 && timing.intent.overflow.mode === "forbid";
+    const gap = timing.intent.overflow.mode === "across-cuts" ? dialoguePictureIssue(timing, slots, rate) : null;
+    if (gap) problems.push(gap);
+    if (overflow) {
+      problems.push(speechIssue(timing, rate, "This speech exceeds its slot. Move the cut, extend Picture or choose a shorter reading.",
+        timing.speechEndSec - timing.audioOverflowSec));
+    }
+    if (pastEnd && (!rate || (!gap && !overflow))) {
+      problems.push(speechIssue(timing, rate, "This speech exceeds the production timeline. Move the cue earlier or extend Picture.", timelineEndSec));
+    }
+    if (mix && timing.intent.overflow.mode === "across-cuts") {
       // A later Cut edit can move an imported voice under an already placed reading.
-      if (mix?.tracks.some(track => track.clips.some(clip => clip.source.kind !== "performance" &&
-        effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, mix.frameRate, timing, mix.takes)))) {
-        problems.push("Dialogue already plays here. Review the overlap in the Cut.");
+      for (const track of mix.tracks) for (const clip of track.clips) {
+        if (clip.source.kind === "performance" || effectiveAudioRole(track, clip) !== "dialogue") continue;
+        const collision = dialogueOverlapIssue(clip, mix.frameRate, timing, mix.takes);
+        if (collision) problems.push(collision);
       }
     }
     if (timing.intent.overflow.mode === "overlap") {
@@ -185,20 +233,32 @@ export function dialogueTimingProblems(timings: readonly DialogueTiming[], slots
       const partner = partners.length === 1 ? partners[0] : undefined;
       const targetSlots = slots.filter(s => s.shotId === partnerId);
       if (targetSlots.length !== 1 || (timing.audioOverflowSec > 0 && !targetSlots.some(s => Math.min(s.endSec,timing.speechEndSec)>Math.max(s.startSec,timing.speechStartSec)))) {
-        problems.push(`${timing.shotId}: the named overlap has no intersecting picture slot.`);
+        problems.push(speechIssue(timing, rate, "The partner shot misses this overlap. Move the cut or review the paired readings."));
       }
       if (!partner || partner.intent.overflow.mode !== "overlap" || partner.intent.overflow.withShotId !== timing.shotId || overlapSeconds(timing,partner) <= 0) {
-        problems.push(`${timing.shotId}: overlap needs a positive speech intersection and mutual approval with ${partnerId}.`);
+        problems.push(speechIssue(timing, rate, "The two readings need an overlap and mutual approval. Review both placements."));
       }
     }
   }
   for (let i=0;i<timings.length;i++) for (let j=i+1;j<timings.length;j++) {
     const a=timings[i]!, b=timings[j]!;
     if (a.shotId === b.shotId && (!a.blockId || !b.blockId || a.blockId === b.blockId)) {
-      problems.push(`${a.shotId}: review duplicate dialogue placements for this line.`);
+      if (mix) {
+        const windows = [a, b].sort((x, y) => x.speechStartSec - y.speechStartSec)
+          .map(t => cutFrames(soundFrames({ startSec: t.speechStartSec, endSec: t.speechEndSec }, mix.frameRate)));
+        problems.push(`Duplicate dialogue placements at ${[...new Set(windows)].join(" and ")}. Keep one placement for this line.`);
+        continue; // Moving the duplicate would still play the same line twice.
+      } else problems.push(`${a.shotId}: review duplicate dialogue placements for this line.`);
     }
     const seconds=overlapSeconds(a,b);
-    if (seconds>0 && !(a.intent.overflow.mode==="overlap" && a.intent.overflow.withShotId===b.shotId && b.intent.overflow.mode==="overlap" && b.intent.overflow.withShotId===a.shotId)) problems.push(`${a.shotId} / ${b.shotId}: ${seconds}s of dialogue overlap lacks mutual approval.`);
+    if (seconds > 0 && !(a.intent.overflow.mode === "overlap" && a.intent.overflow.withShotId === b.shotId &&
+      b.intent.overflow.mode === "overlap" && b.intent.overflow.withShotId === a.shotId)) {
+      if (mix) {
+        const where = cutFrames(soundFrames({ startSec: Math.max(a.speechStartSec, b.speechStartSec),
+          endSec: Math.min(a.speechEndSec, b.speechEndSec) }, mix.frameRate));
+        problems.push(`Dialogue overlap lacks mutual approval at ${where}. Move one reading or review both placements.`);
+      } else problems.push(`${a.shotId} / ${b.shotId}: ${seconds}s of dialogue overlap lacks mutual approval.`);
+    }
   }
   return [...new Set(problems)];
 }

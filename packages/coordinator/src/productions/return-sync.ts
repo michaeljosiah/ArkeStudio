@@ -48,6 +48,13 @@ export async function reviewReturnSync(store: WorldStore, input: Request) {
     if ((last?.requestId ?? null) !== request.previousId) throw new Error("Another sync decision was recorded. Reload the passage.");
     const decided = !!last && last.decision.kind !== "reopen";
     if ((request.decision.kind === "reopen") !== decided) throw new Error("Check whether the passage is open for review.");
+    if ("mouth" in request.decision && request.decision.mouth) {
+      for (const edge of ["first", "last"] as const) {
+        const mark = request.decision.mouth[edge];
+        if (mark && (mark.source < passage.picture.start || mark.source >= passage.picture.end ||
+          mark.master !== passage.master[edge])) throw new Error("Check the visible frames against the current shot and reading.");
+      }
+    }
     await hashContainedProductionMedia(store.dir, review.sourcePath, interval.sourceHash, store.closingSignal);
     await hashContainedProductionMedia(store.dir, passage.masterPath, interval.masterHash, store.closingSignal);
     await store.commitUnserialised({ kind: "review-return-sync", source: "user", requestId: request.requestId,

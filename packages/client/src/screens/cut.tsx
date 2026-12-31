@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   CLIP_DEFAULT_SEC,
+  buildRenderPlan,
   deriveCut,
   syncRepairFrame,
   topviewReturnReview,
@@ -769,6 +770,14 @@ function CutEditorScreen() {
   const openScene = scenes.find((scene) => scene.sceneId === sceneParam) ?? null;
   const openEpisode = openScene !== null ? null : episodes.find((episode) => episode.episodeId === episodeParam) ?? null;
   const openStretch = openScene?.stretch ?? null;
+  // A recording can be missing elsewhere in the film. Ask the export
+  // planner about the saved scene, including any sound that crosses its edges.
+  const sceneOnlyExport = useMemo(() => {
+    if (!renderError || !animaticKey || !openStretch || !production || timelineState.status !== "ready") return false;
+    const { startFrame, endFrame } = openStretch;
+    return buildRenderPlan({ production, artifacts: worldArtifacts ?? [], timeline: timelineState,
+      scope: { kind: "range", startFrame, endFrame }, preset: defaultExportPreset(production.meta) }).ok;
+  }, [renderError, animaticKey, openStretch, production, worldArtifacts, timelineState]);
   /** The stretch of the film the Cut is open on: a scene's or an episode's; null for the whole film. */
   const openWindow = openScene !== null ? openStretch : openEpisode?.stretch ?? null;
   const sceneRange = useSceneRange(openScene ?? openEpisode, frameRate);
@@ -1776,7 +1785,7 @@ function CutEditorScreen() {
   const sceneFrame = stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame
     ? reviewFrame - stretch.startFrame : null;
   const timing = inspectingAnimatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
-    previewError={renderError}
+    previewError={renderError} stretch={timingScene.stretch}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
     onReviewLayout={() => setReviewLayout({ sceneId: timingScene.sceneId, again: true })}
@@ -1925,11 +1934,11 @@ function CutEditorScreen() {
           <Button
             size="sm"
             variant="primary"
-            disabled={!!effectReview.active || !!transitionReview.active || !!pictureReview.active || timelineError !== null || renderError !== null}
+            disabled={!!effectReview.active || !!transitionReview.active || !!pictureReview.active || timelineError !== null || (renderError !== null && !sceneOnlyExport)}
             onClick={() => setExportOpen(true)}
           >
             <Download size={12} />
-            Export film
+            {sceneOnlyExport ? "Export scene" : "Export film"}
           </Button>
           <button
             ref={rightToggleRef}
@@ -1974,7 +1983,9 @@ function CutEditorScreen() {
         <div className="fy-cutpreview-wrap" ref={previewWrapRef}>
           {timelineError && <div className="fy-cuttimeline-error">Timeline unavailable · {timelineError}</div>}
           {timelineError === null && renderError !== null && (
-            <div className="fy-cuttimeline-error" role="status">Preview and export unavailable · {renderError}</div>
+            <div className="fy-cuttimeline-error" role="status">
+              {sceneOnlyExport ? "Whole film unavailable · Use Export scene" : "Preview and export unavailable"} · {renderError}
+            </div>
           )}
           <CutPreview
             compact={compact}

@@ -1970,6 +1970,14 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     select: z.boolean().optional(), expectedSceneVersion: z.number().int().positive().optional() }).strict(),
   z.object({ kind: z.literal("purge-performance"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, performanceId: PerformanceIdSchema }).strict(),
+  // A guide can supply only a local, unselected alternative for review.
+  z.object({ kind: z.literal("keep-guide-reading"), requestId: UlidSchema, worldId: UlidSchema,
+    productionId: SlugSchema, sceneId: SceneIdSchema, shotId: ShotIdSchema, blockId: z.string().min(1).optional(),
+    expectedSceneVersion: z.number().int().positive(), select: z.literal(false),
+    guide: z.object({ clipId: TimelineClipIdSchema, revision: z.number().int().nonnegative(),
+      artifactId: ArtifactIdSchema, hash: MeasurementHashSchema, range: AudioRangeSchema }).strict(),
+    captureBasis: z.enum(["self", "authorized", "licensed"]),
+    attestations: z.tuple([z.literal("single-speaker"), z.literal("no-music")]) }).strict(),
   z.object({ kind: z.literal("keep-performance-recording"), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, sceneId: SceneIdSchema, shotId: ShotIdSchema, blockId: z.string().min(1).optional(),
     expectedSceneVersion: z.number().int().positive(), spoolId: z.string().uuid(),
@@ -3318,6 +3326,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       worldId: UlidSchema,
       productionId: SlugSchema,
       shotId: ShotIdSchema,
+      /** Filling a gap on the Cut never authorizes replacing a later selection. */
+      emptySlot: z.object({ sceneId: SceneIdSchema, sceneVersion: z.number().int().positive() }).strict().optional(),
       requestId: UlidSchema,
     })
     .strict(),

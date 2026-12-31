@@ -38,7 +38,7 @@ import {
   PROVIDERS,
   providerName,
   usesCodexImagePlan,
-  REFERENCE_FINALIZATION_TARGETS,
+  REPLAYABLE_FINALIZATION_TARGETS,
   isReplayableFinalization,
   ulid,
   UlidSchema,
@@ -390,15 +390,11 @@ const FORMAT_PRESERVING_IMAGE_TARGETS = new Set([
   "genesis-image",
 ]);
 const FOLLOW_ON_TARGETS = new Set([
-  "genesis-image",
-  ...REFERENCE_FINALIZATION_TARGETS,
+  ...REPLAYABLE_FINALIZATION_TARGETS,
   "reference-tile",
   "shot",
   "board-sheet",
   "scene-pass",
-  "voice-line",
-  "voice-preview",
-  "bench-take",
 ]);
 /**
  * Params the coordinator keeps on the job for itself and never sends. `voiceClipHash` is the
@@ -2561,7 +2557,7 @@ export class JobQueue {
         const replayable =
           job.status === "succeeded" && this.needsReplayableFinalization(job) && this.finalizationUnsettled(job);
         if (replayable && ledgerJobIds?.has(job.id) === true) {
-          await this.retryFinalization(job.id);
+          await this.retryFinalization(job.id, ledgerJobIds);
         } else if (
           job.status === "succeeded" &&
           job.finalization?.status === "pending" &&
@@ -2930,12 +2926,18 @@ export class JobQueue {
     this.opts.onFinalizationFailure?.(failed, detail);
   }
 
-  async retryFinalization(jobId: string): Promise<void> {
-    if (this.finalizing.has(jobId)) return;
+  async retryFinalization(jobId: string, billed?: ReadonlySet<string>): Promise<void> {
+    // Opening the world can see a pending row while the live callback is still writing it.
+    if (this.settling.has(jobId) || this.finalizing.has(jobId)) return;
     this.finalizing.add(jobId);
     try {
       const job = this.jobs.get(jobId);
       if (!job || job.status !== "succeeded" || !this.needsReplayableFinalization(job)) return;
+      // An explicit retry can arrive before the next restart repairs a missing spend entry.
+      // A reading saved now would keep an unknown cost even after the ledger recovered.
+      if (!(billed?.has(jobId) ?? await this.opts.ledger.has(jobId).catch(() => false))) {
+        throw new Error("Studio couldn’t confirm the cost record. Restart Studio and try saving the result again in Activity.");
+      }
       const pending: Job = {
         ...job,
         finalization: { status: "pending", error: null, updatedAt: this.clock() },
@@ -2975,7 +2977,7 @@ export class JobQueue {
     // that would make a withheld replay safe.
     const billed = await this.opts.ledger.readJobIds().catch(() => null);
     if (billed === null) return;
-    for (const job of jobs) if (billed.has(job.id)) await this.retryFinalization(job.id);
+    for (const job of jobs) if (billed.has(job.id)) await this.retryFinalization(job.id, billed);
   }
 
   /**

@@ -1,6 +1,6 @@
 import {
   canonicalJson, captureAnimaticRange, masterTracks, retainedMediaPath, returnPictureAndVoices, returnPictureChange,
-  returnVoiceChange, topviewReturnReview, verifiedVoiceClips,
+  returnSpeechFrames, returnSyncIntervals, returnVoiceChange, topviewReturnReview, verifiedVoiceClips,
   type ClientMessage, type ProductionBundle,
 } from "@arke-studio/contracts";
 import { hashContainedProductionMedia } from "../world/reference-files.js";
@@ -53,11 +53,15 @@ async function applyVoices(store: WorldStore, request: Request) {
 export async function applyReturnConform(store: WorldStore, request: Request) {
   const { productionId, sourceId, groupId, requestId, expectedDigest } = request;
   if (request.worldId !== store.worldId) throw new Error("Reopen the return’s world.");
-  if (request.sound && request.sourceInFrame !== undefined) throw new Error("Review the picture slot separately from the dialogue.");
+  if (request.sound && request.sourceInFrame !== undefined &&
+    (request.sound !== "picture-and-take" || groupId === "dialogue" || groupId === "dialogue-pause")) {
+    throw new Error("Review the picture slot separately from the dialogue.");
+  }
   if (request.sound === "take" || request.sound === "master") return applyVoices(store, request);
   const current = (production?: ProductionBundle) => {
     if (request.sound === "picture-and-take") {
-      const pair = production && returnPictureAndVoices(production, store.getBundle().artifacts, sourceId);
+      const slot = request.sourceInFrame === undefined ? undefined : { clipId: groupId, start: request.sourceInFrame };
+      const pair = production && returnPictureAndVoices(production, store.getBundle().artifacts, sourceId, slot);
       if (!pair || pair.groupId !== groupId || pair.expectedDigest !== expectedDigest) {
         throw new Error("The Cut, words or take changed. Compare the picture and dialogue again.");
       }
@@ -78,7 +82,7 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     : proposal.moves.length ? "Use proposed cuts with approved sound" : "Use matching shots with approved sound";
   await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
     requestId, label, reviewedConform: true }, async (production, timeline, selections, hash) => {
-    const { switches, record, sourcePath, sourceHash, timelineHash, proposal, shift, checked } = current(production);
+    const { switches, record, sourcePath, sourceHash, timelineHash, proposal, shift, checked, shiftedMaster } = current(production);
     const state = production.timeline;
     if (state?.status !== "ready" || hash !== timelineHash) throw new Error("Reload the changed Cut before applying.");
     const expected = { ...production.selections };
@@ -99,6 +103,19 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     const placed = { ...production, selections, timeline: { ...state, timeline } };
     const after = captureAnimaticRange(placed, artifacts, record.sceneId);
     if (!after.ok) throw new Error(after.reason);
+    if (shiftedMaster) {
+      // The sync panel and delivery must be able to recover every master
+      // under the new source frames before we commit the switch.
+      const pass = placed.takes.find(take => take.id === sourceId);
+      const part = proposal.slots[0]!;
+      const review = pass && topviewReturnReview(placed, pass, part.shotId, artifacts);
+      const voices = after.range.plan.audio.filter(item => item.role === "dialogue" &&
+        returnSpeechFrames(proposal, item, timeline.frameRate));
+      const intervals = review && returnSyncIntervals(review).filter(row => row.interval.clipId === part.clipId);
+      if (review?.conform?.sourceIn !== part.takeStart || !intervals?.length || intervals.length !== voices.length) {
+        throw new Error("Review the master against the new picture frames before placing this shot.");
+      }
+    }
     let comparison = after.range;
     if (checked) {
       const verified = verifiedVoiceClips(placed, artifacts, after.range.plan);
