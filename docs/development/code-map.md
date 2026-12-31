@@ -880,6 +880,16 @@ import for review. A single Cut command batch adds a muted track and
 replaces just that placement. A fresh clip ID lets Undo restore the old
 track and clip together. No recording or reading selection changes.
 
+`mutedDialogueGuides` in the same module finds muted dialogue imports
+within the scene and bounds each one by its Cut trim and measured length.
+In `scene-workspace/guide-excerpt.tsx`, marks start at zero on the trimmed
+clip. The human-only `keep-guide-reading` command carries absolute source
+seconds, clip ID, Cut revision, artifact ID and hash. The coordinator
+checks them again when accepting the reading. `audio/performances.ts`
+uses `prepareAudio` with the artifact range and stores the full source
+hash and range with the reading. It leaves selection, placement and
+permission to send audio separate.
+
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.

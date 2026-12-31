@@ -7,7 +7,7 @@ import { soundFrames } from "./dialogue-timing.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
 import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
-import { productionAspect } from "./production-shape.js";
+import { productionAspect, productionShape } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
 import { applyTimelineCommands, AUDIO_TRACK_KINDS, basePictureTrack, holdDialogueStart, newAudioTrack, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
@@ -122,6 +122,30 @@ export function sceneDialogueGuides(production: ProductionBundle, range: Animati
         } }];
     });
   });
+}
+
+/** R-11. Audition the dry source of a muted dialogue guide, within its
+ * saved trim. No track mix or speech separation is applied to the copy. */
+export function mutedDialogueGuides(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string) {
+  const shape = productionShape(production.meta);
+  if (shape.medium !== "video" || (shape.kind !== "film" && shape.kind !== "series") || production.spine ||
+    production.timeline?.status !== "ready") return [];
+  const { timeline } = production.timeline;
+  const scene = sceneStretches(production, timeline).get(sceneId);
+  if (!scene || timeline.frameRate !== productionFrameRate(production.meta)) return [];
+  return timeline.tracks.flatMap(track => !track.muted || !AUDIO_TRACK_KINDS.has(track.kind) ? [] :
+    track.clips.flatMap(clip => {
+      const { source, startFrame, durationFrames, sourceInFrames } = clip;
+      if (clip.role !== "dialogue" || source.kind !== "artifact" || clip.linkedClipId || clip.performanceSourceClipId ||
+        clip.loop || clip.speed || clip.reverse || clip.anchor || startFrame < scene.startFrame ||
+        startFrame + durationFrames > scene.endFrame) return [];
+      const file = artifacts.find(item => item.id === source.artifactId);
+      if (file?.kind !== "audio" || file.origin.by !== "user" || file.retiredAt || !file.mediaInfo?.hasAudio ||
+        artifacts.some(item => item.supersedes === file.id)) return [];
+      const inSec = sourceInFrames / timeline.frameRate;
+      const outSec = Math.min(file.mediaInfo.durationSec, (sourceInFrames + durationFrames) / timeline.frameRate);
+      return outSec > inSec ? [{ clipId: clip.id, revision: timeline.revision, file, label: source.label, inSec, outSec }] : [];
+    }));
 }
 
 type Refusal = { ok: false; reason: string };

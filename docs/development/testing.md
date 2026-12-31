@@ -1067,6 +1067,21 @@ Restore the file, record an exception for the name and reopen the world.
 Verify that the Take Score uses the screenplay words. The transcript and
 review note stay out of the request. The fixture uses a transcriber double.
 
+#### Keep one line from a guide
+
+In `cut-scenes`, open the second occurrence of the same words at 1360
+and 390 pixels. Use **Record a line → From guide**. Pause at 3.5 seconds
+and set the end to 5.5. With half a second trimmed from the start, expect
+source seconds 4–6 for the second block. Changing the Cut before saving
+must invalidate the choice. Closing the dialog should stop the preview.
+
+Run `topview-dialogue` with the native media tools. The Episode 2 fixture
+uses two tones in one FLAC and a transcriber double. Check all 96,000
+decoded samples, the source hash and the range. Reopen and retry the
+same request. Expect one new reading, no new permissions and no change
+to the Cut, selection or cast. Try changing the range on the retry and
+unmuting the guide during transcription. Both saves should fail.
+
 #### Find a missing picture
 
 In a copied film, leave two shots without pictures in a scene after the opening

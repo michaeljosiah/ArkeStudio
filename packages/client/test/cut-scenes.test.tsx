@@ -9,6 +9,7 @@ import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSc
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { emitEvent } from "../src/lib/store/events.js";
+import { emitForTest, playbackSnapshot, setAudioFactoryForTest } from "../src/lib/audio.js";
 import { happyWanEstimate, JobSchema, jobSummary, JobSummarySchema, takeRequestChanges, takeRequestMaterial, TakeRequestSchema, TimelineClipIdSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -1377,6 +1378,78 @@ for (const size of [1360, 390]) it(`retakes the recorded occurrence without chan
   assert.equal(actions("Record again").length, 1, "do not order a retake with stale coverage");
   assert.deepEqual(mounted!.world!.productions[0], before);
   assert.equal(sent.length, 1);
+});
+
+for (const size of [1360, 390]) it(`auditions a trimmed guide and saves only the chosen line at ${size}px (#3822)`, async t => {
+  width = dom.window.innerWidth = size;
+  const audio = { src: "", currentTime: 0, duration: 67, pause() { emitForTest("pause"); }, async play() {}, load() {},
+    removeAttribute() {}, addEventListener() {}, removeEventListener() {} };
+  setAudioFactoryForTest(() => audio);
+  t.after(() => { width = dom.window.innerWidth = 1360; setAudioFactoryForTest(null); });
+  await mount("/cut?scene=sc_04", state => {
+    const world = state.world!, film = world.productions[0]!;
+    const scene = film.scenes.find(item => item.id === "sc_04")!;
+    assert.ok("shots" in scene && film.timeline?.status === "ready");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    scene.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", speaker: "maren-kest", text: "Wait." })) };
+    scene.shots[0]!.covers = scene.script.blocks.map(block => ({ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) }));
+    delete scene.shots[1]!.covers;
+    const track = film.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+    const clip = track.clips[0]!;
+    assert.ok(clip.source.kind === "artifact");
+    const id = clip.source.artifactId;
+    world.artifacts.find(item => item.id === id)!.origin = { by: "user" };
+    track.muted = true;
+    track.clips = [{ ...clip, startFrame: 420, durationFrames: 144, sourceInFrames: 12, role: "dialogue" }];
+  });
+  Object.assign(dom.window.arke!, { stagePerformanceAudio: async () => assert.fail("No spool") });
+  await openVerseTiming(size);
+  await click(all('[aria-label="Animatic checks"] button').filter(el => el.textContent === "Record a line")[1]!);
+  const button = (label: string) => all(".fy-linedoor button").find(el => el.textContent === label)!;
+  sent = [];
+  await act(async () => { await import("../src/screens/scene-workspace/guide-excerpt.js"); });
+  await click(button("From guide"));
+  assert.ok(button("Use excerpt").hasAttribute("disabled"));
+  await click(button("Play guide"));
+  assert.deepEqual(playbackSnapshot().clip?.range, { inSec: .5, outSec: 6.5 });
+  await act(async () => { emitForTest("loadedmetadata"); audio.currentTime = 4; emitForTest("timeupdate"); });
+  await click(button("Pause guide"));
+  assert.equal(playbackSnapshot().status, "paused");
+  await click(button("Start here"));
+  const change = (field: HTMLElement, value: string) => act(async () => {
+    (props(field) as { onChange(event: unknown): void }).onChange({ target: { value } });
+  });
+  const end = all('.fy-linedoor input[type="number"]')[1]!;
+  await change(end, "7");
+  assert.ok(button("Play excerpt").hasAttribute("disabled"));
+  await change(end, "5.5");
+  await click(button("Play excerpt"));
+  assert.deepEqual(playbackSnapshot().clip?.range, { inSec: 4, outSec: 6 });
+  await click(button("Use excerpt"));
+  assert.equal(playbackSnapshot().clip, null);
+  assert.doesNotMatch(find(".fy-linedoor").textContent!, /may be sent/);
+  await change(find(".fy-linedoor select"), "authorized");
+  assert.ok(button("Save for review").hasAttribute("disabled"));
+  for (const check of all('.fy-linedoor input[type="checkbox"]')) {
+    await act(async () => { (props(check) as { onChange(event: unknown): void }).onChange({ target: { checked: true } }); });
+  }
+  assert.deepEqual(sent, []);
+  assert.ok(!button("Save for review").hasAttribute("disabled"));
+  if (size === 390) {
+    const next = structuredClone(mounted!);
+    const saved = next.world!.productions[0]!.timeline;
+    assert.ok(saved?.status === "ready");
+    saved.timeline.revision++;
+    await act(async () => __setStateForTest(next));
+    assert.equal(button("Save for review"), undefined);
+    assert.deepEqual(sent, []);
+    return;
+  }
+  await click(button("Save for review"));
+  assert.equal(sent.length, 1);
+  const command = ClientMessageSchema.parse(sent[0]);
+  assert.ok(command.kind === "keep-guide-reading" && !command.select);
+  assert.deepEqual([command.shotId, command.blockId, command.guide.range], ["sh_12", "blk_two", { inSec: 4, outSec: 6 }]);
 });
 
 it("imports a local file for the second occurrence, keeping consent and selection separate (#3819)", async () => {

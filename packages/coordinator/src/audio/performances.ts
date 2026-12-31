@@ -4,7 +4,7 @@ import { requireUnpurgedPerformance, removePartialPerformance } from "./performa
 import { randomUUID } from "node:crypto";
 import { PerformanceIdSchema, PerformanceRecordSchema, PerformanceTargetSchema, resolvePerformanceLine, SlugSchema,
   PerformanceConversionInputSchema, estimateMicroUsd,
-  MAX_PERFORMANCE_RECORDING_BYTES, performanceLineKey, performanceRecordingExtension, type ProductionBundle,
+  MAX_PERFORMANCE_RECORDING_BYTES, mutedDialogueGuides, performanceLineKey, performanceRecordingExtension, type ProductionBundle,
   type ClientMessage, type PerformanceRecord, type PerformanceTarget, type ManifestModel, type Job, type TakeCost } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import type { AudioMediaTools } from "./media-tools.js";
@@ -64,8 +64,34 @@ export async function validateSelectedRead(store: WorldStore, latest: Production
   if (audioHash(bytes) !== performance.provenance.outputHash) throw new Error("Performance bytes changed; placement refused.");
 }
 
+type GuideReading = Extract<ClientMessage, { kind: "keep-guide-reading" }>;
+type Capture = Extract<ClientMessage, { kind: "keep-performance-recording" }>;
+
+function sameRecording(record: PerformanceRecord, request: Capture | GuideReading) {
+  const { source } = record.provenance;
+  if (request.kind === "keep-performance-recording") return source.kind === "performance-recording";
+  const { guide } = request;
+  return source.kind === "artifact" && source.artifactId === guide.artifactId && source.recordedArtifactHash === guide.hash &&
+    source.range?.inSec === guide.range.inSec && source.range.outSec === guide.range.outSec &&
+    record.target.sceneId === request.sceneId && record.target.shotId === request.shotId &&
+    record.target.blockId === request.blockId && record.target.sceneVersion === request.expectedSceneVersion;
+}
+
+function checkGuide(store: WorldStore, request: GuideReading) {
+  const { guide, sceneId } = request;
+  const { artifacts, productions } = store.getBundle();
+  const film = productions.find(item => item.meta.id === request.productionId);
+  const part = film && mutedDialogueGuides(film, artifacts, sceneId).find(item => item.clipId === guide.clipId);
+  if (!part || part.revision !== guide.revision || part.file.id !== guide.artifactId || part.file.hash !== guide.hash ||
+    guide.range.inSec < part.inSec || guide.range.outSec > part.outSec ||
+    (guide.range.inSec === part.inSec && guide.range.outSec === part.outSec) ||
+    film?.scenes.find(scene => scene.id === sceneId)?.version !== request.expectedSceneVersion) {
+    throw new Error("Review the current line and choose an excerpt inside its muted guide.");
+  }
+}
+
 export async function keepPerformanceRecording(store: WorldStore, tools: AudioMediaTools, spool: PerformanceSpool,
-  request: Extract<ClientMessage, { kind: "keep-performance-recording" }>,
+  request: Capture | GuideReading,
   transcribe?: (bytes: Uint8Array) => Promise<string>): Promise<PerformanceRecord> {
   SlugSchema.parse(request.productionId);
   const id = PerformanceIdSchema.parse(`pf_${request.requestId}`);
@@ -73,32 +99,23 @@ export async function keepPerformanceRecording(store: WorldStore, tools: AudioMe
   const prefix = `productions/${request.productionId}/performances/${id}`;
   const recordPath = await store.ownedWrite(() => audioWorldPath(store.dir, `${prefix}/performance.json`, true));
   const already = await readFile(recordPath, "utf8").catch(() => null);
-  if (already) return PerformanceRecordSchema.parse(JSON.parse(already));
+  if (already) {
+    const record = PerformanceRecordSchema.parse(JSON.parse(already));
+    if (!sameRecording(record, request)) {
+      throw new Error("This recording request already belongs to another source or line.");
+    }
+    return record;
+  }
   const resolved = performanceTarget(store, request);
   if (resolved.target.sceneVersion !== request.expectedSceneVersion) throw new Error("The scene changed since capture. Review the current line before recording again.");
+  if (request.kind === "keep-guide-reading") checkGuide(store, request);
   const at = new Date().toISOString();
   let accepting = false;
   try {
-  const sourcePath = await store.ownedWrite(() => audioWorldPath(store.dir, `${prefix}/source.json`, true));
-  const existingSource = await readFile(sourcePath, "utf8").catch(() => null);
-  if (!existingSource) {
-    const source = await spool.claim(request.spoolId);
-    if (!source) throw new Error("The recording spool is unavailable. Capture a fresh recording.");
-    {
-      const extension = performanceRecordingExtension(source.contentType);
-      if (!extension) throw new Error("This recording format is unsupported.");
-      const bytes = await readAudioBytes(source.absolutePath, store.closingSignal, MAX_PERFORMANCE_RECORDING_BYTES);
-      const file = `source.${extension}`;
-      await store.ownedWrite(async () => {
-        await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/${file}`, true), bytes);
-        await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/source.json`, true), JSON.stringify({ file, hash: audioHash(bytes), target: resolved.target }));
-      });
-    }
-  } else {
-    const recorded = JSON.parse(existingSource) as { target: PerformanceTarget };
-    if (JSON.stringify(recorded.target) !== JSON.stringify(resolved.target)) throw new Error("The captured line changed. Keep cannot retarget a recording.");
-  }
-  const candidate = await prepareAudio(store, tools, { kind: "performance-recording", productionId: request.productionId, performanceId: id });
+  if (request.kind === "keep-performance-recording") await stageCapture(store, spool, request, prefix, resolved.target);
+  const candidate = await prepareAudio(store, tools, request.kind === "keep-guide-reading"
+    ? { kind: "artifact", artifactId: request.guide.artifactId, range: request.guide.range }
+    : { kind: "performance-recording", productionId: request.productionId, performanceId: id });
   const bytes = await readAudioBytes(await audioWorldPath(store.dir, candidate.stagedFile), store.closingSignal);
   let observedText: string | undefined;
   if (transcribe) {
@@ -112,26 +129,49 @@ export async function keepPerformanceRecording(store: WorldStore, tools: AudioMe
     transcriber: { id: "voxa-whisper", version: "runtime-unreported" },
     ...(observedText === undefined ? { unavailableReason: transcribe ? "stt-failed" as const : "stt-not-configured" as const } : { observedText }) });
   let record: PerformanceRecord | undefined;
+  if (request.kind === "keep-guide-reading") checkGuide(store, request);
   accepting = true;
   await acceptPreparedAudio(store, candidate, prefix, (file, provenance) => {
+    if (request.kind === "keep-guide-reading") checkGuide(store, request);
     if (!currentPerformanceTarget(store, resolved.target)) throw new Error("The authored target changed while audio was being prepared.");
     record = PerformanceRecordSchema.parse({ id, kind: "scratch", target: resolved.target, file: file.slice(prefix.length + 1),
       provenance, createdAt: at, recordedAt: at, transcript,
       captureAcknowledgement: { basis: request.captureBasis, statementVersion: 1, at },
       // Said once, here (SPEC-044 R-14): the attestations bind the bytes this Keep produced.
       ...(request.attestations?.length ? { attestations: request.attestations.map(kind => ({ audioHash: provenance.outputHash, kind, statementVersion: 1, acknowledgedAt: at })) } : {}),
-      ...(request.cloudBasis ? { cloudBasis: request.cloudBasis } : {}) });
+      ...(request.kind === "keep-performance-recording" && request.cloudBasis ? { cloudBasis: request.cloudBasis } : {}) });
     return { kind: "keep-performance-recording", source: "user", requestId: request.requestId,
       files: [{ path: `${prefix}/performance.json`, action: "create", baseHash: null, content: JSON.stringify(record, null, 2) + "\n" }] };
   });
-  await spool.discard(request.spoolId);
+  if (request.kind === "keep-performance-recording") await spool.discard(request.spoolId);
   return record!;
   } catch (error) {
     // Once metadata commit starts, its journal owns crash recovery. Never remove uncertain durable bytes.
-    if (!accepting) await removePartialPerformance(store, request.productionId, id);
-    await spool.discard(request.spoolId).catch(() => {});
+    if (!accepting && request.kind === "keep-performance-recording") await removePartialPerformance(store, request.productionId, id);
+    if (request.kind === "keep-performance-recording") await spool.discard(request.spoolId).catch(() => {});
     throw error;
   }
+}
+
+async function stageCapture(store: WorldStore, spool: PerformanceSpool, request: Capture,
+  prefix: string, target: PerformanceTarget) {
+  const sourcePath = await store.ownedWrite(() => audioWorldPath(store.dir, `${prefix}/source.json`, true));
+  const existingSource = await readFile(sourcePath, "utf8").catch(() => null);
+  if (existingSource) {
+    const recorded = JSON.parse(existingSource) as { target: PerformanceTarget };
+    if (JSON.stringify(recorded.target) !== JSON.stringify(target)) throw new Error("The captured line changed. Keep cannot retarget a recording.");
+    return;
+  }
+  const source = await spool.claim(request.spoolId);
+  if (!source) throw new Error("The recording spool is unavailable. Capture a fresh recording.");
+  const extension = performanceRecordingExtension(source.contentType);
+  if (!extension) throw new Error("This recording format is unsupported.");
+  const bytes = await readAudioBytes(source.absolutePath, store.closingSignal, MAX_PERFORMANCE_RECORDING_BYTES);
+  const file = `source.${extension}`;
+  await store.ownedWrite(async () => {
+    await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/${file}`, true), bytes);
+    await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/source.json`, true), JSON.stringify({ file, hash: audioHash(bytes), target }));
+  });
 }
 
 export async function readPerformance(store: WorldStore, productionId: string, id: string): Promise<PerformanceRecord> {
