@@ -114,6 +114,15 @@ export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewRe
   const { picture, dialogue, fps } = review;
   if (!picture) return [];
   const lines: string[] = pictureExclusions(picture.samples);
+  const { editCutCount, sourceFrames, decision: { request } } = review;
+  if (editCutCount !== null) {
+    const expected = request.pieces.length - 1;
+    if (editCutCount < expected) lines.push("Keep every planned shot separate. Do not merge shots.");
+    if (editCutCount > expected) lines.push("Cut only at the planned shot boundaries. Do not add cuts.");
+  }
+  if (sourceFrames !== null && sourceFrames < request.durationFrames) {
+    lines.push("Hold the final shot through the full planned duration. Do not end early.");
+  }
   // Completed checks can hear no words at all. Incomplete checks set unavailable.
   if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
     dialogue.heard.every(word => word.probability >= .5)) {

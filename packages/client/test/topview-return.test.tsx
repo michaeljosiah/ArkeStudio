@@ -17,7 +17,7 @@ import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
 import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
-import { canonicalJson, ClientMessageSchema, compareReturnWords, returnSyncIntervals, returnWindows, syncRepairFrame, type ClientMessage } from "@arke-studio/contracts";
+import { canonicalJson, ClientMessageSchema, compareReturnWords, retakeExclusions, returnSyncIntervals, returnWindows, syncRepairFrame, type ClientMessage } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
@@ -2220,6 +2220,36 @@ it("rebuilds the whole draft at a higher resolution and refuses changed inputs b
     await act(async () => root.unmount());
     __setBridgeForTest(null);
   }
+});
+
+it("offers a retake for missing or extra cuts and short footage without counting the tail (#3827)", () => {
+  const { review, scan, decision, take, production, world, probe } = returnedPass(false);
+  const original = structuredClone(decision);
+  const clean = () => {
+    const current = review();
+    for (const sample of current.picture!.samples) sample.finding = undefined;
+    current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
+    return current;
+  };
+  const render = () => renderToStaticMarkup(<ReturnPictureStrip review={clean()} worldId={world.meta.worldId}
+    slug={world.meta.slug} seek={() => {}} />);
+  scan.cuts = [52 / 24, 133 / 24];
+  assert.deepEqual(retakeExclusions(clean()), [], "a shifted cut and an unused handle");
+  scan.cuts = [];
+  assert.deepEqual(retakeExclusions(clean()), ["Keep every planned shot separate. Do not merge shots."]);
+  assert.match(render(), /Prepare retake/);
+  assert.doesNotMatch(render(), /Review the dialogue/);
+  scan.cuts = [50 / 24, 96 / 24];
+  assert.deepEqual(retakeExclusions(clean()), ["Cut only at the planned shot boundaries. Do not add cuts."]);
+  scan.durationSec += 1;
+  assert.deepEqual(retakeExclusions(clean()), [], "inconsistent duration");
+  scan.sourceHash = "sha256:" + "b".repeat(64);
+  assert.deepEqual(retakeExclusions(clean()), [], "unavailable scan");
+  const strip = take.params.topviewPicture as { durationSec: number; samples: { at: number }[] };
+  strip.durationSec = probe.mediaInfo.durationSec = 132 / 24;
+  strip.samples = [...strip.samples.filter(s => s.at < 5.5), { at: 131 / 24 }];
+  assert.deepEqual(retakeExclusions(clean()), ["Hold the final shot through the full planned duration. Do not end early."]);
+  assert.deepEqual(decision, original);
 });
 
 it("offers a retake for checked word differences without copying the transcript or requiring a flash (#3827)", async () => {

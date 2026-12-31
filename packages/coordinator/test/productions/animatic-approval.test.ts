@@ -909,7 +909,9 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       await assert.rejects(reviewReturnFinding(store, { ...allow, decision: { kind: "reopen" } }), /already used/);
       const stale = { ...allow, requestId: ulid(), decision: { kind: "reopen" } } as const;
       await assert.rejects(reviewReturnFinding(store, stale), /Another decision/);
-      assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor })).ok, false);
+      const extraCut = await inspectTakeScore(store, { ...inspection, retakeFor });
+      assert.ok(extraCut.ok && extraCut.digest !== retake.digest);
+      assert.equal(extraCut.request.prompt, plan.request.prompt + "\nCut only at the planned shot boundaries. Do not add cuts.");
       assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "refused");
       // A person can appear beside a closed car without tripping the light scan.
       const quiet = returned.picture!.samples.find(sample => !sample.finding && sample.at > 1)!;
@@ -929,7 +931,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.doesNotMatch(entrance.request.prompt, /Lightning|Avoid sudden flashes/);
       await reviewReturnFinding(store, { ...flag, requestId: ulid(), previousId: flag.requestId,
         decision: { kind: "allow", reason: "A reflection on the window.", ...interval } });
-      assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor })).ok, false);
+      assert.deepEqual(await inspectTakeScore(store, { ...inspection, retakeFor }), extraCut);
       await reviewReturnFinding(store, { ...stale, previousId: allow.requestId });
       await reviewReturnFinding(store, allow);
       assert.equal(current().excepted, false);
@@ -1048,6 +1050,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       });
       assert.ok(clean);
       cleanTakeId = clean.id;
+      assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor: clean.id })).ok, false, "no findings to retake");
       const shotId = "sh_12";
       const revision = () => {
         const state = production().timeline;
