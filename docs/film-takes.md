@@ -260,6 +260,19 @@ placement for **Redo**.
 
 ## Draw an acting shot
 
+Already have a drawing? On the desktop Cut, open **Animatic → Take Score
+timing**. Choose **Import picture for shot** beside the empty shot's
+frame range. Pick one PNG, JPEG or WebP. Studio copies it into the
+production and selects it for that shot. The original stays in place.
+There's no charge. Cancelling leaves the shot empty.
+
+Play across the cut to check the picture against the neighbouring shot
+and the readings. If someone chose another picture while the picker was
+open, their choice stays and your copy is available under **Frame variants**
+on the shot. To change the selection, open **More image actions** and
+choose **Replace frame** or **Clear frame**. Approving the animatic and
+sending a take are separate steps.
+
 For an acting shot or a group, open **Animatic → Take Score timing** on
 the Cut. If the shot has no picture selected, choose **Draw shot** beside
 its frame range. The Cut pauses while you plan the drawing. You can
@@ -329,9 +342,9 @@ The dashed edge means the shot needs a finished picture for export. Turn off
 
 If a picture is missing in **Animatic**, open **Take Score timing**.
 Choose **Go to shot** to listen across the gap. The shot keeps its time
-and the readings keep playing. Use **Draw shot** for a [pencil
-composition](#draw-an-acting-shot) or **Open shot** to import a picture,
-check a previous selection or work in Stage.
+and the readings keep playing. [Import your own picture or draw a pencil
+composition](#draw-an-acting-shot). Use **Open shot** to check a previous
+selection or work in Stage.
 Compare the change and approve the new picture
 before building another Take Score.
 

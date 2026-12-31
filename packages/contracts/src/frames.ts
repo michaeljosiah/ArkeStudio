@@ -3316,6 +3316,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       worldId: UlidSchema,
       productionId: SlugSchema,
       shotId: ShotIdSchema,
+      /** Filling a gap on the Cut never authorizes replacing a later selection. */
+      emptySlot: z.object({ sceneId: SceneIdSchema, sceneVersion: z.number().int().positive() }).strict().optional(),
       requestId: UlidSchema,
     })
     .strict(),

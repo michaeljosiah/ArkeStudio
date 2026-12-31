@@ -36,7 +36,7 @@ import { selectedShotId, subjectMatchesBoard, useWorkspaceSelection } from "./se
 import { acceptTake, clearShotFrame, frameRunCommand, importShotFrame, retryJobFinalization } from "../../lib/store.js";
 import { finalizationRetryJobId, frameRunShotState } from "./frame-run.js";
 import { BenchBrief } from "../../components/bench-brief.js";
-import { FrameActions } from "./frame-actions.js";
+import { canImportShotFrame, FrameActions } from "./frame-actions.js";
 import { ChevronRight, Grid2x2, Grip, ImageMark, Lines, More, Pencil, Plus } from "../../components/icons.js";
 import { characterPortraitPath, locationPortraitPath } from "../../components/portrait.js";
 import { Button } from "../../components/ui.js";
@@ -78,10 +78,6 @@ export function WaitingTakeLinks({ sessions, worldId }: { sessions: readonly Ben
       ))}
     </div>
   );
-}
-
-function canPickFiles(): boolean {
-  return typeof window !== "undefined" && window.arke !== undefined;
 }
 
 export type ShotScriptDrafts = Map<string, { description: string; text: string }>;
@@ -1259,7 +1255,7 @@ function Row({
             framePath={frame.path}
             variants={frameVariants.length}
             disabled={disabled}
-            canUpload={canPickFiles()}
+            canUpload={canImportShotFrame()}
             canClear={frame.pointer}
             onPreview={onPreview}
             order={{

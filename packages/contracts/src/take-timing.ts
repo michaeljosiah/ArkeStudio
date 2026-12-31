@@ -225,12 +225,13 @@ export function captureAnimaticRange(production: ProductionBundle, artifacts: re
     } else {
       const ambiguous = preview.ambiguousShotIds?.has(shot.id);
       // A missing selection needs repair. Offer a new drawing only for an empty slot.
-      const canDraw = !ambiguous && !picture?.path && !selection?.acceptedTakeId && !selection?.startFrameArtifactId &&
+      const canDraw = !ambiguous && !picture?.path && !selection?.acceptedTakeId && !selection?.startFrameArtifactId && !selection?.startFrameTakeId &&
         clip.source.kind === "shot" && !clip.source.animaticBlockoutId && !clip.source.finalStillId;
       const replacement = !ambiguous && !selection?.acceptedTakeId && !picture?.path && preview.choices?.get(clip.id)?.blockoutId;
       const repair = ambiguous
         ? "Another shot shares this ID. Check a backup for distinct shot IDs before choosing a picture."
         : selection?.acceptedTakeId ? "Restore the accepted take or choose another take."
+        : selection?.startFrameTakeId ? "Check the selected opening frame on the shot."
         : picture?.path ? "Check the selected picture source."
         : replacement ? "The blockout changed. Check the shot before choosing Use new blockout."
         : shot.staging?.playblast && (selection?.startFrameArtifactId === undefined || preview.choices?.has(clip.id))

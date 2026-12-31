@@ -1771,6 +1771,15 @@ for (const size of [1360, 390]) it(`draws only the requested missing shot from t
   await click(button("Cancel"));
   assert.equal(sent.length, 1, "no generation or Cut command");
   assert.equal(list.querySelectorAll("li").length, 2);
+  const choose = all('[aria-label="Missing pictures"] button').find(item => item.textContent === "Import picture for shot 13");
+  assert.ok(choose);
+  await click(choose);
+  assert.equal(sent.length, 2);
+  const upload = ClientMessageSchema.parse(sent[1]);
+  assert.ok(upload.kind === "import-shot-frame");
+  assert.deepEqual(upload, { kind: "import-shot-frame", requestId: upload.requestId, productionId: before.meta.id,
+    worldId: mounted!.world!.meta.worldId, shotId: "sh_13",
+    emptySlot: { sceneId: "sc_04", sceneVersion: before.scenes.find(scene => scene.id === "sc_04")!.version } });
   assert.deepEqual(mounted!.world!.productions[0], before);
 });
 

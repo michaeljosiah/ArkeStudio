@@ -38,7 +38,7 @@ import { acceptedTakeId, takesForShot, useProduction } from "../../lib/selectors
 import { useBlockDigests } from "../storyboard.js";
 import { boardsForScene, shotFramePath } from "./boards.js";
 import { CharacterDialog } from "./character-dialog.js";
-import { FrameActions } from "./frame-actions.js";
+import { canImportShotFrame, FrameActions } from "./frame-actions.js";
 import { frameRunShotState, GenerateFramesDialog } from "./frame-run.js";
 import { ShotLightbox } from "./lightbox.js";
 import { stagedShotChanges, useSceneWriter, type SceneWriter } from "./scene-writer.js";
@@ -53,10 +53,6 @@ import { FIX_ASKS, shotBeforeChecks } from "../../lib/shot-checks.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { useGlobalChat } from "../../components/global-chat-context.js";
 import { SceneStage } from "./stage.js";
-
-function canPickFiles(): boolean {
-  return typeof window !== "undefined" && typeof (window as { arke?: { pickFrameFile?: unknown } }).arke?.pickFrameFile === "function";
-}
 
 /**
  * The shot as a page (design turn 145, SPEC-036 as amended): the route 97's Advanced sheet used,
@@ -569,7 +565,7 @@ function ShotWorkspace({
                     framePath={frame.path}
                     variants={frameVariants.length}
                     disabled={disabled}
-                    canUpload={canPickFiles()}
+                    canUpload={canImportShotFrame()}
                     canClear={frame.pointer}
                     onPreview={() => setLightbox(true)}
                     onVariants={(trigger) => { variantsTrigger.current = trigger; variantsDialog.current?.showModal(); }}

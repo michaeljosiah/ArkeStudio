@@ -1985,6 +1985,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: BELLS };
     const lost = capture();
     assert.ok(!lost.ok && lost.pictureGaps?.length === 1 && !lost.pictureGaps[0]!.canDraw);
+    value.selections.sh_2 = { trimInSec: 0, startFrameTakeId: TAKE_A };
+    const legacy = capture();
+    assert.ok(!legacy.ok && legacy.pictureGaps?.length === 1 && !legacy.pictureGaps[0]!.canDraw);
     value.selections.sh_2 = { trimInSec: 0, startFrameArtifactId: PLATE };
     assert.equal(ok(capture()).range.slots.length, 2);
     assert.equal(before.totalSec, 5);
