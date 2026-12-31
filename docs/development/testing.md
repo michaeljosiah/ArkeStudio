@@ -648,6 +648,9 @@ invalidate the open comparison. Removing half of a shared pause must
 withhold the confirmed cue positions. In the client, check the cue
 in Direct, Sound and Sheet with `scene-score-direct.test.tsx` and
 the confirmation and Cancel paths with `topview-return.test.tsx`.
+Add a storyboard angle to the same beat without placing it on the Cut.
+The reading should still span frames 48–107 with the latch at 54.
+In `score-sound.test.ts`, only the new line should use rehearsal timing.
 
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat

@@ -147,6 +147,16 @@ describe("the Score's Direct view", () => {
     await choose("Sheet");
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Latch · Cut frame 54/);
+    // A new angle in the same beat has no picture on the saved Cut yet.
+    const draft = structuredClone(state);
+    const changed = draft.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in changed)) throw new Error("Expected a linear scene");
+    changed.shots.push({ id: "sh_new", number: 14, title: "A new angle", description: "The rail.", durationSec: 3 });
+    await act(async () => __setStateForTest(draft));
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__cue")!.textContent!, /Latch · Cut frame 54/);
+    assert.equal(parseFloat(q(m, ".fy-score__cue")!.style.left), 22.5);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
     scene.score = { beats: [
       { id: "bt_rail", from: "blk_rail", name: "The rail" },
       { id: "bt_verse", from: "blk_verse", name: "The verse" },

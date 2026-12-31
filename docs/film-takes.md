@@ -229,6 +229,10 @@ frames after a cut at 72. A reply can also start before its own picture.
 Check the same frames in the shot’s **Direction** heading and alongside
 the recording length in **Sheet**.
 
+Adding a storyboard angle to the beat leaves the placed reading and its
+sound cues on the same frames. Until you place the angle on the Cut,
+Direct shows its new lines as rehearsal after the saved pictures.
+
 **Sound** shows the same placement on the scene clock. A sound cue you
 placed by hand still takes priority there. Moving a reading leaves that
 cue attached to its take. If Direct says **Rehearsal** or Sound shows an

@@ -59,7 +59,9 @@ function savedClock(production: ProductionBundle, sceneId: string, shots: readon
   const ids = new Set(shots.map(shot => shot.id));
   for (const line of lines) if (line.shotId && readings.byLine.has(line.key)) ids.add(line.shotId);
   const cuts = readings.slots.filter(slot => slot.sceneId === sceneId && ids.has(slot.shotId));
-  if (!cuts.length || cuts.length !== ids.size || new Set(cuts.map(slot => slot.shotId)).size !== ids.size ||
+  // A new storyboard angle has no Cut time yet. Its lines can rehearse after
+  // the placed pictures without replacing their measured dialogue or cues.
+  if (!cuts.length || new Set(cuts.map(slot => slot.shotId)).size !== cuts.length ||
     cuts.some((slot, i) => i > 0 && slot.startSec !== cuts[i - 1]!.endSec)) return null;
   const origin = Math.min(cuts[0]!.startSec, ...Array.from(readings.byLine.values(), item => item.start));
   return { cuts, origin, byLine: readings.byLine, rate: readings.rate };
