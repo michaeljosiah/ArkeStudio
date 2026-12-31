@@ -1360,10 +1360,12 @@ gap**, Studio could only compare the file edges with the returned words.
 Listen for silence inside the recordings. Neither comparison moves a cut
 or confirms lip sync.
 
-If you ordered only the reply, look under **Pauses in the approved scene**.
-Studio compares the first and last words with the surrounding lines in
-the approved animatic. A reply that starts a second early at 24 fps can
-shorten the pause before it by 24 frames and lengthen the one after it.
+Look under **Pauses in the approved scene**. Studio measures from the
+previous line to the first word in the take, then from the last word
+to the next line. For the opening or closing line it uses the approved
+scene boundary, including silent shots outside the order. A reply that
+starts a second early at 24 fps can shorten the pause before it by
+24 frames and lengthen the one after it.
 Check the source frame shown here. If **Try return dialogue in mix** starts
 later in the file, the comparison includes that trim. If any reading lacks
 timing, overlaps another or is incomplete, listen to the scene to judge
@@ -1462,20 +1464,19 @@ align them, choose **Review pause change**. Compare the approved and
 returned Cut frames for each first word. Studio shows the pause between
 two shifted lines once, before the second line.
 
-If the scene has just one spoken line, compare **Scene start to first
-word** and **Last word to scene end**. Both use the approved scene, even
-when you ordered just one shot. For example, if the whole line comes in
-six frames early, the opening pause loses six frames and the closing
-pause gains six. A reaction shot after the line counts towards that
-closing pause. Choose **Cancel** to keep the original reading.
+Check **Scene start to first word** when the opening line moves and
+**Last word to scene end** when the closing line moves. A scene with
+one line shows both. If that line comes in six frames early, the opening
+pause loses six frames and the closing pause gains six.
 
 With two speakers, suppose the question ends just before frame 54
 and the reply starts at frame 90. The approved pause lasts 36 frames.
 
 - If the reply alone starts six frames early, the pause drops to 30 frames.
 - If the question also ends six frames early, the pause stays at 36 frames.
-- If the question ends six frames late and the reply starts six frames
-  early, the pause drops to 24 frames.
+- If the whole question moves six frames later and the whole reply moves
+  six frames earlier, the pause drops to 24 frames. In a scene with just
+  these two lines, the opening and closing pauses each gain six frames.
 
 Listen with **Try return dialogue in mix**. **Cancel** leaves
 the Cut alone. After placement, **Confirm timing and use take dialogue** keeps the picture

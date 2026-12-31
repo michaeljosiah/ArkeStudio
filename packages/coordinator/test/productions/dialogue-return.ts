@@ -6,7 +6,7 @@ import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
-  audioGainDbAt, buildCanonicalAudioGraph, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -24,6 +24,7 @@ import { acceptPass, acceptTake } from "../../src/takes/review.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
+import { sha256 } from "../../src/world/text-files.js";
 import { animaticRows } from "../../src/world-chat/animatic-read.js";
 import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 import { readCompletedExports } from "../../src/productions/export-receipts.js";
@@ -49,6 +50,11 @@ export async function dialogueReturn(dir: string, recordings: { path: string }[]
   assert.equal(result.status, 0, String(result.stderr));
   return readFile(out);
 }
+
+// The cue windows are longer than the words. A six-frame delay to the
+// question and six-frame advance of the reply lengthen both scene holds.
+const laterQuestion = { side: "before", sceneEdge: true, master: 18, words: 24 };
+const earlierReply = { side: "after", sceneEdge: true, master: 30, words: 36 };
 
 /** A second local movie cuts to the reaction during the question. The
  * approved voice windows and both word checks stay on the same clock. */
@@ -207,9 +213,9 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await store.reload();
   assert.deepEqual(animaticRows(store.getBundle(), productionId, sceneId)
     .filter(row => row.key.startsWith("pause:")).map(row => row.value), [
-    { kind: "pause-revision", clipId: placed.slots[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: placed.slots[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: placed.slots[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-      changes: [{ side: "before", master: 36, words: 24 }] },
+      changes: [{ side: "before", master: 36, words: 24 }, earlierReply] },
   ]);
   const revised = finalSceneForReview(production(), artifacts, capture());
   if (!revised.ok) throw new Error(revised.reason);
@@ -609,9 +615,11 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.equal(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue), null,
     "at the original start the last six frames of speech would be missing");
   assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, 12), [
+    { side: "before", sceneEdge: true, master: 18, words: 30 },
     { side: "after", master: 36, words: 24 },
   ], "the other line belongs to the scene even though it was outside this order");
   assert.deepEqual(returnScenePauses(review.sceneSpeech, review.slots, review.dialogue, change.shift), [
+    { side: "before", sceneEdge: true, master: 18, words: 18 },
     { side: "after", master: 36, words: 36 },
   ]);
   scan.cuts = [3];
@@ -651,11 +659,12 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.ok(placement(), "the confirmed slip and its inverse are both kept for Redo");
 
   // An early line with no head handle still fits entirely inside its
-  // Dialogue clip. Only the pause before the next shot would change.
+  // Dialogue clip. Compare both the opening hold and the gap to the reply.
   for (const word of speech.words) { word.startSec -= 1.25; word.endSec -= 1.25; }
   const early = choice();
   assert.ok(early?.checked?.pauses[0], "review the new pause before using the voice");
-  assert.deepEqual(early.checked.pauses[0].changes, [{ side: "after", master: 36, words: 42 }]);
+  assert.deepEqual(early.checked.pauses[0].changes, [
+    { side: "before", sceneEdge: true, master: 18, words: 12 }, { side: "after", master: 36, words: 42 }]);
   assert.equal(early.checked.pauses[0].shift, -6);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(state.timeline.tracks, before, "cancel needs no undo");
@@ -748,7 +757,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.ok(late?.checked?.pauses[0], "a complete late line can be reviewed without a tail");
   assert.equal(late.groupId, "dialogue-pause");
   assert.equal(late.checked.pauses[0].shift, 6);
-  assert.deepEqual(late.checked.pauses[0].changes, [{ side: "after", master: 36, words: 30 }]);
+  assert.deepEqual(late.checked.pauses[0].changes, [laterQuestion, { side: "after", master: 36, words: 30 }]);
   assert.deepEqual(state.timeline.tracks, before);
   state.timeline = applyTimelineCommands(state.timeline, late.commands);
   state.timeline = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(state.timeline)));
@@ -757,7 +766,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     .filter(row => row.key.startsWith("pause:")).map(row => row.value);
   assert.deepEqual(revisions(), [{ kind: "pause-revision", clipId: piece.clipId,
     approvedFrame: picture().startFrame + 18, workingFrame: picture().startFrame + 24,
-    changes: [{ side: "after", master: 36, words: 30 }] }]);
+    changes: [laterQuestion, { side: "after", master: 36, words: 30 }] }]);
   const played = captureAnimaticRange(production, artifacts, sceneId);
   assert.ok(played.ok);
   assert.equal(filmDeliveryRefusal(production, { ...played.range.plan, preset: "master" }, artifacts), null);
@@ -907,7 +916,8 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.ok(early?.checked);
   assert.equal(early.groupId, "dialogue-pause");
   assert.deepEqual(early.checked.pauses.map(item => item.shift), [-6, -6]);
-  assert.deepEqual(early.checked.pauses.flatMap(item => item.changes), [{ side: "before", master: 36, words: 36 }]);
+  assert.deepEqual(early.checked.pauses.flatMap(item => item.changes), [
+    { side: "before", sceneEdge: true, master: 18, words: 12 }, { side: "before", master: 36, words: 36 }, earlierReply]);
   // A late question and early reply consume twelve frames of one pause.
   await matchWords(0, 1);
   const both = choice();
@@ -921,9 +931,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await applyReturnConform(store, exchange);
   await store.reload();
   assert.deepEqual(revisions(), [
-    { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [] },
+    { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-      changes: [{ side: "before", master: 36, words: 24 }] },
+      changes: [{ side: "before", master: 36, words: 24 }, earlierReply] },
   ]);
   const changed = captureAnimaticRange(production(), artifacts, score.sceneId);
   assert.ok(changed.ok);
@@ -950,12 +960,20 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const reply = choice();
   assert.ok(reply?.checked?.pauses[0]);
   assert.equal(reply.groupId, "dialogue-pause");
-  const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
-    changes: [{ side: "before", master: 36, words: 30 }] };
+  const shared = { side: "before", master: 36, words: 30 };
+  const pause = { clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84, changes: [shared, earlierReply] };
   assert.deepEqual(reply.checked.pauses[0].changes, pause.changes);
   assert.deepEqual(timeline().tracks, before, "a preview leaves both masters in place");
   const confirm = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: reply.groupId, sound: reply.sound, requestId: ulid(), expectedDigest: reply.expectedDigest } satisfies ClientMessage;
+  // An older preview omitted the closing hold. Refresh it, but preserve
+  // the saved clip identity of an already confirmed edit.
+  const oldPreview = sha256(canonicalJson({ takeId: pass.id, sound: reply.sound, commands: reply.commands,
+    timeline: reply.timelineHash, approvalId: score.approvalId, approvalDigest: score.approvalDigest }));
+  await assert.rejects(applyReturnConform(store, { ...confirm, expectedDigest: oldPreview }), /Review the dialogue/);
+  assert.deepEqual(timeline().tracks, before);
+  assert.equal(reply.checked.pauses[0].digest, sha256(canonicalJson({ takeId: pass.id, approval: score.approvalDigest,
+    performanceId: score.dialogueCues![1]!.performanceId, first: 84, end: 108, shift: -6, changes: [shared] })));
   await assert.rejects(applyReturnConform(store, { ...confirm, groupId: "dialogue" }), /Review the dialogue/);
   await applyReturnConform(store, confirm);
   await store.reload();

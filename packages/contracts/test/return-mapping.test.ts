@@ -352,6 +352,17 @@ it("compares both pauses around a single shot, including an early reply without 
   ]);
   assert.equal(returnScenePauses([{ ...scene[1]!, sceneFrames: 191 }], shots, early), null);
   assert.equal(returnScenePauses(solo, shots, reply(0), 1), null);
+  const measured = scene.map(line => ({ ...line, sceneFrames: 288 }));
+  assert.deepEqual(returnScenePauses(measured.slice(0, 2), shots, early), [
+    { side: "before", sceneEdge: true, master: 186, words: 162 },
+    { side: "after", master: 54, words: 78 },
+  ], "opening line and the next speaker outside the order");
+  assert.deepEqual(returnScenePauses(measured.slice(1), shots, early), [
+    { side: "before", master: 91, words: 67 },
+    { side: "after", sceneEdge: true, master: 96, words: 120 },
+  ], "last reply and the previous speaker outside the order");
+  assert.deepEqual(returnScenePauses(measured, shots, early), returnScenePauses(scene, shots, early));
+  assert.equal(returnScenePauses(measured.slice(1).map(line => ({ ...line, sceneFrames: 220 })), shots, early), null);
   assert.deepEqual(returnScenePauses(scene, shots, early), [
     { side: "before", master: 91, words: 67 },
     { side: "after", master: 54, words: 78 },

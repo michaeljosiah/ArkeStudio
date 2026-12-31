@@ -55,7 +55,7 @@ function currentScene(production: ProductionBundle, artifacts: readonly Artifact
 function sceneSpeech(range: AnimaticRange, decision: Extract<ReturnType<typeof animaticDecision>, { ok: true }>) {
   const lines = decision.readings.flatMap(({ performanceId, measured }) => measured && !measured.clipped
     ? [{ performanceId, start: measured.startFrame - range.startFrame, end: measured.endFrame - range.startFrame,
-        ...(decision.readings.length === 1 && { sceneFrames: range.endFrame - range.startFrame }) }] : []);
+        sceneFrames: range.endFrame - range.startFrame }] : []);
   return lines.length === decision.reads.length ? lines : null;
 }
 

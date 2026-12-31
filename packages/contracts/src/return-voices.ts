@@ -93,8 +93,11 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
       track.cues?.some(item => item.startFrame < endFrame && item.endFrame > startFrame) ||
       track.clips.some(({ source }) => source.kind === "performance" && source.takeSound?.pauseDigest &&
         source.takeSound.takeId !== takeId && sceneSpeech.some(line => line.performanceId === source.performanceId)))) return null;
+  // Existing multi-line edits stored only the gaps between speakers.
+  // The pinned scene and word edges already fix the two outside holds.
+  const savedChanges = sceneSpeech.length === 1 ? changes : changes.filter(pause => !pause.sceneEdge);
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
-    performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes }));
+    performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes: savedChanges }));
   return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId,
     approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
 }
@@ -313,7 +316,9 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
     }
   }
   const sound = checked ? "take" as const : "master" as const;
+  // Require a new preview before confirming a change to the displayed pauses.
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
+    ...(checked?.pauses.length && { pauses: checked.pauses.map(pause => pause.changes) }),
     approvalId: checked?.record.requestId ?? null, approvalDigest: checked?.record.digest ?? null }));
   return { sound, commands, expectedDigest, checked, groupId: checked?.pauses.length ? "dialogue-pause" : "dialogue",
     shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
