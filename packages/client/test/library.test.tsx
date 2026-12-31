@@ -660,6 +660,57 @@ describe("Library saved performances (#2100)", () => {
     } finally { await close(screen); }
   });
 
+  it("reviews a cue move without losing Locate, changing the recording or replacing an edited clip (#3820)", async () => {
+    for (const edited of [false, true]) {
+      const state = stateWithPerformance(), production = state.world!.productions[0]!;
+      const saved = production.timeline;
+      if (saved?.status !== "ready") throw new Error("fixture timeline");
+      production.meta.kind = "film";
+      saved.hash = "saved-cut";
+      const lane = saved.timeline.tracks.find(track => track.id === "tr_performance")!;
+      const clip = lane.clips[0]!;
+      assert.ok(clip.source.kind === "performance");
+      clip.source.label = "Performance " + PERFORMANCE;
+      clip.source.leadInSec = .25;
+      clip.startFrame = 6;
+      if (edited) clip.gainDb = -3;
+      lane.clips.push({ id: "cl_bell", startFrame: 60, durationFrames: 6, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Bell" }, role: "ambience" });
+      const before = structuredClone(saved.timeline);
+      const screen = await mount(state, "?library=audio");
+      try {
+        await settleWording();
+        await act(async () => rowButton(screen, "line:sh_12").click());
+        assert.ok(action(screen, "Locate in timeline"));
+        const open = () => act(async () => action(screen, "Review timing")!.click());
+        const sent = () => screen.sent.filter(message => message.kind === "place-selected-performance");
+        await open();
+        assert.ok(action(screen, "Move reading on Cut")!.disabled);
+        const lead = () => lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
+        if (edited) {
+          assert.match(lineRow(screen).textContent!, /Review the existing edit/);
+          assert.deepEqual(sent(), []);
+          continue;
+        }
+        assert.equal(lead().value, "0.25");
+        await typeInto(lead(), String(.5 + 1 / 48000));
+        assert.match(lineRow(screen).textContent!, /another clip on this lane/);
+        assert.ok(action(screen, "Move reading on Cut")!.disabled);
+        await typeInto(lead(), "0.5");
+        assert.match(lineRow(screen).textContent!, /Cut frames 6–53.*12–59/);
+        await act(async () => action(screen, "Cancel")!.click());
+        assert.deepEqual(sent(), []);
+        await open();
+        assert.equal(lead().value, "0.25");
+        await typeInto(lead(), "0.5");
+        const move = action(screen, "Move reading on Cut")!;
+        await act(async () => { move.click(); move.click(); });
+        assert.deepEqual(sent().map(m => [m.performanceId, m.leadInSec, m.expectedTimelineHash]), [[PERFORMANCE, .5, "saved-cut"]]);
+        assert.deepEqual(saved.timeline, before);
+      } finally { await close(screen); }
+    }
+  });
+
   it("reviews replacing one whole reading at its original start and leaves edited clips alone (#3820)", async () => {
     for (const edit of ["trim", "gain", "overlap", "collision", "unchecked", "checked take", "none", "exact"]) {
       const state = stateWithPerformance(), production = state.world!.productions[0]!;

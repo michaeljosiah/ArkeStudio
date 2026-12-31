@@ -9,6 +9,7 @@ import {
   CLIP_DEFAULT_SEC,
   type MediaDestination,
   productionFrameRate,
+  productionShape,
   libraryItemKey,
   pickableArtifacts,
   type ProductionBundle,
@@ -365,17 +366,20 @@ export function ArtifactPanel({
    * render, on a panel that renders whether or not it is open and re-renders four times a second
    * while the film plays. One pass builds the answer for every row at once.
    */
-  const usesIndex = new Map<string, Array<{ id: TimelineClipId; startFrame: number }>>();
+  const usesIndex = new Map<string, TimelineClip[]>();
   for (const track of timeline?.tracks ?? []) {
     for (const clip of track.clips) {
       const key = clipSourceKey(clip.source);
       const found = usesIndex.get(key);
-      if (found === undefined) usesIndex.set(key, [{ id: clip.id, startFrame: clip.startFrame }]);
-      else found.push({ id: clip.id, startFrame: clip.startFrame });
+      if (found === undefined) usesIndex.set(key, [clip]);
+      else found.push(clip);
     }
   }
   for (const uses of usesIndex.values()) uses.sort((a, b) => a.startFrame - b.startFrame);
-  const usesOf = (key: string): Array<{ id: TimelineClipId; startFrame: number }> => usesIndex.get(key) ?? [];
+  const usesOf = (key: string) => usesIndex.get(key) ?? [];
+  const shape = production && productionShape(production.meta);
+  const canMoveReading = shape?.medium === "video" && (shape.kind === "film" || shape.kind === "series") &&
+    !production?.spine && production?.timeline?.status === "ready" && !!production.timeline.hash;
   const laneOf = (artifact: ArtifactSidecar): string | null =>
     artifact.kind === "audio" ? "Audio" : artifact.kind === "video" || artifact.kind === "image" || artifact.kind === "board" ? "Picture" : null;
 
@@ -393,7 +397,7 @@ export function ArtifactPanel({
     lane: string | null;
     why: string | null;
     used: boolean;
-    uses: Array<{ id: TimelineClipId; startFrame: number }>;
+    uses: TimelineClip[];
     add: (() => void) | null;
     placeAt?: (() => void) | null;
     remove?: (() => void) | null;
@@ -571,7 +575,8 @@ export function ArtifactPanel({
           : read !== null ? "read" : reading ? "reading…" : "not generated";
         const uses = performance && !missingSelection ? usesOf(`performance:${performance.id}:${performance.provenance.outputHash}:${shot.id}`) : hasPerformance || read === null ? [] : usesOf(`take:${read.id}`);
         const placement = performance && selection?.performanceId === performance.id && decision === "accept" &&
-          hash !== undefined && !earlier && !uses.length && onAddLine && !remote && worldId ? performance : undefined;
+          hash !== undefined && !earlier && (!uses.length || (canMoveReading && uses.length === 1)) &&
+          onAddLine && !remote && worldId ? performance : undefined;
         return {
           key: blockId ? `line:${shot.id}:${blockId}` : `line:${shot.id}`,
           name: `“${text.trim()}”`,
@@ -922,7 +927,7 @@ export function ArtifactPanel({
                 {selected && (
                   <div className="fy-artrow__actions" role="group" aria-label={`${item.name} actions`}>
                     {item.line?.placement && production && worldId && <SelectedReadPlacement
-                      key={item.line.placement.id} worldId={worldId} production={production} performance={item.line.placement} />}
+                      key={item.line.placement.id} worldId={worldId} production={production} performance={item.line.placement} current={item.uses[0]} />}
                     {item.placeAt && (
                       <button type="button" className="fy-tlbtn fy-tlbtn--text" onClick={item.placeAt}>
                         <Plus size={11} />
