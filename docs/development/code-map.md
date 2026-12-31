@@ -1638,8 +1638,13 @@ the original pass and shot. Older footage remains in the comparison history.
 strip again against the source frames used for delivery. New findings
 retain the first native timestamp after the change as the exclusive end. Older strips use
 the probed rate or the request rate to estimate one source frame. The
-check follows playback direction, speed and a held segment end. The export
-sheet, coordinator and Production Chat share `filmDeliveryRefusal`.
+check follows playback direction, speed and a held segment end. Check all
+picture windows before verifying returned voices. When a visible pass has
+only picture findings outside these windows, `verifiedVoiceClips` can
+reconstruct its original mix for this range. It still checks word timing,
+approval, bindings and pause decisions. Wrong-speaker reports hold the
+voice. Placement still checks the full source. The export sheet,
+coordinator and Production Chat share `filmDeliveryRefusal`.
 `reopenFinding` in the return review lets the director withdraw an
 exception for the current approval after placement changes the Cut.
 Allowing an exception still requires a matching scene.

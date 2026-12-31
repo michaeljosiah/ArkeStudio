@@ -425,6 +425,12 @@ exception, redo the joint picture and dialogue placement, then reopen
 the finding. Check that delivery stops, the Cut stays intact and the
 same take can still be reviewed or prepared for a retake.
 
+The wrong-speaker report must hold a one-frame excerpt at frame 23 that
+uses the same returned voice. Resolve that report and flag an entrance at
+frame 24. Export frame 23 again. It should encode with a final review
+still due. Frame 24 must stop before encoding and name the Cut frame and
+source frame. The full scene still needs the finding resolved.
+
 In client `test/topview-return.test.tsx`, build the retake with a different
 picture, prompt and resolution. Check the first inspection against Sent.
 Use the provider double to compare the first live price and balance with
