@@ -1730,6 +1730,37 @@ for (const size of [1360, 390]) it(`reviews unplaced shots and empty Picture fra
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
 });
 
+it("opens the saved scene when the whole film needs an earlier recording (#3823)", async () => {
+  await mountQuietScene(state => {
+    const saved = state.world!.productions[0]!.timeline;
+    assert.ok(saved?.status === "ready");
+    const earlier = saved.timeline.tracks.find(track => track.kind === "picture")!.clips[0]!;
+    assert.ok(earlier.source.kind === "shot" && earlier.startFrame < 420);
+    const guide = saved.timeline.tracks.find(track => track.id === "tr_dialogue")!;
+    guide.muted = false;
+    guide.clips = [{ id: "cl_missing", startFrame: earlier.startFrame, durationFrames: 12, sourceInFrames: 0,
+      source: { kind: "performance", performanceId: "pf_" + ulid(), shotId: earlier.source.shotId, label: "Earlier",
+        sourceHash: "sha256:" + "4".repeat(64), leadInSec: 0,
+        timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } } }];
+  });
+  sent = [];
+  assert.match(find(".fy-cuttimeline-error").textContent!, /recording is missing/);
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const watch = all(".fy-taketiming button").find(item => item.textContent === "Watch saved Cut");
+  assert.ok(watch);
+  await click(watch);
+  await act(async () => { await import("../src/screens/scene-workspace/saved-scene-preview.js"); });
+  const position = find('[aria-label="Frame in saved scene"]');
+  assert.equal(position.getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(all('[role="dialog"] button').find(item => item.textContent === "Shot 13")!);
+  assert.equal(position.getAttribute("aria-valuetext"), "Scene frame 96 · Cut frame 516");
+  await click(all('[role="dialog"] button').find(item => item.textContent === "Close")!);
+  assert.match(find(".fy-taketiming").textContent!, /Approve animatic/);
+  assert.ok(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Export film")?.hasAttribute("disabled"));
+  assert.deepEqual(sent, []);
+});
+
 it("keeps a hole in Picture reachable when a crossing read blocks preview and export (#3823)", async () => {
   await mountQuietScene();
   const next = structuredClone(mounted!);

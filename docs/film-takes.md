@@ -334,6 +334,12 @@ its animatic. You can approve scene 5 on its own. Choose shots for each
 Take Score from that scene. To include the end of scene 4, finish its
 pictures, approve that scene and build a separate Take Score there.
 
+If a different scene has a missing recording, open **Animatic → Take
+Score timing** on the ready scene. Choose **Watch saved Cut** to review
+it on its own. Studio still needs the recording if a line crosses the
+cut, changes the music level here or supplies a shot’s master sound.
+Restore the missing recording before exporting the whole film.
+
 Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
 edit. If you use a take’s checked dialogue, review the scene with that

@@ -1028,14 +1028,35 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
   const intersects = (clip: TimelineClip) => clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame;
   const audible = new Set(audibleTracks(timeline.timeline).map(track => track.id));
   const base = basePictureTrack(timeline.timeline);
+  // A missing reading in a different scene is independent only when both its
+  // saved clip and its entire shot are clear of this mix. Keep crossing lines,
+  // pre-laps, paired overlaps and explicit master playback for full validation.
+  const { mix } = timeline.timeline;
+  const before = startSec - (mix.speechFirst ? mix.releaseMs / 1000 : 0);
+  const after = endSec + (mix.speechFirst ? mix.lookAheadMs / 1000 : 0);
+  const reachesMix = (clip: TimelineClip) => framesToSeconds(clip.startFrame, frameRate) < after &&
+    framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) > before;
+  const recordings = new Set(production.performances.map(read => read.id));
+  const unrelatedMissingRead = (clip: TimelineClip) => {
+    const source = clip.source;
+    if (source.kind !== "performance" || recordings.has(source.performanceId) || source.takeSound ||
+      source.leadInSec < 0 || source.timing.overflow.mode !== "forbid" || reachesMix(clip)) return false;
+    if (timeline.timeline.tracks.some(track => track.clips.some(item => item.performanceSourceClipId === clip.id && reachesMix(item)))) return false;
+    const shots = base?.clips.filter(item => item.source.kind === "shot" && item.source.shotId === source.shotId);
+    if (shots?.length !== 1) return false;
+    const shot = shots[0]!;
+    return !reachesMix(shot) && clip.startFrame >= shot.startFrame &&
+      clip.startFrame + clip.durationFrames <= shot.startFrame + shot.durationFrames;
+  };
   const excludedSpeech: SpeechRegion[] = [];
   // How far the picture left out below reached, in frames: a base clip, or a clip on a Picture track
   // that shows. Sound is not counted: it never makes a film with picture longer.
   let reach = 0;
-  // Remove only unavailable artifact references outside delivery. The surrounding timeline
+  // Remove only unavailable references outside delivery. The surrounding timeline
   // still supplies performance overlap validation and speech look-ahead/release context.
   const tracks = timeline.timeline.tracks.map(track => ({ ...track,
     clips: track.clips.filter(clip => {
+      if (unrelatedMissingRead(clip)) return false;
       if (intersects(clip) || clip.source.kind !== "artifact" || resolveProductionArtifact(artifacts, clip.source.artifactId, production.meta.id).ok) return true;
       if (track.kind === "picture" && (track.id === base?.id || !track.muted)) reach = Math.max(reach, clip.startFrame + clip.durationFrames);
       // A recorded Voice window controls ducking without reading the excluded file.
