@@ -1705,6 +1705,14 @@ replacement remains a separate reviewed choice.
 The layer renderer reports image and video load errors in the affected viewer.
 Changing files or decoding the source clears that layer’s warning without moving the
 playhead. The shared transport and mix continue across the failed picture.
+
+For generated readings, voice conversions and table reads, coordinator
+`queue/dispatcher.ts` uses `REPLAYABLE_FINALIZATION_TARGETS` from contracts
+`job.ts`. It records pending work when audio lands, confirms the ledger
+entry, then calls `onJobTerminal` to file or verify the audio. Activity
+can retry a failed save locally. The director still chooses the reading
+and places it separately.
+
 `editor-library.tsx` lists each covered dialogue block under its selected
 shot, falling back to the first covering shot. `editor-selected-read.tsx`
 reviews a whole selected read from the Cut Library. For a replacement it
