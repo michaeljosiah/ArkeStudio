@@ -1303,6 +1303,19 @@ a timed exception with a reason clears its interval. Reopening it must
 hold that interval again before encoding. This checks local review and
 delivery decisions. Live provider sync still needs separate evidence.
 
+To check a second return with the same picture cut, run this from
+`packages/coordinator` with FFmpeg and FFprobe available.
+
+```sh
+node --import tsx --test --test-name-pattern="decodes fresh dialogue" test/productions/return-conform.test.ts
+```
+
+Check that the test ran without a skip. It decodes both movies. The two
+tones must move from 0 and 3 seconds to 0.5 and 3.5 seconds. Give each
+encode a fresh path, including when rehearsing in a copy of a saved
+world. FFmpeg on Windows can refuse an existing file and still exit
+successfully. A reused movie invalidates the returned voice measurement.
+
 Run the supper scene from the repository root with Node 22.12 or later and FFmpeg
 with H.264 and AAC support. In PowerShell, use
 

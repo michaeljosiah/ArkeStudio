@@ -36,7 +36,9 @@ const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffp
 /** An offline provider double. Keep the two-second guides on their
  * original clock even when the picture cuts to the reaction early. */
 export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3, starts = [500, 3500]) {
-  const out = join(dir, "return-" + cut + ".mp4");
+  // The same cut can carry new readings. FFmpeg on Windows can refuse
+  // an existing path and still exit successfully, leaving the old sound.
+  const out = join(dir, "return-" + ulid() + ".mp4");
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
     "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
     "-f", "lavfi", "-i", "smptebars=size=320x180:rate=" + fps + ":duration=" + (6 - cut),
