@@ -69,11 +69,10 @@ import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
 import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
 import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
-import { SceneScoreDirect } from "./score-direct.js";
 import { preloadable } from "../../lib/preloadable.js";
 
-// The Sound view loads on demand (issue 2797): only a scene on the cut offers it, and the start-up
-// script sits at its budget. It is fetched after start-up, so it is here before it is opened.
+// Read opens first. Warm the other Score views after startup (#2797).
+const SceneScoreDirect = preloadable(() => import("./score-direct.js").then(m => m.SceneScoreDirect));
 const SceneScoreSound = preloadable(() => import("./score-sound.js").then((m) => m.SceneScoreSound));
 const DirectionSheet = preloadable(() => import("./score-sheet.js").then((m) => m.DirectionSheet));
 
@@ -836,7 +835,7 @@ export function SceneWorkspace({
                 onAskArke={askArke} />
             </Suspense>
           ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
-            <SceneScoreDirect
+            <Suspense fallback={<p>Opening Direct…</p>}><SceneScoreDirect
               world={world}
               production={production}
               scene={scoreScene}
@@ -849,7 +848,7 @@ export function SceneWorkspace({
               proposed={scoreProposed}
               onScore={(patch) => write({ kind: "set-score", score: patch })}
               onScoreBeat={(beat) => askArke(`Score beat ${beat.number}, "${beat.name}", from its intent${beat.intent === undefined ? "" : `: "${beat.intent}"`}. Write its turn, feel, tempo and tell; each line's playing, body and eyes, every look with its moment and a glance given once on its word; the listener; and the nots that would make it obvious. Propose it as one set-score card; don't make anything.`)}
-            />
+            /></Suspense>
           ) : view === "score" && score.beats.length === 0 && shots.length === 0 ? (
             <ScoreStart
               books={books}

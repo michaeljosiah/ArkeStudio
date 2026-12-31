@@ -1312,6 +1312,11 @@ that the estimate returns. In the client, run `scene-score-direct.test.tsx`,
 of a line crossing a reaction and its printed frames in Sheet, then
 rewrite the words.
 
+From the repository root, run `npm run build --workspace @arke-studio/client`
+and `node scripts/check-bundle-budget.mjs`. Check that `score-direct` and
+`shot-direction` have their own scripts outside the initial preload list
+in `packages/client/dist/index.html`. Open both views from Read and Shot.
+
 Coordinator `test/productions/topview-dialogue.test.ts` checks the reply
 at frame 66 after Undo, Redo and reopen. Compare Direct, Sound, the chat
 readout and the saved audio plan with the reviewed Take Score. A request
