@@ -254,6 +254,12 @@ past the scene, shorten the lead-in or extend the picture. If another
 voice is already there, review the overlap in the Cut. Use **Undo** to
 remove the placement. The selected recording stays available.
 
+When the Cut flags a repeated line, check both placements and keep one.
+If they start and end together, the warning shows the shared frame range
+once. For two different readings, the overlap warning names only the
+frames where both play. Move one reading or review the timing of both.
+A moved trim warning points to the clip as it sits on the Cut.
+
 If you share this world, update Studio on the other computers before
 saving a line across cuts. Even after **Undo**, the history retains the
 placement for **Redo**.

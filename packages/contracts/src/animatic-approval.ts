@@ -8,7 +8,8 @@ import { performanceWords, wordDifferences } from "./performance-words.js";
 import { ScriptBlockSchema, type ScriptBlock } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
-import { animaticLayers, soundFrames, type AnimaticRange } from "./take-timing.js";
+import { soundFrames } from "./dialogue-timing.js";
+import { animaticLayers, type AnimaticRange } from "./take-timing.js";
 import { MixSettingsSchema } from "./timeline.js";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);

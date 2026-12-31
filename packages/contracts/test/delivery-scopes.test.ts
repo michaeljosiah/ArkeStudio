@@ -783,6 +783,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
     assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    const repeated = structuredClone(value);
+    assert.ok(repeated.timeline?.status === "ready");
+    const tracks = repeated.timeline.timeline.tracks;
+    const question = tracks.find(track => track.id === "tr_ade")!;
+    const copy = structuredClone(question);
+    const clip = copy.clips[0]!;
+    clip.id = "cl_repeat";
+    tracks.push({ ...copy, id: "tr_repeat", order: tracks.length });
+    const duplicate = captureAnimaticRange(repeated, input.artifacts, "sc_a");
+    assert.ok(!duplicate.ok);
+    assert.match(duplicate.reason, /Duplicate dialogue placements at Cut frames 12–107\. Keep one/);
+    assert.doesNotMatch(duplicate.reason, /Move one/);
+    clip.startFrame++;
+    const moved = captureAnimaticRange(repeated, input.artifacts, "sc_a");
+    assert.ok(!moved.ok);
+    assert.match(moved.reason, /Cut frames 13–108.*trim moved/);
     const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
     const request = directTake(world, value, selected, ids.slice(1, 2), 720);
     assert.equal(request.dialogueCues?.[0]?.endFrame, 108 - cut);
