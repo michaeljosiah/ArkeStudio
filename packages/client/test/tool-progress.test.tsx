@@ -162,7 +162,7 @@ it("reveals only a task's cloud providers, exact catalogue price and no connecti
     assert.equal(document.querySelector('input[aria-label="OpenAI API key"]'), null);
     assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /Reconnect before entering or testing a provider key/);
     assert.deepEqual(commands.map(command => command.kind), ["check-onboarding"]);
-    await act(async () => [...document.querySelectorAll(".fy-tool-setup button")].find(button => button.textContent === "Not now")!.click());
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>(".fy-tool-setup button")].find(button => button.textContent === "Not now")!.click());
     assert.deepEqual(commands.map(command => command.kind), ["check-onboarding"]);
   } finally { await act(async () => root.unmount()); element.remove(); }
 });
