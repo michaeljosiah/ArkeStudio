@@ -68,6 +68,24 @@ it("opaque performance spools validate bytes, allow one claim and forget prior-p
   assert.equal(await createPerformanceSpool(root).claim(result.spoolId), null);
   await assert.rejects(readFile(claimed.absolutePath));
 });
+it("stages an imported line under a fixed name for one local claim (#3819)", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "arke-performance-file-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const spool = createPerformanceSpool(root);
+  for (const [contentType, extension] of [["audio/wav", "wav"], ["audio/mpeg", "mp3"], ["audio/mp4", "m4a"]] as const) {
+    const bytes = new Uint8Array([5, 6, 7]);
+    const result = await spool.stage({ name: "../../other.wav", contentType, bytes });
+    assert.ok(result.ok);
+    const source = await spool.claim(result.spoolId);
+    assert.ok(source);
+    assert.equal(source.absolutePath, join(root, ".spool", "performance", result.spoolId, `recording.${extension}`));
+    assert.equal(source.contentType, contentType);
+    assert.deepEqual(await readFile(source.absolutePath), Buffer.from(bytes));
+    assert.equal(await spool.claim(result.spoolId), null);
+    await spool.discard(result.spoolId);
+    await assert.rejects(readFile(source.absolutePath));
+  }
+});
 it("works from the store's canonical path: an alias on the way in is accepted, a link at the store is refused (issue 871)", async t => {
   /*
    * The promise is that nothing has substituted the store directory, not that it sits at the

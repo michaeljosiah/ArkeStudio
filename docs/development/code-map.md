@@ -971,6 +971,16 @@ word checking and audition in Other readings. The character dialog keeps
 its existing Keep and select command. See `cut-scenes.test.tsx` and
 `character-dialog.test.tsx`.
 
+For a local file in the Cut, `RecordLineSheet` takes a snapshot of the
+chosen audio for preview. Only **Save for review** sends those bytes to
+the desktop's existing `performance-spool.ts`. The spool and coordinator
+use `performanceRecordingExtension` in contracts to name the source.
+The original path and filename stay out of the project. The existing
+`keepPerformanceRecording` command stores the original and prepares
+the measured WAV. Discarding a preview resets its permissions. Test with
+`performance-capture.test.ts`, `audio/performances.test.ts` and
+`cut-scenes.test.tsx`.
+
 Electron can finish an Opus recording without a WebM duration header.
 For a whole `performance-recording` from `source.webm`, coordinator
 `audio/storage.ts` lets `audio/media-tools.ts` measure decoded samples

@@ -561,6 +561,13 @@ line can use the same recording.
 - Choose **Record a line**. Press **Start**, read the words and press
   **Stop**. Listen back and confirm who performed it. **Save for review**
   keeps a local alternative. Your cast and Cut stay as they were.
+- Already have a recording of this line? In the desktop app, open
+  **Record a line → Choose recording**. Pick one WAV, MP3 or M4A file
+  up to 128 MiB. Use a separate file for each spoken line. **Play** the
+  preview and confirm who performed it. Leave cloud permission unchecked
+  for local use. **Save for review** keeps a copy and measures the audio.
+  **Discard** clears the preview and its permissions. To replace an
+  existing reading, use **Retake a line → Record again → Choose recording**.
 - With a supported voice assigned, **Generate a line** opens on those
   words. Choose **Quote** to check the reader, destination and price.
   Close to leave without ordering.

@@ -1246,6 +1246,62 @@ for (const size of [1360, 390]) it(`retakes the recorded occurrence without chan
   assert.equal(sent.length, 1);
 });
 
+it("imports a local file for the second occurrence, keeping consent and selection separate (#3819)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    const scene = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in scene)) throw new Error("Expected shot fixture");
+    scene.shots = scene.shots.filter(shot => shot.number >= 12);
+    scene.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", speaker: "maren-kest", text: "Wait." })) };
+    scene.shots[0]!.covers = scene.script.blocks.map(block => ({ blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) }));
+    delete scene.shots[1]!.covers;
+  });
+  const before = structuredClone(mounted!.world!.productions[0]!);
+  const spoolId = "4c341fce-2087-42df-82c0-7d2349cee117";
+  const staged: unknown[] = [];
+  Object.assign(dom.window.arke!, { stagePerformanceAudio: async (input: unknown) => { staged.push(input); return { ok: true, spoolId }; } });
+  sent = [];
+  await openVerseTiming(1360);
+  await click(all('[aria-label="Animatic checks"] button').filter(el => el.textContent === "Record a line")[1]!);
+  const button = (label: string) => all(".fy-linedoor button").find(el => el.textContent === label)!;
+  assert.ok(button("Choose recording"));
+  const pick = (file?: File) => act(async () => {
+    const field = find('.fy-linedoor input[type="file"]');
+    await (props(field) as { onChange(event: unknown): Promise<void> }).onChange({ currentTarget: { files: file ? [file] : [] } });
+  });
+  await pick();
+  await pick(new File([], "empty.wav"));
+  assert.match(find(".fy-linedoor").textContent!, /empty/i);
+  await pick({ name: "long.wav", size: 128 * 1024 * 1024 + 1 } as File);
+  assert.match(find(".fy-linedoor").textContent!, /128 MiB/);
+  await pick(new File(["test"], "wrong.txt"));
+  assert.match(find(".fy-linedoor").textContent!, /WAV/);
+  assert.equal(button("Save for review"), undefined);
+  const basis = (value: string) => act(async () => {
+    (props(find(".fy-linedoor select")) as { onChange(event: unknown): void }).onChange({ target: { value } });
+  });
+  await pick(new File(["before"], "first.mp3"));
+  await basis("self");
+  for (const check of all('.fy-linedoor input[type="checkbox"]')) {
+    await act(async () => { (props(check) as { onChange(event: unknown): void }).onChange({ target: { checked: true } }); });
+  }
+  await click(button("Discard"));
+  await pick(new File(["local"], "second.WAV", { type: "audio/x-wav" }));
+  assert.match(find(".fy-linedoor").textContent!, /second\.WAV/);
+  assert.ok(button("Start").hasAttribute("disabled"));
+  assert.ok(button("Save for review").hasAttribute("disabled"));
+  await basis("licensed");
+  assert.deepEqual(staged, []);
+  assert.deepEqual(sent, []);
+  await click(button("Save for review"));
+  assert.deepEqual(staged, [{ name: "performance", contentType: "audio/wav", bytes: new TextEncoder().encode("local") }]);
+  const command = ClientMessageSchema.parse(sent[0]);
+  assert.ok(command.kind === "keep-performance-recording");
+  assert.deepEqual([command.shotId, command.blockId, command.captureBasis, command.select, command.cloudBasis, command.attestations, command.spoolId],
+    ["sh_12", "blk_two", "licensed", false, undefined, undefined, spoolId]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(mounted!.world!.productions[0], before);
+});
+
 it("saves a missing recording for review without selecting it, recasting or editing (#3819)", async t => {
   for (const key of ["navigator", "MediaRecorder"]) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);

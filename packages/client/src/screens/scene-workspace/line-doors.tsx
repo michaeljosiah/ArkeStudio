@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import {
   formatMicroUsd,
   legacyVoiceModel,
+  MAX_PERFORMANCE_RECORDING_BYTES,
+  PERFORMANCE_AUDIO_FILES,
   speechPlanLabel,
   normalizeSpeechText,
   ulid,
@@ -94,13 +96,14 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
 }) {
   const [lineId, setLineId] = useState(lines[0]?.id ?? "");
   const line = lines.find((candidate) => candidate.id === lineId);
-  const [phase, setPhase] = useState<"idle" | "permission" | "recording" | "stopping" | "captured" | "staging" | "kept" | "error">("idle");
+  const [phase, setPhase] = useState<"idle" | "reading" | "permission" | "recording" | "stopping" | "captured" | "staging" | "kept" | "error">("idle");
   const [notice, setNotice] = useState("");
   const [blob, setBlob] = useState<Blob | null>(null);
   const [basis, setBasis] = useState<"" | "self" | "authorized" | "licensed">("");
   const [oneSpeaker, setOneSpeaker] = useState(false);
   const [noMusic, setNoMusic] = useState(false);
   const [cloud, setCloud] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const stream = useRef<MediaStream | null>(null), recorder = useRef<MediaRecorder | null>(null);
   const captureGeneration = useRef(0), preview = useRef<string | null>(null), pending = useRef<string | null>(null);
   const bridge = globalThis.window?.arke;
@@ -108,7 +111,13 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   const clearPreview = () => {
     if (preview.current) { if (playbackSnapshot().clip?.url === preview.current) dismissPlayback(); URL.revokeObjectURL(preview.current); preview.current = null; }
   };
-  const discard = () => { captureGeneration.current++; if (recorder.current?.state === "recording") recorder.current.stop(); stopTracks(); clearPreview(); setBlob(null); setPhase("idle"); setNotice(""); };
+  const discard = () => {
+    captureGeneration.current++;
+    if (recorder.current?.state === "recording") recorder.current.stop();
+    stopTracks(); clearPreview(); setBlob(null); setPhase("idle"); setNotice("");
+    // Consent describes these bytes alone, even if the next read has the same words.
+    setBasis(""); setOneSpeaker(false); setNoMusic(false); setCloud(false);
+  };
   useEffect(() => () => { captureGeneration.current++; if (recorder.current?.state === "recording") recorder.current.stop(); stopTracks(); clearPreview(); }, []);
   useEffect(() => subscribePerformanceResults((result) => {
     if (result.requestId !== pending.current) return;
@@ -130,7 +139,7 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
       const recording = new MediaRecorder(media, { mimeType }); recorder.current = recording;
       const chunks: Blob[] = []; let failed = false, capturedBytes = 0;
       const fail = (reason: string) => { if (generation !== captureGeneration.current || failed) return; failed = true; setNotice(reason); setPhase("error"); if (recording.state === "recording") recording.stop(); };
-      recording.ondataavailable = (event) => { capturedBytes += event.data.size; if (capturedBytes > 128 * 1024 * 1024) { fail("Recording exceeds the 128 MiB capture limit."); return; } if (event.data.size) chunks.push(event.data); };
+      recording.ondataavailable = (event) => { capturedBytes += event.data.size; if (capturedBytes > MAX_PERFORMANCE_RECORDING_BYTES) { fail("Recording exceeds the 128 MiB capture limit."); return; } if (event.data.size) chunks.push(event.data); };
       recording.addEventListener("error", () => fail("The audio recorder failed. Capture a fresh performance."));
       media.getTracks().forEach((track) => { track.addEventListener("ended", () => { if (recording.state === "recording") fail("The microphone disconnected during recording."); }); });
       recording.onstop = () => {
@@ -148,7 +157,28 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
       setNotice(captureErrors[failure.name] ?? failure.message);
     }
   };
-  const busy = ["permission", "recording", "stopping", "staging"].includes(phase);
+  const busy = ["reading", "permission", "recording", "stopping", "staging"].includes(phase);
+  const chooseFile = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !review || busy || !line || blob) return;
+    const format = PERFORMANCE_AUDIO_FILES.find(item => file.name.toLowerCase().endsWith("." + item.extension));
+    if (!format) return setNotice("Choose a WAV, MP3 or M4A recording.");
+    if (!file.size) return setNotice("This recording is empty.");
+    if (file.size > MAX_PERFORMANCE_RECORDING_BYTES) return setNotice("Choose a recording up to 128 MiB.");
+    const generation = ++captureGeneration.current;
+    setPhase("reading"); setNotice("Opening the recording…");
+    try {
+      // Freeze the preview now. Saving must use the same bytes even if the file changes.
+      const bytes = await file.arrayBuffer();
+      if (generation !== captureGeneration.current) return;
+      setBlob(new Blob([bytes], { type: format.contentType }));
+      setPhase("captured"); setNotice(file.name);
+    } catch {
+      if (generation !== captureGeneration.current) return;
+      setPhase("error"); setNotice("Could not open this recording. Choose the file again.");
+    }
+  };
   const keep = async () => {
     if (!blob || !basis || !line || !bridge?.stagePerformanceAudio) return;
     setPhase("staging");
@@ -175,6 +205,11 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
       <div className="fy-linedoor__actions">
         <Button size="sm" disabled={busy || !line || blob !== null} onClick={() => { void start(); }}>Start</Button>
         <Button size="sm" disabled={phase !== "recording"} onClick={() => { setPhase("stopping"); recorder.current?.stop(); }}>Stop</Button>
+        {review && bridge?.stagePerformanceAudio && !blob && <>
+          <input ref={picker} type="file" hidden accept={PERFORMANCE_AUDIO_FILES.map(item => "." + item.extension).join(",")}
+            disabled={busy || !line} onChange={event => chooseFile(event.currentTarget)} />
+          <Button size="sm" variant="outline" disabled={busy || !line} onClick={() => picker.current?.click()}>Choose recording</Button>
+        </>}
         {blob && <Button size="sm" variant="ghost" onClick={() => { if (!preview.current) preview.current = URL.createObjectURL(blob); void playClip({ id: `capture/${line?.shotId ?? ""}`, url: preview.current, title: `${sheet.name} · take` }); }}>Play</Button>}
         {blob && <Button size="sm" variant="ghost" disabled={phase === "staging"} onClick={discard}>Discard</Button>}
       </div>
