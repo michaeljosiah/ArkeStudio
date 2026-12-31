@@ -1422,8 +1422,12 @@ undoes the placement before exercising separately approved overlapping voices.
 
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
-on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+on 162–221. Compare Direct, Sound and the Production Chat frame ranges
+with the two recordings in the export plan. Check the sample offsets in
+the reaction request. The test checks the decoded picture and sound
+inside every frame, including the pauses. The first tone gets quieter
+on frames 70–73 to stand in for a breath. This stays audible in the
+same place through both cuts. The reaction carries an unwanted 2,880 Hz tone. The test
 checks it would play with the picture, then mutes the clip's own sound for
 export. The dialogue stays in place and the pause stays quiet.
 
