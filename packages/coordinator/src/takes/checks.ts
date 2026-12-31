@@ -9,6 +9,7 @@ import { findCuts } from "../media/contact-sheet.js";
 import { findDissolves, outsideDissolves, placeDissolve } from "../media/dissolves.js";
 import { frameMotion, measureSoundtrackSync } from "../media/measure-sync.js";
 import { recognizeAgentSpeech, type AgentSpeechReader } from "../media/agent-speech.js";
+import { repeatedSpeech } from "../audio/transcript-comparison.js";
 import { audioWorldPath } from "../audio/storage.js";
 import { appendFlushed } from "../flushed-append.js";
 import { withContainedProductionMedia } from "../world/reference-files.js";
@@ -1155,19 +1156,31 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
        * Gold on Gold takes as "unavailable" when the answer was "nothing heard": a pass for a
        * voice nobody wrote, a fix for a line that was never said. The empty answer is kept as such.
        */
-      let silent = false;
       const speech = ports.speech;
-      const read: AgentSpeechReader = async (bytes, readSignal) => {
-        const answer = await speech(bytes, readSignal);
-        if (Array.isArray(answer?.words) && answer.words.length === 0) silent = true;
-        return answer;
+      const measure = async (bytes: Uint8Array, at: number, durationSec: number): Promise<AcousticWord[]> => {
+        let silent = false;
+        const read: AgentSpeechReader = async (wav, readSignal) => {
+          const answer = await speech(wav, readSignal);
+          if (Array.isArray(answer?.words) && answer.words.length === 0) silent = true;
+          return answer;
+        };
+        const part = await recognizeAgentSpeech({ bytes, durationSec, streamIndex: audio.index,
+          sourceStartSec: at, viewStartSec: at, read, signal }).catch(error => {
+            if (signal.aborted || !silent) throw error;
+            return null;
+          });
+        return part?.words.map(w => ({ text: w.text, probability: w.probability, startSec: w.sourceStartSec, endSec: w.sourceEndSec })) ?? [];
       };
       const derivative = await quietly(tools.speechAudio(snapshot.path, audio, start, soundStop, signal));
-      let heard: HeardWord[] | null = derivative === null ? null : await quietly(recognizeAgentSpeech({ bytes: derivative.bytes, durationSec: derivative.durationSec,
-        streamIndex: audio.index, sourceStartSec: 0, viewStartSec: 0, read, signal }).then(transcript => transcript.words as AcousticWord[]))
-        .then(words => (words === null && silent ? [] : words));
-      // Retain the existing local measurement only. Text fallback has no
-      // acoustic timestamps and cannot locate an event on the source clock.
+      let heard: HeardWord[] | null = derivative === null ? null : await quietly(measure(derivative.bytes, 0, derivative.durationSec));
+      // R-65. Keep word times relative to this segment. The return comparison
+      // adds its start on the pass once, even for a line crossing a picture cut.
+      if (take.provider === "topview" && derivative && heard?.length) {
+        const repeated = await quietly(repeatedSpeech(derivative.bytes, heard, words => words.map(w => w.text).join(" "), measure));
+        if (repeated === null) heard = null;
+        else if (repeated) heard = repeated.flat();
+      }
+      // Text fallback has no acoustic timestamps and cannot locate an event on the source clock.
       if (take.provider === "topview" && heard !== null && heard.length <= 512) {
         const evidence = ReturnSpeechSchema.safeParse({ startSec: start, endSec: soundStop,
           words: heard.map(({ text, startSec, endSec, probability }) => ({ text, startSec, endSec, probability })) });

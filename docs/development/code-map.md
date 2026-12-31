@@ -1580,7 +1580,13 @@ to use. When rounding would erase an excerpt, keep the frames it touches.
 the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
-in `take-checks.jsonl`. Contracts `return-dialogue.ts` joins current segment
+in `take-checks.jsonl`. Topview and Cut recordings share `repeatedSpeech`
+in `audio/transcript-comparison.ts`. For each measured segment, compare
+both sides of one pause against the whole segment’s recognized words.
+If both match, keep both sets of measured words, adding the second
+part’s sample offset once. A failed measurement leaves the timing
+unavailable. Text alone never supplies word times.
+Contracts `return-dialogue.ts` joins current segment
 measurements on the source clock and compares complete lines in order. The
 monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
