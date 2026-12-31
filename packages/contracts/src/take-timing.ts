@@ -10,7 +10,7 @@ import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
 import { productionAspect } from "./production-shape.js";
 import { buildAnimaticWithSlots, timelineUsesCompositor, windowPlan, type RenderPlan } from "./render-plan.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
-import { applyTimelineCommands, basePictureTrack, holdDialogueStart, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
+import { applyTimelineCommands, AUDIO_TRACK_KINDS, basePictureTrack, holdDialogueStart, newAudioTrack, orderedTrackClips, sceneStretches, sourceLengthFramesFor,
   TimelineOperationRefused, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 import { productionFrameRate } from "./world.js";
 import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
@@ -90,6 +90,38 @@ export function temporaryAudio(production: ProductionBundle, plan: RenderPlan) {
     const { start, end } = soundFrames(cue, plan.frameRate, plan.range.startSec);
     return [{ name, clipId: cue.clipId, startFrame: start, endFrame: end }];
   }).sort((a, b) => a.startFrame - b.startFrame);
+}
+
+/** An imported mix can share Dialogue with the rest of the episode. Only
+ * move a whole, independent clip. The rendered cue alone is windowed. */
+export function sceneDialogueGuides(production: ProductionBundle, range: AnimaticRange, artifacts: readonly ArtifactSidecar[]) {
+  if (production.timeline?.status !== "ready" || range.productionId !== production.meta.id) return [];
+  const { timeline } = production.timeline;
+  const audible = new Set(range.plan.audio.filter(item => item.role === "dialogue").map(item => item.clipId));
+  const linked = new Set(timeline.tracks.flatMap(track => track.clips.flatMap(clip => [clip.linkedClipId, clip.performanceSourceClipId])));
+  return timeline.tracks.flatMap(track => {
+    if (!AUDIO_TRACK_KINDS.has(track.kind) || track.muted || track.rides?.length) return [];
+    return track.clips.flatMap(clip => {
+      const { source, startFrame, durationFrames } = clip;
+      if (source.kind !== "artifact" || !audible.has(clip.id) || range.cues[clip.id]?.sourceId !== source.artifactId ||
+        clip.anchor || clip.linkedClipId || clip.performanceSourceClipId || linked.has(clip.id) || startFrame < range.startFrame ||
+        startFrame + durationFrames > range.endFrame) return [];
+      const file = artifacts.find(item => item.id === source.artifactId);
+      if (file?.kind !== "audio" || file.origin.by !== "user") return [];
+      const added = newAudioTrack(timeline);
+      return [{ clip, track: track.name, revision: timeline.revision,
+        // Undo records one track per clip ID. Preserve the file, trims and
+        // mix settings under a fresh placement on the muted track.
+        commands(id: TimelineClip["id"]): TimelineClipCommand[] {
+          return [
+            { ...added, name: "Guide · " + source.label },
+            { kind: "set-track", trackId: added.trackId, muted: true, levelDb: track.levelDb, ducks: track.ducks, temporary: track.temporary },
+            { kind: "delete", clipId: clip.id },
+            { kind: "place", trackId: added.trackId, clip: { ...clip, id, role: "dialogue" } },
+          ];
+        } }];
+    });
+  });
 }
 
 type Refusal = { ok: false; reason: string };

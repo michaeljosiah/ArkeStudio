@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
-  filmReadingPlan, type RehearsalLine, type SceneRecord, type WorldBundle,
+  effectiveAudioRole, filmReadingPlan, sceneDialogueGuides, type RehearsalLine, type SceneRecord, type TimelineClipCommand, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
@@ -22,6 +22,23 @@ import { useCutTransport } from "./editor-transport.js";
 import { Audition, SoundApproval, type Listening } from "./editor-sound-approval.js";
 import { GenerateLineSheet, RecordLineSheet, useLineReader } from "./scene-workspace/line-doors.js";
 
+function DialogueGuide({ guide, disabled, onCommands }: {
+  guide: ReturnType<typeof sceneDialogueGuides>[number];
+  disabled: boolean;
+  onCommands: NonNullable<ReviewProps["onCommands"]>;
+}) {
+  const [review, setReview] = useState(false);
+  const { source, startFrame, durationFrames } = guide.clip;
+  return <div role="group" aria-label="Set aside dialogue">
+    <p>{source.label} · Cut frames {startFrame}–{startFrame + durationFrames - 1} · {guide.track}</p>
+    {review ? <>
+      <p>Move this recording to its own muted track. Other clips stay in place. Undo puts it back.</p>
+      <Button size="sm" variant="ghost" onClick={() => setReview(false)}>Cancel</Button>
+      <Button size="sm" disabled={disabled} onClick={() => onCommands(guide.commands(`cl_${ulid()}`), "Set aside dialogue guide")}>Move to muted track</Button>
+    </> : <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setReview(true)}>Set aside as guide</Button>}
+  </div>;
+}
+
 type ReviewProps = {
   production: ProductionBundle;
   range: AnimaticRange | null;
@@ -36,10 +53,11 @@ type ReviewProps = {
   playing?: boolean;
   pauseCut?: () => void;
   onSeek: (seconds: number) => void;
+  onCommands?: (commands: TimelineClipCommand[], label: string) => void;
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek }: ReviewProps) {
+export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands }: ReviewProps) {
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const temporary = range ? temporaryAudio(production, range.plan) : incompleteAudio;
@@ -87,6 +105,12 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
     ? decision.issues.map(issue => ({ issue, line: issue.missingLine ? readings?.missing.get(issue.missingLine) : undefined }))
     : missingPictures && readings ? Array.from(readings.missing.values(), line => ({ issue: undefined, line })) : [];
   const importedDialogue = decision && !decision.ok && range?.plan.audio.some(item => item.role === "dialogue");
+  // Keep the route to the screenplay when the guide is set aside first.
+  const mutedDialogue = range && production.timeline?.status === "ready" && production.timeline.timeline.tracks.some(track =>
+    track.muted && track.clips.some(clip => clip.source.kind === "artifact" && effectiveAudioRole(track, clip) === "dialogue" &&
+      clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame));
+  const guides = useMemo(() => importedDialogue && range && world?.meta.worldId === worldId
+    ? sceneDialogueGuides(production, range, world.artifacts) : [], [importedDialogue, range, production, world, worldId]);
   const { opening, turns, narration } = useMemo(() => {
     if (!scene || !range?.slots[0]) return { opening: null, turns: [], narration: [] };
     return {
@@ -115,7 +139,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
           Go to Cut frame {workingFrame}
         </Button>
       </div>)}
-    {(importedDialogue || missingPictures) && scene &&
+    {(importedDialogue || mutedDialogue || missingPictures) && scene &&
       !scene.script?.blocks.some(block => block.kind === "dialogue") && screenplayEntryShots(production, scene).length > 0 &&
       <p><Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score`}>Open screenplay</Link>
         {" "}and choose Shot coverage → Add dialogue if this scene has spoken lines.
@@ -133,6 +157,8 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
         {issue?.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </li>)}</ul>}
+    {onCommands && guides.map(guide => <DialogueGuide key={JSON.stringify([worldId, production.meta.id, sceneId, guide.revision, guide.clip.id])}
+      guide={guide} disabled={readingDisabled} onCommands={onCommands} />)}
     {decision && !decision.ok && range && !checks.length && <p>{decision.reason}</p>}
     {range && decision && decision.speechTrims.length > 0 && <ul aria-label="Trimmed speech">
       {decision.speechTrims.map(({ performanceId, reason, frames }) => <li key={performanceId}>

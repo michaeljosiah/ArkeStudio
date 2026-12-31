@@ -1113,6 +1113,63 @@ it("locates imported dialogue without a script and a missing reading without cha
   assert.deepEqual(next.world!.productions[0]!.timeline, before);
 });
 
+for (const size of [1360, 390]) it(`sets aside one imported guide on a shared track at ${size}px (#3822)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    const world = state.world!, film = world.productions[0]!;
+    const page = film.scenes.find(scene => scene.id === "sc_04")!;
+    assert.ok("shots" in page && film.timeline?.status === "ready");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    const track = film.timeline.timeline.tracks.find(item => item.id === "tr_dialogue")!;
+    const guide = track.clips[0]!;
+    assert.ok(guide.source.kind === "artifact");
+    const id = guide.source.artifactId;
+    world.artifacts.find(item => item.id === id)!.origin = { by: "user" };
+    track.clips = [{ ...guide, id: "cl_before", startFrame: 0, role: "dialogue" },
+      { ...guide, startFrame: 420, durationFrames: 1187, sourceInFrames: 12, role: "dialogue", gainDb: -3 }];
+  });
+  const saved = mounted!.world!.productions[0]!.timeline;
+  assert.ok(saved?.status === "ready");
+  const original = saved.timeline, voices = original.tracks.find(item => item.id === "tr_dialogue")!;
+  await openVerseTiming(size);
+  sent = [];
+  const button = (name: string) => all(".fy-taketiming button").find(item => item.textContent === name)!;
+  assert.ok(button("Set aside as guide"));
+  await click(button("Set aside as guide"));
+  assert.match(find('[aria-label="Set aside dialogue"]').textContent!, /Maren.*420–1606.*Dialogue/);
+  await click(button("Cancel"));
+  assert.deepEqual(sent, []);
+  await click(button("Set aside as guide"));
+  const next = structuredClone(mounted!);
+  const edit = next.world!.productions[0]!.timeline;
+  assert.ok(edit?.status === "ready");
+  edit.timeline.revision++;
+  await act(async () => __setStateForTest(next));
+  assert.equal(button("Move to muted track"), undefined);
+  await click(button("Set aside as guide"));
+  await click(button("Move to muted track"));
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "timeline-command");
+  assert.ok(message.commands.every(command => command.kind !== "switch-take"));
+  const result = applyTimelineCommands(edit.timeline, message.commands);
+  const kept = result.tracks.find(item => item.id === voices.id)!;
+  assert.equal(kept.muted, false);
+  assert.deepEqual(kept.clips, [voices.clips[0]]);
+  const guide = result.tracks.at(-1)!;
+  assert.ok(guide.muted && guide.name.includes("Guide"));
+  assert.deepEqual(guide.clips, [{ ...voices.clips[1], id: guide.clips[0]!.id }]);
+  assert.deepEqual(undoTimelineHistory(result).tracks, original.tracks);
+  const updated = structuredClone(next);
+  updated.world!.productions[0]!.timeline = { status: "ready", timeline: result };
+  await act(async () => __setStateForTest(updated));
+  assert.equal(button("Set aside as guide"), undefined);
+  assert.match(find(".fy-taketiming").textContent!, /Open screenplay/);
+});
+
 async function openVerseTiming(size: number) {
   const phone = size === 390;
   await click(all(phone ? ".fy-cut-back .ui-btn" : ".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);

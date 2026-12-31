@@ -873,6 +873,13 @@ legacy Dialogue track. Skip muted and temporary tracks,
 nonzero levels, and clips or rides crossing a proposed reading. See
 `contracts/test/cut-scenes.test.ts` for the later voice, music, effects
 and one-step Undo checks.
+`sceneDialogueGuides` in contracts `take-timing.ts` checks the saved
+clip against the audible scene cue. The preview alone can hide a clip
+crossing a boundary. `editor-animatic-review.tsx` offers an independent
+import for review. A single Cut command batch adds a muted track and
+replaces just that placement. A fresh clip ID lets Undo restore the old
+track and clip together. No recording or reading selection changes.
+
 The layout review labels temporary tracks in the proposed changes.
 The coordinator reuses `audio/performances.ts` to check selection, current
 line and voice, review and recording bytes before writing the batch.

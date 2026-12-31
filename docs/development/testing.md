@@ -967,6 +967,15 @@ With a combined recording on Dialogue and no linked spoken lines, check the
 reported interval. **Go to scene frame** seeks to that point in the film.
 For a line without a chosen reading, **Open shot** should select the shot in
 Storyboard. No action should move a clip, create an approval or start a job.
+
+Put the guide and an earlier scene’s dialogue on the same track. In
+**Take Score timing**, check **Set aside as guide** at desktop and phone
+widths. Cancel, then check that another edit dismisses a pending
+confirmation. Choose **Move to muted track**. Play both scenes. The
+earlier clip should still play and the guide should be silent. Reopen
+and Undo once to recover the original placement. Repeat with the guide
+crossing a scene boundary. The shortcut should be absent.
+
 Run `node --import tsx --test test/cut-scenes.test.tsx` from `packages/client`.
 The contracts delivery scope fixture also checks both occurrences of a repeated
 reading and an unmeasured source that extends one sample into the next frame.
