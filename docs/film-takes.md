@@ -1435,8 +1435,10 @@ Production Chat can still report the approved scene when those checks
 pass. A new Take Score uses your original voice guides. Watch the
 finished scene with its chosen sound before making a final export.
 
-The switch needs complete, separate recordings on frame boundaries, a
-current approval and matching first and last spoken frames for every line.
+Use complete, separate readings that start on picture frames. A recording
+can end between frames. Studio keeps its exact length, so leave the
+ending as recorded. The switch needs a current approval and matching
+first and last spoken frames for every line.
 It stays unavailable for incomplete checks or an unresolved picture
 finding. A gate or loudness correction measured on
 the original recording also needs attention. Keep the master in these

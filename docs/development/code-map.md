@@ -1417,6 +1417,11 @@ without changing which passages need sync review.
 
 For checked dialogue, `return-voices.ts` compares the selected footage
 against its order and the saved mix with original voices.
+Audition and placement share `matchesReturnVoiceWindow` in
+`return-sound.ts`. Match the guide duration in seconds, round the
+displayed cue as Take Score does and keep both spoken edges inside the
+actual recording after any slip. Placement still needs a frame-aligned
+start. The Cut plays the original sample range.
 `returnPictureAndVoices` projects the picture placement in memory,
 then runs that same comparison. The `picture-and-take` choice binds both
 digests and the pause decision to one `apply-return-conform` request.
