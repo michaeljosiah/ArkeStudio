@@ -1013,6 +1013,32 @@ function planForCut(input: RenderPlanInput, frames?: ReadonlyMap<string, Rehears
   return frames ? { ok: true, plan, basePictures } : { ok: true, plan };
 }
 
+/** A missing reading is independent only if its whole shot and saved
+ * placement are clear of this mix, including any speech ducking. */
+export function missingReadOutsideMix(production: ProductionBundle, timeline: ProductionTimeline,
+  range: { startFrame: number; endFrame: number }) {
+  const frameRate = productionFrameRate(production.meta);
+  const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
+  const base = basePictureTrack(timeline);
+  const { mix } = timeline;
+  const before = startSec - (mix.speechFirst ? mix.releaseMs / 1000 : 0);
+  const after = endSec + (mix.speechFirst ? mix.lookAheadMs / 1000 : 0);
+  const reachesMix = (clip: TimelineClip) => framesToSeconds(clip.startFrame, frameRate) < after &&
+    framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) > before;
+  const recordings = new Set(production.performances.map(read => read.id));
+  return (clip: TimelineClip) => {
+    const source = clip.source;
+    if (source.kind !== "performance" || recordings.has(source.performanceId) || source.takeSound ||
+      source.leadInSec < 0 || source.timing.overflow.mode !== "forbid" || reachesMix(clip)) return false;
+    if (timeline.tracks.some(track => track.clips.some(item => item.performanceSourceClipId === clip.id && reachesMix(item)))) return false;
+    const shots = base?.clips.filter(item => item.source.kind === "shot" && item.source.shotId === source.shotId);
+    if (shots?.length !== 1) return false;
+    const shot = shots[0]!;
+    return !reachesMix(shot) && clip.startFrame >= shot.startFrame &&
+      clip.startFrame + clip.durationFrames <= shot.startFrame + shot.durationFrames;
+  };
+}
+
 /**
  * One stretch of the cut delivered alone: an episode's validated range (SPEC-037 R-33, SPEC-038 R-3,
  * R-33) or the frames a stretch names (issue 3427). It is the production's plan windowed to those
@@ -1028,26 +1054,7 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
   const intersects = (clip: TimelineClip) => clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame;
   const audible = new Set(audibleTracks(timeline.timeline).map(track => track.id));
   const base = basePictureTrack(timeline.timeline);
-  // A missing reading in a different scene is independent only when both its
-  // saved clip and its entire shot are clear of this mix. Keep crossing lines,
-  // pre-laps, paired overlaps and explicit master playback for full validation.
-  const { mix } = timeline.timeline;
-  const before = startSec - (mix.speechFirst ? mix.releaseMs / 1000 : 0);
-  const after = endSec + (mix.speechFirst ? mix.lookAheadMs / 1000 : 0);
-  const reachesMix = (clip: TimelineClip) => framesToSeconds(clip.startFrame, frameRate) < after &&
-    framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) > before;
-  const recordings = new Set(production.performances.map(read => read.id));
-  const unrelatedMissingRead = (clip: TimelineClip) => {
-    const source = clip.source;
-    if (source.kind !== "performance" || recordings.has(source.performanceId) || source.takeSound ||
-      source.leadInSec < 0 || source.timing.overflow.mode !== "forbid" || reachesMix(clip)) return false;
-    if (timeline.timeline.tracks.some(track => track.clips.some(item => item.performanceSourceClipId === clip.id && reachesMix(item)))) return false;
-    const shots = base?.clips.filter(item => item.source.kind === "shot" && item.source.shotId === source.shotId);
-    if (shots?.length !== 1) return false;
-    const shot = shots[0]!;
-    return !reachesMix(shot) && clip.startFrame >= shot.startFrame &&
-      clip.startFrame + clip.durationFrames <= shot.startFrame + shot.durationFrames;
-  };
+  const unrelatedMissingRead = missingReadOutsideMix(production, timeline.timeline, range);
   const excludedSpeech: SpeechRegion[] = [];
   // How far the picture left out below reached, in frames: a base clip, or a clip on a Picture track
   // that shows. Sound is not counted: it never makes a film with picture longer.

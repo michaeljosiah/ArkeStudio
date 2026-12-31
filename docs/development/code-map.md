@@ -1752,6 +1752,11 @@ in `dialogue-timing.ts`. It rounds up a partial frame and ignores only
 floating-point noise at an exact boundary (#3820).
 The Library sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.
+For a placement inside one film or series scene, `missingReadOutsideMix` in
+contracts `render-plan.ts` applies the same rule as playback and export.
+Only a missing read confined to a single shot outside the scene and its
+ducking window can be left out of timing checks. Keep pre-laps, paired
+overlaps, linked masters and reads spanning cuts in the check.
 For a [read across a picture cut](../film-takes.md#let-the-listener-react-before-the-speaker-finishes),
 contracts `dialogue-timing.ts` checks contiguous shot clips in the same film or series
 scene. The saved `across-cuts` intent leaves the original recording on one clip.

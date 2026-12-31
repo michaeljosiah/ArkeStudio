@@ -374,9 +374,10 @@ Take Score from that scene. To include the end of scene 4, finish its
 pictures, approve that scene and build a separate Take Score there.
 
 If a different scene has a missing recording, open **Animatic → Take
-Score timing** on the ready scene. Choose **Watch saved Cut** to review
-it on its own. Studio still needs the recording if a line crosses the
-cut, changes the music level here or supplies a shot’s master sound.
+Score timing** on the ready scene. You can place a selected reading
+and choose **Watch saved Cut** to review the scene on its own. Studio
+still needs the missing recording if a line crosses the cut, changes
+the music level here or supplies a shot’s master sound.
 On desktop, **Export scene** is available when the open scene has
 everything it needs. Restore the missing recording before exporting
 the whole film.

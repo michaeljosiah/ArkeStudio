@@ -326,6 +326,13 @@ stays disabled. Move the missing reading onto the first frame of the
 scene while the sheet is open. The scene export must disappear and
 the sheet must name the missing recording.
 
+In coordinator `topview-dialogue.test.ts`, place the reply in Episode 2,
+scene 5 while a reading in Episode 8 is missing. Reopen and check the new
+start frame. Undo should restore every track, including the missing
+placement. Move that missing clip one frame inside the scene and retry.
+Expect a refusal and no new edit. Contracts `delivery-scopes.test.ts`
+also checks the speech release, overlap partner and linked master.
+
 In the same suites, add an unplaced scene to a reviewed episode. Check
 the draft button at all four resolutions and the scene position in the
 receipt. Place an unreviewed scene before the reviewed one and check for

@@ -701,6 +701,52 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.equal(prices, 3);
 });
 
+it("places a reply in Episode 2 despite a missing Episode 8 reading outside the mix (#3822)", async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { base, sceneId, productionId, production, recordings, cut } = fixture;
+  function saved() {
+    const state = production().timeline;
+    assert.ok(state?.status === "ready");
+    return state;
+  }
+  // Model a reopened edit whose later recording is no longer in the world.
+  const later = saved().timeline.tracks.flatMap(track => track.clips)
+    .find(clip => clip.source.kind === "shot" && clip.source.shotId === "sh_48")!;
+  const missing = async (startFrame: number) => {
+    const timeline = structuredClone(saved().timeline);
+    const track = timeline.tracks.find(item => item.id === "tr_missing");
+    const clips = [{ id: "cl_missing" as const, startFrame, durationFrames: 12, sourceInFrames: 0,
+      source: { kind: "performance" as const, performanceId: "pf_01J8G0000000000000000000P1", shotId: "sh_48",
+        sourceHash: sha256("missing"), label: "Missing", leadInSec: 0,
+        timing: { postHandle: { kind: "tail" as const, durationSec: 0 }, overflow: { mode: "forbid" as const } } } }];
+    if (track) track.clips = clips;
+    else timeline.tracks.push({ id: "tr_missing", kind: "dialogue", name: "Later", order: timeline.tracks.length, muted: false, clips });
+    timeline.revision++;
+    await fixture.store.commit({ kind: "timeline-command", source: "test", files: [
+      { path: `productions/${productionId}/timeline.json`, action: "replace", baseHash: saved().hash!, content: JSON.stringify(timeline) },
+    ] });
+    await fixture.reopen();
+  };
+  const move = () => placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance",
+    requestId: ulid(), performanceId: recordings[1]!.id, expectedTimelineRevision: saved().timeline.revision,
+    expectedTimelineHash: saved().hash!, expectedSelectionHash: production().performanceReview.selectionHash,
+    leadInSec: .25, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+  await missing(later.startFrame);
+  const before = structuredClone(saved().timeline.tracks);
+  await move();
+  await fixture.reopen();
+  assert.equal(saved().timeline.tracks.flatMap(track => track.clips).find(clip =>
+    clip.source.kind === "performance" && clip.source.performanceId === recordings[1]!.id)?.startFrame, cut.range.startFrame + 78);
+  assert.equal(captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId).ok, true);
+  assert.equal(captureAnimaticRange(production(), fixture.store.getBundle().artifacts, "sc_28").ok, false);
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: saved().timeline.revision });
+  assert.deepEqual(saved().timeline.tracks, before);
+  await missing(cut.range.endFrame - 1);
+  const blocked = structuredClone(saved());
+  await assert.rejects(move(), /cl_missing/);
+  assert.deepEqual(saved(), blocked);
+});
+
 it("starts the reply over the previous picture and keeps the exact source through Undo, reopen and Take Score review (#3820)", async t => {
   const fixture = await dialogue(t);
   const { base, sceneId, productionId, production, recordings, dir } = fixture;
