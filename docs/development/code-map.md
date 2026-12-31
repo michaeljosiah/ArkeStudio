@@ -1588,8 +1588,10 @@ reads native frame times and files a grayscale strip beside the source clip.
 `media/agent-media-tools.ts` reads the filter’s presentation timestamps and
 time base so rounded seconds cannot shift a finding to the previous frame.
 At the first or last frame it checks two quiet steps on the available side
-of a local change. Inside the clip, two opposite changes between matching
-settled frames can isolate a one-frame appearance or disappearance.
+of a local change. Inside the clip, two local jumps with a still interval
+between them can mark a brief appearance or disappearance. If the same
+settled picture returns within 200 ms, one finding holds the interval from
+the first changed frame up to but excluding the first restored frame.
 A flash or flare lasts until the measured fall in light.
 When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to

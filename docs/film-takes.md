@@ -1336,8 +1336,11 @@ alone doesn’t change the count. Building the new Take Score leaves the
 original and the Cut in place. Check the fresh price before generating.
 
 Check **First** and **Last** for a figure visible for just one frame.
-Studio also flags a sudden local change between matching still frames,
-even between two strip samples. A flash or flare keeps its own label.
+If a figure appears briefly in a still shot, check **Abrupt picture change**
+even when the quarter-second samples look fine. When the same picture
+returns within 200 ms, one finding can cover all the changed frames.
+The first restored frame is clear of that hold. A flash or flare keeps
+its own label.
 
 **Picture check unavailable** means Studio could not check the frames
 of a new Topview return. The clip and its charge stay in your records.

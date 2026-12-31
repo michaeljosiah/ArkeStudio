@@ -62,7 +62,7 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
   }
   const findings = new Map<number, { finding: ReturnPictureFinding; endSec: number }>();
   const steps = frames.slice(1).map((frame, i) => difference(frames[i]!, frame));
-  const lightReturns = new Set<number>();
+  const restoredFrames = new Set<number>();
   for (let i = 1; i < frames.length; i++) {
     const step = steps[i - 1]!;
     let finding: ReturnPictureFinding | undefined;
@@ -74,16 +74,24 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
         end = j;
         // The light falling is part of this pulse. A different picture
         // revealed by the fall still needs its own check.
-        if (difference(frames[i - 1]!, frames[j]!).moving < .01) lightReturns.add(j);
+        if (difference(frames[i - 1]!, frames[j]!).moving < .01) restoredFrames.add(j);
         break;
       }
     }
-    if (!finding && lightReturns.has(i)) continue;
-    // Matching settled frames on both sides let us catch a faint
-    // one-frame figure. Hold only that frame, never the return to normal.
-    if (!finding && step.moving >= .035 && step.moving < .45 && i < steps.length &&
-      steps[i]!.moving >= .035 && [i - 3, i - 2, i + 1, i + 2].every(j => (steps[j]?.moving ?? 0) < .01) &&
-      difference(frames[i - 1]!, frames[i + 1]!).moving < .01) finding = "change";
+    if (!finding && restoredFrames.has(i)) continue;
+    // A faint figure may stay still for several frames between samples.
+    // Only join two jumps if the same settled picture returns within 200 ms.
+    if (!finding && step.moving >= .035 && step.moving < .45) {
+      let back = i + 1;
+      while (back < frames.length && steps[back - 1]!.moving < .01) back++;
+      if (back < frames.length && times[back]! - times[i]! <= .200001 && steps[back - 1]!.moving >= .035 &&
+        [i - 3, i - 2, back, back + 1].every(j => (steps[j]?.moving ?? 0) < .01) &&
+        difference(frames[i - 1]!, frames[back]!).moving < .01) {
+        finding = "change";
+        end = back;
+        restoredFrames.add(back);
+      }
+    }
     // At either edge only one side can be checked. Require two quiet
     // steps there and hold only the isolated first or last native frame.
     if (!finding && step.changed >= .035 && step.changed < .45) {

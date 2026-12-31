@@ -71,6 +71,25 @@ it("holds one native frame when a figure appears or vanishes between strip sampl
   }
 });
 
+it("holds a brief appearance or disappearance up to the first restored frame (#3827)", () => {
+  for (const visible of [true, false]) {
+    const picture = shutDoor(i => i >= 10 && i < 14 ? visible : !visible);
+    picture.times[14] = .59;
+    const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+    assert.deepEqual(samples.filter(item => item.finding), [{ at: 10 / 24, endSec: .59, finding: "change" }]);
+    assert.ok(samples.some(item => item.at === .5), "keep the quarter-second sample inside the change");
+  }
+});
+
+it("keeps separate changes when the room stays different or the figure remains over 200 ms (#3827)", () => {
+  const different = shutDoor(i => i >= 10 && i < 13);
+  for (const frame of different.frames.slice(13)) frame.fill(150, 0, 50);
+  for (const [picture, end] of [[different, 13], [shutDoor(i => i >= 10 && i < 15), 15]] as const) {
+    const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
+    assert.deepEqual(samples.filter(item => item.finding).map(item => item.at), [10 / 24, end / 24]);
+  }
+});
+
 it("finds a faint figure against a steady room without treating a whole exposure change as an entrance (#3827)", () => {
   const picture = shutDoor(i => i === 11);
   for (const [i, frame] of picture.frames.entries()) {
