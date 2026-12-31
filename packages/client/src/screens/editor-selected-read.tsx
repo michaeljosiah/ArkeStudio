@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  calculateDialogueTiming, continuousDialoguePicture, dialogueIntersects, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
+  calculateDialogueTiming, dialoguePictureIssue, dialogueOverlapIssue, dialogueSlots, effectiveAudioRole, secondsToFrames, ulid,
   audibleTracks, performanceClipFrames, performanceClipTiming, performanceWords, resolvePerformanceLine, sameShotReading,
   type PerformanceRecord, type ProductionBundle,
 } from "@arke-studio/contracts";
@@ -25,11 +25,12 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   if (previous) {
     const { track, clip, source } = previous;
     const prior = performanceClipTiming(clip, production.performances, slots, timeline.frameRate);
+    if (!prior.ok) return blocked(prior.reason);
     const scene = production.scenes.find(item => item.id === performance.target.sceneId);
     const line = scene && resolvePerformanceLine(scene, performance.target.shotId, performance.target.blockId);
     const defaultLabel = source.label === "Performance " + source.performanceId ||
       (line?.ok && source.label === `${line.speakerSheetId} · ${line.text}`);
-    if (!prior.ok || source.performanceId === performance.id || source.takeSound || !defaultLabel ||
+    if (source.performanceId === performance.id || source.takeSound || !defaultLabel ||
       clip.startFrame !== secondsToFrames(prior.timing.speechStartSec, timeline.frameRate) ||
       clip.durationFrames !== performanceClipFrames(prior.timing.spokenSec, timeline.frameRate) ||
       clip.sourceInFrames || source.timing.sourceRange || source.timing.overflow.mode === "overlap" ||
@@ -51,9 +52,9 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
   const startFrame = secondsToFrames(timing.speechStartSec, timeline.frameRate);
   const endFrame = startFrame + performanceClipFrames(timing.spokenSec, timeline.frameRate);
   if (timing.audioOverflowSec > 0) {
-    if (slots[0]!.sceneId !== performance.target.sceneId || !continuousDialoguePicture(timing, picture)) {
-      return blocked(previous ? "The new reading runs past this shot. Extend Picture first." : "The read runs past this shot. Adjust the lead-in or extend Picture first.");
-    }
+    if (slots[0]!.sceneId !== performance.target.sceneId) return blocked("Check the scene for this reading before playing it across cuts.");
+    const gap = dialoguePictureIssue(timing, picture, timeline.frameRate);
+    if (gap) return blocked(gap);
     timing.intent.overflow = { mode: "across-cuts" };
   }
   const voices = new Set(production.takes.filter(take => take.kind === "voice" &&
@@ -75,8 +76,9 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
       if (clip.source.kind === "take" && voices.has(clip.source.takeId)) {
         return blocked("A voice take for this shot is already on the Cut. Review it before adding another read.");
       }
-      if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue" && dialogueIntersects(clip, timeline.frameRate, timing, production.takes)) {
-        return blocked("Dialogue already plays here. Review the overlap in the Cut.");
+      if (audible.has(track) && effectiveAudioRole(track, clip) === "dialogue") {
+        const collision = dialogueOverlapIssue(clip, timeline.frameRate, timing, production.takes);
+        if (collision) return blocked(collision);
       }
     }
   }

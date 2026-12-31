@@ -41,6 +41,7 @@ it("allows a reply exactly on the next frame but catches one sample past it (#38
       assert.match(boundary.join(" "), /exceeds its slot/);
       assert.match(pair.join(" "), /overlap lacks mutual approval/);
       assert.match(cut.join(" "), /overlap lacks mutual approval.*Cut frame 203\./);
+      assert.match(cut.join(" "), /Cut frame 203 · .*speech exceeds its slot.*extend Picture/i);
     }
   }
 });
@@ -67,6 +68,10 @@ it("lets a reviewed line cross picture cuts within a scene without authorizing a
   assert.deepEqual(dialogueTimingProblems([read.timing], slots, 9), []);
   assert.match(dialogueTimingProblems([read.timing, second.timing], slots, 9).join(" "), /mutual approval/);
   assert.match(dialogueTimingProblems([read.timing], [first, insert], 9).join(" "), /continuous Picture/);
+  const mix = { frameRate: 24 as const, tracks: [], takes: [] };
+  assert.match(dialogueTimingProblems([read.timing], [first, insert], 9, mix).join(" "), /Cut frames 144–167 · .*continuous Picture/);
+  assert.match(dialogueTimingProblems([read.timing], [first, reaction, { ...insert, sceneId: "sc_next" }], 9, mix).join(" "),
+    /Cut frames 168–179 · .*continuous Picture/);
   assert.match(dialogueTimingProblems([read.timing], [first, reaction, { ...insert, sceneId: "sc_next" }], 9).join(" "), /continuous Picture/);
   assert.equal(calculateDialogueTiming(first, 1, 4, intent).ok, false);
   assert.match(dialogueTimingProblems([read.timing], slots, 7).join(" "), /exceeds the production/);
@@ -80,6 +85,11 @@ it("accepts a read ending exactly at a final scene frame but rejects one extra s
   assert.ok(read.ok && long.ok);
   assert.deepEqual(dialogueTimingProblems([read.timing], [first, reaction], reaction.endSec), []);
   assert.match(dialogueTimingProblems([long.timing], [first, reaction], reaction.endSec).join(" "), /continuous Picture/);
+  const mix = { frameRate: 24 as const, tracks: [], takes: [] };
+  assert.deepEqual(dialogueTimingProblems([read.timing], [first, reaction], reaction.endSec, mix), []);
+  const tail = dialogueTimingProblems([long.timing], [first, reaction], reaction.endSec, mix);
+  assert.equal(tail.length, 1);
+  assert.match(tail[0]!, /Cut frame 98 · .*continuous Picture.*extend Picture/);
   const next = { ...reaction, shotId: "sh_c", startSec: reaction.endSec, endSec: 7, sceneId: "sc_next" };
   const reply = calculateDialogueTiming(next, 1, 0);
   assert.ok(reply.ok);

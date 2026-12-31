@@ -651,7 +651,7 @@ describe("Library saved performances (#2100)", () => {
       const row = screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12:blk_again"]')!;
       assert.match(row.textContent!, /Line 2/);
       await act(async () => action(screen, "Review placement")!.click());
-      assert.match(row.textContent!, /Dialogue already plays here/);
+      assert.match(row.textContent!, /Cut frames 0–47 · Dialogue already plays here/);
       assert.ok(action(screen, "Place selected read")!.disabled);
       await typeInto(row.querySelector<HTMLInputElement>('input[type="number"]')!, "2");
       await act(async () => action(screen, "Place selected read")!.click());
@@ -763,6 +763,8 @@ describe("Library saved performances (#2100)", () => {
       const lead = lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!;
       await typeInto(lead, "300");
       assert.ok(action(screen, "Place selected read")!.disabled);
+      const from = saved.timeline.frameRate * 300;
+      assert.ok(lineRow(screen).textContent!.includes(`Cut frames ${from}–${from + saved.timeline.frameRate * 2 - 1}`));
       assert.match(lineRow(screen).textContent!, /extend Picture/);
       await act(async () => action(screen, "Cancel")!.click());
       assert.equal(screen.sent.some(message => message.kind === "place-selected-performance"), false);

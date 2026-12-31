@@ -1,4 +1,4 @@
-import { performanceClipTiming, performanceSound, dialogueSlots, dialogueTimingProblems, type DialogueTiming } from "./dialogue-timing.js";
+import { performanceClipTiming, performanceSound, dialogueSlots, dialogueTimingProblems, soundClipRefusal, type DialogueTiming } from "./dialogue-timing.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import { activeShotFrame } from "./shot-frame.js";
@@ -525,7 +525,7 @@ function audioFromTimeline(
       let loopSec: number | undefined;
       if (clip.source.kind === "artifact" || clip.source.kind === "take") {
         const file = clipSoundFile(clip, production, artifacts);
-        if (!file.ok) return file;
+        if (!file.ok) return production.spine ? file : soundClipRefusal(clip, `${file.reason}. Restore the source or replace the sound clip.`);
         ({ path, segmentInSec, sourceOutSec } = file);
         /*
          * A loop comes round after one pass of its file (SPEC-038 R-105), and the pass is the file's
@@ -539,7 +539,7 @@ function audioFromTimeline(
         const { timing, performance } = calculated;
         // Frame windows draw the editor, but the immutable audio plays its exact physical range.
         const voice = performanceSound(production, clip.source, performance);
-        if (!voice) return { ok: false, reason: "Restore the checked take or switch back to the master recording." };
+        if (!voice) return soundClipRefusal(clip, "Restore the checked take or switch back to the master recording.");
         startSec=timing.speechStartSec; endSec=timing.speechEndSec; physicalInSec=timing.sourceInSec + voice.offsetSec;
         timings.push(timing);
         path = voice.path;

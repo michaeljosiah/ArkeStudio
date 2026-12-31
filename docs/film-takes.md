@@ -259,7 +259,13 @@ When the Cut flags a repeated line, check both placements and keep one.
 If they start and end together, the warning shows the shared frame range
 once. For two different readings, the overlap warning names only the
 frames where both play. Move one reading or review the timing of both.
-A moved trim warning points to the clip as it sits on the Cut.
+If a trim moved or a recording is missing, the warning points to the
+saved clip on the Cut. Restore the recording or choose another reading
+and review its placement.
+
+For a line that crosses a cut, check the first gap in Picture or the
+frames where the voice continues beyond the scene. Move the cue earlier
+or extend Picture to cover the line. Studio keeps the whole reading.
 
 If you share this world, update Studio on the other computers before
 saving a line across cuts. Even after **Undo**, the history retains the
