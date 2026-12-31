@@ -375,6 +375,12 @@ export function isStagePicture(slot: Pick<Slot, "still" | "path">) {
   return !slot.still && slot.path.startsWith("artifacts/");
 }
 
+/** Plan from the approved reference when available. Existing footage can
+ * play in a timing preview but cannot supply a composition or Stage camera. */
+export function canSuggestTake(slot: Slot) {
+  return !slot.finalStill && (slot.still || isStagePicture(slot));
+}
+
 /** SPEC-069 R-22, R-70. Suggest a partition, never a booking. At each cut compare
  * up to three neighbours plus the best remaining groups. In order, avoid
  * splitting speech, isolated shots, extra paid seconds, breaking a shared
@@ -386,7 +392,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   const best: { end: number; seconds: number | null; splits: number; singles: number; total: number; breaks: number; jobs: number }[] = [];
   best[slots.length] = { end: slots.length, seconds: 0, splits: 0, singles: 0, total: 0, breaks: 0, jobs: 0 };
   for (let i = slots.length - 1; i >= 0; i--) {
-    if (slots[i]!.finalStill) {
+    if (!canSuggestTake(slots[i]!)) {
       best[i] = { ...best[i + 1]!, end: i + 1 };
       continue;
     }
@@ -395,7 +401,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
     let cameras = 0;
     for (let end = i + 1; end <= Math.min(i + 3, slots.length); end++) {
       const last = slots[end - 1]!, rest = best[end]!;
-      if (last.finalStill) break;
+      if (!canSuggestTake(last)) break;
       if (isStagePicture(last) && ++cameras > 1) break;
       const seconds = happyWanDuration(last.endFrame - slots[i]!.startFrame, plan.frameRate);
       if (seconds === null && end > i + 1) break;
@@ -413,7 +419,7 @@ export function suggestTakeGroups({ slots, plan, startFrame, cues }: AnimaticRan
   }
   const groups = [];
   for (let i = 0; i < slots.length; i = best[i]!.end) {
-    if (slots[i]!.finalStill) continue;
+    if (!canSuggestTake(slots[i]!)) continue;
     const { end, seconds } = best[i]!;
     groups.push({ slots: slots.slice(i, end), seconds });
   }

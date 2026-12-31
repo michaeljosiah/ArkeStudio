@@ -914,6 +914,10 @@ set-ups and the same whole-second duration calculation as the Take Score.
 `isStagePicture` identifies camera references for grouping, inspection and
 the request panel. Suggestions allow one per group. The Cut groups the
 approved references after an exact return and labels the footage playing now.
+`canSuggestTake` tests each reference in that range. Existing footage without
+a reference and final stills split adjacent groups. The Cut keeps footage
+available to `takeTiming`. Production Chat's `animaticRows` reports its
+working frames as `timing-only` without a provider duration.
 `takeGuideIssue` counts complete readings by output hash for suggestions and
 manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.

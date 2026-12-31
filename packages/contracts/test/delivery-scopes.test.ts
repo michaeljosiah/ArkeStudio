@@ -479,7 +479,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(matchesAnimatic(provisional, snapshot), false);
     assert.deepEqual(animaticPictureChanges(provisional, range)?.map(change => change.after?.kind), ["Final still"]);
     assert.equal(sceneFootageIssue(value, range), null);
-    assert.deepEqual(suggestTakeGroups(range).map(group => group.slots.map(slot => slot.number)), [[1]]);
+    assert.deepEqual(suggestTakeGroups(range), [], "existing footage and a final still need no generation");
     assert.equal(takeTiming(range, [clip.id]).ok, false);
     const path = "artifacts/drawing.png";
     assert.deepEqual(render(episode).overlays, [{ path, startSec: 4, endSec: 6, still: true }]);
@@ -1136,7 +1136,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const groups = () => suggestTakeGroups({ ...range, slots }).map(group => group.slots.map(slot => slot.number));
     Object.assign(slots[0]!, { path: "artifacts/rail.mp4", still: false });
     Object.assign(slots[1]!, { path: "productions/film/footage.mp4", still: false });
-    assert.deepEqual(groups(), [[1, 2, 3]], "footage and a drawing can share the group with one blockout");
+    assert.deepEqual(groups(), [[1], [3]], "ordinary footage separates the two references");
+    assert.deepEqual(suggestTakeGroups({ ...range, slots }).map(group => group.slots[0]!.startFrame),
+      [slots[0]!.startFrame, slots[2]!.startFrame], "keep the gap on the film clock");
+    assert.equal(ok(takeTiming({ ...range, slots }, slots.map(slot => slot.clipId))).pieces.length, 3);
     slots[1]!.path = "artifacts/dolly.mp4";
     range.plan.audio.push({ path: "guide.wav", startSec: .8, endSec: 1.2, sourceInSec: 0, role: "dialogue", gainDb: 0 });
     assert.deepEqual(groups(), [[1], [2, 3]]);

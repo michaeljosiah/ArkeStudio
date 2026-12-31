@@ -1,5 +1,5 @@
 import {
-  animaticContinuity, animaticDecision, approvedTakeRange, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
+  animaticContinuity, animaticDecision, approvedTakeRange, canSuggestTake, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
   productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, temporaryAudio, type WorldBundle,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -69,12 +69,17 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   current?.pauses.forEach(pause => {
     rows.push({ key: `pause:${pause.clipId}:${pause.approvedFrame}`, value: { kind: "pause-revision", ...pause } });
   });
-  for (const { finalStill, clipId, shotId, number, startFrame, endFrame } of range.slots) {
-    if (finalStill) rows.push({ key: "still:" + clipId, value: { kind: "final-still", clipId, shotId, number, startFrame, endFrame } });
-  }
   // One returned movie may span a drawing and a Stage slot. Match by Cut clip.
   const playing = new Map(range.slots.map(slot => [slot.clipId, slot]));
-  suggestTakeGroups(current?.range ?? range, production.performances).forEach(({ slots, seconds }, i) => {
+  const references = current?.range ?? range;
+  for (const original of references.slots) {
+    if (canSuggestTake(original)) continue;
+    const { finalStill, clipId, shotId, number, startFrame, endFrame } = playing.get(original.clipId)!;
+    const bounds = { clipId, shotId, number, startFrame, endFrame };
+    if (finalStill) rows.push({ key: "still:" + clipId, value: { kind: "final-still", ...bounds } });
+    else rows.push({ key: "footage:" + clipId, value: { kind: "timing-only", picture: "footage", ...bounds } });
+  }
+  suggestTakeGroups(references, production.performances).forEach(({ slots, seconds }, i) => {
     rows.push({ key: `group:${i}`, value: { kind: "suggestion", happyWanSeconds: seconds,
       shots: slots.map(original => {
         const slot = playing.get(original.clipId)!;

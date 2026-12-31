@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  isStagePicture, takeCueTimes,
+  canSuggestTake, isStagePicture, takeCueTimes,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type SceneStretch, type TimelineClipCommand,
 } from "@arke-studio/contracts";
@@ -116,7 +116,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
         }}>Review scene layout</Button>
       </div>}
       {capture && (capture.ok
-        ? <Group key={capture.range.slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : "")).join("/")} range={capture.range} onSeek={onSeek}
+        ? <Group key={(current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
+            range={capture.range} onSeek={onSeek}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
@@ -193,19 +194,26 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
   const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
     [slots, range.sceneId, production]);
   const groups = useMemo(() => suggestTakeGroups(references, production.performances), [references, production.performances]);
-  const [selection, setSelection] = useState(() => new Set(groups[0]?.slots.map(slot => slot.clipId)));
+  const timingOnly = useMemo(() => new Set(references.slots.filter(slot => !slot.finalStill && !canSuggestTake(slot))
+    .map(slot => slot.clipId)), [references]);
+  const [selection, setSelection] = useState(() => {
+    const first = slots.findIndex(slot => !slot.finalStill);
+    const preview = groups[0]?.slots ?? slots.slice(first, first + 2).filter(slot => !slot.finalStill);
+    return new Set(preview.map(slot => slot.clipId));
+  });
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
     [range, selection, slots]);
-  const seconds = timing.ok && happyWanDuration(timing.durationFrames, plan.frameRate);
+  const footage = slots.find(slot => selection.has(slot.clipId) && timingOnly.has(slot.clipId));
+  const seconds = timing.ok && !footage && happyWanDuration(timing.durationFrames, plan.frameRate);
   const guideIssue = useMemo(() => timing.ok && takeGuideIssue(production.performances,
     timing.audio.filter(cue => cue.role === "dialogue").map(cue => cue.sourceId)), [timing, production.performances]);
   const tail = timing.ok && seconds ? seconds * plan.frameRate - timing.durationFrames : 0;
-  if (!groups.length) return <p>Every shot uses a final still. No video take is needed.</p>;
+  if (!groups.length && !timingOnly.size) return <p>Every shot uses a final still. No video take is needed.</p>;
   return (
     <>
       <p>Preview from the saved Cut · {plan.frameRate} fps. Choose neighbouring shots or repeat one set-up.</p>
-      <label>Suggested takes
+      {groups.length > 0 && <label>Suggested takes
         <select value={selected} aria-label="Suggested takes" style={{ minWidth: 0, flex: 1 }} onChange={event => {
           const group = groups[Number(event.target.value)];
           if (group) setSelection(new Set(group.slots.map(slot => slot.clipId)));
@@ -215,7 +223,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
             {i + 1} · {group.slots.length === 1 ? "Shot" : "Shots"} {group.slots.map(slot => slot.number).join(", ")} · {group.seconds === null ? "Too long" : group.seconds + " s"}
           </option>)}
         </select>
-      </label>
+      </label>}
       <div role="group" aria-label="Shots in this take">
         {slots.map((slot, index) => {
           const picture = pictures[index]!;
@@ -228,6 +236,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
                 setSelection(next);
               }} />
               <span>{slot.number} · {slot.title} · Set-up {slot.setUp}<br />{picture.name}
+                {timingOnly.has(slot.clipId) && " · Timing only"}
                 {picture.footage && !reviewed && " · Awaiting final review"}</span>
             </label>
             {picture.path && <Link to={`/w/${worldId}/p/${production.meta.id}/${picture.path}`}
@@ -237,9 +246,10 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
-        {seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
+        {footage ? <p>Shot {footage.number} uses footage for timing only. Choose drawings or a Stage blockout to build a Take Score.</p>
+          : seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
           : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
-        {guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
+        {!footage && guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>
@@ -257,7 +267,7 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
           </p>;
         })}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
-        {request(timing.pieces.map(piece => piece.clipId))}
+        {!footage && request(timing.pieces.map(piece => piece.clipId))}
       </>}
     </>
   );
