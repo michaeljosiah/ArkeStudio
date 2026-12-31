@@ -7,7 +7,7 @@ import {
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  performanceWords, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals,
+  filmReturnWarning, performanceWords, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError, SHIPPED_MANIFEST } from "@arke-studio/providers";
@@ -29,6 +29,7 @@ import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
 import { applyHumanTimelineCommand, applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
+import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { inspectTakeScore, takeScoreChangesAtArrival } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
@@ -611,6 +612,14 @@ it("names the reaction in the prompt and checks guide permission on the original
   const speaker = request.dialogueCues![0]!.speaker;
   assert.deepEqual(request.inputImages[0]?.guidePortraits, [{ sheetId: "maren-kest", subject: speaker }]);
   assert.deepEqual(castCompositionMatches(request)[0]?.cast, [{ subject: speaker, role: "speaker’s main photo" }]);
+  const local = await inspectTakeScore(fixture.store, { ...inspection, sound: "local-master" });
+  assert.ok(local.ok);
+  assert.equal(local.request.inputAudios.length, 0);
+  assert.equal(local.request.dialogueCues?.[0]?.localMaster?.startSample, 72000);
+  assert.match(local.request.prompt, /In shot 13, .*speaks off screen/);
+  assert.deepEqual(castCompositionMatches(local.request), castCompositionMatches(request));
+  assert.throws(() => happyWanBody({ ...local.request, inputImages: [{ ...request.inputImages[0]!,
+    digest: request.inputAudios[0]!.digest }] }, () => "file"), /out of the upload/);
   const body = happyWanBody(request, () => "handle");
   assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "handle" }]);
   assert.doesNotMatch(JSON.stringify(body), /guidePortraits|face\.png|main photo|face for /);
@@ -699,6 +708,9 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.equal(place.digest, updated.digest);
   assert.equal((await service.run({ ...check, digest: earlier.digest, allowCastAsComposition: true })).kind, "refused");
   assert.equal(prices, 3);
+  await writeFile(join(fixture.dir, binding.path), "changed recording");
+  const changed = await inspectTakeScore(fixture.store, { ...inspection, sound: "local-master" });
+  assert.ok(!changed.ok && /Approved media changed/.test(changed.reason));
 });
 
 it("places a reply in Episode 2 despite a missing Episode 8 reading outside the mix (#3822)", async t => {
@@ -1390,12 +1402,12 @@ async function quotedDialogue(fixture: Awaited<ReturnType<typeof dialogue>>) {
       prices++;
       return { account: sha256("account"), payableMicros: 4000000, listMicros: 4000000, balanceMicros: 9000000 };
     }, enqueue: async input => { jobs.push(input); return { id: ulid() } as Job; } });
-  const quote = async (clipIds: string[]) => {
+  const quote = async (clipIds: string[], sound: "checked-return-or-master" | "local-master" = "checked-return-or-master") => {
     const inspection = { ...base, kind: "inspect-take-score", requestId: ulid(), sceneId, resolution: 720,
-      approvalId, clipIds, sound: "checked-return-or-master" } satisfies ClientMessage;
+      approvalId, clipIds, sound } satisfies ClientMessage;
     const plan = await inspectTakeScore(store, inspection);
     if (!plan.ok) throw new Error(plan.reason);
-    const rights = { guideBasis: "authorized" as const, reviewedRightsAndLikenesses: true as const,
+    const rights = { ...(sound !== "local-master" && { guideBasis: "authorized" as const }), reviewedRightsAndLikenesses: true as const,
       ...(castCompositionMatches(plan.request).length > 0 && { allowCastAsComposition: true as const }) };
     const priced = await service.run({ ...inspection, ...rights, kind: "quote-topview", digest: plan.digest });
     if (priced.kind !== "quote") throw new Error(JSON.stringify(priced));
@@ -1406,6 +1418,60 @@ async function quotedDialogue(fixture: Awaited<ReturnType<typeof dialogue>>) {
   };
   return { service, quote, jobs, approvalId, get prices() { return prices; } };
 }
+
+it("keeps both recordings local through dispatch and checks the muted return in Episode 2 scene 5 (#3824, #3828)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { store, production, base, sceneId, cut, recordings, dir } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const ids = cut.range.slots.map(item => item.clipId);
+  const guided = await quote(ids);
+  const before = await readAudioRights(store);
+  const { approval, request } = await quote(ids, "local-master");
+  assert.equal(request.inputAudios.length, 0);
+  assert.match(request.prompt, /\[0\.500–2\.500s\].*“/);
+  assert.doesNotMatch(request.prompt, /<<<Audio/);
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.localMaster?.digest), recordings.map(item => sha256(item.bytes)));
+  assert.deepEqual(request.dialogueCues?.map(cue => cue.text), fixture.blocks.map(block => block.text));
+  assert.throws(() => happyWanBody({ ...request, inputAudios: guided.request.inputAudios }, () => "file"), /out of the upload/);
+  assert.equal((await service.run({ ...approval, quoteId: guided.approval.quoteId, requestId: ulid() })).kind, "refused");
+  assert.equal((await service.run(approval)).kind, "queued");
+  const input = jobs[0]!, incoming = input.landing!.dir;
+  const movie = incoming + "/take.mp4";
+  const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+  const permit = await service.prepare(job);
+  await permit.revalidate();
+  assert.deepEqual([...permit.bytes.keys()], request.inputImages.map(item => item.digest));
+  assert.equal(happyWanBody(permit.decision.request, () => "file").inputAudios, undefined);
+  assert.deepEqual(await readAudioRights(store), before);
+  // Even a movie with perfectly matching audio must use the original masters.
+  await mkdir(join(dir, incoming), { recursive: true });
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24));
+  const [pass] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
+  assert.ok(pass);
+  const review = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!;
+  assert.equal(review.retake?.sound, "local-master");
+  assert.equal(returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id), null);
+  const change = returnPictureChange(production(), review, ids[0]!);
+  assert.ok(change, JSON.stringify(review.findings));
+  await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
+    groupId: change.groupId, expectedDigest: change.expectedDigest });
+  const placed = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+  assert.ok(placed.ok);
+  const { plan } = placed.range;
+  assert.deepEqual(plan.audio, cut.range.plan.audio);
+  const intervals = returnSyncIntervals(review);
+  assert.equal(intervals.length, 2);
+  for (const { interval } of intervals) {
+    assert.match(filmReturnWarning(production(), plan)!, /Sync needs review/);
+    await reviewReturnSync(store, { ...base, kind: "review-return-sync", requestId: ulid(), previousId: null,
+      interval, decision: { kind: "offscreen" } });
+  }
+  await fixture.reopen();
+  assert.equal(filmReturnWarning(production(), plan), null);
+  assert.match(filmReturnWarning(production(), { ...plan, audio: plan.audio.slice(1) })!, /approved recording/);
+  const doubled = [...plan.audio, { ...plan.audio[0]!, path: review.sourcePath! }];
+  assert.match(filmReturnWarning(production(), { ...plan, audio: doubled })!, /overlap/);
+});
 
 it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true });

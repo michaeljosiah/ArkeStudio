@@ -137,7 +137,7 @@ export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewRe
     lines.push("Hold the final shot through the full planned duration. Do not end early.");
   }
   // Completed checks can hear no words at all. Incomplete checks set unavailable.
-  if (review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
+  if (request.sound !== "local-master" && review.info?.hasAudio && dialogue.cues.length && !dialogue.unavailable &&
     dialogue.heard.every(word => word.probability >= .5)) {
     if (dialogue.differences.some(word => word.kind === "missing")) lines.push("Do not skip any words in the approved lines.");
     if (dialogue.differences.some(word => word.kind === "extra")) lines.push("Do not repeat or add words or speak the stage directions.");
@@ -146,7 +146,8 @@ export function retakeExclusions(review: NonNullable<ReturnType<typeof topviewRe
     const sec = (frame: number) => (frame / fps).toFixed(3);
     for (const { latest, interval } of returnSyncIntervals(review, history)) {
       if (latest?.decision.kind === "repair") {
-        lines.push(`[${sec(interval.sourceIn)}–${sec(interval.sourceEnd)}s] Keep visible mouth movements in time with the dialogue guide.`);
+        const target = request.sound === "local-master" ? "timed words" : "dialogue guide";
+        lines.push(`[${sec(interval.sourceIn)}–${sec(interval.sourceEnd)}s] Keep visible mouth movements in time with the ${target}.`);
       }
     }
   }

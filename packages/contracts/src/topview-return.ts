@@ -412,7 +412,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     reopenFinding: current ? { record: latest, sourceId: source.id } : null,
     remake: matches && !superseded ? { record: latest, request, ...(matches.speech && { speech: matches.speech }) } : null,
     retake: reviewable ? { record: latest, sourceId: source.id, resolution: request.resolution,
-      ...(request.sound === "checked-return-or-master" ? { sound: request.sound } : {}) } : null,
+      ...(request.sound !== "mute-return-keep-master" ? { sound: request.sound } : {}) } : null,
     ...comparison, sourceHash: info ? source.mediaHash : null,
     sourcePath: source.media ? `productions/${production.meta.id}/takes/${source.id}/${source.media}` : null,
     requestedFrames: request.duration * fps, budgetMicros: approval.budgetMicros,

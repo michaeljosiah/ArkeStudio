@@ -101,7 +101,8 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
       // A saved order may predate the fix for a cue rounded to the end of a take.
       const first = Math.min(cue.startFrame, score.durationFrames - 1);
       const last = Math.max(first, cue.endFrame - 1);
-      const { guide, direction } = cue;
+      const { direction } = cue;
+      const guide = cue.guide ?? cue.localMaster;
       const short = guide && (guide.sourceOutSec - guide.sourceInSec) * score.frameRate < 1 - 1e-9;
       // Non-neighbouring shots can be consecutive on the take clock.
       const piece = score.pieces.find(item => item.takeStart <= first && first < item.takeEnd);
@@ -118,7 +119,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
           {direction.eyes && <p>Eyes · {direction.eyes}</p>}
           {direction.listener && <p>Listener · {direction.listener}</p>}
         </div>}
-        {guide && <p>{guide.name} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
+        {guide && <p>{cue.guide?.name ?? "Local master"} · {takeCueTimes(guide.sourceInSec, guide.sourceOutSec).join("–")} s
           {guide.startSample !== null && guide.endSample !== null && guide.endSample > guide.startSample &&
             (guide.endSample === guide.startSample + 1 ? ` · Sample ${guide.startSample}` : ` · Samples ${guide.startSample}–${guide.endSample - 1}`)}</p>}
         {cut && piece && slot && <div className="fy-taketiming__piece">
@@ -161,7 +162,8 @@ function ScorePlan({ score }: { score: TakeRequest }) {
     <p>Keep {frames} {frames === 1 ? "frame" : "frames"} ({(frames / score.frameRate).toFixed(3)} s).{" "}
       {tail === 0 ? "No spare frames at either end." : "No spare frames at the start. " + trim}
     </p>
-    <p>{score.sound === "checked-return-or-master"
+    <p>{score.sound === "local-master" ? "Voice recordings stay local. Mute the return and check the picture against the Cut’s master sound."
+      : score.sound === "checked-return-or-master"
       ? "Request spoken dialogue. Keep the master until you check the returned words and timing and choose the take’s sound."
       : "Mute the return and keep the Cut’s master sound."} Voice matching is unverified.</p>
   </>;
@@ -198,11 +200,12 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 }
 
 /** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut }: {
+export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut, hasDialogue }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
   remake?: TakeRequest;
   previousLikenesses?: string[] | undefined;
+  hasDialogue?: boolean;
   cut?: Cut;
 }) {
   const route = useTakeRoute();
@@ -295,6 +298,13 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
         <p>The silent movie guides framing, timing and placement. The published rate is higher with video.
           To use a drawing, choose it in the Cut and approve the scene again.</p>
       </>)}
+    {!remake && (hasDialogue || !!retake?.sent?.request.dialogueCues?.length || sound === "local-master" || (score && !!score.dialogueCues?.length)) && <>
+      <label><input type="checkbox" name="localMaster" disabled={locked} checked={sound === "local-master"}
+        onChange={event => { discard(); setSound(event.target.checked ? "local-master" : "mute-return-keep-master"); }} />
+        Keep voice recordings local</label>
+      <p>{sound === "local-master" ? "Topview still receives the words, timing, direction and selected pictures if you approve."
+        : "If you approve, Topview receives the complete recordings as guides, even when the return is muted."}</p>
+    </>}
     {!remake && route && sizes.length > 1 &&
       <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
     <Button size="sm" disabled={inspectionBlocked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>

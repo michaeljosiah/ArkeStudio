@@ -231,6 +231,7 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     return placement;
   });
   const dialogueCues: TakeDialogueCue[] = [];
+  const local = sound === "local-master";
   // Name each distinct recording in binding order, before sorting by cue
   // time. Inspection verifies these names against the retained file bytes.
   const guideNames = new Map<string, string>();
@@ -240,16 +241,16 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const line = lines.find(entry => entry.kind === "dialogue" && (blockId ? entry.blockId === blockId : entry.shotId === shotId));
     if (!line) throw new Error("Resolve the spoken words for " + who + ".");
     const duration = read.provenance.outputTechnical.durationSec;
-    if (!duration || !/\.(mp3|wav)$/i.test(item.path)) throw new Error("Review the audio guide format and duration.");
+    if (!duration || (!local && !/\.(mp3|wav)$/i.test(item.path))) throw new Error("Review the audio guide format and duration.");
     durations.set(item.path, duration);
     const { outputHash, outputTechnical } = read.provenance;
     const name = guideNames.get(outputHash) ?? takeGuideName(guideNames.size);
     guideNames.set(outputHash, name);
     const sourceOutSec = item.sourceInSec + (item.endSec - item.startSec);
     const rate = outputTechnical.sampleRateHz;
-    const guide = { name, sourceInSec: item.sourceInSec, sourceOutSec, startSample: item.sourceSample,
+    const excerpt = { sourceInSec: item.sourceInSec, sourceOutSec, startSample: item.sourceSample,
       endSample: rate ? Math.round(sourceOutSec * rate) : null };
-    if (guide.startSample !== null && guide.endSample !== null && guide.startSample >= guide.endSample) {
+    if (excerpt.startSample !== null && excerpt.endSample !== null && excerpt.startSample >= excerpt.endSample) {
       throw new Error("The guide excerpt for " + who + " is shorter than one sample. Include the neighbouring shot or review the cut.");
     }
     // A reaction shot can use only the end of someone else's sentence.
@@ -261,7 +262,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const { playing, body, eyes, listener } = line.staves ?? {};
     const notes = { ...(playing && { playing }), ...(body && { body }), ...(eyes && { eyes }), ...(listener && { listener }) };
     const performance = Object.values(notes);
-    dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text, guide,
+    dialogueCues.push({ performanceId: read.id, speaker: who, text: line.text,
+      ...(local ? { localMaster: { digest: outputHash, ...excerpt } } : { guide: { name, ...excerpt } }),
       ...(automatic.length && performance.length && { direction: {
         shots: automatic.map(piece => shots.find(shot => shot.id === piece.shotId)!.number),
         ...notes,
@@ -273,8 +275,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     bindings.push({ role: "guide", subject: who, shotId, path: item.path,
       ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
     const [from, to] = takeCueTimes(item.startSec, item.endSec);
-    const [guideIn, guideOut] = takeCueTimes(guide.sourceInSec, guide.sourceOutSec);
-    directions.push(`[${from}–${to}s] ${who}, use ${happyWanReference(guide)} from ${guideIn}s to ${guideOut}s${guide.startSample === null ? "" : " (start sample " + guide.startSample + ")"} for “${line.text}”.`,
+    const [guideIn, guideOut] = takeCueTimes(excerpt.sourceInSec, excerpt.sourceOutSec);
+    directions.push(local ? `[${from}–${to}s] ${who} · “${line.text}”`
+      : `[${from}–${to}s] ${who}, use ${happyWanReference({ name })} from ${guideIn}s to ${guideOut}s${excerpt.startSample === null ? "" : " (start sample " + excerpt.startSample + ")"} for “${line.text}”.`,
       ...(automatic.length === speaking.length ? performance : []));
     for (const piece of speaking) {
       const number = shots.find(shot => shot.id === piece.shotId)!.number;
@@ -300,7 +303,8 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
   const direction = [
     "Use composition frames only for blocking and framing. Do not copy drawn figures or lettering. Use cast references for likeness, build and clothing.",
     cameraClipId && "Use the camera reference only for the camera path, framing, timing and placement. Its blocks must not appear in the film. Follow the shot direction for acting and movement.",
-    sound === "checked-return-or-master"
+    local ? "Preserve the shot changes below. Time visible mouth movements to the written lines. Do not add speech, music, captions or logos."
+      : sound === "checked-return-or-master"
       ? "Preserve the shot changes below. Use the recorded voices at their cues. Speak each timed line exactly once, in order, with the same pauses. No other speech, music, effects, captions or logos."
       : "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
     promptOverrides.length === pieces.length ? undefined : scene.score?.goingIn,

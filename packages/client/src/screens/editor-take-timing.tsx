@@ -123,7 +123,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
               artifacts={artifacts} range={capture.range} slots={slots} worldId={review.worldId} urlFor={review.urlFor}
               disabled={review.disabled} onCommands={onCommands} /></Suspense>}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
-            request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
+            request={(ids, hasDialogue) => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval} hasDialogue={hasDialogue}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />}
             readLabels={readLabels} />
@@ -192,7 +192,7 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
 }
 
 function Group({ range, references, onSeek, request, rehearsal, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
-  range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[]) => React.ReactNode;
+  range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[], hasDialogue: boolean) => React.ReactNode;
   rehearsal: (slots: AnimaticRange["slots"]) => React.ReactNode;
 }) {
   const { slots, plan } = range;
@@ -258,7 +258,7 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
           {rehearsal(selectedFootage)}</>
           : seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
           : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
-        {!footage && guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
+        {!footage && guideIssue && <p role="status">For voice guides · {guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}
         {timing.pieces.map(piece => (
           <div className="fy-taketiming__piece" key={piece.clipId}>
             <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>
@@ -276,7 +276,7 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
           </p>;
         })}
         {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
-        {!footage && request(timing.pieces.map(piece => piece.clipId))}
+        {!footage && request(timing.pieces.map(piece => piece.clipId), timing.audio.some(item => item.role === "dialogue"))}
       </>}
     </>
   );
