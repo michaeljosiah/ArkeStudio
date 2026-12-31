@@ -371,10 +371,21 @@ it("opens the current scene's take suggestions on a phone without entering scene
   await click(details()!);
   await click(find(".fy-taketiming button"));
   assert.match(find(".fy-cut-trim-sheet").textContent!, /Scene 3 · At the harbour/);
+  assert.ok(!find('[aria-label="Suggested takes"]'));
+  assert.match(find(".fy-taketiming").textContent!, /420 frames · 17.500 s.*timing only/i);
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /HappyWan would request|Build Take Score/);
+
+  const next = structuredClone(state);
+  const world = next.world!, production = world.productions[0]!;
+  const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZX", kind: "image" as const, file: "harbour.png" };
+  world.artifacts.push(board);
+  for (const id of ["sh_06", "sh_07"]) production.selections[id] = { trimInSec: 0, startFrameArtifactId: board.id };
+  await act(async () => { __setStateForTest(next); });
   assert.match(find('[aria-label="Suggested takes"]').textContent!, /Shots 6, 7 · 18 s/);
   assert.match(find(".fy-taketiming").textContent!, /Trim 12 frames from the end/);
   assert.equal(find(".fy-scenecap--out"), null);
   assert.deepEqual(sent, []);
+  assert.deepEqual(production.timeline, before);
   assert.deepEqual(state.world!.productions[0]!.timeline, before);
 });
 
