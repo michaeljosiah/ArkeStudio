@@ -183,25 +183,22 @@ export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slot
       saved.start !== range.sceneStart + line.master.firstWordFrame || saved.end !== range.sceneStart + line.master.lastWordEnd ||
       line.firstWordFrame < sourceIn || line.lastWordEnd > sourceIn + end) return null;
   }
-  const pauses = [];
+  const pauses: ReturnScenePause[] = [];
   const left = lines[first - 1], right = lines[after];
   const at = range.sceneStart - sourceIn;
-  // With no other speech, compare both holds to the approved scene,
-  // including pictures outside this order. A guide margin is not a hold.
-  const solo = lines.length === 1 ? lines[0] : undefined;
-  if (solo?.sceneFrames !== undefined) {
-    const { start, end: lastWord, sceneFrames } = solo;
-    if (!Number.isSafeInteger(sceneFrames) || range.sceneStart < 0 || range.sceneStart + end > sceneFrames) return null;
-    const line = timing.lines[0]!;
-    return [
-      { side: "before", sceneEdge: true, master: start, words: at + line.firstWordFrame },
-      { side: "after", sceneEdge: true, master: sceneFrames - lastWord, words: sceneFrames - (at + line.lastWordEnd) },
-    ];
-  }
-  if (left) pauses.push({ side: "before" as const, master: lines[first]!.start - left.end,
+  // First and last speakers can be in different orders. The hold on
+  // either side includes every silent shot up to the approved scene edge.
+  const sceneFrames = lines[0]!.sceneFrames;
+  if (sceneFrames !== undefined && (!Number.isSafeInteger(sceneFrames) || range.sceneStart < 0 ||
+    range.sceneStart + end > sceneFrames || lines.some(line => line.start < 0 || line.end > sceneFrames))) return null;
+  if (left) pauses.push({ side: "before", master: lines[first]!.start - left.end,
     words: at + timing.lines[0]!.firstWordFrame - left.end });
-  if (right) pauses.push({ side: "after" as const, master: right.start - lines[after - 1]!.end,
+  else if (sceneFrames !== undefined) pauses.push({ side: "before", sceneEdge: true,
+    master: lines[first]!.start, words: at + timing.lines[0]!.firstWordFrame });
+  if (right) pauses.push({ side: "after", master: right.start - lines[after - 1]!.end,
     words: right.start - (at + timing.lines.at(-1)!.lastWordEnd) });
+  else if (sceneFrames !== undefined) pauses.push({ side: "after", sceneEdge: true,
+    master: sceneFrames - lines[after - 1]!.end, words: sceneFrames - (at + timing.lines.at(-1)!.lastWordEnd) });
   return pauses;
 }
 

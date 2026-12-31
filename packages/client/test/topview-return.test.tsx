@@ -648,13 +648,17 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await click("Cancel");
     assert.deepEqual(confirmed, [1]);
     await act(async () => root.render(<ReturnPauseDecision connected pauses={[
-      { speaker: "Ife", shift: 6, approvedFrame: 18, workingFrame: 24, changes: [] },
-      { speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84, changes: [{ side: "before", master: 36, words: 24 }] },
+      { speaker: "Ife", shift: 6, approvedFrame: 18, workingFrame: 24, changes: [
+        { side: "before", sceneEdge: true, master: 18, words: 24 }] },
+      { speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84, changes: [
+        { side: "before", master: 36, words: 24 }, { side: "after", sceneEdge: true, master: 30, words: 36 }] },
     ]} confirm={() => confirmed.push(2)} />));
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 6 frames late.*18 to 24.*Ada starts 6 frames early.*90 to 84/);
     assert.match(container.textContent!, /Before the line · Master pause 36 frames · Return pause 24 frames · 12 frames shorter/);
-    assert.equal(container.textContent!.match(/Master pause/g)?.length, 1);
+    assert.match(container.textContent!, /Scene start to first word · Master pause 18 frames · Return pause 24 frames/);
+    assert.match(container.textContent!, /Last word to scene end · Master pause 30 frames · Return pause 36 frames/);
+    assert.equal(container.textContent!.match(/Master pause/g)?.length, 3);
     await click("Confirm timing and use take dialogue");
     assert.deepEqual(confirmed, [1, 2]);
     await act(async () => root.render(<ReturnPauseDecision withPicture connected key="combined"
@@ -1241,6 +1245,12 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
     assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
     assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);
+    const closing = structuredClone(early);
+    closing.sceneSpeech = early.sceneSpeech!.slice(0, 2).map(line => ({ ...line, sceneFrames: 240 }));
+    await act(async () => root.render(<ReturnMonitor world={world} review={closing} />));
+    assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames/);
+    assert.match(container.textContent!, /Last word to scene end · Master pause 156 frames · Return pause 158 frames/);
+    assert.doesNotMatch(container.textContent!, /After this take|Scene start to first word/);
     const solo = structuredClone(early);
     solo.sceneSpeech = [{ performanceId: "read", start: 64, end: 84, sceneFrames: 240 }];
     await act(async () => root.render(<ReturnMonitor world={world} review={solo} />));

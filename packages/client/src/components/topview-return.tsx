@@ -73,7 +73,7 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, seek }: {
     </>}
     {!!pauses?.length && <>
       <strong>Pauses in the approved scene</strong>
-      <p>Compare with the {pauses[0]?.sceneEdge ? "scene boundaries" : "surrounding lines"} from source frame {sourceIn}. The Cut stays unchanged.</p>
+      <p>Compare with the approved scene from source frame {sourceIn}. The Cut stays unchanged.</p>
       {pauses.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "take")}</p>)}
     </>}
     {heard.length > 0 && <>

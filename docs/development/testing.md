@@ -607,7 +607,14 @@ In `topview-dialogue`, a three-second order covers half of a six-second
 scene. Check the opening pause changes from 18 to 12 frames and the
 closing pause from 90 to 96. Confirm, reload the saved timeline and
 compare both intervals in Production Chat. Undo restores the master.
-Check that two speakers still use the gap between their words.
+
+With two speakers, move the question six frames later and the reply six
+frames earlier. Expect three comparisons in review and Production Chat.
+The opening hold grows from 18 to 24 frames, the shared pause drops from
+36 to 24 and the closing hold grows from 30 to 36. Count the shared pause
+only once. Ordering just the reply keeps the preceding speaker in scope.
+Check that a preview missing the closing hold cannot confirm the change.
+An earlier saved edit must retain its voice choice and pass delivery checks.
 
 In the same coordinator test, add room tone throughout the shot and enable
 **Speech first**. Compare the audition and working plan. Returned words

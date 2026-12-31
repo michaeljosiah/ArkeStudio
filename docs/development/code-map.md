@@ -1461,11 +1461,11 @@ identifies the entrance in the review.
 `pausesByLine` in `return-voices.ts` uses `returnScenePauses` for the
 neighbours outside the pass and `returnLineGaps` for both measured edges
 inside it. Show a shared pause once, before the reply if it moved or
-after the preceding line if only that line moved. When the scene contains
-one spoken line and both word edges are measured, `sceneSpeech` in
-`topview-return.ts` supplies the scene length. Compare the words to the scene
-edges, including shots outside the order. The monitor, confirmation,
-Cut and Production Chat share these intervals. `changedPause`
+after the preceding line if only that line moved. For a fully measured
+scene, `sceneSpeech` in `topview-return.ts` supplies the approved length.
+Use each scene edge where there is no neighbouring speaker. Count silent
+shots outside the order. The monitor, confirmation, Cut and Production
+Chat share these intervals. `changedPause`
 checks the overlapping mix, effects and subtitles for each shifted line.
 The command switches all voices together. Each shifted clip carries
 its own pause digest and any speech dip.
@@ -1473,6 +1473,9 @@ its own pause digest and any speech dip.
 the `dialogue-pause` group through the human-only conform command. The
 ordinary dialogue action cannot approve it. `takeSound.pauseDigest`
 binds the decision to the measured edges, pauses, take and approval.
+For existing multi-line edits the scene holds follow from the pinned
+scene and measured words. Keep the saved digest stable. The command
+digest includes the full comparison so an older preview needs review.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.
