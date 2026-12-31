@@ -117,6 +117,9 @@ export function scoreDubPlan(input: {
   const speakers = new Map(input.speakers.map(speaker => [speaker.sheetId, speaker]));
   const acting = input.acting ?? (() => undefined);
   const refusals: string[] = [];
+  if (board.cues.some(cue => cue.spot.followWord && cue.outside)) {
+    return { parts: [], refusals: ["Check the first word and make sure each linked sound fits in the scene before dubbing."] };
+  }
   if (board.sec < DUB_PICTURE_SEC.min) return { parts: [], refusals: [`The scene is ${tenth(board.sec)} s on the cut; a dub needs at least ${DUB_PICTURE_SEC.min} s of picture.`] };
   // Each part takes whole shots while its picture and its prompt fit; a shot that alone is longer than
   // the model takes is cut where the model stops. No part ends inside a timed line: the line would be

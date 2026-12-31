@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, scoreClock, scoreDubPlan, sha256Hex, type PerformanceRecord } from "../src/index.js";
 import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardRead, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
@@ -30,6 +31,91 @@ const score = (lines: ScoreLine[]): Pick<SceneScore, "beats" | "setUpOf"> =>
   ({ beats: [{ number: 1, name: "One", shotIds: ["sh_c1", "sh_c2", "sh_c3"], lines }], setUpOf: new Map([["sh_c1", "A"], ["sh_c2", "B"], ["sh_c3", "A"]]) });
 
 describe("the Score's sound board", () => {
+  it("uses the saved placement across a cut without replacing a hand-timed spot (#3820)", () => {
+    const made = production(), sceneId = "sc_creek", shotId = "sh_c1", blockId = "blk_wait";
+    const current = made.scenes[1]!;
+    if (!("shots" in current)) throw new Error("linear scene");
+    made.meta.kind = "film";
+    const speaker = "ife", text = "Wait.", digest = "sha256:" + sha256Hex(text);
+    current.script = { blocks: [{ id: blockId, kind: "dialogue", speaker, text }] };
+    current.shots[0]!.covers = [{ blockId, textDigest: digest }];
+    const target = { sceneId, shotId, blockId, speakerSheetId: speaker, authoredTextHash: digest, sceneVersion: 1, productionId: made.meta.id };
+    const id = "pf_01J8G0000000000000000000P1", hash = "sha256:" + "1".repeat(64);
+    const durationSec = 2 + 1 / 48000;
+    made.performances.push({ id, target, file: "read.wav", provenance: { outputHash: hash, outputTechnical: { durationSec } } } as PerformanceRecord);
+    made.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: AT });
+    made.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+    const timing = DialogueTimingIntentSchema.parse({ overflow: { mode: "across-cuts" } });
+    const timeline = applyTimelineCommands(seedStoryPictureTimeline(made), [
+      { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", name: "Voice" },
+      { kind: "place", trackId: "tr_voice", clip: { id: "cl_wait", startFrame: 120, durationFrames: 49, sourceInFrames: 0,
+        source: { kind: "performance", performanceId: id, shotId, label: "Wait", sourceHash: hash, leadInSec: 1, timing } } },
+    ]);
+    made.timeline = { status: "ready", timeline };
+    const lines = [{ ...line("l1", speaker, text, shotId), blockId }];
+    const sound = (spots: ScoreSpot[] = []) => sceneSoundBoard({ production: made, timeline, sceneId, score: score(lines), spots })!;
+    const board = (spots?: ScoreSpot[]) => sound(spots).lanes[0]!.lines[0]!;
+    const direct = () => scoreClock({ shots: [current.shots[0]!], lines, saved: { production: made, sceneId } });
+    assert.deepEqual(board().cutFrames, { start: 120, end: 169 });
+    assert.deepEqual(direct().lines[0]!.cutFrames, board().cutFrames);
+    assert.equal(direct().lines[0]!.start, 1);
+    assert.equal(direct().lengthSec, board().endSec);
+    assert.equal(Math.round(board().endSec * 48000), 144001);
+    const chat = soundBoardRead(sound()).lines[0]!;
+    assert.equal(chat.endSec, 3);
+    assert.deepEqual(chat.cutFrames, board().cutFrames);
+    assert.equal(direct().cut[0]!.end, 2);
+    // A second beat within this picture owns no separate shot.
+    assert.deepEqual(scoreClock({ shots: [], lines, saved: { production: made, sceneId } }), direct());
+    const angle = { id: "sh_new", durationSec: 3 };
+    const draft = scoreClock({ shots: [current.shots[0]!, angle], saved: { production: made, sceneId },
+      lines: [...lines, line("l2", speaker, "Not recorded yet.", angle.id)] });
+    assert.deepEqual(draft.cut, direct().cut);
+    assert.deepEqual(draft.lines[0], direct().lines[0]);
+    assert.equal(draft.lines[1]!.cutFrames, undefined);
+    assert.ok(draft.lines[1]!.start >= draft.cut[0]!.end);
+    const takeId = "tk_01J8E0000000000000000000T2";
+    made.takes.push({ id: takeId, kind: "clip", coversShots: [shotId] } as ProductionBundle["takes"][number]);
+    made.selections[shotId] = { acceptedTakeId: takeId, trimInSec: 0 };
+    const cue: ScoreSpot = { id: "sp_wait", lane: "line", takeId, atSec: .25, endSec: 1, blockId, by: "person" };
+    const hand = board([cue]);
+    assert.deepEqual([hand.atSec, hand.endSec, hand.spotId, hand.cutFrames], [.25, 1, cue.id, undefined]);
+    assert.ok(hand.hasReading, "a hand-timed line can still offer its audible recording to an effect");
+    const effect: ScoreSpot = { id: "sp_click", lane: "effect", what: "Click", takeId, atSec: .5, by: "person" };
+    const spots: ScoreSpot[] = [effect, { ...effect, id: "sp_latch", what: "Latch", followWord: blockId },
+      { id: "sp_hush", lane: "room", dip: true, takeId, atSec: .25, endSec: .75, followWord: blockId, by: "person" }];
+    assert.equal(sound(spots).outside, 2, "no measured start yet");
+    assert.match(scoreDubPlan({ board: sound(spots), speakers: [] }).refusals.join(" "), /first word/i);
+    made.performanceWordChecks = [{ requestId: id.slice(3), ts: AT, performanceId: id,
+      comparison: { status: "compared", audioHash: hash, targetTextHash: digest, observedText: text,
+        transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact", differences: [], boundaryAlignment: "unavailable" },
+      speech: { startSec: .25, endSec: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } } }];
+    const linked = sound(spots);
+    const spotted = sound([...spots, cue]);
+    assert.equal(spotted.lanes[0]!.lines[0]!.atSec, .25);
+    assert.equal(spotted.cues[1]!.atSec, 1.25, "link to the word, even when the line itself is spotted on the take");
+    assert.deepEqual(linked.cues.map(item => [item.atSec, item.endSec]), [[.5, undefined], [1.25, undefined], [1.25, 1.75]]);
+    assert.equal(soundBoardRead(linked).cues[1]!.sceneAtSec, 1.25);
+    const bed: ScoreSpot = { ...effect, id: "sp_bed", lane: "room", what: "Surf" };
+    const dub = scoreDubPlan({ board: sound([...spots, bed]), speakers: [{ sheetId: speaker, name: "Ife" }] });
+    assert.match(dub.parts[0]!.prompt, /1\.3 Latch/);
+    assert.match(dub.parts[0]!.prompt, /falls away from 1\.3 to 1\.8/);
+    assert.equal(linked.lanes[0]!.lines[0]!.cueFrame, 126, "Cut frames include the preceding scene");
+    assert.equal(spots[1]!.atSec, .5, "the take's own placement survives");
+    assert.equal(sound([{ ...spots[2]!, endSec: 59 }]).outside, 1, "never shorten a linked dip to fit");
+    const voice = timeline.tracks.find(track => track.id === "tr_voice")!;
+    voice.muted = true;
+    assert.equal(board([cue]).hasReading, undefined);
+    assert.equal(sound(spots).outside, 2, "a muted reading cannot time a sound");
+    assert.equal(board().timed, false);
+    voice.muted = false;
+    voice.clips.push({ ...voice.clips[0]!, id: "cl_copy" });
+    assert.equal(direct().lines[0]!.cutFrames, undefined);
+    voice.clips.pop();
+    delete made.performanceReview.selections[performanceLineKey(target)];
+    assert.equal(board().timed, false);
+  });
+
   it("draws the scene's stretch of the cut on its own clock, each shot with its set-up", () => {
     const made = production();
     const timeline = seedStoryPictureTimeline({ ...made, scenes: made.scenes.slice(0, 2) });

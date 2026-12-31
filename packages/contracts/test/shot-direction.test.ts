@@ -28,7 +28,7 @@ describe("a shot's Direction document", () => {
       "- **Body** Ade completely still; lips part a fraction; breath held",
       "- **Eyes** Ade down to her hand; up to her face at 1.8 s",
       "",
-      "### IFE · off screen · 2.4 s",
+      "### IFE · off screen · Rehearsal · 2.4 s",
       "**You have something on your lips.**",
       "",
       "- **Playing** To make it ordinary",
@@ -38,6 +38,13 @@ describe("a shot's Direction document", () => {
       "### Action · 5.2 s",
       "*His hand tightens on the bottle until the plastic cracks.*",
     ].join("\n"));
+  });
+
+  it("shows the whole off-screen reading across the cut without editing the script (#3820)", () => {
+    const spans = SPANS.map(span => span.key === "blk_lips" ? { ...span, cutFrames: { start: 66, end: 114 } } : span);
+    const saved = directionMarkdown({ lines: LINES, spans, nameOf: id => names[id] ?? id, onScreen: () => false });
+    assert.match(saved, /### IFE · off screen · Cut frames 66–113/);
+    assert.deepEqual(readDirection(saved, LINES.length), readDirection(doc(), LINES.length));
   });
 
   it("reads back to no change when nothing was typed", () => {
@@ -71,7 +78,7 @@ describe("a shot's Direction document", () => {
   });
 
   it("reads nothing back where the lines no longer match the shot's, so no stave lands on the wrong line", () => {
-    assert.equal(readDirection(doc().replace("### IFE · off screen · 2.4 s\n", ""), LINES.length), null);
+    assert.equal(readDirection(doc().replace("### IFE · off screen · Rehearsal · 2.4 s\n", ""), LINES.length), null);
     assert.equal(readDirection(`${doc()}\n\n### A line of my own`, LINES.length), null);
   });
 

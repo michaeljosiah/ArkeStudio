@@ -45,6 +45,7 @@ import {
   carriesShotWhereabouts,
   carriesSceneScore,
   carriesScoreSpots,
+  carriesScoreWordLink,
   carriesStagePosition,
   SCENE_SONG_WINDOW_SCHEMA_VERSION,
   BOARD_TARGET_SCHEMA_VERSION,
@@ -53,6 +54,7 @@ import {
   SHOT_WHEREABOUTS_SCHEMA_VERSION,
   SCENE_SCORE_SCHEMA_VERSION,
   SCENE_SCORE_SPOTS_SCHEMA_VERSION,
+  SCORE_WORD_LINK_SCHEMA_VERSION,
   carriesStageEasing,
   carriesStagePerformance,
   carriesStageRig,
@@ -1388,6 +1390,7 @@ export class Committer {
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesShotWhereabouts(f.newContent)) ? SHOT_WHEREABOUTS_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesSceneScore(f.newContent)) ? SCENE_SCORE_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesScoreSpots(f.newContent)) ? SCENE_SCORE_SPOTS_SCHEMA_VERSION : 0,
+      files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesScoreWordLink(f.newContent)) ? SCORE_WORD_LINK_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesStagePosition(f.newContent)) ? PLACE_PLAN_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && carriesBeat(f.newContent)) ? VISUAL_NOVEL_SCHEMA_VERSION : 0,
       // The kind as much as the beat: a visual novel created or converted, before any beat is set.

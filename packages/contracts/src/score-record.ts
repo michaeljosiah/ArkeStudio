@@ -142,7 +142,7 @@ export type ScoreSound = z.infer<typeof ScoreSoundSchema>;
  * is heard and when, on the picture as it plays. Not the stave above, which says what is wanted before
  * the shoot: a spot is timed, in its take's own seconds, so a trim in the Cut does not move it (turn
  * 294 rule 6), and is drawn on the Sound view wherever the scene's cut plays that moment, or outside
- * it where a trim took the moment away.
+ * it where a trim took the moment away. An explicit first-word link overrides only the board time.
  */
 export const SCORE_SPOT_LANES = ["line", "effect", "room", "music"] as const;
 export type ScoreSpotLane = (typeof SCORE_SPOT_LANES)[number];
@@ -160,6 +160,8 @@ export const ScoreSpotSchema = z
     /** What it is, in the words Seed Audio is told. A line's words are the Score's own: its block says which. */
     what: words.optional(),
     blockId: z.string().min(1).optional(),
+    /** SPEC-069 R-32. Keep take time for unlinking. Only this explicit choice follows speech. */
+    followWord: z.string().min(1).optional(),
     loud: z.enum(SCORE_SPOT_LOUD).optional(),
     near: z.enum(SCORE_SPOT_NEAR).optional(),
     offScreen: z.literal(true).optional(),
@@ -169,8 +171,15 @@ export const ScoreSpotSchema = z
     /** Who placed it: Arke's spotting, or the person by hand. */
     by: z.enum(["arke", "person"]),
   })
-  .strict();
+  .strict().refine(spot => !spot.followWord || spot.lane === "effect" ||
+    (spot.lane === "room" && spot.dip === true && spot.endSec !== undefined),
+    "Only an effect or a timed room dip can follow a word.");
 export type ScoreSpot = z.infer<typeof ScoreSpotSchema>;
+
+export function linkedSoundCues(spots: readonly ScoreSpot[] = []) {
+  return spots.flatMap(spot => spot.followWord ? [{ spot, blockId: spot.followWord,
+    text: spot.lane === "room" ? "Room dip" : spot.what?.trim() || "Effect" }] : []);
+}
 
 export const SceneScoreRecordSchema = z
   .object({
@@ -259,6 +268,7 @@ export interface ScorePatch {
 
 /** A spot as a patch, by its id: a new spot names its lane, take and time; null takes it away. */
 export interface ScoreSpotPatch {
+  followWord?: string | null | undefined;
   lane?: ScoreSpotLane | undefined;
   takeId?: string | undefined;
   atSec?: number | undefined;
@@ -329,7 +339,7 @@ const spotPatchFields = {
   none: z.boolean().optional(),
 };
 const SpotPatchSchema: z.ZodType<ScoreSpotPatch, z.ZodTypeDef, ScoreSpotPatch> = z
-  .object({ ...spotPatchFields, by: z.enum(["arke", "person"]).optional() })
+  .object({ ...spotPatchFields, followWord: z.string().min(1).nullable().optional(), by: z.enum(["arke", "person"]).optional() })
   .strict();
 
 const scorePatchFields = {
@@ -362,7 +372,7 @@ export const ChatScorePatchSchema: z.ZodType<ChatScorePatch, z.ZodTypeDef, ChatS
  * `arkeSpotted`, so the card, its preview and its write all say so, and the Sound view can tell
  * Arke's spotting from the person's hand.
  */
-export type ChatScoreSpotPatch = Omit<ScoreSpotPatch, "by">;
+export type ChatScoreSpotPatch = Omit<ScoreSpotPatch, "by" | "followWord">;
 export interface ChatSetScorePatch extends ChatScorePatch {
   spots?: Record<string, ChatScoreSpotPatch | null> | undefined;
 }
@@ -532,6 +542,7 @@ export function applyScorePatch(current: SceneScoreRecord | undefined, patch: Sc
       if (!spot.success) { refused.push(`spot ${id} needs its lane, its take and when`); continue; }
       if (spot.data.lane === "line" && spot.data.blockId === undefined) { refused.push(`spot ${id} is a line and names no line`); continue; }
       if (spot.data.blockId !== undefined) block(spot.data.blockId, `spot ${id}`);
+      if (change.followWord) block(change.followWord, `first word for ${id}`);
       if (spot.data.endSec !== undefined && spot.data.endSec <= spot.data.atSec) { refused.push(`spot ${id} ends before it starts`); continue; }
       spots.set(id, spot.data);
     }

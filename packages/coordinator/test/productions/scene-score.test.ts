@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SceneRecordSchema, type ProductionCardPreview } from "@arke-studio/contracts";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
-import { carriesSceneScore, carriesScoreSpots, previewCarriesSceneScore, previewCarriesScoreSpots, SCENE_SCORE_SCHEMA_VERSION, SCENE_SCORE_SPOTS_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
+import { carriesSceneScore, carriesScoreSpots, previewCarriesSceneScore, previewCarriesScoreSpots, previewCarriesScoreWordLink,
+  SCENE_SCORE_SCHEMA_VERSION, SCENE_SCORE_SPOTS_SCHEMA_VERSION, SCORE_WORD_LINK_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { SUPPORTED_SCHEMA_VERSION } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -30,6 +31,30 @@ const file = (dir: string) => join(dir, "productions", PRODUCTION, "scenes", "04
 const onDisk = async (dir: string) => SceneRecordSchema.parse(JSON.parse(await readFile(file(dir), "utf8")));
 
 describe("a scene's Score on disk (epic 3511)", () => {
+  it("raises the world on the first spoken link, preserves it on reload and restores take time on unlink", async () => {
+    const dir = await makeTempWorld();
+    await writeFile(file(dir), JSON.stringify({ ...await onDisk(dir), script: { blocks: [
+      { id: "blk_stop", kind: "action", text: "She stops." },
+      { id: "blk_wait", kind: "dialogue", speaker: "maren-kest", text: "Wait." },
+    ] } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => store.close());
+    const effect = { lane: "effect" as const, takeId: "tk_01J8E0000000000000000000T1", what: "Knock", atSec: .25 };
+    const link = async (followWord: string | null) => applySceneCommand(store, { ...base, baseVersion: (await onDisk(dir)).version,
+      command: { kind: "set-score", score: { spots: { sp_knock: { ...effect, followWord } } } } });
+    await assert.rejects(link("blk_stop"), /spoken line/);
+    assert.ok(store.getBundle().meta.schemaVersion < SCORE_WORD_LINK_SCHEMA_VERSION);
+    await link("blk_wait");
+    await store.reload();
+    const scene = await onDisk(dir);
+    assert.equal(scene.score?.spots?.[0]?.followWord, "blk_wait");
+    assert.equal(store.getBundle().meta.schemaVersion, SCORE_WORD_LINK_SCHEMA_VERSION);
+    assert.ok(previewCarriesScoreWordLink({ kind: "scene", before: scene, after: scene } as ProductionCardPreview));
+    await link(null);
+    assert.deepEqual((await onDisk(dir)).score?.spots, [{ id: "sp_knock", ...effect, by: "person" }]);
+    assert.equal(store.getBundle().meta.schemaVersion, SCORE_WORD_LINK_SCHEMA_VERSION);
+  });
+
   it("is written by set-score, raises the world past builds that would drop the scene, and is cleared", async () => {
     const { store, dir } = await open();
     assert.ok(store.getBundle().meta.schemaVersion < SCENE_SCORE_SCHEMA_VERSION, "a world from before it");

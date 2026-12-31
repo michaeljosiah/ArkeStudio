@@ -17,6 +17,10 @@ import {
   drawingRehearsal,
   returnSlotClip,
   sceneDialogueGuides,
+  sceneScore,
+  sceneSoundBoard,
+  scoreClock,
+  soundBoardRead,
   calculateDialogueTiming,
   performanceClipFrames,
   secondsToFrames,
@@ -823,6 +827,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
         provenance: { outputHash: board.hash, outputTechnical: { durationSec: clip.durationFrames / 24, sampleRateHz: 48000 } },
       } as ProductionBundle["performances"][number]);
       value.performanceReview.selections["sc_a/" + shot.id + "/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+      value.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: AT });
       clip.source = { kind: "performance", performanceId: id, shotId: shot.id, sourceHash: board.hash, label: speaker, leadInSec,
         timing: DialogueTimingIntentSchema.parse(index === 0 ? { overflow: { mode: "across-cuts" } } : {}) };
     }
@@ -867,6 +872,8 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.ok(alternate.transcript?.status === "compared");
     alternate.transcript.audioHash = alternate.provenance.outputHash;
     longer.performances.push(alternate);
+    longer.performanceReview.reviews.push({ target: alternate.target, performanceId: alternate.id,
+      decision: "accept", by: "user", requestId: alternate.id.slice(3), ts: AT });
     choice.performanceId = alternate.id;
     const leadInSec = 0.25 - 0.6;
     reply.source = { ...reply.source, performanceId: alternate.id, sourceHash: alternate.provenance.outputHash, leadInSec };
@@ -917,6 +924,26 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const recut = ok(buildRenderPlan({ ...input, production: replacement, timeline: replacement.timeline })).plan;
     assert.deepEqual(recut.items, delivery.items);
     assert.deepEqual(recut.audio, revised.plan.audio);
+    // Compare the two voice-overs on the actual edit that feeds each decode.
+    // Actions and the click still have their own time. Never infer dialogue from them.
+    const score = sceneScore({ scene: page, beats: [shots.map(shot => shot.id)], defaults: undefined, nameOf: id => id });
+    const lines = score.beats.flatMap(beat => beat.lines);
+    function compareReadings(film: ProductionBundle, plan: RenderPlan, reaction: number) {
+      assert.ok(film.timeline?.status === "ready");
+      const direct = scoreClock({ shots: page.shots, lines, saved: { production: film, sceneId: page.id } });
+      const sound = sceneSoundBoard({ production: film, sceneId: page.id, timeline: film.timeline.timeline, score, shots })!;
+      assert.equal(direct.cut[1]!.start * fps, reaction);
+      assert.equal(sound.shots[1]!.atSec * fps, reaction);
+      const samples = (start: number, end: number) => [Math.round(start * 48000), Math.round(end * 48000)] as const;
+      const expected = plan.audio.filter(item => item.role === "dialogue").map(item => samples(item.startSec, item.endSec));
+      assert.equal(expected.length, 2);
+      assert.deepEqual(direct.lines.filter(item => item.cutFrames).map(item => samples(item.start, item.end)), expected);
+      assert.deepEqual(sound.lanes.flatMap(lane => lane.lines.map(item => samples(item.atSec, item.endSec))), expected);
+      assert.deepEqual(soundBoardRead(sound).lines.map(item => item.cutFrames),
+        expected.map(([start, end]) => ({ start: Math.floor(start / 2000), end: Math.ceil(end / 2000) })));
+    }
+    compareReadings({ ...value, timeline: muteReaction(timeline) }, delivery, cut);
+    compareReadings(replacement, recut, cut);
     if (process.env.ARKE_TEST_FFMPEG) {
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, recut, cut, [cues[0], cues[1], ["ife", 147.6, 222]]);
@@ -978,6 +1005,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const next = applyTimelineCommands(timeline, commands, { selections, sourceLength: sourceLengthFramesFor(mapped, input.artifacts) });
     const applied = ok(buildRenderPlan({ ...input, production: mapped, timeline: { status: "ready", timeline: next } })).plan;
     assert.deepEqual(applied.audio, selected.plan.audio);
+    compareReadings({ ...mapped, timeline: { status: "ready", timeline: next } }, applied, actual);
     assert.equal(applied.totalSec, preview.totalSec);
     const movie = `productions/bell-watch/takes/${pass.id}/clip.mp4`;
     assert.deepEqual(applied.items.slice(0, 2).map(item => item.type === "clip" && item.path), [movie, movie]);

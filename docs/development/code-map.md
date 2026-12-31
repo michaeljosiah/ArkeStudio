@@ -1510,6 +1510,17 @@ binds the decision to the measured edges, pauses, take and approval.
 For existing multi-line edits the scene holds follow from the pinned
 scene and measured words. Keep the saved digest stable. The command
 digest includes the full comparison so an older preview needs review.
+`return-voices.ts` includes the sound cues attached to each shifted
+screenplay block in that comparison. `score-readings.ts` uses the
+selected recording’s measured first word. For a confirmed pause change
+it uses `confirmedCueFrames`, which checks the actual scene mix through
+the delivery voice checks. Direct, Sheet, Sound and `get_scene_sound`
+share the Cut frame. A person can also set `ScoreSpot.followWord` to a
+dialogue block on an effect or timed room dip. The first link raises the
+world to schema 205. The spot retains its original take time for unlinking.
+`sceneSoundBoard` supplies resolved times to the dub planner. A missing
+word or an overrun holds the spot for review and prevents a new dub.
+Existing Cut clips and unlinked spots keep their own timing.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.
@@ -1666,13 +1677,18 @@ the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Topview and Cut recordings share `repeatedSpeech`
-in `audio/transcript-comparison.ts`. For each measured segment, compare
-both sides of one pause against the whole segment’s recognized words.
+in `audio/transcript-comparison.ts`. For each measured interval, compare
+both sides of one pause against the whole interval’s recognized words.
 If both match, keep both sets of measured words, adding the second
 part’s sample offset once. A failed measurement leaves the timing
 unavailable. Text alone never supplies word times.
-Contracts `return-dialogue.ts` joins current segment
-measurements on the source clock and compares complete lines in order. The
+In contracts, `return-dialogue.ts` supplies `returnSpeechWindow`. Each
+filed cut inside a complete guide joins adjoining shots of the same pass
+for recognition. Each shot stores the full measured interval. Compare
+identical results once on the source clock and hold conflicting or partial
+rechecks. Older checks covering one shot at a time remain readable.
+For Topview, the local reader’s lone `[BLANK_AUDIO]` marker means no
+words only when `voicedStretches` also finds no likely voice. The
 monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
@@ -1742,10 +1758,20 @@ the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 It also checks a signed lead-in against adjacent Picture clips in one scene.
+`score-readings.ts` uses the playback source and placement checks for a
+unique, selected, audible reading. `score-clock.ts` projects those times
+onto a continuous run of shots in Direct and shot Direction. Standalone
+rehearsal uses the existing estimates. `score-sound.ts` puts the same
+readings on the scene clock for Sound, Chat and dub planning. Existing
+spots retain their own take times and a reading never creates a spot.
 Cut Library’s `editor-selected-read.tsx` previews the start. For a single
 placed reading in a film or series, **Review timing** starts from its
 saved lead-in. It checks the editor frames and the audible interval
 against other clips on the lane. Replacement keeps the original start.
+For an existing mutual overlap, the Library checks both selected reads
+and previews the same shift on both. The command's existing `partner`
+field keeps the two placements in one history entry. A nearby line
+or a one-sided link cannot authorize a paired move.
 Locate remains read-only. See `client/test/library.test.tsx`. The existing
 `place-selected-performance` command verifies the selection and collisions
 in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending

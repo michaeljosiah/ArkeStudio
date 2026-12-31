@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   characterLabels,
+  cutFrames,
   orderedShots,
   parseMentions,
   personIn,
@@ -73,6 +74,12 @@ export function ScoreLanes({
 }) {
   const length = clock.lengthSec;
   const lineOf = new Map(lines.map((line) => [line.key, line]));
+  // A cue note, a dip and an effect can deliberately share one word.
+  const marksAt = new Map<number, string[]>();
+  for (const cue of clock.cues) {
+    const label = cue.cutFrame === undefined ? cue.text : cue.text + " · Cut frame " + cue.cutFrame;
+    marksAt.set(cue.at, [...(marksAt.get(cue.at) ?? []), label]);
+  }
   return (
     <div className="fy-score__lanes" data-proposed={proposed || undefined} data-compact={compact || undefined}>
       <div className="fy-score__lane fy-score__lane--ruler"><span className="fy-score__lanelabel" /><div className="fy-score__track">
@@ -100,7 +107,7 @@ export function ScoreLanes({
               data-chosen={chosen === span.key || undefined}
               data-unmade={line.shotId === undefined || undefined}
               style={style}
-              title={line.text}
+              title={line.text + " · " + (span.cutFrames ? cutFrames(span.cutFrames) : "Rehearsal")}
               aria-pressed={chosen === span.key}
               onClick={() => onChoose?.(span.key)}
             >
@@ -132,7 +139,9 @@ export function ScoreLanes({
       {compact ? null : (
         <div className="fy-score__lane fy-score__lane--sound"><span className="fy-score__lanelabel"><Speaker size={13} />Sound</span><div className="fy-score__track">
           <span className="fy-score__bed" style={at(0, length, length)} />
-          {clock.cues.map((cue, index) => <span key={index} className="fy-score__cue" style={{ left: pct(cue.at, length) }}>{cue.text}</span>)}
+          {[...marksAt].map(([time, labels]) => <span key={time} className="fy-score__cue" style={{ left: pct(time, length) }} title={labels.join(" · ")}>
+            {labels[0]}{labels.length > 1 && " +" + (labels.length - 1)}
+          </span>)}
         </div></div>
       )}
     </div>
@@ -209,11 +218,12 @@ export function SceneScoreDirect({
   const names = useMemo(() => new Map([...characterLabels(world.sheets)].map(([id, { label }]) => [id, label])), [world.sheets]);
   const shotsById = useMemo(() => new Map(orderedShots(scene).map((shot) => [shot.id, shot])), [scene]);
   const clock = useMemo(() => beat === undefined ? null : scoreClock({
+    ...(!proposed && { saved: { production, sceneId: scene.id, artifacts: world.artifacts } }),
     shots: beat.shotIds.flatMap((shotId) => shotsById.get(shotId) ?? []),
     lines: beat.lines,
     setUpOf: score.setUpOf,
     ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }),
-  }), [beat, shotsById, score.setUpOf, scene.score?.sound]);
+  }), [beat, shotsById, score.setUpOf, scene.score?.sound, production, scene.id, proposed, world.artifacts]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [intentOpen, setIntentOpen] = useState(false);
   if (beat === undefined || clock === null) return null;
@@ -328,7 +338,9 @@ export function SceneScoreDirect({
           <div className="fy-score__detailhead">
             {speaker === undefined ? null : <span className="fy-score__face fy-score__face--big"><SheetPicture world={world} sheet={speaker} /></span>}
             <div>
-              <span className="fy-score__detailwho">{[speaker === undefined ? "Action" : names.get(speaker.id) ?? speaker.name, lineLetter, chosenSpan === undefined ? undefined : `${chosenSpan.start} s`].filter(Boolean).join(" · ")}</span>
+              <span className="fy-score__detailwho">{[speaker === undefined ? "Action" : names.get(speaker.id) ?? speaker.name, lineLetter,
+                chosenSpan?.cutFrames ? cutFrames(chosenSpan.cutFrames) :
+                  chosenSpan && `Rehearsal · ${chosenSpan.start} s`].filter(Boolean).join(" · ")}</span>
               <span className={chosenLine.kind === "dialogue" ? "fy-score__detailwords" : "fy-score__detailact"}>{chosenLine.text}</span>
             </div>
           </div>

@@ -613,6 +613,16 @@ export function previewCarriesScoreSpots(preview: ProductionCardPreview | undefi
   return [preview.before, preview.after].some((scene) => scene?.score?.spots !== undefined);
 }
 
+/** Older readers reject the whole scene if a strict spot names a first word. */
+export const SCORE_WORD_LINK_SCHEMA_VERSION = 205;
+export function carriesScoreWordLink(raw: string): boolean {
+  try { return parseSceneRecord(raw).score?.spots?.some(spot => !!spot.followWord) ?? false; }
+  catch { return false; }
+}
+export function previewCarriesScoreWordLink(preview: ProductionCardPreview | undefined): boolean {
+  return preview?.kind === "scene" && [preview.before, preview.after].some(scene => scene?.score?.spots?.some(spot => !!spot.followWord));
+}
+
 /**
  * A shot that names the place's position its camera started from (design turn 285, issue 2302)
  * carries a strict staging field a build before the Plan drops the whole scene over, so the world

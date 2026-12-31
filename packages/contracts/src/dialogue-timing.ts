@@ -100,7 +100,7 @@ export function soundFrames(cue: { startSec: number; endSec: number }, fps: numb
   return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
 }
 
-function cutFrames({ start, end }: { start: number; end: number }) {
+export function cutFrames({ start, end }: { start: number; end: number }) {
   return end === start + 1 ? `Cut frame ${start}` : `Cut frames ${start}–${end - 1}`;
 }
 

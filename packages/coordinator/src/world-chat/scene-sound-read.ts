@@ -19,7 +19,7 @@ export function sceneSoundRows(bundle: WorldBundle, productionId: string, sceneI
   // The Score's beats only group its lines; the board reads every line either way.
   const score = sceneScore({ scene, beats: [], defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf: (sheetId) => names.get(sheetId) });
   const spots = scene.score?.spots ?? [];
-  const board = timeline === null ? null : sceneSoundBoard({ production, timeline, sceneId, score, spots, shots: orderedShots(scene) });
+  const board = timeline === null ? null : sceneSoundBoard({ production, artifacts: bundle.artifacts, timeline, sceneId, score, spots, shots: orderedShots(scene) });
   if (board === null) return [{ key: "cut", value: { onCut: false, spots: spots.length } }];
   const read = soundBoardRead(board, spots);
   const numbered = (index: number) => String(index).padStart(4, "0");

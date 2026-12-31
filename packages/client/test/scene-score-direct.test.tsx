@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
-  performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
+  applyTimelineCommands, DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
   type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
 } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -103,6 +103,108 @@ const SCORE: SceneRecord["score"] = {
 };
 
 describe("the Score's Direct view", () => {
+  it("keeps an audible reading over the reaction in Direct and Sound and labels rehearsal after a rewrite (#3820)", async () => {
+    const state = scored(SCORE);
+    const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    film.meta.kind = "film";
+    const scene = film.scenes[0]!;
+    const words = "The verse, @maren-kest.";
+    scene.script!.blocks[1]!.text = words;
+    const effect = { id: "sp_box", lane: "effect" as const, takeId: "tk_01J8E0000000000000000000T1",
+      atSec: .25, what: "Box closes", followWord: "blk_verse", by: "person" as const };
+    scene.score = { ...scene.score, sound: { cues: [{ blockId: "blk_verse", text: "Latch" }] }, spots: [effect] };
+    const target = { productionId: film.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
+      blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex(words) };
+    const id = "pf_01J8G0000000000000000000P1", selectedAt = "2026-08-01T14:01:12Z", hash = "sha256:" + "1".repeat(64);
+    film.performances.push({ id, target, file: "read.wav", provenance: { outputHash: hash, outputTechnical: { durationSec: 2.5 } } } as PerformanceRecord);
+    film.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: selectedAt });
+    film.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt, selectedBy: "user" };
+    film.performanceWordChecks = [{ requestId: id.slice(3), ts: selectedAt, performanceId: id,
+      comparison: { status: "compared", audioHash: hash, targetTextHash: target.authoredTextHash, observedText: words,
+        transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact", differences: [], boundaryAlignment: "unavailable" },
+      speech: { startSec: .25, endSec: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } } }];
+    const timing = DialogueTimingIntentSchema.parse({ overflow: { mode: "across-cuts" } });
+    film.timeline = { status: "ready", timeline: applyTimelineCommands(seedStoryPictureTimeline(film), [
+      { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", name: "Voice" },
+      { kind: "place", trackId: "tr_voice", clip: { id: "cl_verse", startFrame: 48, durationFrames: 60, sourceInFrames: 0,
+        source: { kind: "performance", performanceId: id, shotId: target.shotId, label: "Verse", sourceHash: hash, leadInSec: 2, timing } } },
+    ]) };
+    const m = await mount(structuredClone(state));
+    const choose = (view: string) => click(byText(m, '[aria-label="Score view"] button', view));
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
+    const verse = q(m, '.fy-score__block[data-kind="dialogue"]')!;
+    assert.doesNotMatch(verse.title, /@maren-kest/);
+    assert.equal(parseFloat(verse.style.left), 20);
+    assert.equal(parseFloat(verse.style.width), 25);
+    const cue = q(m, ".fy-score__cue")!;
+    assert.match(cue.textContent!, /Latch · Cut frame 54/);
+    assert.match(cue.title, /Box closes · Cut frame 54/);
+    assert.equal(parseFloat(cue.style.left), 22.5);
+    await choose("Sound");
+    const voice = q(m, ".fy-sound__line")!;
+    assert.equal(parseFloat(voice.style.left), 20);
+    assert.equal(parseFloat(voice.style.maxWidth), 25);
+    assert.match(voice.title, /Cut frames 48–107/);
+    assert.match(voice.title, /Sound cue at Cut frame 54/);
+    const fx = q(m, ".fy-sound__fx")!;
+    assert.equal(parseFloat(fx.style.left), 22.5);
+    await click(fx);
+    assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /Keep take time.*The verse/);
+    assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
+    assert.equal(q(m, ".fy-sound__nudge"), null);
+    const spotted = structuredClone(state);
+    const withSpot = spotted.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    withSpot.score!.spots!.push({ id: "sp_verse", lane: "line", takeId: effect.takeId, atSec: .25, blockId: "blk_verse", by: "person" });
+    await act(async () => __setStateForTest(spotted));
+    assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-cue"), "sp_verse");
+    assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /The verse/);
+    assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
+    await act(async () => __setStateForTest(structuredClone(state)));
+    await choose("Sheet");
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Box closes · First word at Cut frame 54/);
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Latch · Cut frame 54/);
+    // A new angle in the same beat has no picture on the saved Cut yet.
+    const draft = structuredClone(state);
+    const changed = draft.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in changed)) throw new Error("Expected a linear scene");
+    changed.shots.push({ id: "sh_new", number: 14, title: "A new angle", description: "The rail.", durationSec: 3 });
+    await act(async () => __setStateForTest(draft));
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__cue")!.textContent!, /Latch · Cut frame 54/);
+    assert.equal(parseFloat(q(m, ".fy-score__cue")!.style.left), 22.5);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
+    scene.score = { spots: [effect], beats: [
+      { id: "bt_rail", from: "blk_rail", name: "The rail" },
+      { id: "bt_verse", from: "blk_verse", name: "The verse" },
+      { id: "bt_lamps", from: "blk_lamps", name: "The lamps" },
+    ] };
+    await act(async () => __setStateForTest(structuredClone(state)));
+    await choose("Read");
+    await click(q(m, '[aria-label="Direct beat 2"]')!);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
+    await choose("Sound");
+    scene.script!.blocks[1]!.text = "Listen.";
+    await act(async () => __setStateForTest(structuredClone(state)));
+    assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-timed"), "false");
+    assert.equal(q(m, ".fy-sound__fx"), null);
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    await click(byText(m, "button", "Review Box closes"));
+    const select = q(m, '[aria-label="Follow first word"]')!;
+    assert.match(select.textContent!, /Line unavailable/);
+    const key = Object.keys(select).find(candidate => candidate.startsWith("__reactProps$"))!;
+    const props = (select as unknown as Record<string, { onChange(event: { target: { value: string } }): void }>)[key]!;
+    await act(async () => props.onChange({ target: { value: "" } }));
+    await choose("Direct");
+    const message = sent.findLast(item => item.kind === "scene-command");
+    assert.ok(message?.kind === "scene-command" && message.command.kind === "set-score");
+    assert.equal(message.command.score.spots?.sp_box?.followWord, null);
+    assert.equal(message.command.score.spots?.sp_box?.atSec, .25);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Rehearsal/);
+  });
+
   it("prints each change of intent once, including beats inside one shot and without a shot (#3833)", async () => {
     const state = scored({ ...SCORE, beats: [
       ...SCORE!.beats!,

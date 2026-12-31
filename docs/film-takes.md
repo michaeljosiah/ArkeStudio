@@ -220,6 +220,44 @@ the editor and shows the last recorded wording. Return to the edit
 before switching to another scene view. To print a revision,
 finish the edit in Direct, leave the field and check Sheet again.
 
+### Check where a reading plays
+
+In **Score → Direct**, select a spoken line. **Cut frames** shows the first
+and last frames of the placed recording, including any part heard over
+another shot. For example, a reading at frames 24–83 continues for 12
+frames after a cut at 72. A reply can also start before its own picture.
+Check the same frames in the shot’s **Direction** heading and alongside
+the recording length in **Sheet**.
+
+Adding a storyboard angle to the beat leaves the placed reading and its
+sound cues on the same frames. Until you place the angle on the Cut,
+Direct shows its new lines as rehearsal after the saved pictures.
+
+**Sound** shows the same placement on the scene clock. A sound cue you
+placed by hand still takes priority there. Moving a reading leaves that
+cue attached to its take. If Direct says **Rehearsal** or Sound shows an
+outline, check the words, the selected reading and the audible Dialogue
+track on the Cut. An estimate can differ from the recorded performance.
+
+### Time a sound to a word
+
+In a film or episode, open **Score → Sound** and select an effect or a
+timed dip in the room sound. Under **Follow first word**, choose the
+speaker and line. Studio shows the Cut frame of the first measured word.
+A dip keeps its duration. Choose **Keep take time** to restore the original
+placement and nudge it by hand. Existing sounds keep their take time until
+you choose a line. If you timed the dialogue by hand, the effect can
+still follow the recording’s first word. Your dialogue mark stays put.
+
+If the first word has no time yet, open **Measure dialogue pauses** in
+the animatic review and choose **Measure speech locally** for the reading.
+If the timing is uncertain, the line changes, its reading is muted or
+the dip would run past the scene, use **Review** beside the sound. Check
+the words and the audible recording, choose another line or return to
+take time before dubbing.
+The link times the request for a dub. Listen to any sound already on the
+Cut separately. You can still move that audio yourself.
+
 ## Watch the edited scene from Preview
 
 The **Preview** strip plays shots in scene order. If a trimmed segment
@@ -653,10 +691,16 @@ the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
 
 To change the timing of a placed reading, select it in **Library → Audio**.
 Choose **Review timing**, change **Lead-in (seconds)** and compare the old
-and new Cut frames. Choose **Move reading on Cut** or **Cancel**. Only
-that line moves. Play the pause again before approving the scene.
-**Undo** restores the previous start. If you trimmed the clip, changed its
-mix or paired it with another voice, review that edit in the Cut first.
+and new Cut frames. **Move reading on Cut** moves one line. Play the
+pause again before approving the scene.
+
+If you already approved two readings to overlap each other, **Review
+timing** lets you move them together. For example, increasing one lead-in
+by a quarter second moves both voices six frames later at 24 fps. Check
+the other line and both frame ranges, then choose **Move both readings
+on Cut**. The overlap and picture cuts stay the same. **Cancel** leaves
+the edit alone. One **Undo** restores both starts. If you trimmed or
+mixed either clip, review that edit in the Cut first.
 
 To hear a reply while you still see the listener, choose **Review placement**
 on the reply. Enter `-0.25` in **Lead-in** to start a quarter second early.
@@ -1443,6 +1487,13 @@ at its own frame. Listen to the whole take for the right speakers,
 off-screen lines, repeats and background noise. Recognition can miss a
 repeat or mistake a sound for a word. It cannot tell you who spoke.
 
+If a line continues over a picture cut, Studio listens across the cut.
+For example, a reaction shot can start halfway through the last word
+of a question. The comparison shows that word once, where it started.
+If you change the cut or the checks disagree, choose **Check again**
+for each shot that shares the line. Listen through the reaction before deciding
+whether to use the returned voice.
+
 Look for **Check pace** beside a line in **Take diagnostics**. Select
 **Last spoken frame** to see where a longer or shorter line ends.
 When Studio has individual word times, it also shows the word that moved
@@ -1509,6 +1560,17 @@ If lines start early or late and there isn’t enough spare footage to
 align them, choose **Review pause change**. Compare the approved and
 returned Cut frames for each first word. Studio shows the pause between
 two shifted lines once, before the second line.
+
+If you wrote a sound cue against a line in the Score, check its name
+and new Cut frame here. A latch tied to the reply follows its first
+measured word. If the word moves from frame 90 to 84, the latch mark
+does too. **Direct** and **Sheet** show the frame beside the cue. Hover
+over the line in **Sound** to check the frame there.
+
+Effects and room dips set to **Follow first word** move with that note.
+Sounds set to **Keep take time** and audio clips you edited on the Cut
+keep their own timing. Listen to the mix before confirming. **Undo**
+restores the earlier cue marks.
 
 Check **Scene start to first word** when the opening line moves and
 **Last word to scene end** when the closing line moves. A scene with

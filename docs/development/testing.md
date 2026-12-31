@@ -523,6 +523,14 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+In `productions/dialogue-return.ts`, start the reaction at frame 54,
+halfway through “light” at frames 51–57. After reopening, expect one
+word starting at 51 and no change to the Cut. Change one check and
+verify that Studio holds the pair for review. `return-mapping.test.ts`
+also covers a quarter-second insert between two shots, older separate
+checks and gaps. In `takes/checks.test.ts`, check a latch click, a
+possible voice and the spoken words “blank audio” separately.
+
 In the eight-episode case, place scenes out of order. Leave the last shot
 before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
 scene 4 and reopen. Only scene 5 should have an approval. Try using it
@@ -639,6 +647,32 @@ first word in Take Score timing and Chat. Jump to its new Cut frame.
 Check that Undo removes the change and that a stale word measurement
 cannot stand in for confirmation after Redo.
 
+In the same two-shot fixture, compare the bell and latch cues on the
+question and reply with `get_scene_sound`. The recordings begin at
+frames 12 and 84. Their first words are at 18 and 90. Confirm the
+changed pauses, reopen and check that Direct and Chat now put the
+cues at 24 and 84. Undo must restore 18 and 90. Renaming a cue must
+invalidate the open comparison. Removing half of a shared pause must
+withhold the confirmed cue positions. In the client, check the cue
+in Direct, Sound and Sheet with `scene-score-direct.test.tsx` and
+the confirmation and Cancel paths with `topview-return.test.tsx`.
+Add a storyboard angle to the same beat without placing it on the Cut.
+The reading should still span frames 48–107 with the latch at 54.
+In `score-sound.test.ts`, only the new line should use rehearsal timing.
+Repeat after confirming the shifted words in the coordinator fixture.
+Direct and Chat must keep frames 24 and 84 in both linear scenes and
+Flow. Approval must still ask for the missing picture. Break the shared
+pause and check that neither cue can claim confirmed timing.
+
+Check the linked room dip and box effect in that fixture. They should
+follow the same two first words through reopen and Undo. The dip must
+stay half a second long. In `scene-score-direct.test.tsx`, rewrite the
+line, open the held effect and choose **Keep take time**. Check that the
+write clears only the link and retains the original take time.
+`score-sound.test.ts` checks the local dub prompt, a muted reading and
+a dip too long for the scene. `productions/scene-score.test.ts` checks
+that the first link raises the world schema and unlinking keeps it there.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.
@@ -700,6 +734,14 @@ Check Cut frame 66, Undo, reopen, Redo and approve. The second shot alone
 must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
 one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
 check both a gap and an episode boundary refuse the early start.
+
+For a mutually approved overlap, use **Review timing** on either line.
+In `library.test.tsx`, move both lines six frames later. Check cancellation,
+double submission, a missing reciprocal link, changed wording, a mix edit
+and a collision on the second lane. In `topview-dialogue.test.ts`, move
+both six frames earlier. At 48 kHz the starts shift by 12,000 samples
+each. Check the one-sample overlap after reopening, Undo and Redo.
+The picture cuts must stay in place.
 
 For a priced retake, run coordinator `test/queue/dispatcher.test.ts` and
 `test/productions/topview-dialogue.test.ts`. Simulate a failed save for
@@ -1309,6 +1351,27 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Compare a reading with the Cut
+
+In contracts, run `test/score-clock.test.ts` and `test/score-sound.test.ts`.
+Check a reading that extends one sample into the next frame. Shift the
+scene origin and compare its Cut frames with its scene seconds. Keep
+an authored line cue. Mute, duplicate or deselect the reading and check
+that the estimate returns. In the client, run `scene-score-direct.test.tsx`,
+`shot-direction.test.tsx` and `score-sound.test.tsx`. Compare the width
+of a line crossing a reaction and its printed frames in Sheet, then
+rewrite the words.
+
+From the repository root, run `npm run build --workspace @arke-studio/client`
+and `node scripts/check-bundle-budget.mjs`. Check that `score-direct` and
+`shot-direction` have their own scripts outside the initial preload list
+in `packages/client/dist/index.html`. Open both views from Read and Shot.
+
+Coordinator `test/productions/topview-dialogue.test.ts` checks the reply
+at frame 66 after Undo, Redo and reopen. Compare Direct, Sound, the chat
+readout and the saved audio plan with the reviewed Take Score. A request
+starting at frame 72 must start that guide at sample 12,000.
+
 ### Printing scene direction
 
 From `packages/client`, run
@@ -1414,8 +1477,12 @@ undoes the placement before exercising separately approved overlapping voices.
 
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
-on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+on 162–221. Compare Direct, Sound and the Production Chat frame ranges
+with the two recordings in the export plan. Check the sample offsets in
+the reaction request. The test checks the decoded picture and sound
+inside every frame, including the pauses. The first tone gets quieter
+on frames 70–73 to stand in for a breath. This stays audible in the
+same place through both cuts. The reaction carries an unwanted 2,880 Hz tone. The test
 checks it would play with the picture, then mutes the clip's own sound for
 export. The dialogue stays in place and the pause stays quiet.
 

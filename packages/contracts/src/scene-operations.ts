@@ -688,6 +688,11 @@ export function clearBoardOverride(
  */
 export function editScore(record: SceneRecord, patch: ScorePatch): GraphScene {
   const shots = shotsOf(record);
+  for (const spot of Object.values(patch.spots ?? {})) {
+    if (spot?.followWord && !record.script?.blocks.some(block => block.id === spot.followWord && block.kind === "dialogue")) {
+      throw new SceneOperationRefused(["Choose a spoken line in this scene for the first word."]);
+    }
+  }
   let score: SceneScoreRecord | undefined;
   try {
     score = applyScorePatch(record.score, patch, (record.script?.blocks ?? []).map((block) => block.id));

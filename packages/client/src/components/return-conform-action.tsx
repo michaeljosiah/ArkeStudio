@@ -40,6 +40,7 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 /** Keep the decision local until the director confirms this exact comparison. */
 export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }: {
   pauses: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
+    cues?: string[];
     changes: ReturnScenePause[];
     dip?: { startFrame: number; endFrame: number } | undefined }[];
   confirm: () => void; connected: boolean; withPicture?: boolean;
@@ -47,10 +48,11 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }:
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   return <>
-    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes }) => <div key={approvedFrame}>
+    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes, cues }) => <div key={approvedFrame}>
       <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
         {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>
       {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
+      {cues?.map((text, index) => <p key={index}>Sound cue · {text} follows the first word to Cut frame {workingFrame}.</p>)}
       {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
         The background clips stay in place.</p>}
     </div>)}

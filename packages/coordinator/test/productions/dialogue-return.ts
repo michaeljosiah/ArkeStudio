@@ -7,6 +7,7 @@ import {
   findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  confirmedCueFrames, migrateLegacyScene, orderedShots, sceneScore, scoreClock,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -26,6 +27,7 @@ import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { sceneSoundRows } from "../../src/world-chat/scene-sound-read.js";
 import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 import { readCompletedExports } from "../../src/productions/export-receipts.js";
 
@@ -64,14 +66,18 @@ const earlierReply = { side: "after", sceneEdge: true, master: 30, words: 36 };
 export async function checkSegmentWords(store: WorldStore, shots: Take[], lines: string[],
   questionFrame: number, replyFrame: number, shortReply = false) {
   for (const take of shots) {
-    const { inSec, outSec } = take.segment!;
     const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
-      const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
+      const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25;
       return { text, startSec, endSec: startSec + .25, probability: .95 };
-    })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
-    if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
+    }));
+    if (shortReply) words.at(-1)!.endSec -= 2 / 24;
     let segment: Buffer | undefined;
-    await checkTake(store, "saltlight", take.id, { tools, now: () => store.now(), speech: async bytes => {
+    let origin = 0;
+    await checkTake(store, "saltlight", take.id, { tools: { ...tools, speechAudio: (...args) => {
+      origin = args[2];
+      segment = undefined;
+      return tools.speechAudio!(...args);
+    } }, now: () => store.now(), speech: async bytes => {
       const { samples, rate } = readSpeechWav(bytes);
       // The repeat check may ask for just one side of a pause. Return
       // only words in the supplied samples, timed from that excerpt.
@@ -79,7 +85,7 @@ export async function checkSegmentWords(store: WorldStore, shots: Take[], lines:
       segment ??= pcm;
       const offset = segment.indexOf(pcm);
       assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
-      const start = offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
+      const start = origin + offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
       const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
         .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
       return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
@@ -132,6 +138,20 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(timeline().tracks, held);
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null, "no timed words yet");
+  // The reaction starts at 54, halfway through "light" (51–57).
+  // The recognizer only reports whole words contained in the audio it received.
+  await checkWords(21, 87);
+  await store.reload();
+  const across = review().dialogue;
+  assert.deepEqual(across.differences, []);
+  assert.deepEqual(across.heard.filter(word => word.text === "light?").map(word => [word.frame, word.endFrame]), [[51, 57]]);
+  assert.deepEqual(across.cues.map(cue => cue.firstWordFrame), [21, 87]);
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id)?.groupId, "dialogue-pause");
+  assert.deepEqual(capture().slots, original.slots);
+  const disagree = structuredClone(production());
+  disagree.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.text = "air";
+  assert.match(topviewReturnReview(disagree, pass, "sh_12", artifacts)!.dialogue.unavailable!, /recheck/i);
+  assert.equal(returnPictureAndVoices(disagree, artifacts, pass.id), null);
   await checkWords(24, 84);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
@@ -303,9 +323,11 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(compared().dialogue.cues[1]!.master?.wordStarts, [90, 96, 102, 108]);
   assert.equal(returnCadence(compared().dialogue).size, 0, "a one-second slip keeps the pace");
   const rushed = structuredClone(production());
-  const checked = rushed.takeChecks![shots[1].id]!.returnSpeech!;
-  checked.words[0]!.endSec -= 2 / 24;
-  checked.words[1]!.startSec -= 2 / 24;
+  for (const shot of shots) {
+    const checked = rushed.takeChecks![shot.id]!.returnSpeech!;
+    checked.words.at(-4)!.endSec -= 2 / 24;
+    checked.words.at(-3)!.startSec -= 2 / 24;
+  }
   const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
   assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
   // A shorter reading cannot replace the voice. Keep the same measured
@@ -973,6 +995,34 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const both = choice();
   assert.ok(both?.checked);
   assert.deepEqual(both.checked.pauses.map(item => item.shift), [6, -6]);
+  const cueFrames = (bundle = store.getBundle()) => {
+    const film = bundle.productions.find(item => item.meta.id === productionId)!;
+    const scene = film.scenes.find(item => item.id === score.sceneId)!;
+    const shots = orderedShots(scene);
+    const view = sceneScore({ scene, beats: [shots.map(item => item.id)], defaults: undefined, nameOf: id => id });
+    const clock = scoreClock({ shots, lines: view.beats.flatMap(beat => beat.lines), sound: scene.score!.sound!,
+      saved: { production: film, sceneId: scene.id, artifacts } });
+    const rows = sceneSoundRows(bundle, productionId, scene.id);
+    const frames = clock.cues.slice(0, 2).map(cue => Math.round(cue.at * 24));
+    assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch", "Room dip", "Box closes"]);
+    assert.deepEqual(clock.cues.slice(2).map(cue => cue.cutFrame), frames);
+    assert.deepEqual(rows.filter(item => item.key.startsWith("line:")).map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
+    const spots = rows.filter(item => item.key.startsWith("cue:")).map(item => item.value as { sceneAtSec: number; sceneEndSec?: number });
+    assert.deepEqual(spots.map(item => item.sceneAtSec * 24), frames);
+    assert.equal(spots[0]!.sceneEndSec, spots[0]!.sceneAtSec + .5);
+    return frames;
+  };
+  assert.deepEqual(cueFrames(), [18, 90], "the sound marks follow first words, not the heads of the files");
+  assert.deepEqual(both.checked.pauses.map(item => item.cues), [["Bell", "Room dip"], ["Latch", "Box closes"]]);
+  const renamed = structuredClone(production());
+  renamed.scenes.find(item => item.id === score.sceneId)!.score!.sound!.cues![0]!.text = "Knock";
+  const recheck = returnVoiceChange(renamed, artifacts, pass.id);
+  assert.notEqual(recheck?.expectedDigest, both.expectedDigest, "a renamed sound cannot use the earlier comparison");
+  const longer = structuredClone(production());
+  longer.scenes.find(item => item.id === score.sceneId)!.score!.spots![0]!.endSec = 1;
+  const longerDip = returnVoiceChange(longer, artifacts, pass.id);
+  assert.ok(longerDip?.checked);
+  assert.notEqual(longerDip.expectedDigest, both.expectedDigest, "a longer dip needs a new comparison even with the same label");
   const exchange = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: both.groupId, sound: both.sound, requestId: ulid(), expectedDigest: both.expectedDigest } satisfies ClientMessage;
   await assert.rejects(applyReturnConform(store, { ...exchange, expectedDigest: early.expectedDigest }), /Review the dialogue/);
@@ -980,6 +1030,19 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(timeline().tracks, before);
   await applyReturnConform(store, exchange);
   await store.reload();
+  assert.deepEqual(cueFrames(), [24, 84], "only the two confirmed words move their cue marks");
+  const draft = structuredClone(store.getBundle());
+  const draftFilm = draft.productions.find(item => item.meta.id === productionId)!;
+  const scene = draftFilm.scenes.find(item => item.id === score.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a linear scene");
+  scene.shots.push({ id: "sh_new", number: 14, title: "Another angle", description: "The latch.", durationSec: 3 });
+  scene.version++;
+  const layout = captureAnimaticRange(draftFilm, artifacts, score.sceneId);
+  assert.ok(!layout.ok && layout.layout?.unplaced.length === 1);
+  assert.deepEqual(cueFrames(draft), [24, 84], "drafting an angle keeps confirmed words in Direct and Chat");
+  assert.deepEqual(captureAnimaticRange(draftFilm, artifacts, score.sceneId), layout, "the draft still needs placement");
+  draftFilm.scenes[draftFilm.scenes.indexOf(scene)] = migrateLegacyScene(scene);
+  assert.deepEqual(cueFrames(draft), [24, 84], "an unplaced angle in Flow keeps the same timing");
   assert.deepEqual(revisions(), [
     { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
@@ -997,6 +1060,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     .find(clip => clip.source.kind === "performance" && clip.source.takeSound?.offsetSec === .5);
   if (first?.source.kind !== "performance") throw new Error("Expected the returned question");
   delete first.source.takeSound;
+  assert.equal(confirmedCueFrames(partial, artifacts, score.sceneId), undefined);
+  assert.equal(confirmedCueFrames({ ...partial, scenes: draftFilm.scenes }, artifacts, score.sceneId), undefined,
+    "ignoring a draft picture cannot restore a broken pair of voices");
   const broken = captureAnimaticRange(partial, artifacts, score.sceneId);
   assert.ok(broken.ok);
   assert.equal(finalSceneForReview(partial, artifacts, broken.range).ok, false, "the reply alone cannot keep a shared pause");
@@ -1004,6 +1070,7 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await history("undo");
   assert.deepEqual(timeline().tracks, before);
   assert.deepEqual(revisions(), []);
+  assert.deepEqual(cueFrames(), [18, 90]);
   await matchWords(0);
   // Only the reply is early. It has no head handle across the verified
   // picture cut. Check the pause against the other speaker in this pass.
