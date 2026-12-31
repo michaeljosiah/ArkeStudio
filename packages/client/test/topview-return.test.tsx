@@ -769,6 +769,15 @@ it("reads the same Sent Take Score from a segment or the original after the scen
   const room = { role: "room", subject: "Kitchen", path: "references/kitchen/window.png" } as const;
   decision.request.inputImages[0]!.bindings.push({ ...room, shotId: "sh_12", lookId: "evening" },
     { ...room, shotId: "sh_13", viewId: "window" });
+  const person = { subject: "Ife", path: "references/ife/coat.png", shotId: "sh_12" };
+  const propId = "prop_" + ulid();
+  const states = ["first", "second"].map(referenceId => ({ propId, stateId: "pst_" + ulid(), referenceId,
+    resolutionSource: "shot" as const, overrideSource: null }));
+  decision.request.inputImages.push({ name: "Image2", digest: "sha256:" + sha256Hex("coat"), bindings: [
+    { ...person, role: "body", lookId: "standing" }, { ...person, role: "wardrobe", lookId: "coat" },
+  ] }, { name: "Image3", digest: "sha256:" + sha256Hex("lamp"), bindings: states.map((propState, i) => ({
+    role: "prop", subject: "Lamp · Open", shotId: "sh_" + (12 + i), path: "lamp.png", propState,
+  })) });
   decision.request.inputVideos = [{ name: "Video1", digest: "sha256:" + sha256Hex("move"), durationSec: 50 / 24,
     bindings: [{ role: "camera", subject: "shot 12", shotId: "sh_12", path: "artifacts/move.mp4" }] }];
   Object.assign(decision.request, happyWanEstimate(133, 24, 720, true));
@@ -803,6 +812,15 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
     assert.match(sent.textContent!, /room · Kitchen · Plate evening · sh_12.*room · Kitchen · View window · sh_13/);
     assert.match(sent.textContent!, /Image1.*marked and kept a likeness/);
+    assert.match(sent.textContent!, /body · Ife · Look standing · sh_12.*wardrobe · Ife · Look coat · sh_12/);
+    const uses = sent.querySelectorAll('[aria-label="Sent references"] details');
+    assert.equal(uses.length, 2);
+    for (const [i, state] of states.entries()) {
+      const ids = uses[i]!;
+      assert.ok(ids.querySelector("summary")!.textContent!.includes("sh_" + (12 + i)));
+      for (const id of [propId, state.stateId, state.referenceId]) assert.ok(ids.textContent!.includes(id));
+      assert.ok(!ids.textContent!.includes(states[1 - i]!.stateId));
+    }
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
     assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
@@ -818,6 +836,13 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.equal(container.querySelector('[aria-label="Sent Take Score"]')?.textContent, text);
     assert.deepEqual(production, before);
     assert.match(text!, /Mute the return/);
+    delete decision.approval.compositionLikenesses;
+    decision.request.inputImages[0]!.guidePortraits = [{ sheetId: "ife", subject: "Ife", role: "wardrobe" }];
+    decision.quote.digest = decision.approval.digest = "sha256:" + sha256Hex(takeRequestMaterial(decision.request));
+    await render(segment);
+    const checked = container.querySelector('[aria-label="Sent references"]')!.textContent!;
+    assert.match(checked, /Image1 · shot 13 · Same image as Ife · speaker’s wardrobe/);
+    assert.doesNotMatch(checked, /marked and kept|references\/ife|lamp\.png/);
     decision.request.sound = "checked-return-or-master";
     await render(segment);
     assert.match(container.textContent!, /Sent Take Score unavailable/, "sound is part of the sealed order");

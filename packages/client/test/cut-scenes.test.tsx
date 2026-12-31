@@ -811,6 +811,8 @@ it("approves only a watched scene revision and inspects an approved group withou
   const command = ClientMessageSchema.parse(sent[1]);
   assert.ok(command.kind === "inspect-take-score" && command.approvalId === requestId && command.clipIds.length === 2);
   const base = { at: new Date().toISOString(), worldId: command.worldId, productionId: command.productionId };
+  const propState = { propId: "prop_" + ulid(), stateId: "pst_" + ulid(), referenceId: "lamp-open",
+    resolutionSource: "shot", overrideSource: null };
   const request = TakeRequestSchema.parse({ productionId: command.productionId, sceneId: command.sceneId, approvalId: requestId,
     approvalDigest: digest, provider: "Topview", endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan",
     omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
@@ -823,6 +825,9 @@ it("approves only a watched scene revision and inspects an approved group withou
       ], bindings: [
         { role: "composition", shotId: "sh_12", path: "drawing.png", subject: "shot 12" },
         { role: "face", shotId: "sh_13", path: "face.png", subject: "Mira" },
+        { role: "body", shotId: "sh_12", path: "build.png", subject: "Mira", lookId: "standing" },
+        { role: "wardrobe", shotId: "sh_12", path: "coat.png", subject: "Mira", lookId: "coat" },
+        { role: "prop", shotId: "sh_12", path: "lamp.png", subject: "Lamp · Open", propState },
       ] },
     ], inputAudios: [
       { name: "Audio1", digest: "sha256:" + sha256Hex("recording"), bindings: [{ role: "guide", shotId: "sh_11", playsIn: ["sh_12"], path: "guide.wav", subject: "Reader" }], durationSec: 2,
@@ -834,6 +839,11 @@ it("approves only a watched scene revision and inspects an approved group withou
   await previewLoaded(dom.document, "img");
   assert.ok(rightsBox());
   await previewLoaded(dom.document, "audio");
+  const picture = find('[aria-label="Take Score request"] img').closest("figure")!;
+  assert.match(picture.textContent!, /body · Mira · Look standing · sh_12.*wardrobe · Mira · Look coat · sh_12/);
+  const prop = picture.querySelector("details")!;
+  assert.match(prop.querySelector("summary")!.textContent!, /Lamp · Open.*sh_12.*Prop IDs/);
+  assert.ok(prop.textContent!.includes(propState.stateId) && prop.textContent!.includes("lamp-open"));
   assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
   const legacy = structuredClone(request);
   delete legacy.promptOverrides;

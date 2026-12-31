@@ -739,6 +739,11 @@ in `topview-dialogue.test.ts`, the unused plate in `delivery-scopes.test.ts`
 and the original and segment’s **Sent Take Score** in `topview-return.test.tsx`.
 In the eight-episode case in `topview-dialogue.test.ts`, check that the
 profile appears once in the reviewed prompt and in the provider body.
+Match the five pictures and two recordings to the prepared bytes in
+order. Check both room choices, the shared coat and the two lamp states.
+In Take Score and Sent Take Score, open **Prop IDs** by keyboard for each
+shot. Compare the look IDs and check that the likeness warning in Sent
+still describes the original picture after changing the current cast.
 
 In `topview-dialogue.test.ts`, review two overlapping performances, reopen
 and build just the reaction. The first guide should keep its source shot

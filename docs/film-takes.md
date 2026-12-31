@@ -969,12 +969,14 @@ review and approve the changed scene first.
 Check the prop state on each shot. A lamp can be closed in one shot and
 open in the next. Choose one state per prop on each shot. If the two
 states use the same image, the Take Score lists it once with both uses.
-Changing the accepted reference requires a fresh price and approval even
-if the picture and its name look the same.
+Expand **Prop IDs** beside a shot to check the prop, state and accepted
+reference. Compare the IDs if two states have the same name. Changing
+the accepted reference requires a fresh price and approval even if the
+picture and its name look the same.
 
 Check each person’s build and wardrobe separately. A single picture can
-serve both roles. Open **Resolved request and digest** to check the
-saved `lookId` for each role. Changing the chosen look requires a
+serve both roles. Check **Look** beside each role in the Take Score
+or **Sent Take Score**. Changing the chosen look requires a
 fresh price and approval, even when the two looks share that picture.
 If an earlier Take Score lacks the look details, review a new score
 before ordering again.
@@ -1001,7 +1003,9 @@ likeness you see by image and shot. One mark covers every use of that
 image in the request. Replace the picture or choose to keep the likeness
 before checking the price. Changing a mark clears the price and permission.
 
-**Sent Take Score** shows what you marked. A retake or **Make final** can
+**Sent Take Score** shows what you marked. **Same image as** identifies
+a match recorded in that order, even if the character’s pictures have
+changed since. A retake or **Make final** can
 show the same warning again when it reuses those exact bytes. Check the
 picture again and give fresh permission. The mark stays in Studio.
 
