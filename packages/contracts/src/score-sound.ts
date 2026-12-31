@@ -54,6 +54,8 @@ export interface SoundBoardLine {
   endSec: number;
   /** A placed recording or a spot times this line. */
   timed: boolean;
+  /** A hand spot can draw the line while its audible recording still supplies the words. */
+  hasReading?: true;
   cutFrames?: { start: number; end: number };
   /** First word on the Cut for a sound cue tied to this block. */
   cueFrame?: number;
@@ -228,9 +230,10 @@ export function sceneSoundBoard(input: {
       const span = spans.get(shotId!)!, siblings = untimed.get(shotId!)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
       at = { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) };
     }
-    const cueFrame = readings?.byLine.get(line.key)?.cueFrame;
+    const reading = readings?.byLine.get(line.key);
     lane.lines.push({ key: line.key, ...(line.blockId === undefined ? {} : { blockId: line.blockId }), speaker: line.speaker!, text: line.text, added: line.added, ...(shotId === undefined ? {} : { shotId }), ...at,
-      ...(cueFrame === undefined ? {} : { cueFrame }),
+      ...(reading && { hasReading: true as const }),
+      ...(reading?.cueFrame === undefined ? {} : { cueFrame: reading.cueFrame }),
       timed: timed !== undefined, ...(entry.cutFrames && { cutFrames: entry.cutFrames }), ...(spot !== undefined ? { spotId: spot.id } : {}) });
   }
   const cues = (input.spots ?? []).filter(spot => spot.lane !== "line").map(placeSpot);

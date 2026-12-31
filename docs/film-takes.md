@@ -246,11 +246,15 @@ timed dip in the room sound. Under **Follow first word**, choose the
 speaker and line. Studio shows the Cut frame of the first measured word.
 A dip keeps its duration. Choose **Keep take time** to restore the original
 placement and nudge it by hand. Existing sounds keep their take time until
-you choose a line.
+you choose a line. If you timed the dialogue by hand, the effect can
+still follow the recording’s first word. Your dialogue mark stays put.
 
-If the line changes, its reading is muted or the dip would run past the
-scene, use **Review** beside the sound. Check the words and the audible
-recording, choose another line or return to take time before dubbing.
+If the first word has no time yet, open **Measure dialogue pauses** in
+the animatic review and choose **Measure speech locally** for the reading.
+If the timing is uncertain, the line changes, its reading is muted or
+the dip would run past the scene, use **Review** beside the sound. Check
+the words and the audible recording, choose another line or return to
+take time before dubbing.
 The link times the request for a dub. Listen to any sound already on the
 Cut separately. You can still move that audio yourself.
 

@@ -272,7 +272,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   // The open cue's moment on the board, the shot under it, and a frame of it in its take.
   const shape = productionShape(production.meta);
   const lines = !production.spine && (shape.kind === "film" || shape.isEpisodic)
-    ? [...linesByKey.values()].flatMap(line => line.blockId && line.cutFrames
+    ? [...linesByKey.values()].flatMap(line => line.blockId && line.hasReading
       ? [{ id: line.blockId, label: nameOf(line.speaker) + " · " + line.text.slice(0, 90) }] : []) : [];
   const linkedAt = draft?.followWord ? board.cues.find(cue => cue.spot.id === draft.id)?.atSec : undefined;
   const placed = draft === null || sceneWide(draft) ? undefined : !draft.followWord ? soundBoardPlace(board, draft.takeId, draft.atSec)
@@ -387,7 +387,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
           </button>
         )}
       </div>
-      {held.length > 0 && <p>Check the first word and whether the sound fits in the scene before dubbing.{" "}
+      {held.length > 0 && <p>Choose Measure speech locally in the animatic review, or check that the sound fits in the scene.{" "}
         {held.map(({ spot }) => <button key={spot.id} type="button" className="ui-btn ui-btn--outline ui-btn--sm"
           aria-pressed={isOpen(spot.id)} onClick={toggle(spot.id, () => spot)}>Review {spot.dip ? "room dip" : spot.what || "effect"}</button>)}
       </p>}

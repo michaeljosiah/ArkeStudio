@@ -153,6 +153,14 @@ describe("the Score's Direct view", () => {
     assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /Keep take time.*The verse/);
     assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
     assert.equal(q(m, ".fy-sound__nudge"), null);
+    const spotted = structuredClone(state);
+    const withSpot = spotted.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    withSpot.score!.spots!.push({ id: "sp_verse", lane: "line", takeId: effect.takeId, atSec: .25, blockId: "blk_verse", by: "person" });
+    await act(async () => __setStateForTest(spotted));
+    assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-cue"), "sp_verse");
+    assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /The verse/);
+    assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
+    await act(async () => __setStateForTest(structuredClone(state)));
     await choose("Sheet");
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Box closes · First word at Cut frame 54/);
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
