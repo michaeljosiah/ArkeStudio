@@ -928,12 +928,14 @@ approved references after an exact return and labels the footage playing now.
 a reference and final stills split adjacent groups. The Cut keeps footage
 available to `takeTiming`. Production Chat's `animaticRows` reports its
 working frames as `timing-only` without a provider duration.
-`editor-drawing-rehearsal.tsx` previews one muted shot. Contracts’
-`drawingRehearsal` checks the selected take, its dependants and the
-shot’s own drawing. Coordinator `productions/timeline.ts` repeats the
-check with live selections and verifies both files before committing
-one selection change through `choose-animatic-picture`. Existing Cut
-history restores the trim. No take review or spending decision changes.
+`editor-drawing-rehearsal.tsx` previews the selected muted shots that
+have their own drawings. Contracts’ `drawingRehearsal` checks each take,
+its dependants and its drawing. Coordinator `productions/timeline.ts`
+checks the whole group against one saved scene and the live selections.
+It verifies every movie and drawing before committing the reviewed
+`choose-animatic-picture` commands in one Cut history entry. Undo restores
+every trim. Redo checks the files again. Take reviews and spending
+decisions stay unchanged.
 `singleShotClip` allows a picture fade at fixed timing. `returnSlotClip`
 still refuses to slip or retime that fade.
 `takeGuideIssue` counts complete readings by output hash for suggestions and
