@@ -3133,10 +3133,13 @@ until the owner explicitly watches again, and no user/model operation is automat
 ## First save in the world overview
 
 After a confirmed first save, `screens/world.tsx` mounts `screens/first-world-actions.tsx`
-for the matching open world (turn 304c, SPEC-016 R-30). It consumes the navigation state
-once. The prompt and production picker share `components/illustrated-choice.tsx` and
-packaged art in `public/doors`. Character creation, the editable Bible and the production
-picker remain the destination screens. See client `test/first-world-actions.test.tsx`.
+for the matching open world (turns 304c and 305c, SPEC-016 R-30). `useFirstWorldGuidance`
+consumes the save receipt once and keeps guidance across child routes only for that WorldLayout
+visit. The compact steps use packaged art in `public/doors` and reflect actual saved cast,
+Bible text and productions. All completed or explicit dismissal hides the guide; returning
+from the library does not replay it. Existing character creation, Bible and production
+picker remain the destinations. See client `test/first-world-actions.test.tsx` and
+`scripts/smoke-first-world-guidance.mjs`.
 
 ## World Chat, proposals and conversations
 
