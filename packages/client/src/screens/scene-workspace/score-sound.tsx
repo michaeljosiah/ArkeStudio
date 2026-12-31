@@ -114,7 +114,8 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   const [draft, setDraft] = useState<ScoreSpot | null>(null);
   const [touched, setTouched] = useState(false);
   const spots = useMemo(() => draft === null || !touched ? saved : [...saved.filter(spot => spot.id !== draft.id), draft], [saved, draft, touched]);
-  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots, spots }), [production, timeline, scene.id, shots, score, spots]);
+  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots, spots, artifacts: world.artifacts }),
+    [production, timeline, scene.id, shots, score, spots, world.artifacts]);
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
 
@@ -416,7 +417,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
                 const why = judged === undefined || right ? null : !judged.heard ? "Not heard" : judged.voice === "wrong" ? "Another voice" : judged.said ? `Heard “${judged.said}”` : "Other words";
                 const timing = line.cutFrames ? cutFrames(line.cutFrames) : null;
                 return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed}
-                  title={[line.text, timing, why].filter(Boolean).join(" · ")}
+                  title={[line.text, timing, line.cueFrame !== undefined && "Sound cue at Cut frame " + line.cueFrame, why].filter(Boolean).join(" · ")}
                   data-heard={judged === undefined ? undefined : right ? "yes" : "no"}
                   data-proposed={line.spotId !== undefined && proposed?.has(line.spotId) ? "true" : undefined}
                   style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec),

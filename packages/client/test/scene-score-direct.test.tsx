@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
-  applyTimelineCommands, DialogueTimingIntentSchema, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
+  applyTimelineCommands, DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
   type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
 } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -110,12 +110,17 @@ describe("the Score's Direct view", () => {
     const scene = film.scenes[0]!;
     const words = "The verse, @maren-kest.";
     scene.script!.blocks[1]!.text = words;
+    scene.score = { ...scene.score, sound: { cues: [{ blockId: "blk_verse", text: "Latch" }] } };
     const target = { productionId: film.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
       blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex(words) };
     const id = "pf_01J8G0000000000000000000P1", selectedAt = "2026-08-01T14:01:12Z", hash = "sha256:" + "1".repeat(64);
     film.performances.push({ id, target, file: "read.wav", provenance: { outputHash: hash, outputTechnical: { durationSec: 2.5 } } } as PerformanceRecord);
     film.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: selectedAt });
     film.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt, selectedBy: "user" };
+    film.performanceWordChecks = [{ requestId: id.slice(3), ts: selectedAt, performanceId: id,
+      comparison: { status: "compared", audioHash: hash, targetTextHash: target.authoredTextHash, observedText: words,
+        transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact", differences: [], boundaryAlignment: "unavailable" },
+      speech: { startSec: .25, endSec: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } } }];
     const timing = DialogueTimingIntentSchema.parse({ overflow: { mode: "across-cuts" } });
     film.timeline = { status: "ready", timeline: applyTimelineCommands(seedStoryPictureTimeline(film), [
       { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", name: "Voice" },
@@ -130,13 +135,28 @@ describe("the Score's Direct view", () => {
     assert.doesNotMatch(verse.title, /@maren-kest/);
     assert.equal(parseFloat(verse.style.left), 20);
     assert.equal(parseFloat(verse.style.width), 25);
+    const cue = q(m, ".fy-score__cue")!;
+    assert.match(cue.textContent!, /Latch · Cut frame 54/);
+    assert.equal(parseFloat(cue.style.left), 22.5);
     await choose("Sound");
     const voice = q(m, ".fy-sound__line")!;
     assert.equal(parseFloat(voice.style.left), 20);
     assert.equal(parseFloat(voice.style.maxWidth), 25);
     assert.match(voice.title, /Cut frames 48–107/);
+    assert.match(voice.title, /Sound cue at Cut frame 54/);
     await choose("Sheet");
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Latch · Cut frame 54/);
+    // A new angle in the same beat has no picture on the saved Cut yet.
+    const draft = structuredClone(state);
+    const changed = draft.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    if (!("shots" in changed)) throw new Error("Expected a linear scene");
+    changed.shots.push({ id: "sh_new", number: 14, title: "A new angle", description: "The rail.", durationSec: 3 });
+    await act(async () => __setStateForTest(draft));
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__cue")!.textContent!, /Latch · Cut frame 54/);
+    assert.equal(parseFloat(q(m, ".fy-score__cue")!.style.left), 22.5);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
     scene.score = { beats: [
       { id: "bt_rail", from: "blk_rail", name: "The rail" },
       { id: "bt_verse", from: "blk_verse", name: "The verse" },

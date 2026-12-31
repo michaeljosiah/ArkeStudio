@@ -7,6 +7,7 @@ import {
   findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  confirmedCueFrames, migrateLegacyScene, orderedShots, sceneScore, scoreClock,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -26,6 +27,7 @@ import { checkTake } from "../../src/takes/checks.js";
 import { WorldStore } from "../../src/world/store.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { animaticRows } from "../../src/world-chat/animatic-read.js";
+import { sceneSoundRows } from "../../src/world-chat/scene-sound-read.js";
 import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 import { readCompletedExports } from "../../src/productions/export-receipts.js";
 
@@ -926,6 +928,25 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const both = choice();
   assert.ok(both?.checked);
   assert.deepEqual(both.checked.pauses.map(item => item.shift), [6, -6]);
+  const cueFrames = (bundle = store.getBundle()) => {
+    const film = bundle.productions.find(item => item.meta.id === productionId)!;
+    const scene = film.scenes.find(item => item.id === score.sceneId)!;
+    const shots = orderedShots(scene);
+    const view = sceneScore({ scene, beats: [shots.map(item => item.id)], defaults: undefined, nameOf: id => id });
+    const clock = scoreClock({ shots, lines: view.beats.flatMap(beat => beat.lines), sound: scene.score!.sound!,
+      saved: { production: film, sceneId: scene.id, artifacts } });
+    const rows = sceneSoundRows(bundle, productionId, scene.id).filter(item => item.key.startsWith("line:"));
+    const frames = clock.cues.map(cue => Math.round(cue.at * 24));
+    assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch"]);
+    assert.deepEqual(rows.map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
+    return frames;
+  };
+  assert.deepEqual(cueFrames(), [18, 90], "the sound marks follow first words, not the heads of the files");
+  assert.deepEqual(both.checked.pauses.map(item => item.cues), [["Bell"], ["Latch"]]);
+  const renamed = structuredClone(production());
+  renamed.scenes.find(item => item.id === score.sceneId)!.score!.sound!.cues![0]!.text = "Knock";
+  const recheck = returnVoiceChange(renamed, artifacts, pass.id);
+  assert.notEqual(recheck?.expectedDigest, both.expectedDigest, "a renamed sound cannot use the earlier comparison");
   const exchange = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: both.groupId, sound: both.sound, requestId: ulid(), expectedDigest: both.expectedDigest } satisfies ClientMessage;
   await assert.rejects(applyReturnConform(store, { ...exchange, expectedDigest: early.expectedDigest }), /Review the dialogue/);
@@ -933,6 +954,19 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(timeline().tracks, before);
   await applyReturnConform(store, exchange);
   await store.reload();
+  assert.deepEqual(cueFrames(), [24, 84], "only the two confirmed words move their cue marks");
+  const draft = structuredClone(store.getBundle());
+  const draftFilm = draft.productions.find(item => item.meta.id === productionId)!;
+  const scene = draftFilm.scenes.find(item => item.id === score.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a linear scene");
+  scene.shots.push({ id: "sh_new", number: 14, title: "Another angle", description: "The latch.", durationSec: 3 });
+  scene.version++;
+  const layout = captureAnimaticRange(draftFilm, artifacts, score.sceneId);
+  assert.ok(!layout.ok && layout.layout?.unplaced.length === 1);
+  assert.deepEqual(cueFrames(draft), [24, 84], "drafting an angle keeps confirmed words in Direct and Chat");
+  assert.deepEqual(captureAnimaticRange(draftFilm, artifacts, score.sceneId), layout, "the draft still needs placement");
+  draftFilm.scenes[draftFilm.scenes.indexOf(scene)] = migrateLegacyScene(scene);
+  assert.deepEqual(cueFrames(draft), [24, 84], "an unplaced angle in Flow keeps the same timing");
   assert.deepEqual(revisions(), [
     { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
@@ -950,6 +984,9 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     .find(clip => clip.source.kind === "performance" && clip.source.takeSound?.offsetSec === .5);
   if (first?.source.kind !== "performance") throw new Error("Expected the returned question");
   delete first.source.takeSound;
+  assert.equal(confirmedCueFrames(partial, artifacts, score.sceneId), undefined);
+  assert.equal(confirmedCueFrames({ ...partial, scenes: draftFilm.scenes }, artifacts, score.sceneId), undefined,
+    "ignoring a draft picture cannot restore a broken pair of voices");
   const broken = captureAnimaticRange(partial, artifacts, score.sceneId);
   assert.ok(broken.ok);
   assert.equal(finalSceneForReview(partial, artifacts, broken.range).ok, false, "the reply alone cannot keep a shared pause");
@@ -957,6 +994,7 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await history("undo");
   assert.deepEqual(timeline().tracks, before);
   assert.deepEqual(revisions(), []);
+  assert.deepEqual(cueFrames(), [18, 90]);
   await matchWords(0);
   // Only the reply is early. It has no head handle across the verified
   // picture cut. Check the pause against the other speaker in this pass.

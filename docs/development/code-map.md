@@ -1507,6 +1507,13 @@ binds the decision to the measured edges, pauses, take and approval.
 For existing multi-line edits the scene holds follow from the pinned
 scene and measured words. Keep the saved digest stable. The command
 digest includes the full comparison so an older preview needs review.
+`return-voices.ts` includes the sound cues attached to each shifted
+screenplay block in that comparison. `score-readings.ts` uses the
+selected recording’s measured first word. For a confirmed pause change
+it uses `confirmedCueFrames`, which checks the actual scene mix through
+the delivery voice checks. Direct, Sheet, Sound and `get_scene_sound`
+share the Cut frame. Keep these Score notes separate from take-relative
+spots and placed clips. Neither changes when the note follows the words.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.

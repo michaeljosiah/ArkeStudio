@@ -67,6 +67,13 @@ describe("the Score's sound board", () => {
     assert.equal(direct().cut[0]!.end, 2);
     // A second beat within this picture owns no separate shot.
     assert.deepEqual(scoreClock({ shots: [], lines, saved: { production: made, sceneId } }), direct());
+    const angle = { id: "sh_new", durationSec: 3 };
+    const draft = scoreClock({ shots: [current.shots[0]!, angle], saved: { production: made, sceneId },
+      lines: [...lines, line("l2", speaker, "Not recorded yet.", angle.id)] });
+    assert.deepEqual(draft.cut, direct().cut);
+    assert.deepEqual(draft.lines[0], direct().lines[0]);
+    assert.equal(draft.lines[1]!.cutFrames, undefined);
+    assert.ok(draft.lines[1]!.start >= draft.cut[0]!.end);
     const takeId = "tk_01J8E0000000000000000000T2";
     made.takes.push({ id: takeId, kind: "clip", coversShots: [shotId] } as ProductionBundle["takes"][number]);
     made.selections[shotId] = { acceptedTakeId: takeId, trimInSec: 0 };
