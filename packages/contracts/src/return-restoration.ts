@@ -73,6 +73,8 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     const read = clip.source;
     if (read.kind !== "performance" || read.takeSound?.takeId !== source.id) return [];
     const cue = cues.get(read.performanceId);
+    // An earlier shot from the same pass can already be playing its own voice.
+    if (part && !cue) return [];
     return [{ clipId: clip.id, startFrame: clip.startFrame, source: read, speaker: cue?.speaker }];
   })).sort((a, b) => a.startFrame - b.startFrame);
   const dialogue = voices(state.timeline);

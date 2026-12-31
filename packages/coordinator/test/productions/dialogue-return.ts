@@ -1008,6 +1008,34 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const heard = kept.range.plan.audio.filter(item => item.role === "dialogue");
   assert.equal(heard[0]!.path, diagnose().sourcePath);
   assert.deepEqual(heard[1], beforeQuestion.range.plan.audio.filter(item => item.role === "dialogue")[1]);
+  // Finish the picture from the same pass without taking the early reply.
+  // Only that second shot needs sync review against the original recording.
+  const replySlot = score.pieces[1]!;
+  const muted = returnPictureChange(production(), diagnose(), replySlot.clipId, replySlot.takeStart);
+  assert.ok(muted);
+  await applyReturnConform(store, { kind: "apply-return-conform", worldId: store.worldId, productionId,
+    sourceId: pass.id, requestId: ulid(), groupId: replySlot.clipId, sourceInFrame: replySlot.takeStart,
+    expectedDigest: muted.expectedDigest });
+  await store.reload();
+  const mixed = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(mixed.ok);
+  assert.deepEqual(mixed.range.plan.audio, kept.range.plan.audio);
+  const delivery = { ...mixed.range.plan, preset: "master" as const };
+  const shorter = structuredClone(production());
+  shorter.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.endSec -= 1 / score.frameRate;
+  assert.match(filmDeliveryRefusal(shorter, delivery, artifacts) ?? "", /needs review at Cut frame 84/);
+  shorter.takeChecks![segments[0]!.id]!.returnSpeech!.words.at(-1)!.endSec -= 1 / score.frameRate;
+  assert.match(filmDeliveryRefusal(shorter, delivery, artifacts) ?? "", /restore the master/);
+  const secondShot = { takeId: segments[1]!.id, shotId: "sh_13" };
+  const pictureOnly = returnRestoration(production(), secondShot.takeId, secondShot.shotId);
+  assert.ok(pictureOnly && !pictureOnly.combined && pictureOnly.dialogue.length === 0);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision,
+    restoreReturn: { ...secondShot, timelineHash: pictureOnly.timelineHash } });
+  await store.reload();
+  const remaining = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(remaining.ok);
+  assert.deepEqual(remaining.range.slots, kept.range.slots);
+  assert.deepEqual(remaining.range.plan.audio, kept.range.plan.audio);
   const restoration = returnRestoration(production(), segments[0]!.id, "sh_12");
   assert.ok(restoration?.combined && restoration.dialogue.length === 1);
   assert.equal(choice()?.sound, "master");

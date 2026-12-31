@@ -18,6 +18,13 @@ import { applyTimelineCommands, basePictureTrack, sourceLengthFramesFor, type Pr
 type Reading = Extract<TimelineClip["source"], { kind: "performance" }>;
 type Choice = NonNullable<Reading["takeSound"]>;
 
+/** Which readings use this movie on the Cut. Placement alone cannot
+ * tell us whether the director kept a line or its master. */
+export function takeDialogueIds(timeline: ProductionTimeline, takeId: string): ReadonlySet<string> {
+  return new Set(timeline.tracks.flatMap(track => track.clips.flatMap(({ source }) =>
+    source.kind === "performance" && source.takeSound?.takeId === takeId ? [source.performanceId] : [])));
+}
+
 // A manual trim or a different selected movie no longer belongs to this switch.
 function appliedSlips(production: ProductionBundle, timeline: ProductionTimeline, takeId?: string) {
   const picture = basePictureTrack(timeline);
@@ -152,11 +159,19 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   const { record, request } = review.remake;
   const { fps, slots, dialogue } = review;
   if (request.sound !== "checked-return-or-master") return null;
-  // An on-time segment has no conform to recover. Use its own measured
-  // interval when it is the only picture from this pass on the Cut.
+  // A director can keep one on-time line, then place the next picture
+  // muted. Recover the first choice from its readings, even when both
+  // pictures now come from this pass. A new choice still uses the pictures.
   let part = review.conform?.slots.length === 1 ? review.conform : null;
   if (!review.conform && slots.length > 1) {
-    const selected = slots.filter(slot => slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId);
+    let selected = slots.filter(slot => slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId);
+    if (selected.length > 1) {
+      const kept = takeDialogueIds(state.timeline, takeId);
+      const lines = dialogue.cues.filter(cue => kept.has(cue.performanceId));
+      if (lines.length && lines.length < dialogue.cues.length) {
+        selected = selected.filter(slot => lines.every(cue => cue.startFrame >= slot.takeStart && cue.endFrame <= slot.takeEnd));
+      }
+    }
     if (selected.length === 1) {
       const slot = review.mapping?.windows.find(item => item.clipId === selected[0]!.clipId);
       if (!slot || singleShotClip(state.timeline, slot.shotId, slot.clipId, slot.duration)?.audio !== "mute") return null;
