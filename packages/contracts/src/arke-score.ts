@@ -148,6 +148,10 @@ export function namedMentions(text: string, nameOf: (slug: string) => string | u
 /** The sound kinds that are someone speaking (SPEC-012's display words). */
 const SPOKEN_KINDS = new Set(["dialogue", "vo"]);
 
+function spokenLine(shot: Shot) {
+  return SPOKEN_KINDS.has(shot.audio?.kind.trim().toLowerCase() ?? "") ? shot.audio?.line?.trim() : undefined;
+}
+
 const WORDS_IN_A_NAME = 4;
 /** A beat's name from its first words: up to four, closing on the line's own stop where it has one. */
 function beatName(text: string): string {
@@ -246,7 +250,7 @@ export function screenplayEntryShots(production: ProductionBundle, scene: SceneR
   const blocks = scene.script?.blocks ?? [];
   const ids = new Set(blocks.map(block => block.id));
   if (ids.size !== blocks.length || duplicateShotIds(shots).size ||
-    shots.some(shot => (!blocks.length && shot.audio?.line?.trim()) || shot.covers?.some(link => !ids.has(link.blockId)))) return [];
+    shots.some(shot => (!blocks.length && spokenLine(shot)) || shot.covers?.some(link => !ids.has(link.blockId)))) return [];
   return shots;
 }
 
@@ -278,7 +282,7 @@ function scoreLines(scene: SceneRecord, shots: readonly Shot[], nameOf: (sheetId
     const shows = namedMentions(shot.description, nameOf).trim();
     if (shows !== "") lines.push({ key: `${shot.id}:action`, kind: "action", text: shows, shotId: shot.id, added: false });
     // A line is spoken words; an effect or a bed in the same field is the shot's sound, not a line.
-    const said = SPOKEN_KINDS.has(shot.audio?.kind.trim().toLowerCase() ?? "") ? shot.audio?.line?.trim() : undefined;
+    const said = spokenLine(shot);
     if (said !== undefined && said !== "") {
       lines.push({ key: `${shot.id}:line`, kind: "dialogue", ...(shot.audio?.speaker === undefined ? {} : { speaker: shot.audio.speaker }), text: said, shotId: shot.id, added: false });
     }

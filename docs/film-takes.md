@@ -26,7 +26,8 @@ a partial screenplay would hide those lines in Read.
 
 Saving words leaves the Cut and the imported recording in place. Return
 to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
-before replacing or muting the guide so each line plays once.
+to the guide first. Mute its track before placing the readings so each
+line plays once.
 
 ## Plan a conversation
 
@@ -548,8 +549,9 @@ In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
 **Open shot** takes you to Storyboard. If you brought in a single track for
 the whole conversation, keep it for rehearsal. Link the spoken lines to
-their shots, choose their readings and place each once on Dialogue.
-Mute the rehearsal mix before comparing them.
+their shots and choose their readings. Mute the rehearsal track, then
+place each reading once on Dialogue. If the track also carries sound you
+need, review the overlap in the Cut before muting the whole track.
 
 When a line has no recording, look for the speaker, shot and line number
 in **Take Score timing**. On a phone, open **Details** first. If the same
