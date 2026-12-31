@@ -878,6 +878,8 @@ export function ArtifactPanel({
         ) : (
           items.map((item) => {
             const selected = picked === item.key;
+            const source = item.uses[0]?.source;
+            const overlap = source?.kind === "performance" && source.timing.overflow.mode === "overlap";
             return (
               <div
                 key={item.key}
@@ -927,6 +929,8 @@ export function ArtifactPanel({
                 {selected && (
                   <div className="fy-artrow__actions" role="group" aria-label={`${item.name} actions`}>
                     {item.line?.placement && production && worldId && <SelectedReadPlacement
+                      placed={overlap ? lineItems.flatMap(row => row.line?.placement && row.uses.length === 1
+                        ? [{ performance: row.line.placement, clip: row.uses[0]!, name: row.name }] : []) : undefined}
                       key={item.line.placement.id} worldId={worldId} production={production} performance={item.line.placement} current={item.uses[0]} />}
                     {item.placeAt && (
                       <button type="button" className="fy-tlbtn fy-tlbtn--text" onClick={item.placeAt}>
