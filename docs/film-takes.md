@@ -1767,6 +1767,11 @@ episode. A fade that moves with the same picture keeps its timing within
 the scene. If a crossfade brings in a neighbouring picture, that picture
 also belongs to the approval. Changing it calls for another review.
 
+A voice in the next scene can lower the music just before the cut.
+The previous scene’s last line can keep room tone low just after the cut.
+Listen across the join. If the voice stays outside your scene and has no
+effect on its mix, you can keep the animatic and final review.
+
 When the whole scene moves together, the Take Score keeps the timing you
 approved. Its shot buttons jump to the new positions on the Cut. A price
 you just checked can still expire. Arke rechecks the files and price when

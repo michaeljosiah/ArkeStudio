@@ -1021,7 +1021,11 @@ manual request that includes it. Production Chat lists the still separately.
 
 For final scene review, `finalSceneForReview` projects the working Cut
 at the master preset and checks the latest animatic and delivery findings.
-`sceneMaterial` compares the scene on its own clock. The approval ID and
+`sceneMaterial` compares the scene on its own clock. `windowPlan` retains
+speech outside the scene for playback. The comparison includes an outside
+voice only if its look-ahead or release reaches music or ambience with
+ducking enabled. Final review also accepts the exact older digest with
+that context intact. The approval ID and
 full source hashes bind the review to a specific edit. Client
 `editor-final-scene.tsx` uses the Cut monitor and its audio graph.
 Each picture span, shot and sound cue has its own playback check. When

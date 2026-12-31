@@ -140,12 +140,16 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
     media.set(item.path, full);
   }
   const { revision: _revision, ...render } = plan;
-  const material = sceneMaterial(JSON.stringify({ ...range, plan: render, sources: [...media], approvalId: approval.requestId,
-    approvalDigest: approval.digest }));
-  const digest = "sha256:" + sha256Hex(material);
+  const snapshot = JSON.stringify({ ...range, plan: render, sources: [...media], approvalId: approval.requestId,
+    approvalDigest: approval.digest });
+  const digest = "sha256:" + sha256Hex(sceneMaterial(snapshot));
   const previous = production.finalSceneReviews?.findLast(item => item.sceneId === sceneId);
+  // Older final reviews also hashed the surrounding speech. Accept that
+  // exact edit without rewriting the saved review or its receipt.
+  const reviewed = previous?.approvalId === approval.requestId &&
+    (previous.digest === digest || previous.digest === "sha256:" + sha256Hex(sceneMaterial(snapshot, "legacy")));
   return { ok: true as const, plan, digest, media, approvalId: approval.requestId, previousId: previous?.requestId ?? null,
-    reviewed: previous?.approvalId === approval.requestId && previous.digest === digest };
+    reviewed };
 }
 
 type Evidence = Pick<FilmDeliveryReview, "draftSlateFrame" | "draftReviewFrame" | "draftMissingScene" | "finalReviewIds">;
