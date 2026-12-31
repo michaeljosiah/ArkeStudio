@@ -1,5 +1,6 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { isDuckable, windowPlan, type RenderAudioItem, type RenderPlan } from "./render-plan.js";
+import type { ReturnDialogue } from "./return-dialogue.js";
 import { previewReturnSlot, returnCueSlip, returnSoundRange, returnTiming } from "./return-mapping.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
@@ -11,6 +12,18 @@ export interface ApprovedSound {
   sourceEnd: number;
   /** Only for an audition. Never evidence for watching with the master. */
   returnPath?: string;
+}
+
+// R-34. The Score rounds a whole reading to picture frames. Its exact
+// duration stays in the guide. A rounded-up end cannot cover another word.
+export function matchesReturnVoiceWindow(voice: Pick<RenderAudioItem, "startSec" | "endSec">,
+  cue: ReturnDialogue["cues"][number], fps: number, origin: number, shift: number) {
+  const start = voice.startSec * fps - origin, end = voice.endSec * fps - origin;
+  return !!cue.guide && cue.wholeReading && cue.guide.sourceInSec === 0 &&
+    Math.abs(voice.endSec - voice.startSec - cue.guide.sourceOutSec) < 1e-6 &&
+    Math.round(start) === cue.startFrame && Math.round(end) === cue.endFrame &&
+    cue.firstWordFrame !== undefined && cue.firstWordFrame - shift >= start - 1e-6 &&
+    cue.lastWordEnd !== undefined && cue.lastWordEnd - shift <= end + 1e-6;
 }
 
 // R-32. Only a continuous bed with automatic ducking follows the line.
@@ -87,14 +100,13 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   const voices = sound.mix.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
   if (voices.length !== lines.length) return null;
   for (const [i, voice] of voices.entries()) {
-    const cue = lines[i]!, line = timing.lines[i]!;
+    const cue = lines[i]!;
     const input = request.inputAudios.find(item => item.name === cue.guide?.name);
     if (!voice.clipId || cues?.[voice.clipId]?.sourceId !== cue.performanceId || !input ||
       !input.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       !record.media.some(item => item.path === voice.path && item.hash === input.digest) ||
       voice.loopSec || voice.sourceInSec || voice.startSec < (voices[i - 1]?.endSec ?? 0) ||
-      Math.round(voice.startSec * fps) + range.sourceIn !== cue.startFrame || Math.round(voice.endSec * fps) + range.sourceIn !== cue.endFrame ||
-      line.firstWordFrame - sourceIn < voice.startSec * fps - 1e-6 || line.lastWordEnd - sourceIn > voice.endSec * fps + 1e-6) return null;
+      !matchesReturnVoiceWindow(voice, cue, fps, -range.sourceIn, slip)) return null;
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + sourceIn / fps } : item);

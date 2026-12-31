@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
+  compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
@@ -19,6 +19,20 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("keeps the exact recording end when the Take Score rounds to a picture frame (#3828)", () => {
+  const cue = { ...guide(72), endFrame: 127, firstWordFrame: 94, lastWordEnd: 116,
+    guide: { name: "Audio2", sourceInSec: 0, sourceOutSec: 2.28, startSample: 0, endSample: 109440 } };
+  const voice = { startSec: 4, endSec: 4 + 2.28 };
+  assert.ok(matchesReturnVoiceWindow(voice, cue, 24, 24, 0));
+  assert.ok(matchesReturnVoiceWindow({ startSec: 0, endSec: 2.28 }, cue, 24, -72, 0), "same reply in a shot audition");
+  assert.ok(!matchesReturnVoiceWindow({ ...voice, endSec: voice.endSec - 1 / 48000 }, cue, 24, 24, 0));
+  assert.ok(!matchesReturnVoiceWindow(voice, { ...cue, endFrame: 126 }, 24, 24, 0));
+  assert.ok(!matchesReturnVoiceWindow(voice, { ...cue, lastWordEnd: 127 }, 24, 24, 0), "the last word would be trimmed");
+  assert.ok(matchesReturnVoiceWindow(voice, { ...cue, lastWordEnd: 127 }, 24, 24, 1), "a measured slip covers it");
+  const shorter = { ...cue, endFrame: 126, guide: { ...cue.guide, sourceOutSec: 2.26, endSample: 108480 } };
+  assert.ok(matchesReturnVoiceWindow({ ...voice, endSec: 6.26 }, shorter, 24, 24, 0), "round down without cutting samples");
+});
 
 it("distinguishes a changed pace from a shifted start and follows repeated words (#3827)", () => {
   const cues = [guide(0), { ...guide(36, "Wait, wait here"), endFrame: 60 }];

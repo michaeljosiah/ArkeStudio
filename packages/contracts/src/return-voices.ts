@@ -4,7 +4,7 @@ import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
-import { returnDialogueAudition } from "./return-sound.js";
+import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
 import { returnPictureChange, returnSlotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
 import type { AnimaticRange } from "./take-timing.js";
@@ -200,7 +200,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
       !record.media.some(item => item.path === voice.path && item.hash === guide.digest) ||
       !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
       Math.abs(voice.startSec * fps - origin - cue.startFrame) > 1e-6 ||
-      Math.abs(voice.endSec * fps - origin - cue.endFrame) > 1e-6) return null;
+      !matchesReturnVoiceWindow(voice, cue, fps, origin, shift)) return null;
     const change = pauses.find(item => item.performanceId === cue.performanceId);
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + shift) / fps,
       ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });
