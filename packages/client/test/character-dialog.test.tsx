@@ -82,8 +82,10 @@ function capture(sent: ClientMessage[]): ArkeBridge {
 }
 
 async function mount(state: ClientState, sent: ClientMessage[] = []) {
-  __setBridgeForTest(capture(sent));
-  __setStateForTest(state);
+  await act(async () => {
+    __setBridgeForTest(capture(sent));
+    __setStateForTest(state);
+  });
   const world = state.world as WorldBundle;
   const production = world.productions.find((candidate) => candidate.meta.id === "saltlight")!;
   const scene = production.scenes.find((candidate) => candidate.id === "sc_04") as SceneRecord;
@@ -100,14 +102,28 @@ async function mount(state: ClientState, sent: ClientMessage[] = []) {
   });
   await render();
   open.push({ container, root });
-  // The lines' hashes arrive a tick later; settle them before reading the Lines row.
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   return { container, writes, closes, sent, render };
 }
 const cards = (container: HTMLElement, row: string) =>
   [...container.querySelector(`[aria-label="${row}"]`)!.querySelectorAll(".fy-chardialog__card")].map((card) => [card.getAttribute("aria-label"), card.getAttribute("aria-pressed")]);
 const card = (container: HTMLElement, label: string) => container.querySelector(`.fy-chardialog__card[aria-label="${label}"]`) as HTMLButtonElement;
 const click = async (element: Element | null) => act(async () => (element as HTMLElement).click());
+
+// The dialog and the quote sheet check the wording independently. Wait for
+// the result we need, including after changing the reader or the line.
+async function waitForReading(ready: () => boolean) {
+  for (let i = 0; i < 200 && !ready(); i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  }
+}
+
+async function requestQuote(container: HTMLElement) {
+  const quote = () => [...container.querySelectorAll("button")].find(button => button.textContent === "Quote");
+  await waitForReading(() => quote()?.disabled === false);
+  const button = quote();
+  assert.ok(button && !button.disabled, "the selected reading must be ready to quote");
+  await click(button);
+}
 
 describe("the character dialog (SPEC-044 R-11..R-16)", () => {
   it("labels Gemini generation prices as estimates before quoting and confirming (SPEC-049 R-6)", async () => {
@@ -123,8 +139,7 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     const door = cards(container, "Voice").at(-1)![0]!;
     assert.match(door, /^Generate a line · ~\$/);
     await click(card(container, door));
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    await click([...container.querySelectorAll("button")].find(button => button.textContent === "Quote")!);
+    await requestQuote(container);
     const request = sent.find(message => message.kind === "prepare-performance-generation")!;
     assert.ok(request && request.kind === "prepare-performance-generation");
     const model = SHIPPED_MANIFEST.models.find(model => model.id === request.modelId)!;
@@ -158,8 +173,7 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     await click(next);
     assert.equal(container.querySelector('[data-testid="sent-as"]'), null, "identical words on another shot need a fresh quote");
     assert.equal(sent.length, 2, "moving to a line never orders or prices a generation");
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    await click([...container.querySelectorAll("button")].find(item => item.textContent === "Quote")!);
+    await requestQuote(container);
     const second = sent.at(-1)!;
     assert.ok(second.kind === "prepare-performance-generation" && second.shotId === "sh_13");
     await price(second, "00000000-0000-4000-8000-000000000010", 200000);
@@ -196,10 +210,7 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     const button = (label: string) => [...container.querySelectorAll("button")].find(item => item.textContent?.startsWith(label));
     const permission = () => dom.document.querySelector('[data-testid="remote-voice-upload-confirmation"]');
     const ask = async () => {
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-      const quote = button("Quote")!;
-      assert.equal(quote.disabled, false);
-      await click(quote);
+      await requestQuote(container);
       const order = sent.at(-1)!;
       assert.ok(order.kind === "prepare-performance-generation");
       const model = SHIPPED_MANIFEST.models.find(model => model.id === order.modelId)!;
@@ -371,7 +382,9 @@ describe("the character dialog (SPEC-044 R-11..R-16)", () => {
     const { container } = await mount(stateFor({ voice: { kind: "performance", performanceId: P1, hash: `sha256:${"f".repeat(64)}` }, authored: `sha256:${"0".repeat(64)}` }));
     assert.deepEqual(cards(container, "Voice")[1], ["read missing · the sample rides", "true"]);
     assert.equal(card(container, "read missing · the sample rides").disabled, true, "the next press on another card replaces it");
-    assert.match(container.querySelector(".fy-chardialog__line")?.textContent ?? "", /read · earlier wording/);
+    const line = () => container.querySelector(".fy-chardialog__line")?.textContent ?? "";
+    await waitForReading(() => line().includes("earlier wording"));
+    assert.match(line(), /read · earlier wording/);
     assert.ok(!cards(container, "Voice").some(([label]) => label === "Line 12 · read · 3.1s"), "a read of earlier wording is not offered as the voice");
   });
 
