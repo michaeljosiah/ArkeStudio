@@ -160,7 +160,7 @@ export function ToolSetup({ app, saved, connected, context, close, returnFocus }
       </div>}
       {context && <p className="ij-note">No generation starts here. Existing provider connections and files are retained.</p>}
       {context && <button type="button" className="ij-button" onClick={() => openSettings("/settings/general")}>Advanced Setup in Settings</button>}
-      {selected.length > 0 && <ToolReview selected={selected} components={files} advanced={!!context} />}
+      {selected.length > 0 && <ToolReview selected={selected} components={files} advanced />}
       {selected.some(c => c.state === "paused") && <p className="ij-note">Paused files stay paused until you choose Resume.</p>}
       {error && <p role="alert" className="ij-note">{error}</p>}
       <div className="ij-actions">

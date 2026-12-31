@@ -66,8 +66,7 @@ export function ToolSetupButton({ context, readyActions, advanced = false }: { c
   const close = () => { dismiss(); setOpen(false); };
   const restore = () => returnField(field.current) ?? opener.current;
   const label = advanced ? "Advanced Setup" : context ? visible ? "Set up AI" : "AI tools" : "Set up tools";
-  return <>
-    <div className={context ? "fy-context-ai" : undefined}>
+  const controls = <>
       {visible && <><Sparkle size={16} /><span>{CONTEXT_COPY[context!].title}</span></>}
       {context && !connected && <span role="status">Reconnect to check AI tools. You can keep working.</span>}
       {ready && <><Sparkle size={16} /><span role="status">AI tools ready</span>{readyActions}</>}
@@ -82,7 +81,9 @@ export function ToolSetupButton({ context, readyActions, advanced = false }: { c
       {visible && <button type="button" className="fy-set__link" onPointerDown={() => { field.current = captureField(); }} onClick={() => {
         dismiss(); const target = restore(); target?.focus();
       }}>{CONTEXT_COPY[context!].preparation}</button>}
-    </div>
+  </>;
+  return <>
+    {context ? <div className="fy-context-ai">{controls}</div> : controls}
     {open && <Suspense fallback={<EditorDialog open title="Set up tools" panelClassName={context ? "fy-context-ai-sheet" : undefined} onClose={close} returnFocus={restore}>
       <div className="ij"><p role="status">Opening setup.</p><button type="button" className="ij-button" onClick={close}>Cancel</button></div>
     </EditorDialog>}>
