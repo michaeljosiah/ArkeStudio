@@ -65,7 +65,7 @@ function pictureStrip(flashAt?: number, changeAt?: number) {
       times: Array.from({ length: 96 }, (_, i) => i / 24),
       frames: Array.from({ length: 96 }, (_, i) => {
         const frame = new Uint8Array(32 * 18).fill(i === flashAt ? 255 : 20);
-        if (i === changeAt) frame.fill(140, 128, 192);
+        if (changeAt !== undefined && i >= changeAt && i < changeAt + 3) frame.fill(140, 128, 192);
         return frame;
       }) }),
   };
@@ -956,7 +956,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(returned.picture.samples.find(sample => sample.finding === "flash")?.frame, 7);
     assert.equal(decodePng(await readFile(join(dir, returned.picture.path))).width, 320);
     const retakeFor = arrived[0]!.id;
-    await sub.test("reports a measured one-frame exit without clearing the hold or losing the flash (#3827)", async () => {
+    await sub.test("reports a measured three-frame exit without clearing the hold or losing the flash (#3827)", async () => {
       const sample = returned.picture!.samples.find(item => item.finding === "change")!;
       assert.equal(sample.frame, 11);
       const interval = findingWindow(sample.at, 4);
@@ -972,7 +972,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       const current = () => topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!
         .picture!.samples.find(item => item.at === sample.at)!;
       assert.equal(current().reported, "exit");
-      assert.equal(current().endSec, 12 / 24);
+      assert.equal(current().endSec, 14 / 24);
       assert.equal(current().excepted, false);
       const specific = await inspectTakeScore(store, { ...inspection, retakeFor });
       assert.ok(specific.ok && specific.digest !== generic.digest);
@@ -1224,6 +1224,18 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       assert.match(blocked?.error ?? "", new RegExp("Cut frame " + flash + ".*Take diagnostics.*source frame 7"));
       assert.equal(probe.calls(), 1, "reopening the finding holds this frame before encoding");
       assert.equal((await probe.deliver(flash + 1, flash + 2))?.status, "done", "the next frame remains available");
+      const change = before.findingReviews!.find(row => row.at === 11 / 24 && row.decision.kind === "allow")!;
+      const start = plan.request.pieces[0]!.startFrame + 11;
+      assert.equal((await probe.deliver(start, start + 3))?.status, "done", "the exception covers all three frames");
+      await reviewReturnFinding(store, { ...allow, requestId: ulid(), finding: "change", at: change.at,
+        previousId: change.requestId, decision: { kind: "reopen" } });
+      for (let i = start; i < start + 3; i++) {
+        const result = await probe.deliver(i, i + 1);
+        assert.equal(result?.status, "failed");
+        assert.match(result?.error ?? "", new RegExp("Cut frame " + i + ".*source frame 11"));
+      }
+      assert.equal(probe.calls(), 3, "none of the three frames reached the encoder");
+      assert.equal((await probe.deliver(start + 3, start + 4))?.status, "done", "the restored picture is usable");
       assert.equal(revision(), placed);
       await probe.coordinator["changeLog"].drain();
       await undo();
@@ -1356,7 +1368,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   await store.close();
   store = await WorldStore.open(dir);
   assert.deepEqual(production().findingReviews?.map(row => row.decision.kind),
-    ["flag", "allow", "allow", "flag", "allow", "reopen", "allow", "reopen", "flag", "allow"]);
+    ["flag", "allow", "allow", "flag", "allow", "reopen", "allow", "reopen", "reopen", "flag", "allow"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await rename(join(dir, copy), join(dir, copy + ".away"));

@@ -390,12 +390,18 @@ before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
 In `takes/return-picture.test.ts`, a figure beside a closed door appears or
-vanishes for one frame between samples. Check that the strip includes the
-native frame and that its hold ends at the next timestamp. Compare an
-ordinary moving figure and a flare over the same interval. With native
-FFmpeg, `media/agent-media-tools.test.ts` checks a faint one-frame figure.
-At 24 fps the strip must identify source frame 35 even when the decoder
-prints its time as 1.458333 seconds.
+vanishes for one or more frames. Check the timestamp of the first restored
+frame, including a change that spans a strip sample. Compare an ordinary
+moving figure, a different background and a flare. With native FFmpeg,
+`media/agent-media-tools.test.ts` checks a faint figure at 24 fps. Expect
+one finding for frames 8–10 between samples and another for frame 35 alone
+even when the decoder prints its time as 1.458333 seconds.
+
+In `productions/animatic-approval.test.ts`, report an exit at frame 11,
+allow a watched exception and place the take. Reopen the finding. Each
+one-frame master using source frame 11, 12 or 13 must stop before encoding.
+Frame 14 must still export. Check the retake names the exit and retains
+the separate flash exclusion.
 
 Watch an unmarked sample and flag an impossible entrance or exit. Repeat
 on **Abrupt picture change** with **Watch change**. A flash, flare or
