@@ -485,7 +485,7 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.equal(jobs.length, 1);
 });
 
-async function placePair(fixture: Awaited<ReturnType<typeof dialogue>>, replyLead: number) {
+async function placePair(fixture: Awaited<ReturnType<typeof dialogue>>, replyLead: number, questionLead = 1.5) {
   const { base, sceneId, production, recordings } = fixture;
   const saved = production().timeline;
   if (saved?.status !== "ready") throw new Error("No saved Cut");
@@ -494,7 +494,7 @@ async function placePair(fixture: Awaited<ReturnType<typeof dialogue>>, replyLea
   await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance", requestId: ulid(),
     expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
     expectedSelectionHash: production().performanceReview.selectionHash,
-    performanceId: recordings[0]!.id, leadInSec: 1.5, timing: overlap("sh_13"),
+    performanceId: recordings[0]!.id, leadInSec: questionLead, timing: overlap("sh_13"),
     partner: { performanceId: recordings[1]!.id, leadInSec: replyLead, timing: overlap("sh_12") } });
   const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
   if (!cut.ok) throw new Error(cut.reason);
@@ -770,6 +770,48 @@ it("moves just one line on a shared shot and refuses an unapproved collision wit
   await move(.25);
   assert.equal(clip(0)?.startFrame, timeline().timeline.frameRate * .25);
   assert.deepEqual(clip(1), second);
+});
+
+it("moves an approved overlap as a pair through reopen and one Undo (#3820)", async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { production, productionId, sceneId, base } = fixture;
+  const saved = () => {
+    const state = production().timeline;
+    assert.ok(state?.status === "ready");
+    return state.timeline;
+  };
+  const range = () => {
+    const cut = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+    if (!cut.ok) throw new Error(cut.reason);
+    return cut.range;
+  };
+  const starts = () => range().plan.audio.filter(item => item.role === "dialogue")
+    .map(item => Math.round(item.startSec * 48000)).sort((a, b) => a - b);
+  const lead = .5 - 1 / 48000;
+  await placePair(fixture, lead);
+  const before = structuredClone(saved());
+  assert.deepEqual(starts(), [72000, 167999]);
+  await placePair(fixture, lead - .25, 1.25);
+  await fixture.reopen();
+  assert.equal(saved().revision, before.revision + 1);
+  assert.deepEqual(starts(), [60000, 155999]);
+  assert.deepEqual(saved().tracks.filter(track => track.kind === "picture"), before.tracks.filter(track => track.kind === "picture"));
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: saved().revision });
+  assert.deepEqual(saved().tracks, before.tracks);
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "redo", baseRevision: saved().revision });
+  assert.deepEqual(starts(), [60000, 155999]);
+  const moved = range();
+  const decision = animaticDecision(production(), moved);
+  if (!decision.ok) throw new Error(decision.reason);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId, sceneId,
+    previousId: null, expectedDigest: sha256(decision.snapshot) });
+  const score = await inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score", requestId: ulid(),
+    sceneId, approvalId, resolution: 720, clipIds: moved.slots.map(slot => slot.clipId) });
+  if (!score.ok) throw new Error(score.reason);
+  assert.deepEqual(score.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[30, 78], [78, 126]]);
+  assert.equal(score.dialogueOverlap, true);
+  assert.equal(score.request.sound, "mute-return-keep-master");
 });
 
 it("checks spoken dialogue before rounding a one-sample overlap to picture frames (#3826)", async t => {

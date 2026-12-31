@@ -1743,6 +1743,10 @@ Cut Library’s `editor-selected-read.tsx` previews the start. For a single
 placed reading in a film or series, **Review timing** starts from its
 saved lead-in. It checks the editor frames and the audible interval
 against other clips on the lane. Replacement keeps the original start.
+For an existing mutual overlap, the Library checks both selected reads
+and previews the same shift on both. The command's existing `partner`
+field keeps the two placements in one history entry. A nearby line
+or a one-sided link cannot authorize a paired move.
 Locate remains read-only. See `client/test/library.test.tsx`. The existing
 `place-selected-performance` command verifies the selection and collisions
 in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending

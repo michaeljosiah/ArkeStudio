@@ -653,10 +653,16 @@ the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
 
 To change the timing of a placed reading, select it in **Library → Audio**.
 Choose **Review timing**, change **Lead-in (seconds)** and compare the old
-and new Cut frames. Choose **Move reading on Cut** or **Cancel**. Only
-that line moves. Play the pause again before approving the scene.
-**Undo** restores the previous start. If you trimmed the clip, changed its
-mix or paired it with another voice, review that edit in the Cut first.
+and new Cut frames. **Move reading on Cut** moves one line. Play the
+pause again before approving the scene.
+
+If you already approved two readings to overlap each other, **Review
+timing** lets you move them together. For example, increasing one lead-in
+by a quarter second moves both voices six frames later at 24 fps. Check
+the other line and both frame ranges, then choose **Move both readings
+on Cut**. The overlap and picture cuts stay the same. **Cancel** leaves
+the edit alone. One **Undo** restores both starts. If you trimmed or
+mixed either clip, review that edit in the Cut first.
 
 To hear a reply while you still see the listener, choose **Review placement**
 on the reply. Enter `-0.25` in **Lead-in** to start a quarter second early.

@@ -701,6 +701,14 @@ must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
 one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
 check both a gap and an episode boundary refuse the early start.
 
+For a mutually approved overlap, use **Review timing** on either line.
+In `library.test.tsx`, move both lines six frames later. Check cancellation,
+double submission, a missing reciprocal link, changed wording, a mix edit
+and a collision on the second lane. In `topview-dialogue.test.ts`, move
+both six frames earlier. At 48 kHz the starts shift by 12,000 samples
+each. Check the one-sample overlap after reopening, Undo and Redo.
+The picture cuts must stay in place.
+
 For a priced retake, run coordinator `test/queue/dispatcher.test.ts` and
 `test/productions/topview-dialogue.test.ts`. Simulate a failed save for
 generation, conversion and a table read. Check that Activity can retry
