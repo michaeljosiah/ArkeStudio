@@ -6,7 +6,7 @@ import {
   animaticDecision, captureAnimaticRange, ConversationActionCardSchema, episodeAnimaticProgress, filmDeliveryRefusal, finalSceneForReview, latestAnimatic, newId, ProductionCutExportModelActionSchema,
   findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
-  audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
+  audioGainDbAt, buildCanonicalAudioGraph, buildRenderPlan, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
   confirmedCueFrames, migrateLegacyScene, orderedShots, sceneScore, scoreClock,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
@@ -1395,10 +1395,34 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const afterReopen = await inspectRetake(store, diagnose());
   if (!afterReopen.ok) throw new Error(afterReopen.reason);
   assert.deepEqual(afterReopen.request, retake.request);
+  assert.equal((await deliver(23, 24))?.status, "failed", "an open speaker report still holds the take's voice");
   await reviewReturnFinding(store, { ...allow, requestId: ulid(), previousId: reopen.requestId });
   assert.ok(finalSceneForReview(production(), artifacts, combined.range).ok);
+  // A picture fault in the same shot must block only the sampled frames.
+  // Both excerpts use the returned voice, including the frame just before it.
+  const entrance = { ...flag, at: 1, requestId: ulid(), previousId: null,
+    decision: { kind: "flag", issue: "entrance", ...findingWindow(1, 6) } } satisfies ClientMessage;
+  await reviewReturnFinding(store, entrance);
+  const held = await deliver(24, 25);
+  assert.equal(held?.status, "failed");
+  assert.match(held?.error ?? "", /Cut frame 24.*source frame 24/);
+  assert.equal(calls(), 2, "the reports stop delivery before encoding");
+  const clean = await deliver(23, 24);
+  assert.equal(clean?.status, "done", clean?.error ?? "unaffected frame");
+  assert.equal(clean?.filmDelivery?.draftReviewFrame, 23, "the scene still needs review");
+  const excerptPlan = buildRenderPlan({ production: production(), artifacts, timeline: placed, preset: "master",
+    scope: { kind: "range", startFrame: 23, endFrame: 24 } });
+  assert.ok(excerptPlan.ok);
+  assert.equal(filmDeliveryRefusal(production(), excerptPlan.plan, artifacts), null);
+  assert.match(filmDeliveryRefusal({ ...production(), takeChecks: {} }, excerptPlan.plan, artifacts) ?? "", /restore the master/);
+  assert.equal(finalSceneForReview(production(), artifacts, combined.range).ok, false);
+  assert.equal(diagnose().remake, null);
+  assert.deepEqual(production().timeline, placed);
+  await reviewReturnFinding(store, { ...allow, at: entrance.at, requestId: ulid(), previousId: entrance.requestId,
+    decision: { kind: "allow", reason: "A reflection in the window.", ...findingWindow(entrance.at, 6) } });
+  assert.ok(finalSceneForReview(production(), artifacts, combined.range).ok);
   await history("undo");
-  assert.equal(calls(), 2, "placement itself starts no export");
+  assert.equal(calls(), 3, "only the clean excerpt added an export");
   await coordinator["changeLog"].drain();
 }
 

@@ -1372,7 +1372,13 @@ If the export uses a flagged frame, **Review cut** warns you. Other
 presets stop before encoding. Use the Cut frame to find the edit and the
 source frame in **Take diagnostics** to see the change. Check the approved
 edit before allowing a new exception. You can also trim out the flagged
-frame or use another take. An export outside that footage stays available.
+frame or use another take.
+
+If you kept the take’s checked voices, you can export a shorter range
+that leaves out the picture change. Check inserts too. The scene still
+needs review. A **wrong speaker** report holds the voice even in a shorter
+excerpt. Review the report or restore the master dialogue.
+
 If the shot holds on a flagged last frame, shortening the source to
 exclude that frame also clears the hold. Use the source time in seconds
 when the recording and the Cut have different frame rates. For a short fade,

@@ -142,8 +142,8 @@ export function checkedReturnVoices(production: ProductionBundle, artifacts: rea
   return compareVoices(production, artifacts, takeId);
 }
 
-// A report can be reopened after placement. Only when reconstructing the
-// original mix for that report or retake can its own picture stay on hold.
+// A report can be reopened after placement. Reconstruct the original mix
+// for that report, a retake, or delivery that excluded the affected frames.
 // Verify the words, bindings, pause and every other source as usual.
 function compareVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], takeId: string, retakeFor?: string) {
   const state = production.timeline;
@@ -256,7 +256,8 @@ export interface PauseRevision {
 
 /** An ordinary clip from the same movie cannot stand in for a line. Only
  * consider the bindings heard in the inspected or delivered interval. */
-function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan, retakeFor?: string) {
+function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan,
+  retakeFor?: string, holdsOutsideRange?: ReadonlySet<string>) {
   const state = production.timeline;
   if (state?.status !== "ready") return null;
   const heard = new Set(plan.audio.map(item => item.clipId));
@@ -269,7 +270,7 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
     const choice = clip.source.kind === "performance" && clip.source.takeSound;
     if (!choice || !heard.has(clip.id)) continue;
     const id = choice.takeId;
-    if (!passes.has(id)) passes.set(id, compareVoices(production, artifacts, id, retakeFor));
+    if (!passes.has(id)) passes.set(id, compareVoices(production, artifacts, id, holdsOutsideRange?.has(id) ? id : retakeFor));
     const pass = passes.get(id);
     const expected = pass?.voices.get(clip.id);
     if (!pass || !expected || canonicalJson(expected) !== canonicalJson(choice) ||
@@ -313,8 +314,11 @@ export function confirmedCueFrames(production: ProductionBundle, artifacts: read
   return current.ok ? verifiedVoices(production, artifacts, current.range.plan)?.cueFrames : undefined;
 }
 
-export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
-  return verifiedVoices(production, artifacts, plan)?.checked ?? null;
+/** Only delivery can establish that a picture finding lies outside all
+ * sampled windows of the pass. Placement still checks the entire source. */
+export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan,
+  holdsOutsideRange?: ReadonlySet<string>) {
+  return verifiedVoices(production, artifacts, plan, undefined, holdsOutsideRange)?.checked ?? null;
 }
 
 /** Rebuilding a Take Score must still name the original guide. */

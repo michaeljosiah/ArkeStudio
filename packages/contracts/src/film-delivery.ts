@@ -157,17 +157,14 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
   const passes = new Map(production.takes.flatMap(take => take.provider === "topview" && !take.segment && take.media
     ? [[root + "/takes/" + take.id + "/" + take.media, take] as const] : []));
   if (!passes.size) return null;
-  const timeline = production.timeline.timeline;
-  // R-34–35. Recheck the exact original order, approved picture and word
-  // edges. A bare audio clip from the same movie cannot stand in for a line.
-  const checked = verifiedVoiceClips(production, artifacts, plan);
-  if (!checked) return "Check the take’s dialogue and picture again or restore the master recordings in Take diagnostics.";
-  const scenes = sceneStretches(production, timeline);
-  const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
-  for (const picture of pictureWindows(plan)) {
+  const windows = pictureWindows(plan).flatMap(picture => {
     const pass = passes.get(picture.path);
-    if (!pass) continue;
+    if (!pass) return [];
     const request = TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
+    return [{ picture, pass, request }];
+  });
+  const holdsOutsideRange = new Set<string>();
+  for (const { picture, pass, request } of windows) {
     // A finding can reopen after the footage is already on Picture. Follow
     // the frames this export samples, including a reversed or slipped insert.
     if (pass.params.topviewPicture !== undefined) {
@@ -189,8 +186,20 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
           if (hit) return "Check the picture at Cut frame " + (origin + i) +
             ". Open Take diagnostics at source frame " + hit.frame + " (" + hit.at.toFixed(3) + " s) or choose a review cut.";
         }
+        // A wrong-speaker report also disputes the voice. A picture-only
+        // change outside every sampled interval does not.
+        if (!open.some(item => item.reported === "wrong-speaker")) holdsOutsideRange.add(pass.id);
       }
     }
+  }
+  // R-34–35. Recheck the exact original order, approved picture and word
+  // edges. A bare audio clip from the same movie cannot stand in for a line.
+  const checked = verifiedVoiceClips(production, artifacts, plan, holdsOutsideRange);
+  if (!checked) return "Check the take’s dialogue and picture again or restore the master recordings in Take diagnostics.";
+  const timeline = production.timeline.timeline;
+  const scenes = sceneStretches(production, timeline);
+  const positions = new Map<string, number>(basePictureTrack(timeline)?.clips.map(clip => [clip.id, clip.startFrame]));
+  for (const { picture, pass, request } of windows) {
     if (!request) continue;
     const scene = scenes.get(request.sceneId);
     if (request.productionId !== production.meta.id) continue;
