@@ -19,7 +19,7 @@ import { useThemePreference, type ThemePreference, setThemePreference } from "..
 import { isRemoteSession } from "../lib/remote-session.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { EditorDialog } from "../components/editor-dialog.js";
-import { cx, IconButton, Input, Select, Button, Textarea } from "../components/ui.js";
+import { cx, IconButton, Select, Button, Textarea } from "../components/ui.js";
 import { WaitingForCoordinator } from "./shell.js";
 import { useEffect, useState } from "react";
 import { FactRow } from "./settings-providers.js";
