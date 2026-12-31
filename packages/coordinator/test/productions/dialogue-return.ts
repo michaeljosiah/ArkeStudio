@@ -1334,21 +1334,35 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
   assert.ok(first && second && review.sourcePath);
   assert.deepEqual([first, second].map(({ interval }) => [interval.sourceIn, interval.sourceEnd]),
     [[.5 * fps, 2.5 * fps], [3.5 * fps, 5.5 * fps]]);
+  assert.equal(first.master.first, .75 * fps, "approved words, not the guide edge or returned voice");
+  assert.equal(first.master.last, review.dialogue.cues[0]!.master!.lastWordEnd - 1);
+  const unmeasured = structuredClone(review);
+  delete unmeasured.remake!.speech;
+  assert.deepEqual(returnSyncIntervals(unmeasured)[0]?.master, { first: undefined, last: undefined });
   // One voice carries into a reaction, overlapping the reply. Derive
   // both sides from the approved mix even if returned words differ.
   const crossing = structuredClone(review);
   const snapshot = JSON.parse(crossing.remake!.record.snapshot);
   snapshot.plan.audio[0].endSec = 3.51;
   crossing.remake!.record.snapshot = JSON.stringify(snapshot);
+  crossing.remake!.speech![0]!.end = 3 * fps + 1;
+  assert.deepEqual(returnSyncIntervals(crossing).slice(0, 2).map(item => item.master), [
+    { first: .75 * fps, last: undefined }, { first: undefined, last: 3 * fps },
+  ]);
   assert.deepEqual(returnSyncIntervals(crossing).map(({ interval: p }) => [p.takeId, p.sourceIn, p.sourceEnd]), [
     [first.interval.takeId, .5 * fps, 3 * fps], [second.interval.takeId, 3 * fps, Math.ceil(3.51 * fps)],
     [second.interval.takeId, 3.5 * fps, 5.5 * fps],
   ]);
   crossing.mapping!.windows[1]!.suggestedIn = null;
   assert.equal(returnSyncIntervals(crossing).length, 1, "no decision can refer to a short shot");
+  const mouth = { first: { source: first.interval.sourceIn - 1, master: first.master.first } };
   const request = { kind: "review-return-sync", worldId: store.worldId, productionId: "saltlight", requestId: ulid(),
-    previousId: null, interval: first.interval, decision: { kind: "exception", reason: "The cut hides the last syllable." } } satisfies ClientMessage;
+    previousId: null, interval: first.interval, decision: { kind: "exception", mouth, reason: "The cut hides the last syllable." } } satisfies ClientMessage;
   const { interval } = request;
+  for (const change of [{ master: interval.sourceIn }, { source: 3 * fps }, { master: undefined }]) {
+    await assert.rejects(reviewReturnSync(store, { ...request, decision: { kind: "matched",
+      mouth: { first: { ...mouth.first, ...change } } } }), /visible frames/);
+  }
   await assert.rejects(reviewReturnSync(store, { ...request, decision: { ...request.decision, reason: " " } }));
   for (const change of [{ sourceIn: interval.sourceIn + 1 }, { sceneStart: interval.sceneStart + 1 },
     { takeId: second.interval.takeId }, { approvalId: ulid() }, { masterHash: second.interval.masterHash }]) {
@@ -1367,11 +1381,12 @@ export async function checkSyncReviews(store: WorldStore, review: NonNullable<Re
   await assert.rejects(reviewReturnSync(store, { ...request, requestId: ulid() }), /Another sync/);
   const reopen = { ...request, requestId: ulid(), previousId: request.requestId, decision: { kind: "reopen" } } satisfies ClientMessage;
   await reviewReturnSync(store, reopen);
-  await reviewReturnSync(store, { ...request, requestId: ulid(), previousId: reopen.requestId, decision: { kind: "repair" } });
+  await reviewReturnSync(store, { ...request, requestId: ulid(), previousId: reopen.requestId, decision: { kind: "repair", mouth } });
   await reviewReturnSync(store, { ...request, requestId: ulid(), interval: second.interval, decision: { kind: "offscreen" } });
   const path = join(store.dir, "productions", request.productionId, "return-sync.jsonl");
   const raw = await readFile(path, "utf8");
   const rows = parseReturnSyncReviews(raw, request.productionId);
+  assert.deepEqual(rows[0]?.decision, request.decision);
   assert.equal(returnSyncIntervals(review, rows)[0]?.latest?.decision.kind, "repair");
   assert.equal(returnSyncIntervals({ ...review, sourceHash: interval.masterHash }, rows)[0]?.latest, undefined);
   assert.equal(returnSyncIntervals(crossing, rows)[0]?.latest, undefined);

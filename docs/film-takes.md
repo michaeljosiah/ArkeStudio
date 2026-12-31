@@ -1566,6 +1566,20 @@ appears once on each side. If voices overlap, check each speaker separately.
 The review uses the approved timing. A slip preview or a shot that runs
 short needs a separate decision about the edit.
 
+To measure a mismatch, open **Visible speech** for that speaker. Pause
+and step to the first frame where the mouth moves for the line. Choose
+**Mark first**. Use **Mark last** on the last frame with visible speech.
+Include movement before or after the recording within this shot. Leave
+an edge blank if the shot cuts away or the mouth is hidden. Choose a
+marked frame to see it again, or **Clear marks** to start over.
+
+Studio compares these source frames with the first and last frames of
+measured speech in the approved reading. For example, a last movement at
+75 against a master ending on 70 is five frames late. If that end of the
+line has no measurement here, Studio keeps your observation without a
+difference. Choose **Watch with master** after stepping. The marks are
+saved with your decision. Clear them before choosing off-screen.
+
 After uninterrupted playback, choose **Matched**, **Needs repair** or
 **Deliberately off-screen**. To keep a visible mismatch, enter a reason
 and choose **Allow sync exception**. The reason stays with those frames.

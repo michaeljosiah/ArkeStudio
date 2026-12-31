@@ -1757,7 +1757,9 @@ it("saves only the reviewed voice and frames and requires another watch after re
     cues: { cl_voice: { sourceId: "voice", label: "Answer" } }, sources: [{ kind: "performance", id: "voice", path, hash }] });
   const current = review();
   current.retake = { record, sourceId: take.id, resolution: 720 };
-  current.remake = { record, request: decision.request };
+  current.remake = { record, request: decision.request, speech: [
+    { performanceId: "voice", start: 125, end: 141, sceneFrames: 203 },
+  ] };
   current.mapping = returnWindows(current.slots, scan, 24, scan.durationSec);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
@@ -1773,22 +1775,36 @@ it("saves only the reviewed voice and frames and requires another watch after re
   let frame = -1, watched: string | null = null;
   const render = () => act(async () => root.render(<ReturnSyncReviewPanel worldId={world.meta.worldId}
     productionId={production.meta.id} playing={false} passages={returnSyncIntervals(current, production.returnSyncReviews)}
-    watched={watched} seek={at => { frame = at; }} watch={item => { watched = canonicalJson([item.interval, null]); }} />));
+    frame={frame} watched={watched} seek={at => { frame = at; }} watch={item => { watched = canonicalJson([item.interval, null]); }} />));
   try {
     await render();
     await click("Go to frame 50");
     assert.equal(frame, 50);
+    assert.ok(button("Mark first")!.disabled, "another shot");
+    frame = 53;
+    await render();
+    await click("Mark first");
+    assert.match(container.textContent!, /Master 55 · 2 frames early/);
+    frame = 52;
+    await render();
+    assert.ok(button("Mark last")!.disabled);
+    frame = 75;
+    await render();
+    await click("Mark last");
+    assert.match(container.textContent!, /Master 70 · 5 frames late/);
     assert.equal(button("Matched"), undefined);
     await click("Watch with master");
     await render();
     assert.ok(button("Matched") && button("Needs repair") && button("Deliberately off-screen"));
+    assert.ok(button("Deliberately off-screen")!.disabled);
     assert.ok(button("Allow sync exception")!.disabled);
     const reason = container.querySelector("textarea")!;
     await act(async () => { reason.value = "  Cut to hands  "; reason.dispatchEvent(new window.Event("input", { bubbles: true })); });
     await click("Allow sync exception");
     const command = sent[0]!;
     assert.ok(command.kind === "review-return-sync");
-    assert.deepEqual(command.decision, { kind: "exception", reason: "Cut to hands" });
+    assert.deepEqual(command.decision, { kind: "exception", reason: "Cut to hands",
+      mouth: { first: { source: 53, master: 55 }, last: { source: 75, master: 70 } } });
     assert.equal(command.interval.sceneStart, 120);
     assert.equal(command.interval.sourceEnd, 74);
     const { kind: _kind, worldId, ...row } = command;
@@ -1798,15 +1814,20 @@ it("saves only the reviewed voice and frames and requires another watch after re
       productionId: command.productionId, status: "saved", reason: "Saved." }));
     await render();
     assert.match(container.textContent!, /Reviewed exception.*Cut to hands/);
+    await click("Last visible frame 75");
+    assert.equal(frame, 75);
+    assert.equal(button("Mark first"), undefined);
     await click("Reopen sync review");
     const reopen = sent[1]!;
     assert.ok(reopen.kind === "review-return-sync");
     assert.equal(reopen.previousId, command.requestId);
     assert.equal(reopen.decision.kind, "reopen");
+    assert.ok(!("mouth" in reopen.decision));
     production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: reopen.requestId,
       decision: reopen.decision, previousId: reopen.previousId });
     await render();
     assert.equal(button("Matched"), undefined);
+    assert.equal(button("Last visible frame 75"), undefined);
     const repairId = ulid();
     production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: repairId,
       decision: { kind: "repair" }, previousId: reopen.requestId });

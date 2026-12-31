@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
-  type ProductionBundle, type TimelineClip,
+  ReturnSyncReviewSchema, type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -19,6 +19,19 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("keeps visible speech optional and separate from off-screen and reopened decisions (#3816)", () => {
+  const decision = ReturnSyncReviewSchema.shape.decision;
+  const accepts = (mouth: unknown, kind = "matched") => decision.safeParse({ kind, mouth }).success;
+  assert.ok(decision.safeParse({ kind: "matched" }).success, "older review");
+  assert.ok(accepts({ last: { source: 0 } }));
+  assert.ok(accepts({ first: { source: 4 }, last: { source: 4 } }, "repair"));
+  assert.ok(!accepts({}));
+  assert.ok(!accepts({ first: { source: 7 }, last: { source: 6 } }));
+  assert.ok(!accepts({ first: { source: 7, master: -1 } }));
+  assert.ok(!accepts({ first: { source: .5 } }));
+  for (const kind of ["offscreen", "reopen"]) assert.ok(!accepts({ last: { source: 6 } }, kind));
+});
 
 it("keeps the exact recording end when the Take Score rounds to a picture frame (#3828)", () => {
   const cue = { ...guide(72), endFrame: 127, firstWordFrame: 94, lastWordEnd: 116,

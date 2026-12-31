@@ -374,7 +374,8 @@ describe("the monitor mix survives a re-render", () => {
       media: plan.audio.map(item => ({ file: master, hash, path: item.path })) };
     const passage: Passage = { interval: { approvalId: record.requestId, approvalDigest: hash, sourceId: "tk_" + ulid(),
       takeId: "tk_" + ulid(), clipId: "cl_slot", sourceHash: hash, masterHash: hash, performanceId: "reading",
-      sourceIn: 12, sourceEnd: 36, sceneStart: 72 }, masterPath: master, label: "Reading", shotId: "sh_one", latest: undefined };
+      sourceIn: 12, sourceEnd: 36, sceneStart: 72 }, masterPath: master, label: "Reading", shotId: "sh_one", latest: undefined,
+      picture: { start: 0, end: 48 }, master: { first: undefined, last: undefined } };
     const sound = approvedReturnSound(record, 24, passage.interval)!;
     assert.equal(watchSync(passage, { ...sound, returnPath: "return.mp4" }), null,
       "an audition cannot count as watching the return against the master");

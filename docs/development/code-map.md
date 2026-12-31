@@ -1620,7 +1620,12 @@ paths require a running, unmuted source near its planned position.
 the passage. This keeps the master’s playback history available if the
 last video callback arrives after the recording ends. A seek, interrupted
 voice or different decision invalidates the watch. Only a person can
-judge the mouth movement.
+judge the mouth movement. Optional first and last visible frames on the
+decision use inclusive source positions. `returnSyncIntervals` projects
+measured speech from scene time through the actual shot. The coordinator
+checks the observed positions against the shot and any comparison against
+the same reading before writing. These marks stay out of the interval
+identity, delivery decision and retake prompt (SPEC-069 R-2, R-35).
 For a saved repair, `components/topview-return.tsx` connects the passage to
 its slot preview and retake control. A Cut link carries the scene and sync
 review ID. On arrival `screens/cut.tsx` resolves the current interval with

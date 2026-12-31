@@ -410,7 +410,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     // Placement can make the Cut differ from the approved drawing. Withdrawing
     // an exception must remain possible without approving that changed edit.
     reopenFinding: current ? { record: latest, sourceId: source.id } : null,
-    remake: matches && !superseded ? { record: latest, request } : null,
+    remake: matches && !superseded ? { record: latest, request, ...(matches.speech && { speech: matches.speech }) } : null,
     retake: reviewable ? { record: latest, sourceId: source.id, resolution: request.resolution,
       ...(request.sound === "checked-return-or-master" ? { sound: request.sound } : {}) } : null,
     ...comparison, sourceHash: info ? source.mediaHash : null,
