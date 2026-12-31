@@ -450,6 +450,24 @@ async function landed(options: { soundKind?: string; dissolve?: boolean; topview
 }
 
 describe("a take checked when it lands", () => {
+  it("distinguishes Whisper's quiet insert marker from spoken words on a return (#3827)", async () => {
+    const { store, take, ports, tools, takeId } = await landed({ topview: true });
+    const samples = new Float32Array(88000).fill(.2, 16000, 16320);
+    async function measure(...texts: string[]) {
+      const audio = writeSpeechWav({ rate: 16000, samples });
+      await checkTake(store, "saltlight", takeId, { ...ports,
+        tools: { ...tools, speechAudio: async () => ({ bytes: audio, durationSec: 5.5 }) },
+        speech: async bytes => ({ ...await ports.speech(bytes), text: texts.join(" "), words: texts.map((text, i) => word(text, i + 1)) }),
+      }, new AbortController().signal);
+      return currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)?.returnSpeech;
+    }
+    assert.deepEqual((await measure("[BLANK_AUDIO]"))?.words, []);
+    samples.fill(.2, 16000, 48000);
+    assert.equal(await measure("[BLANK_AUDIO]"), undefined, "a possible voice still needs review");
+    assert.deepEqual((await measure("blank", "audio"))?.words.map(w => w.text), ["blank", "audio"]);
+    assert.deepEqual((await measure("[BLANK_AUDIO]", "wait"))?.words.map(w => w.text), ["[BLANK_AUDIO]", "wait"]);
+  });
+
   it("measures both readings when a Topview transcript collapsed a repeat across a pause (#3827)", async () => {
     const { store, take, ports, tools, takeId } = await landed({ topview: true });
     const samples = new Float32Array(88000).fill(.2, 8000, 36000).fill(.2, 52000, 80000);

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   currentTakeChecks, orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeChecksOwed, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
-  matchedHeard, ReturnSpeechSchema, spokenWords, type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
+  matchedHeard, MEASURED_WORD_TIMING_ENGINE, ReturnSpeechSchema, returnSpeechWindow, spokenWords, TopviewDecisionSchema, type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
   type Shot, type Take, type TakeCheck, type TakeCheckId, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
@@ -9,6 +9,8 @@ import { findCuts } from "../media/contact-sheet.js";
 import { findDissolves, outsideDissolves, placeDissolve } from "../media/dissolves.js";
 import { frameMotion, measureSoundtrackSync } from "../media/measure-sync.js";
 import { recognizeAgentSpeech, type AgentSpeechReader } from "../media/agent-speech.js";
+import { voicedStretches } from "../media/speech-stretches.js";
+import { readSpeechWav } from "../audio/speech-wav.js";
 import { repeatedSpeech } from "../audio/transcript-comparison.js";
 import { audioWorldPath } from "../audio/storage.js";
 import { appendFlushed } from "../flushed-append.js";
@@ -1139,11 +1141,17 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     // The sound is read only as far as it runs: a clip with six seconds of picture and four of
     // sound had its reads refused, and the refusal took the picture's checks with it (codex on
     // PR 3306). A read of the sound that fails leaves those checks as they are, the sound's skipped.
-    // Times from here are the take's own: from the segment's start, as the picture's are.
     const soundStop = audio ? Math.min(stop, audio.durationSec ?? stop) : start, soundEnd = soundStop - start;
+    const segment = take.segment;
+    const pass = take.provider === "topview" && segment
+      ? production.takes.find(item => item.id === segment.passTakeId && item.jobId === take.jobId) : undefined;
+    const request = pass && TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
+    const span = request && returnSpeechWindow(production.takes, take, request);
+    const from = span?.startSec ?? start;
+    const to = span ? Math.min(span.endSec, durationSec, audio?.durationSec ?? durationSec) : soundStop;
     if (singsTheSong(place.shot)) {
       skipped.push({ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" });
-    } else if (!audio || soundEnd < .5) {
+    } else if (!audio || soundEnd <= 0 || to - from < .5) {
       skipped.push({ id: "unwritten-voice", reason: "no-sound" });
       if (line !== null) skipped.push({ id: "words", reason: "no-sound" });
     } else if (!ports.speech || !tools.speechAudio || (ports.speechReady && !await ports.speechReady(signal))) {
@@ -1169,12 +1177,20 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
             if (signal.aborted || !silent) throw error;
             return null;
           });
+        // Whisper can emit a single marker for a quiet insert. Keep actual
+        // words, and withhold timing if the audio suggests a voice instead.
+        if (take.provider === "topview" && part?.engine?.id === MEASURED_WORD_TIMING_ENGINE &&
+          part.text.trim() === "[BLANK_AUDIO]" && part.words.length === 1 && part.words[0]!.text.trim() === "[BLANK_AUDIO]") {
+          const { samples, rate } = readSpeechWav(bytes);
+          if (voicedStretches(samples, rate).stretches.length) throw new Error("Check the sound for unrecognized speech.");
+          return [];
+        }
         return part?.words.map(w => ({ text: w.text, probability: w.probability, startSec: w.sourceStartSec, endSec: w.sourceEndSec })) ?? [];
       };
-      const derivative = await quietly(tools.speechAudio(snapshot.path, audio, start, soundStop, signal));
+      const derivative = await quietly(tools.speechAudio(snapshot.path, audio, from, to, signal));
       let heard: HeardWord[] | null = derivative === null ? null : await quietly(measure(derivative.bytes, 0, derivative.durationSec));
-      // R-65. Keep word times relative to this segment. The return comparison
-      // adds its start on the pass once, even for a line crossing a picture cut.
+      // R-65. Keep word times relative to the measured interval. A picture
+      // cut inside a line must not split the recognizer's audio halfway through a word.
       if (take.provider === "topview" && derivative && heard?.length) {
         const repeated = await quietly(repeatedSpeech(derivative.bytes, heard, words => words.map(w => w.text).join(" "), measure));
         if (repeated === null) heard = null;
@@ -1182,10 +1198,16 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
       }
       // Text fallback has no acoustic timestamps and cannot locate an event on the source clock.
       if (take.provider === "topview" && heard !== null && heard.length <= 512) {
-        const evidence = ReturnSpeechSchema.safeParse({ startSec: start, endSec: soundStop,
+        const evidence = ReturnSpeechSchema.safeParse({ startSec: from, endSec: to,
           words: heard.map(({ text, startSec, endSec, probability }) => ({ text, startSec, endSec, probability })) });
         if (evidence.success) returnSpeech = evidence.data;
       }
+      // Ordinary shot diagnostics stay on the segment clock.
+      if (span && heard) heard = heard.flatMap(word => {
+        if (word.startSec === null) return [];
+        const at = from + word.startSec - start;
+        return at >= 0 && at < soundEnd ? [{ ...word, startSec: at }] : [];
+      });
       /*
        * The recogniser refuses a take when it cannot place a word in time ("a word has no usable
        * timing or an unresolved pause"): on 0.5.137 that was shot 4 of Gold on Gold, a Pidgin line
@@ -1193,7 +1215,8 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
        * line was spoken, so the words are judged from it; a voice nobody wrote then says where.
        */
       if (heard === null && derivative !== null && ports.transcribe) {
-        const text = await quietly(ports.transcribe(derivative.bytes, signal));
+        const local = span ? await quietly(tools.speechAudio(snapshot.path, audio, start, soundStop, signal)) : derivative;
+        const text = local && await quietly(ports.transcribe(local.bytes, signal));
         if (text !== null) heard = spokenWords(text).map(word => ({ text: word, startSec: null, probability: 1 }));
       }
       if (heard === null) {

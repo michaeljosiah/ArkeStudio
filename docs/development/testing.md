@@ -523,6 +523,14 @@ Check that changed bytes stop the price lookup, a quote creates no voice grants,
 two presses submit once and withdrawal of either required permission can stop
 the job before submission. This does not qualify real speech or sync.
 
+In `productions/dialogue-return.ts`, start the reaction at frame 54,
+halfway through “light” at frames 51–57. After reopening, expect one
+word starting at 51 and no change to the Cut. Change one check and
+verify that Studio holds the pair for review. `return-mapping.test.ts`
+also covers a quarter-second insert between two shots, older separate
+checks and gaps. In `takes/checks.test.ts`, check a latch click, a
+possible voice and the spoken words “blank audio” separately.
+
 In the eight-episode case, place scenes out of order. Leave the last shot
 before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
 scene 4 and reopen. Only scene 5 should have an approval. Try using it

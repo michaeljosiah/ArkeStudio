@@ -100,6 +100,20 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(timeline().tracks, held);
   await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null, "no timed words yet");
+  // The reaction starts at 54, halfway through "light" (51–57).
+  // The recognizer only reports whole words contained in the audio it received.
+  await checkWords(21, 87);
+  await store.reload();
+  const across = review().dialogue;
+  assert.deepEqual(across.differences, []);
+  assert.deepEqual(across.heard.filter(word => word.text === "light?").map(word => [word.frame, word.endFrame]), [[51, 57]]);
+  assert.deepEqual(across.cues.map(cue => cue.firstWordFrame), [21, 87]);
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id)?.groupId, "dialogue-pause");
+  assert.deepEqual(capture().slots, original.slots);
+  const disagree = structuredClone(production());
+  disagree.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.text = "air";
+  assert.match(topviewReturnReview(disagree, pass, "sh_12", artifacts)!.dialogue.unavailable!, /recheck/i);
+  assert.equal(returnPictureAndVoices(disagree, artifacts, pass.id), null);
   await checkWords(24, 84);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
@@ -160,14 +174,18 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 12/);
   async function checkWords(questionFrame: number, replyFrame: number, shots = segments, shortReply = false) {
     for (const take of shots) {
-      const { inSec, outSec } = take.segment!;
       const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
-        const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
+        const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25;
         return { text, startSec, endSec: startSec + .25, probability: .95 };
-      })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
-      if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
+      }));
+      if (shortReply) words.at(-1)!.endSec -= 2 / 24;
       let segment: Buffer | undefined;
-      await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
+      let origin = 0;
+      await checkTake(store, productionId, take.id, { tools: { ...tools, speechAudio: (...args) => {
+        origin = args[2];
+        segment = undefined;
+        return tools.speechAudio!(...args);
+      } }, now: () => store.now(), speech: async bytes => {
         const { samples, rate } = readSpeechWav(bytes);
         // The repeat check may ask for just one side of a pause. Return
         // only words in the supplied samples, timed from that excerpt.
@@ -175,7 +193,7 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
         segment ??= pcm;
         const offset = segment.indexOf(pcm);
         assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
-        const start = offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
+        const start = origin + offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
         const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
           .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
         return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
@@ -296,9 +314,11 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(compared().dialogue.cues[1]!.master?.wordStarts, [90, 96, 102, 108]);
   assert.equal(returnCadence(compared().dialogue).size, 0, "a one-second slip keeps the pace");
   const rushed = structuredClone(production());
-  const checked = rushed.takeChecks![shots[1].id]!.returnSpeech!;
-  checked.words[0]!.endSec -= 2 / 24;
-  checked.words[1]!.startSec -= 2 / 24;
+  for (const shot of shots) {
+    const checked = rushed.takeChecks![shot.id]!.returnSpeech!;
+    checked.words.at(-4)!.endSec -= 2 / 24;
+    checked.words.at(-3)!.startSec -= 2 / 24;
+  }
   const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
   assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
   // A shorter reading cannot replace the voice. Keep the same measured

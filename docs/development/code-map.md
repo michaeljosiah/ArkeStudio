@@ -1674,13 +1674,18 @@ the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Topview and Cut recordings share `repeatedSpeech`
-in `audio/transcript-comparison.ts`. For each measured segment, compare
-both sides of one pause against the whole segment’s recognized words.
+in `audio/transcript-comparison.ts`. For each measured interval, compare
+both sides of one pause against the whole interval’s recognized words.
 If both match, keep both sets of measured words, adding the second
 part’s sample offset once. A failed measurement leaves the timing
 unavailable. Text alone never supplies word times.
-Contracts `return-dialogue.ts` joins current segment
-measurements on the source clock and compares complete lines in order. The
+In contracts, `return-dialogue.ts` supplies `returnSpeechWindow`. Each
+filed cut inside a complete guide joins adjoining shots of the same pass
+for recognition. Each shot stores the full measured interval. Compare
+identical results once on the source clock and hold conflicting or partial
+rechecks. Older checks covering one shot at a time remain readable.
+For Topview, the local reader’s lone `[BLANK_AUDIO]` marker means no
+words only when `voicedStretches` also finds no likely voice. The
 monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
