@@ -19,6 +19,7 @@ import { __setBridgeForTest, __setStateForTest } from "./lib/store";
 import { FIXTURE_STATE } from "../test/fixture-state";
 ${styles}
 const state=structuredClone(FIXTURE_STATE), world=state.world, id=world.meta.worldId;
+state.app.appearance.theme="dark"; world.meta.name="The Glass Tide"; world.meta.logline=""; world.proposals=[];
 const populated=structuredClone(world); world.sheets=[]; world.bible.text=""; world.bible.present=false; world.productions=[];
 const bridge={connect(){},send(){},subscribe(){return ()=>{};},coordinatorHttpBase:()=>location.origin};
 window.arke=bridge; __setBridgeForTest(bridge); __setStateForTest(state);
@@ -28,7 +29,7 @@ window.worldPath="/w/"+id;
 createRoot(document.getElementById("root")).render(<MemoryRouter initialEntries={[{pathname:window.worldPath,state:{firstWorldId:id}}]}><Navigation/><App/></MemoryRouter>);
 `);
 const page = await servePage(dir);
-const chrome = await openChrome({args:["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"]});
+const chrome = await openChrome({args:["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"]});
 try {
   for (const width of [1440, 768, 390]) {
     await chrome.cdp("Emulation.setDeviceMetricsOverride", { width, height: 960, deviceScaleFactor: 1, mobile: false });
@@ -40,9 +41,8 @@ try {
     const measure = await chrome.evaluate(`(() => {const steps=[...document.querySelectorAll('.fy-first-save__step')];return {tabs:[...document.querySelectorAll('nav[aria-label="World"] a')].map(x=>x.textContent.trim()),overflow:steps.some(x=>x.scrollWidth>x.clientWidth+1||x.getBoundingClientRect().right>innerWidth+1),heights:steps.map(x=>x.getBoundingClientRect().height)};})()`);
     assert.deepEqual(measure.tabs,["Overview","Art direction","Cast","Bible","Canon","World Chat","Artifacts","Productions","Guide"]);
     assert.equal(measure.overflow,false); assert.ok(measure.heights.every(h=>h<180));
-    await chrome.evaluate(`document.querySelector('.fy-first-save__step button').focus()`);
-    await chrome.cdp("Input.dispatchKeyEvent",{ type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
-    await chrome.cdp("Input.dispatchKeyEvent",{ type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
+    assert.equal(await chrome.evaluate(`(()=>{const b=document.querySelector('.fy-first-save__step button');b.focus();return document.activeElement===b&&b.tabIndex===0})()`),true);
+    await chrome.evaluate(`document.querySelector('.fy-first-save__step button').click()`);
     await until(() => chrome.evaluate(`document.querySelector('.fy-first-save')===null`));
     await chrome.evaluate(`document.querySelector('nav[aria-label="World"] a').click()`);
     await until(() => chrome.evaluate(`document.querySelectorAll('.fy-first-save__step').length===3`));

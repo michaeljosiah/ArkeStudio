@@ -52,7 +52,7 @@ export function FirstWorldActions({ worldId, folder, guidance, completed }: {
       {actions.map(({ image, label, body, action, path, donePath }, index) => <div className="fy-first-save__step" key={path}>
         <img src={`./doors/${image}`} alt="" aria-hidden="true" />
         <div className="fy-first-save__copy"><strong>{label}</strong><span>{completed[index] ? <><Check size={14} /> Completed</> : body}</span></div>
-        <Button variant="secondary" aria-label={`${completed[index] ? "Open" : action}: ${label}`} onClick={() => navigate(`/w/${worldId}/${completed[index] ? donePath : path}`)}>{completed[index] ? "Open" : action}</Button>
+        <Button variant="secondary" aria-label={completed[index] ? `Open: ${label}` : label} onClick={() => navigate(`/w/${worldId}/${completed[index] ? donePath : path}`)}>{completed[index] ? "Open" : action}</Button>
       </div>)}
     </div>
     <Button variant="ghost" onClick={guidance.dismiss}>Explore on my own</Button>
