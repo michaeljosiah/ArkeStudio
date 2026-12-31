@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   approvedTakeRange, captureAnimaticRange, checkHappyWanReferences, directTake, happyWanReference, latestAnimatic, retainedMediaPath, takeInputs,
   HAPPY_WAN_CAMERA_BYTES, orderedShots, takeCastPictures, retakeExclusions, takeMediaInputs, topviewReturnReview, TakeRequestSchema, takeReferencePieces, takeRequestMaterial, type ClientMessage, type TakeBinding,
+  matchesSentTake, takeRequestChanges, TopviewDecisionSchema, type Job,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -9,6 +10,26 @@ import { sha256 } from "../world/text-files.js";
 import { hashContainedProductionMedia, kitFilePath, readContainedMediaBytes } from "../world/reference-files.js";
 
 type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
+
+/** R-33. A prompt or a reference can change without revising the animatic.
+ * Rebuild only the ordered shots, including the original camera and retake
+ * choices. A historical comparison can never authorize placement or spend. */
+export async function takeScoreChangesAtArrival(store: WorldStore, job: Job) {
+  const decision = TopviewDecisionSchema.safeParse(job.params.topviewDecision).data;
+  if (!decision || !matchesSentTake(decision) || decision.approval.worldId !== store.worldId ||
+    decision.request.productionId !== job.productionId) return null;
+  const { request, approval } = decision;
+  const { productionId, sceneId, approvalId, resolution, sound, pieces, retakeFor } = request;
+  const camera = request.inputVideos?.[0]?.bindings.find(item => item.role === "camera");
+  const cameraClipId = camera && pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
+  if (request.inputVideos && !cameraClipId) return null;
+  const rebuilt = await inspectTakeScore(store, {
+    kind: "inspect-take-score", requestId: approval.requestId, worldId: store.worldId,
+    productionId, sceneId, approvalId, clipIds: pieces.map(piece => piece.clipId), resolution, sound,
+    ...(cameraClipId && { cameraClipId }), ...(retakeFor && { retakeFor }),
+  }, !!cameraClipId);
+  return rebuilt.ok ? takeRequestChanges(request, rebuilt.request) : null;
+}
 
 /** Local inspection only. No adapter, uploader, wallet, queue or dispatch capability. */
 export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera = false) {

@@ -6,12 +6,13 @@ import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
+  performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { clearShotFrame } from "../../src/takes/boundary.js";
+import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { acceptStill, recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
@@ -21,7 +22,7 @@ import { placeSelectedPerformance } from "../../src/audio/performance-placement.
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
 import { applyHumanTimelineCommand, applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
-import { inspectTakeScore } from "../../src/productions/take-request.js";
+import { inspectTakeScore, takeScoreChangesAtArrival } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -401,6 +402,19 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   const opening = { ...inspection, requestId: ulid(), clipIds: inspection.clipIds.slice(0, 1) };
   const untouched = await inspectTakeScore(fixture.store, opening);
   if (!untouched.ok) throw new Error(untouched.reason);
+  const incoming = jobs[0]!.landing!.dir;
+  const movie = incoming + "/take.mp4";
+  const job = { ...jobs[0]!, id: "jb_" + ulid(), status: "succeeded", createdAt: fixture.store.now(), landedFiles: [movie] } as Job;
+  const compare = () => takeScoreChangesAtArrival(fixture.store, job);
+  assert.deepEqual(await compare(), [], "the earlier ripple does not affect this order");
+  const coat = join(fixture.dir, "references", "maren-kest", "coat.png");
+  const image = await readFile(coat);
+  await writeFile(coat, encodePng(solidImage(64, 36, [60, 50, 80, 255])));
+  assert.ok((await compare())?.some(change => /^Image\d+ media changed$/.test(change)));
+  await rename(coat, coat + ".away");
+  assert.equal(await compare(), null, "a missing reference is not a match");
+  await writeFile(coat, image);
+  assert.deepEqual(await compare(), []);
   const page = production().scenes.find(item => item.id === sceneId)!;
   await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
     baseVersion: page.version, command: { kind: "edit-shot", shotId: "sh_13", change: { continuity: { keepOut: "No rowboats" } } } });
@@ -424,6 +438,25 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.doesNotMatch(revised.request.prompt, /Hold the reflection/);
   assert.equal((await service.run({ ...check, requestId: ulid() })).kind, "refused");
   assert.equal(TopviewDecisionSchema.parse(jobs[0]!.params.topviewDecision).request.prompt, body.prompt);
+  // The revision keeps the same animatic. It still overtook this order.
+  const beforeArrival = structuredClone(production());
+  await mkdir(join(fixture.store.dir, incoming), { recursive: true });
+  await writeFile(join(fixture.store.dir, movie), "offline return");
+  const filed = await recordTakesFromJob(fixture.store, job, 150000);
+  assert.deepEqual(filed[0]!.params.topviewScoreChanges, ["Generation prompt changed"]);
+  assert.equal(filed[1]!.params.topviewScoreChanges, undefined, "the source owns the comparison");
+  await fixture.reopen();
+  const segment = production().takes.find(item => item.id === filed[2]!.id)!;
+  const review = topviewReturnReview(production(), segment, "sh_13", fixture.store.getBundle().artifacts)!;
+  assert.ok(review.issues.some(issue => /when this take arrived.*Generation prompt changed/.test(issue)));
+  assert.equal(review.changedScene, null);
+  assert.equal(review.decision.request.prompt, body.prompt);
+  assert.equal(review.cost.actualMicroUsd, 150000);
+  assert.deepEqual(production().timeline, beforeArrival.timeline);
+  assert.deepEqual(production().selections, beforeArrival.selections);
+  assert.deepEqual(production().animaticApprovals, beforeArrival.animaticApprovals);
+  await rename(coat, coat + ".missing");
+  assert.deepEqual(await recordTakesFromJob(fixture.store, job, 150000), filed, "replay keeps the arrival evidence");
   assert.equal(prices, 3);
   assert.equal(jobs.length, 1);
 });
@@ -1320,6 +1353,7 @@ it("checks both voice guides before pricing and binds the reviewed rights throug
   assert.match(terminals[1]!.error!, /audio-rights-required|withdrawn/);
   assert.equal(submissions, 1, "withdrawal of the second guide before the task POST stops the whole job");
   await t.test("native: reopen a two-shot pass, check sound and review sync on each side (#3827, #3828)", { skip: !hasMediaTools }, async () => {
+    assert.deepEqual(filed[0]!.params.topviewScoreChanges, [], "the sent order still matches at arrival");
     assert.deepEqual(ledger.filter(row => row.outcome === "succeeded").map(row => row.actualMicroUsd), [150000]);
     await store.close();
     const reopened = await WorldStore.open(dir);

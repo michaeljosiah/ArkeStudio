@@ -1158,6 +1158,18 @@ move the scene. Sheet versions beside a manual prompt are the ones
 shown when you reviewed it. The quote and budget describe the order.
 Check Activity for the recorded cost.
 
+If you change a prompt or pick another reference while the job runs,
+the animatic can stay approved. In **Take diagnostics**, look for
+**The Take Score differed when this take arrived**. Check the listed
+changes against **Sent Take Score** before choosing any part of the take.
+For example, **Image2 media changed** means the second image had different
+contents. Every shot in the pass shows the same warning.
+
+This comparison describes the moment the file arrived. If Studio couldn't
+rebuild the order, it says so and keeps the take. Older takes have no
+arrival comparison. To check today's choices, build the Take Score again
+for the same shots. Neither check orders another take.
+
 If the saved request is missing or no longer matches its approval,
 Studio marks it unavailable. Opening this record costs nothing and
 cannot submit another job.

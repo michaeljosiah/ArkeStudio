@@ -82,6 +82,22 @@ function returnedPass(hasAudio = true) {
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
 
+it("shows the arrival comparison on either shot without revising the sent order (#3827)", () => {
+  const { production, take, first, segment, decision } = returnedPass();
+  const order = structuredClone(decision);
+  const render = (item: Take) => renderToStaticMarkup(<TopviewReturn production={production} take={item} shotId={item.coversShots[0]!} />);
+  assert.doesNotMatch(render(segment), /on arrival|when this take arrived/, "older take");
+  take.params.topviewScoreChanges = null;
+  assert.match(render(segment), /Could not compare the Take Score on arrival/);
+  take.params.topviewScoreChanges = [];
+  assert.doesNotMatch(render(segment), /on arrival|when this take arrived/);
+  take.params.topviewScoreChanges = ["Generation prompt changed", "Image2 reference details changed"];
+  for (const part of [first, segment]) {
+    assert.match(render(part), /when this take arrived.*Generation prompt changed · Image2 reference details changed/);
+  }
+  assert.deepEqual(decision, order);
+});
+
 it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
   const { production, take, first, segment, probe } = returnedPass();
   assert.ok(production.timeline?.status === "ready");
