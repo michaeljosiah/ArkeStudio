@@ -319,6 +319,13 @@ slate, an unaffected episode and a placed still. Client `exports.test.tsx`
 also checks that an existing film without an animatic approval can still
 export gaps at all resolutions.
 
+In client `cut-scenes.test.tsx`, open a saved scene with an earlier
+recording missing outside its mix. Watch the scene, open **Export scene**
+and check that only its saved frame range is sent. Whole-film export
+stays disabled. Move the missing reading onto the first frame of the
+scene while the sheet is open. The scene export must disappear and
+the sheet must name the missing recording.
+
 In the same suites, add an unplaced scene to a reviewed episode. Check
 the draft button at all four resolutions and the scene position in the
 receipt. Place an unreviewed scene before the reviewed one and check for

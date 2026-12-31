@@ -338,7 +338,9 @@ If a different scene has a missing recording, open **Animatic → Take
 Score timing** on the ready scene. Choose **Watch saved Cut** to review
 it on its own. Studio still needs the recording if a line crosses the
 cut, changes the music level here or supplies a shot’s master sound.
-Restore the missing recording before exporting the whole film.
+On desktop, **Export scene** is available when the open scene has
+everything it needs. Restore the missing recording before exporting
+the whole film.
 
 Opening a scene leaves its clips and approvals alone. Return to the episode
 with the Cut title. The count shows how many scene reviews still match the
@@ -1780,6 +1782,12 @@ choose **Watch scene** to check the footage and sound. Open **Export film**
 and pick a resolution. Under the scene title, check the first and last Cut
 frames and choose **Export scene**. The button at the bottom still exports
 the entire film.
+
+If a recording is missing in another scene, the toolbar can show
+**Export scene** in place of **Export film**. Open it, check the scene’s
+frame numbers and choose the export beside them. The warning names the
+problem with the whole film. Its export button stays disabled. If the
+missing voice affects this scene too, restore the reading first.
 
 If you open **Export film** just after **Undo** or **Redo**, wait for the
 Cut to update. The export options appear automatically. Check the scene’s
