@@ -119,8 +119,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
       {capture && (capture.ok
         ? <Group key={(current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
             range={capture.range} onSeek={onSeek}
-            rehearsal={slot => <Suspense fallback={null}><DrawingRehearsal key={slot.clipId} production={production}
-              artifacts={artifacts} range={capture.range} slot={slot} worldId={review.worldId} urlFor={review.urlFor}
+            rehearsal={slots => <Suspense fallback={null}><DrawingRehearsal key={slots.map(slot => slot.clipId).join("/")} production={production}
+              artifacts={artifacts} range={capture.range} slots={slots} worldId={review.worldId} urlFor={review.urlFor}
               disabled={review.disabled} onCommands={onCommands} /></Suspense>}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
@@ -193,7 +193,7 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
 
 function Group({ range, references, onSeek, request, rehearsal, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
   range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[]) => React.ReactNode;
-  rehearsal: (slot: AnimaticRange["slots"][number]) => React.ReactNode;
+  rehearsal: (slots: AnimaticRange["slots"]) => React.ReactNode;
 }) {
   const { slots, plan } = range;
   const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
@@ -209,7 +209,9 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
   const selected = groups.findIndex(group => group.slots.length === selection.size && group.slots.every(slot => selection.has(slot.clipId)));
   const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
     [range, selection, slots]);
-  const footage = slots.find(slot => selection.has(slot.clipId) && timingOnly.has(slot.clipId));
+  const selectedFootage = useMemo(() => slots.filter(slot => selection.has(slot.clipId) && timingOnly.has(slot.clipId)),
+    [slots, selection, timingOnly]);
+  const footage = selectedFootage[0];
   const seconds = timing.ok && !footage && happyWanDuration(timing.durationFrames, plan.frameRate);
   const guideIssue = useMemo(() => timing.ok && takeGuideIssue(production.performances,
     timing.audio.filter(cue => cue.role === "dialogue").map(cue => cue.sourceId)), [timing, production.performances]);
@@ -251,8 +253,9 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
-        {footage ? <><p>Shot {footage.number} uses footage for timing only. Choose drawings or a Stage blockout to build a Take Score.</p>
-          {rehearsal(footage)}</>
+        {footage ? <><p>{selectedFootage.length === 1 ? "Shot " + footage.number + " uses" : selectedFootage.length + " shots use"} footage for timing only.
+          Choose drawings or a Stage blockout to build a Take Score.</p>
+          {rehearsal(selectedFootage)}</>
           : seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
           : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
         {!footage && guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}

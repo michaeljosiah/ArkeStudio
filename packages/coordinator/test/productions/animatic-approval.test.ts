@@ -576,6 +576,72 @@ async function silentScene(twoShots = false) {
   return { dir, root, file, id, drawing };
 }
 
+it("reviews two muted shots as one drawing edit or keeps both takes (#3822)", async t => {
+  const { dir, root, id } = await silentScene(true);
+  const first = "tk_01J8C0000000000000000000C3", second = "tk_" + ulid();
+  const record = JSON.parse(await readFile(join(root, "takes", first, "take.json"), "utf8"));
+  const before = {
+    sh_12: { acceptedTakeId: first, startFrameArtifactId: id, trimInSec: 0.25 },
+    sh_13: { acceptedTakeId: second, startFrameArtifactId: id, trimInSec: 0.5 },
+  };
+  for (const [shotId, { acceptedTakeId }] of Object.entries(before)) {
+    const folder = join(root, "takes", acceptedTakeId);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "clip.mp4"), shotId);
+    await writeFile(join(folder, "take.json"), JSON.stringify({ ...record, id: acceptedTakeId,
+      jobId: "jb_" + ulid(), coversShots: [shotId], mediaHash: sha256(shotId) }));
+  }
+  await writeFile(join(root, "selections.json"), JSON.stringify(before));
+  let store = await WorldStore.open(dir);
+  t.after(() => store.close());
+  const production = () => store.getBundle().productions.find(item => item.meta.id === "saltlight")!;
+  const { timeline } = await assembleScene(store, "saltlight", "sc_04");
+  const clips = timeline.tracks.find(track => track.kind === "picture")!.clips;
+  const mute = clips.map(clip => ({ kind: "set-clip-audio", clipId: clip.id, audio: "mute" } as const));
+  const request = (baseRevision: number) => ({ kind: "commands", baseRevision, sourceFingerprint: storyTimelineFingerprint(production()) } as const);
+  await applyHumanTimelineCommand(store, "saltlight", { ...request(timeline.revision), commands: mute });
+  const state = production().timeline;
+  if (state?.status !== "ready") assert.fail("Expected saved Cut");
+  const revision = state.timeline.revision;
+  const capture = captureAnimaticRange(production(), store.getBundle().artifacts, "sc_04");
+  if (!capture.ok) assert.fail(capture.reason);
+  const edits = clips.map(clip => drawingRehearsal(production(), store.getBundle().artifacts, capture.range, clip.id)!.command!);
+  assert.equal(edits.length, 2);
+  const write = { ...request(revision), commands: edits };
+  const apply = (commands = write.commands) => applyHumanTimelineCommand(store, "saltlight", { ...write, commands });
+  await assert.rejects(applyTimelineCommand(store, "saltlight", write), /Animatic inspector/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...write, commands: [...edits, mute[0]!] }), /review/i);
+  const changed = [edits[0]!, { ...edits[1]!, setAside: { ...edits[1]!.setAside, digest: "sha256:" + "e".repeat(64) } }];
+  await assert.rejects(apply(changed), /changed/);
+  const movie = join(root, "takes", second, "clip.mp4");
+  await writeFile(movie, "replacement");
+  await assert.rejects(apply(), /Restore/);
+  assert.deepEqual(production().selections, before);
+  assert.deepEqual(production().timeline, state);
+  await writeFile(movie, "sh_13");
+  const reviews = production().reviews;
+  await apply();
+  await store.close();
+  store = await WorldStore.open(dir);
+  const saved = production().timeline;
+  if (saved?.status !== "ready") assert.fail("Expected saved Cut");
+  assert.equal(saved.timeline.revision, revision + 1);
+  assert.equal(saved.timeline.history.undo.at(-1)?.kind, "change");
+  assert.deepEqual(saved.timeline.tracks, state.timeline.tracks);
+  const drawings = production().selections;
+  for (const shot of Object.keys(before)) assert.equal(drawings[shot]?.acceptedTakeId, null);
+  await applyHumanTimelineCommand(store, "saltlight", { kind: "undo", baseRevision: revision + 1 });
+  assert.deepEqual(production().selections, before);
+  const redo = () => applyHumanTimelineCommand(store, "saltlight", { kind: "redo", baseRevision: revision + 2 });
+  await writeFile(movie, "replaced after Undo");
+  await assert.rejects(redo(), /Restore/);
+  assert.deepEqual(production().selections, before);
+  await writeFile(movie, "sh_13");
+  await redo();
+  assert.deepEqual(production().selections, drawings);
+  assert.deepEqual(production().reviews, reviews);
+});
+
 it("rehearses a drawing on the saved Cut without rejecting the muted take or losing its trim (#3822)", async t => {
   const { dir, root, file, drawing, id } = await silentScene();
   const takeId = "tk_01J8C0000000000000000000C3";
@@ -613,7 +679,7 @@ it("rehearses a drawing on the saved Cut without rejecting the muted take or los
   assert.equal(old.slots[0]!.sourceId, takeId);
   const history = structuredClone(production().reviews);
   await assert.rejects(applyTimelineCommand(store, "saltlight", write), /Animatic inspector/);
-  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...write, commands: [...write.commands, ...write.commands] }), /one shot/);
+  await assert.rejects(applyHumanTimelineCommand(store, "saltlight", { ...write, commands: [...write.commands, ...write.commands] }), /each shot once/);
   await writeFile(file, "another drawing");
   await assert.rejects(applyHumanTimelineCommand(store, "saltlight", write), /Restore/);
   await writeFile(file, drawing);

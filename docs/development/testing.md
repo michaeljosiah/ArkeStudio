@@ -1170,6 +1170,18 @@ drawing bytes or removing the movie before confirming. Each should
 leave the selection untouched. Keep a take used by the next shot’s
 opening frame selected until that link is resolved.
 
+Repeat with two neighbouring muted shots and separate drawings.
+In `cut-scenes.test.tsx`, review both frame ranges, cancel, then change
+the selection during review. Confirming the new review should send one
+command batch. In `animatic-approval.test.ts`, change the second movie
+before confirmation and again before Redo. Both failures must preserve
+both takes. Restore the file, apply, reopen and check that one Undo
+restores both original trims. For the longer desktop rehearsal, use
+a disposable scene with 29 muted shots across 2,651 frames and two
+measured readings. Check that all 29 thumbnails load at both 1,440
+and 390 pixels. Cancel by keyboard, then confirm, Undo, Redo and Undo.
+Reopen and compare the original selections, trims, tracks and readings.
+
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
 `cut-scenes.test.tsx` refreshes the price below the published rate. Check that

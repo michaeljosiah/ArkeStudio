@@ -2560,6 +2560,56 @@ it("reviews one muted take against its drawing and cancels without changing the 
   assert.equal(edit.setAside?.sceneId, "sc_04");
 });
 
+it("reviews each selected drawing and sends one edit only for the current group (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    if (production.timeline?.status !== "ready") assert.fail("Expected saved Cut");
+    const picture = production.timeline.timeline.tracks.find(track => track.kind === "picture")!;
+    const first = production.selections.sh_12!.acceptedTakeId;
+    const board = rehearsalDrawing(state);
+    production.selections.sh_12!.acceptedTakeId = first;
+    const second = { ...board, id: "ar_01J8G0000000000000000000ZX", file: "reply.png" };
+    state.world!.artifacts.push(second);
+    production.selections.sh_13!.startFrameArtifactId = second.id;
+    for (const number of [12, 13]) {
+      production.takes.find(item => item.id === "cut-take-" + number)!.mediaHash = "sha256:" + "a".repeat(64);
+      picture.clips.find(clip => clip.id === "cl_" + number)!.audio = "mute";
+    }
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  await act(async () => { await import("../src/screens/editor-drawing-rehearsal.js"); });
+  sent = [];
+  const button = (label: string) => all(".fy-taketiming button").find(item => item.textContent === label)!;
+  await click(button("Review drawings for 2 shots"));
+  const review = () => find('[aria-label="Review drawings"]');
+  assert.match(review().textContent!, /Shot 12 · Cut frames \d+–\d+/);
+  assert.match(review().textContent!, /Shot 13 · Cut frames \d+–\d+/);
+  await click(button("Cancel"));
+  assert.equal(review(), null);
+  await click(button("Review drawings for 2 shots"));
+  const toggle = () => act(async () => { all('[aria-label="Shots in this take"] input')[1]!.click(); });
+  await toggle();
+  assert.equal(review(), null);
+  assert.ok(button("Review drawing for shot 12"));
+  await toggle();
+  assert.equal(review(), null);
+  assert.equal(sent.length, 0);
+  await click(button("Review drawings for 2 shots"));
+  await click(button("Rehearse with 2 drawings"));
+  const edits = sent.filter(item => item.kind === "timeline-command");
+  assert.equal(edits.length, 1);
+  assert.ok(ClientMessageSchema.safeParse(edits[0]).success);
+  assert.deepEqual(edits[0]!.commands.map(item => item.kind === "choose-animatic-picture" && item.clipId), ["cl_12", "cl_13"]);
+  const missing = structuredClone(mounted!);
+  missing.world!.productions[0]!.selections.sh_13!.startFrameArtifactId = null;
+  await act(async () => { __setStateForTest(missing); });
+  assert.equal(review(), null);
+  assert.match(find(".fy-taketiming").textContent!, /Shot 13 · Choose a drawing/);
+  assert.ok(button("Review drawing for shot 12"));
+});
+
 function rehearsalPictures(state: ClientState) {
   season(state);
   const world = state.world!, production = world.productions[0]!;

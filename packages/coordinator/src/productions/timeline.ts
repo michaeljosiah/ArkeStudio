@@ -136,18 +136,21 @@ function sameSelection(a: ShotSelection | null | undefined, b: ShotSelection | n
 }
 
 /** Recheck even on Redo. A new continuation or missing file need not move the Cut revision. */
-async function checkedRehearsal(store: WorldStore, production: ProductionBundle, sceneId: string, clipId: string) {
+async function checkedRehearsals(store: WorldStore, production: ProductionBundle, sceneId: string, clipIds: string[]) {
   const { artifacts } = store.getBundle();
   const capture = captureAnimaticRange(production, artifacts, sceneId);
-  const plan = capture.ok && drawingRehearsal(production, artifacts, capture.range, clipId);
-  if (!plan || !plan.command) throw new TimelineCommandRefused("The take, drawing or edit changed. Review the shot again.");
-  for (const source of plan.media) {
+  const plans = clipIds.map(clipId => {
+    const plan = capture.ok && drawingRehearsal(production, artifacts, capture.range, clipId);
+    if (!plan || !plan.command) throw new TimelineCommandRefused("The take, drawing or edit changed. Review the shot again.");
+    return plan;
+  });
+  for (const source of plans.flatMap(plan => plan.media)) {
     const file = await containedWorldFilePath(store.dir, source.path).then(path => hashFile(path)).catch(() => null);
     if (!file?.bytes || !("sha256:" + file.sha256).startsWith(source.hash)) {
       throw new TimelineCommandRefused("Restore the original take and drawing before rehearsing this shot.");
     }
   }
-  return plan;
+  return plans;
 }
 
 /**
@@ -432,17 +435,20 @@ async function writeTimeline(
         if (pictures.length || clipCommands.some(edit => edit.kind === "detach-audio")) {
           const selectionsRaw = await readOptional(store, selectionsPath);
           boundedBy = { ...production, selections: SelectionsSchema.parse(JSON.parse(selectionsRaw ?? "{}")) };
-          const edit = pictures.find(item => item.setAside);
-          if (edit?.setAside) {
-            if (command.commands.length !== 1 || !raw || production.timeline?.status !== "ready" || production.timeline.hash !== sha256(raw)) {
-              throw new TimelineCommandRefused("Review one shot on the saved Cut before changing its picture.");
+          const rehearsal = pictures.find(item => item.setAside)?.setAside;
+          if (rehearsal) {
+            const clipIds = pictures.map(item => item.clipId);
+            if (pictures.length !== command.commands.length || new Set(clipIds).size !== clipIds.length ||
+              pictures.some(item => item.setAside?.sceneId !== rehearsal.sceneId) ||
+              !raw || production.timeline?.status !== "ready" || production.timeline.hash !== sha256(raw)) {
+              throw new TimelineCommandRefused("Review each shot once in the same saved scene before changing its picture.");
             }
-            const plan = await checkedRehearsal(store, boundedBy, edit.setAside.sceneId, edit.clipId);
-            if (canonical(plan.command) !== canonical(edit)) {
+            const plans = await checkedRehearsals(store, boundedBy, rehearsal.sceneId, clipIds);
+            if (canonical(plans.map(plan => plan.command)) !== canonical(pictures)) {
               throw new TimelineCommandRefused("The take, drawing or edit changed. Review the shot again.");
             }
-            // Keep the take and its review. Undo restores the exact selection including its trim.
-            selectionChanges = [plan.change];
+            // One history entry restores all original takes and trims. Keep their reviews.
+            selectionChanges = plans.map(plan => plan.change);
             boundedBy = { ...boundedBy, selections: applySelectionChanges(boundedBy.selections, selectionChanges) };
             files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(boundedBy.selections, null, 2) + "\n"));
           }
@@ -531,6 +537,23 @@ async function writeTimeline(
           const selectionsRaw = await readOptional(store, selectionsPath);
           const live = JSON.parse(selectionsRaw ?? "{}") as Selections;
           const replay: string[] = [];
+          // A rehearsal sets aside every take in the batch. A take switch can also
+          // clear a dependent selection, but it always selects a take somewhere.
+          if (command.kind === "redo" && changes.every(change => change.before?.acceptedTakeId &&
+            change.after?.acceptedTakeId === null && change.after.startFrameArtifactId)) {
+            const scene = production.scenes.find(item => orderedShots(item).some(shot => shot.id === changes[0]!.shotId));
+            if (!scene) throw new TimelineCommandRefused("Check the scene on Picture before rehearsing.");
+            const clips = basePictureTrack(current)?.clips;
+            const clipIds = changes.map(change => {
+              const clip = clips?.find(item => item.source.kind === "shot" && item.source.shotId === change.shotId);
+              if (!clip) throw new TimelineCommandRefused("Check the shot on Picture before rehearsing.");
+              return clip.id;
+            });
+            const plans = await checkedRehearsals(store, { ...production, selections: live }, scene.id, clipIds);
+            if (plans.some((plan, i) => !sameSelection(plan.change.after, changes[i]!.after))) {
+              throw new TimelineCommandRefused("Review the drawing again.");
+            }
+          }
           // The timeline revision fences the timeline; the selection has other writers
           // (accept-take, set-trim) that leave the revision alone. A switch undone over a
           // selection somebody has since changed would silently discard their choice, so each
@@ -539,15 +562,6 @@ async function writeTimeline(
             // Undo still restores the prior selection. Redo cannot reinstate
             // a returned picture whose watched exception was reopened.
             const id = change.after?.acceptedTakeId;
-            if (command.kind === "redo" && changes.length === 1 && change.before?.acceptedTakeId &&
-              change.after?.acceptedTakeId === null && change.after.startFrameArtifactId) {
-              const scene = production.scenes.find(item => orderedShots(item).some(shot => shot.id === change.shotId));
-              const clip = basePictureTrack(current)?.clips.find(item =>
-                item.source.kind === "shot" && item.source.shotId === change.shotId);
-              if (!scene || !clip) throw new TimelineCommandRefused("Check the shot on Picture before rehearsing.");
-              const plan = await checkedRehearsal(store, { ...production, selections: live }, scene.id, clip.id);
-              if (!sameSelection(plan.change.after, change.after)) throw new TimelineCommandRefused("Review the drawing again.");
-            }
             if (command.kind === "redo" && id && id !== change.before?.acceptedTakeId) {
               const take = production.takes.find(item => item.id === id);
               const hold = take && returnPictureHold(production, take);
