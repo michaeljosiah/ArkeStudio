@@ -525,7 +525,7 @@ function audioFromTimeline(
       let loopSec: number | undefined;
       if (clip.source.kind === "artifact" || clip.source.kind === "take") {
         const file = clipSoundFile(clip, production, artifacts);
-        if (!file.ok) return soundClipRefusal(clip, `${file.reason}. Restore the source or replace the sound clip.`);
+        if (!file.ok) return production.spine ? file : soundClipRefusal(clip, `${file.reason}. Restore the source or replace the sound clip.`);
         ({ path, segmentInSec, sourceOutSec } = file);
         /*
          * A loop comes round after one pass of its file (SPEC-038 R-105), and the pass is the file's
