@@ -24,6 +24,7 @@ import {
   episodeAnimaticProgress,
   filmReviewEvidence,
   filmReadingPlan,
+  screenplayEntryShots,
   filmDraftReason,
   FilmDeliveryReviewSchema,
   filmDeliveryOptions,
@@ -332,6 +333,30 @@ function production(over: Partial<ProductionBundle> = {}): ProductionBundle {
     ...over,
   };
 }
+
+it("offers screenplay entry only on unambiguous film and episode shots (#3818)", () => {
+  const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);
+  const film = production({ scenes: [page] });
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots);
+  for (const kind of ["interactive", "visual-novel", "music-video", "stills"]) {
+    assert.deepEqual(screenplayEntryShots({ ...film, meta: { ...film.meta, kind } }, page), []);
+  }
+  const first = page.shots[0]!;
+  assert.deepEqual(screenplayEntryShots(film, { ...page, shots: [first, first] }), []);
+  for (const kind of [" Dialogue ", "VO"]) {
+    first.audio = { kind, line: "Look up." };
+    assert.deepEqual(screenplayEntryShots(film, page), [], "preserve spoken words in Read");
+  }
+  first.audio = { kind: "sfx", line: "water on stones" };
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots, "effects are not spoken words");
+  first.covers = [{ blockId: "blk_line-1", textDigest: "sha256:" + sha256Hex("Look up.") }];
+  assert.deepEqual(screenplayEntryShots(film, page), [], "a new line must not inherit a missing block's links");
+  const line = { kind: "action" as const, id: "blk_line-1", text: "Look up." };
+  page.script = { blocks: [line] };
+  assert.deepEqual(screenplayEntryShots(film, page), page.shots);
+  page.script.blocks.push(line);
+  assert.deepEqual(screenplayEntryShots(film, page), []);
+});
 
 it("keeps a retake on one current angle and a first reading on its own occurrence (#3819)", () => {
   const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);

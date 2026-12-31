@@ -39,8 +39,8 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-score__coverage button { white-space: normal; height: auto; min-height: 28px; }
 .fy-score__coverage > button { justify-self: start; }
 .fy-score__exchange { display: grid; gap: 8px; margin: 10px 0 18px; font: var(--type-label); }
-.fy-score__exchange label { display: grid; gap: 4px; min-width: 0; }
-.fy-score__exchange .ui-select, .fy-score__exchange select { min-width: 0; max-width: 100%; }
+.fy-score__exchange label, .fy-score__words-editor > label { display: grid; gap: 4px; min-width: 0; font: var(--type-label); }
+:is(.fy-score__exchange, .fy-score__words-editor) :is(.ui-select, select) { min-width: 0; max-width: 100%; }
 .fy-score__exchange p { margin: 0; color: var(--muted-foreground); }
 .fy-score__exchange > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .fy-score__line[data-score-block]:focus { outline: 2px solid var(--foreground); outline-offset: 2px; }

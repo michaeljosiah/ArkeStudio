@@ -765,11 +765,17 @@ even with a shot selected. Only Send asks Arke. Proposal review still uses
 the normal scene command path. Exercise the picker in `scene-score.test.tsx`
 and conversation history in `global-chat.test.ts`.
 
-`scene-workspace/score-words.tsx` edits one covered block in Read.
+`scene-workspace/score-words.tsx` edits a covered block or adds one to a
+saved shot in Read. `screenplayEntryShots` in contracts (`arke-score.ts`)
+also gates the link from `editor-animatic-review.tsx`. It protects existing
+shot dialogue and rejects ambiguous or dangling references. Omit `blockId`
+on creation so the scene command assigns the ID and links the shot. Tests
+in `scene-score.test.tsx` and `cut-scenes.test.tsx` cover both entry points.
 `RichMarkdownEditor` reports each change immediately for this short field.
 Longer documents keep the usual delay. The editor checks whether the text
 can round-trip before opening, falling back to source when needed.
-Drafts stay in memory by world, production, scene and block. Explicit save
+Drafts stay in memory by world, production, scene and block, with one
+separate draft for the next line in the scene. Explicit save
 uses the original scene version and the same `set-beat-line` command.
 
 Read, shot Direction and the Take Score use `takeShotCast` in contracts

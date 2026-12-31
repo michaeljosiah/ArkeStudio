@@ -6,7 +6,7 @@ import {
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
   type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
-  animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage,
+  animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage, screenplayEntryShots,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
@@ -108,6 +108,10 @@ export function AnimaticReview({ production, range, incompleteAudio, decision, c
           Go to Cut frame {workingFrame}
         </Button>
       </div>)}
+    {decision && !decision.ok && scene && range?.plan.audio.some(item => item.role === "dialogue") &&
+      !scene.script?.blocks.some(block => block.kind === "dialogue") && screenplayEntryShots(production, scene).length > 0 &&
+      <p><Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score`}>Open screenplay</Link>
+        {" "}and choose Shot coverage → Add dialogue. Keep the imported track for reference while you prepare the readings.</p>}
     {decision && !decision.ok && range && (decision.issues.length
       ? <ul aria-label="Animatic checks">{decision.issues.map((issue, index) => {
         const line = issue.missingLine && readings?.missing.get(issue.missingLine);

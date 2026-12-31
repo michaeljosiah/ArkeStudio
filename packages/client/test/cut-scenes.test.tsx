@@ -1095,6 +1095,9 @@ it("locates imported dialogue without a script and a missing reading without cha
   assert.ok(list, find(".fy-taketiming").textContent!);
   assert.match(list.textContent!, /Go to scene frame 60.*Cut frames 480–539.*Maren.*no spoken lines/);
   assert.equal(list.querySelectorAll("li").length, 3, "room tone is allowed");
+  const score = all(".fy-taketiming a").filter(link => link.textContent === "Open screenplay");
+  assert.equal(score.length, 1);
+  assert.match(score[0]!.getAttribute("href")!, /saltlight\/scenes\/sc_04\?view=score$/);
   assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
   await click(list.querySelector("button")!);
   const next = structuredClone(mounted!);
@@ -1104,6 +1107,7 @@ it("locates imported dialogue without a script and a missing reading without cha
   await act(async () => { __setStateForTest(next); });
   const check = find('[aria-label="Animatic checks"] li');
   assert.match(check.textContent!, /420–515.*Choose one master reading/);
+  assert.ok(!find(".fy-taketiming").textContent!.includes("Open screenplay"));
   assert.match(check.querySelector("a")!.getAttribute("href")!, /sc_04\?view=storyboard&shot=sh_12$/);
   assert.deepEqual(sent, []);
   assert.deepEqual(next.world!.productions[0]!.timeline, before);

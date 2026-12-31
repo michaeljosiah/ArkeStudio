@@ -6,6 +6,29 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Write a screenplay for shots you already have
+
+Open the film or episode scene and choose **Score → Read → Shot coverage**.
+If **Take Score timing** finds a Dialogue track with no scripted speech,
+**Open screenplay** takes you to the scene.
+
+1. Choose **Add dialogue** or **Add action**.
+2. Choose **Shot for this line**. For dialogue, choose **Who speaks**.
+   Add the character first if you don't see them.
+3. Type one line and choose **Save words**. Repeat for each line, even
+   when someone says the same words twice. **Discard draft** drops only
+   the unsaved line.
+
+After your first save, Read shows the screenplay. The shot descriptions
+stay on the Storyboard. If the scene already uses dialogue written on
+individual shots and has no script, keep working on those shots. Starting
+a partial screenplay would hide those lines in Read.
+
+Saving words leaves the Cut and the imported recording in place. Return
+to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
+to the guide first. Mute its track before placing the readings so each
+line plays once.
+
 ## Plan a conversation
 
 Mara and Tomas sit across a table. An unopened letter lies between them.
@@ -526,8 +549,9 @@ In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
 **Open shot** takes you to Storyboard. If you brought in a single track for
 the whole conversation, keep it for rehearsal. Link the spoken lines to
-their shots, choose their readings and place each once on Dialogue.
-Mute the rehearsal mix before comparing them.
+their shots and choose their readings. Mute the rehearsal track, then
+place each reading once on Dialogue. If the track also carries sound you
+need, review the overlap in the Cut before muting the whole track.
 
 When a line has no recording, look for the speaker, shot and line number
 in **Take Score timing**. On a phone, open **Details** first. If the same
