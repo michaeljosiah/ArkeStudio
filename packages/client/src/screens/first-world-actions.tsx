@@ -11,20 +11,20 @@ const actions = [
 ] as const;
 
 /** Turn 305c: retain a confirmed first-save receipt for the current WorldLayout visit only. */
-export function useFirstWorldGuidance(worldId: string | undefined) {
+export function useFirstWorldGuidance(worldId: string | undefined, worldAvailable = true) {
   const location = useLocation();
   const navigate = useNavigate();
   const receipt = !!worldId && !isRemoteSession() && location.state?.firstWorldId === worldId;
   const [activeWorld, setActiveWorld] = useState<string | undefined>(() => receipt ? worldId : undefined);
   useEffect(() => {
-    if (receipt) {
+    if (receipt && worldAvailable) {
       setActiveWorld(worldId);
       // Consume once, so a new library visit or reload never replays the guide.
       const state = { ...location.state };
       delete state.firstWorldId;
       navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
     } else if (activeWorld !== worldId) setActiveWorld(undefined);
-  }, [receipt, activeWorld, worldId, location, navigate]);
+  }, [receipt, activeWorld, worldAvailable, worldId, location, navigate]);
   return { visible: receipt || (!!worldId && activeWorld === worldId), focusOnArrival: receipt,
     dismiss: () => setActiveWorld(undefined) };
 }

@@ -56,7 +56,7 @@ export function WorldLayout() {
   const path = location.pathname.replace(/\/+$/, "");
   const world = useOpenWorldGuard(worldId);
   const refusal = useWorldOpenRefusal(worldId);
-  const firstWorldGuidance = useFirstWorldGuidance(worldId);
+  const firstWorldGuidance = useFirstWorldGuidance(worldId, world !== null && !refusal);
   // One Cast tab for the world's three kinds of sheet (design 54c). The ledgers keep their
   // addresses — /cast, /locations, /factions — and a chip row on each moves between them, so
   // the tab lights on all three.

@@ -9,6 +9,7 @@ import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useOutle
 import { App } from "../src/App.js";
 import { __setStateForTest } from "../src/lib/store.js";
 import { FirstWorldActions, useFirstWorldGuidance, type FirstWorldGuidance } from "../src/screens/first-world-actions.js";
+import { WorldLayout, WorldOverviewScreen } from "../src/screens/world.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -81,5 +82,23 @@ for (const [title, destination] of [
     }
     if (destination) assert.ok(element.querySelector(".fy-first-save"));
     else assert.equal(element.textContent, "Overview");
+  } finally { await act(async () => root.unmount()); }
+});
+
+it("keeps the receipt through a delayed world snapshot, then shows guidance (#4173)", async () => {
+  const dom = parseHTML("<html><body></body></html>");
+  Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const fixture = structuredClone(FIXTURE_STATE);
+  fixture.world!.sheets = []; fixture.world!.productions = []; fixture.world!.bible.text = "";
+  __setStateForTest({ ...fixture, world: null });
+  const element = document.createElement("div");
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<MemoryRouter initialEntries={[{ pathname, state }]}>
+      <Routes><Route path="/w/:worldId" element={<WorldLayout />}><Route index element={<WorldOverviewScreen />} /></Route></Routes>
+    </MemoryRouter>));
+    assert.equal(element.querySelector(".fy-first-save"), null);
+    await act(async () => __setStateForTest(fixture));
+    assert.equal(element.querySelectorAll(".fy-first-save__step").length, 3);
   } finally { await act(async () => root.unmount()); }
 });
