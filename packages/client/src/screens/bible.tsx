@@ -62,8 +62,8 @@ export function BibleScreen() {
     const surface = chatSurfaceForPage(state, location.pathname);
     if (!surface || !chat) { setWritingNotice("Open World Chat to ask about this Bible."); return; }
     const field = editorHost.current?.querySelector("textarea, [contenteditable=true]");
-    const selection = document.getSelection();
-    const selected = field instanceof HTMLTextAreaElement ? field.value.slice(field.selectionStart, field.selectionEnd) :
+    const selection = document.getSelection?.();
+    const selected = field instanceof HTMLTextAreaElement ? field.selectionStart !== field.selectionEnd ? field.value.slice(field.selectionStart, field.selectionEnd) : "" :
       selection?.anchorNode && selection.focusNode && field?.contains(selection.anchorNode) && field.contains(selection.focusNode) ? selection.toString() : "";
     const prompt = selected.trim() ? `${line} in this selected Bible passage. Suggest a revision for my review; do not edit automatically.\n\n${selected}` :
       `${line} in my saved World Bible. Suggest changes for my review; do not edit automatically.`;

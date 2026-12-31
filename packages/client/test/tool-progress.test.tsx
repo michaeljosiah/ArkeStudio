@@ -8,6 +8,8 @@ import { parseHTML } from "linkedom";
 import { NEW_ONBOARDING, onboardingReview, type ClientMessage, type SetupComponent } from "@arke-studio/contracts";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { GlobalChatContext } from "../src/components/global-chat-context.js";
+import { createGlobalChatController } from "../src/lib/global-chat.js";
 import { BibleScreen } from "../src/screens/bible.js";
 import { SettingsGeneralScreen } from "../src/screens/settings.js";
 import { contextualSettingsPath } from "../src/screens/tool-context.js";
@@ -17,7 +19,7 @@ import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 const dom = parseHTML("<html><body></body></html>");
-Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLInputElement: dom.window.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => { __setBridgeForTest(null); __setStateForTest(FIXTURE_STATE); });
 
 function fixture() {
@@ -173,6 +175,39 @@ it("legacy completed profiles open existing settings without reopening first run
   assert.equal(contextualSettingsPath("music", true), "/settings/providers?provider=ace-music");
   assert.equal(contextualSettingsPath("portrait"), "/settings/models?half=local&kind=image");
   assert.equal(contextualSettingsPath("voice"), "/settings/models?half=local&kind=voice-tts");
+});
+
+it("ready Bible actions stage a real World Chat request without sending or replacing a parked draft", async () => {
+  const { state, plan } = fixture();
+  Object.assign(plan, { writing: "account", account: "openai", modelId: "openai/writing", media: false });
+  state.app.harnessInfo = null;
+  state.app.harness = { engine: "opencode", launchEngine: "opencode", claudePath: null, codexPath: null, harnesses: [] };
+  state.app.health.harness = { status: "healthy" };
+  state.app.vendorAuth.vendors[0]!.connections = [{ kind: "stored", id: "fixture", label: "Fixture" }];
+  state.app.harnessModels = [{ provider: "openai", id: "writing", displayName: "Writer", isDefault: true }];
+  state.app.harnessModelStatus = { status: "ready" };
+  const commands: ClientMessage[] = [], owner = createGlobalChatController();
+  __setStateForTest(state);
+  __setBridgeForTest({ send: (raw: string) => commands.push(JSON.parse(raw)) } as unknown as ArkeBridge);
+  const element = document.createElement("div"); document.body.append(element); const root = createRoot(element);
+  try {
+    await act(async () => root.render(<MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/bible`]}><GlobalChatContext.Provider value={owner}>
+      <Routes><Route path="/w/:worldId/bible" element={<BibleScreen />} /></Routes>
+    </GlobalChatContext.Provider></MemoryRouter>));
+    assert.match(element.textContent!, /AI tools ready/);
+    const editor = element.querySelector("textarea");
+    const press = async (label: string) => { const button = [...element.querySelectorAll("button")].find(candidate => candidate.textContent === label)!; await act(async () => button.click()); };
+    await press("Tighten");
+    const destination = owner.getSnapshot().selected!;
+    assert.equal(destination.entry.kind, "world"); assert.equal(owner.getSnapshot().open, true);
+    const draft = owner.value(destination.key, "draft", "");
+    assert.match(draft, /Tighten this.*Bible/);
+    await press("Critique");
+    assert.equal(owner.value(destination.key, "draft", ""), draft);
+    assert.match(element.textContent!, /existing World Chat draft is retained/);
+    assert.equal(element.querySelector("textarea"), editor);
+    assert.deepEqual(commands, []);
+  } finally { await act(async () => root.unmount()); element.remove(); }
 });
 
 async function openTools(generic = false) {
