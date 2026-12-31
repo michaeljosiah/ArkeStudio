@@ -8,8 +8,10 @@ import {
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
   performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
-import { ProviderRequestRejectedError } from "@arke-studio/providers";
+import { ProviderRequestRejectedError, SHIPPED_MANIFEST } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
+import { devCipher } from "../../src/credentials/dev-cipher.js";
+import { FsWorldProvider } from "../../src/world/provider.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { clearShotFrame } from "../../src/takes/boundary.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -32,8 +34,10 @@ import { carriesPreLap } from "../../src/productions/timeline-record.js";
 import { sha256 } from "../../src/world/text-files.js";
 import { animaticRows } from "../../src/world-chat/animatic-read.js";
 import { testRecording } from "../audio/recording.js";
+import { wav } from "../audio/helpers.js";
+import { FakeProvider } from "../queue/fake-provider.js";
 import { until } from "../wait.js";
-import { makeTempWorld } from "../world/helpers.js";
+import { makeTempRoot, makeTempWorld } from "../world/helpers.js";
 import { checkDeliverySound, checkDialogue, checkMeasuredCut, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function unfinishedSeries(root: string, sceneId: string) {
@@ -58,8 +62,8 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false } = {}) {
-  const dir = await makeTempWorld();
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false } = {}, worldDir?: string) {
+  const dir = worldDir ?? await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
   const sceneFile = join(root, "scenes", "04-the-verse-rises.json");
@@ -992,6 +996,119 @@ it("chooses a checked alternate and restores the first reading without recutting
     assert.deepEqual(production()[key], before[key]);
   }
   assert.deepEqual(await readFile(recordings[1]!.path), Buffer.from(recordings[1]!.bytes));
+});
+
+it("keeps a priced repair separate until the director checks, selects and places it (#3819, #3828)", async t => {
+  const { root, worldDir } = await makeTempRoot();
+  const fixture = await dialogue(t, { series: true }, worldDir);
+  const { base, recordings, blocks, sceneId, production, cut } = fixture;
+  const [line] = blocks;
+  const original = recordings[0]!, text = line!.text;
+  const approved = animaticDecision(production(), cut.range);
+  assert.ok(approved.ok);
+  const approvalId = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: approvalId,
+    sceneId, previousId: null, expectedDigest: sha256(approved.snapshot) });
+  const before = structuredClone(production());
+  await fixture.store.close();
+
+  // The reader and recognizer are doubles. Exercise the actual command, queue and world writes.
+  const provider = new FsWorldProvider(root);
+  await provider.loadWorld(base.worldId);
+  const model = "gemini-3.8-flash-tts", voiceId = "Charon";
+  const bytes = wav(Array.from({ length: 48000 * 2.25 }, (_, i) => Math.round(Math.sin(i / 7) * 3000)));
+  const google = new FakeProvider({ reportsCost: true });
+  google.artifacts = [{ name: "speech.wav", contentType: "audio/wav", data: bytes }];
+  google.costMicroUsd = 1200;
+  const events: DomainEvent[] = [];
+  const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, cipher: devCipher(),
+    credentialsFileName: "credentials.dev.dat", changeLogPath: join(root, "logs", "changes.jsonl"),
+    dispatchClients: { google }, appVersion: "test", manifest: SHIPPED_MANIFEST, observeEvent: event => events.push(event),
+    voice: { sidecar: null, localPresets: [], cloudSources: [{ provider: "google", list: async () =>
+      [{ provider: "google", model, voiceId, label: voiceId, attributes: [], local: false, canClone: false }] }] } });
+  const send = (message: ClientMessage) => coordinator.dispatch(message);
+  const requestId = ulid(), performanceId = "pf_" + requestId;
+  const textHash = sha256(text);
+  await coordinator.start(0);
+  try {
+    await send({ kind: "set-credential", provider: "google", key: "fixture-key" });
+    await send({ kind: "assign-voice", requestId: ulid(), worldId: base.worldId, path: "characters/maren-kest.md",
+      voice: { provider: "google", model, voiceId } });
+    await send({ ...base, kind: "prepare-performance-generation", requestId: ulid(), sceneId, shotId: "sh_12",
+      blockId: line!.id, expectedSceneVersion: before.scenes.find(s => s.id === sceneId)!.version, expectedVoiceId: voiceId,
+      modelId: model, cadencePlan: { schemaVersion: 1, sourceTextHash: textHash, delivery: "measured", speed: 1, cues: [] } });
+    const result = events.filter(e => e.type === "performance.result").at(-1);
+    const quote = result?.quote;
+    assert.ok(quote && quote.estimatedMicroUsd > 0, result?.reason);
+    assert.equal(quote.authoredText, text);
+    assert.equal(quote.target.blockId, line!.id);
+    const order = { kind: "generate-performance", requestId, worldId: base.worldId,
+      operationId: quote.operationId, confirmedMicroUsd: quote.estimatedMicroUsd } satisfies ClientMessage;
+    await send({ ...order, requestId: ulid(), confirmedMicroUsd: order.confirmedMicroUsd - 1 });
+    assert.equal(events.filter(e => e.type === "queue.enqueue-result").at(-1)?.disposition, "rejected");
+    assert.equal(google.submitCount, 0);
+    await send(order);
+    const queued = events.filter(e => e.type === "queue.enqueue-result").at(-1);
+    assert.equal(queued?.disposition, "accepted", JSON.stringify(queued));
+    await send(order);
+    const job = () => events.filter(e => e.type === "job.updated").at(-1)?.job;
+    await until(() => job()?.status === "failed" || ["complete", "failed"].includes(job()?.finalization?.status ?? ""),
+      "filing the replacement reading", 30000);
+    const last = job()!;
+    assert.equal(last.status, "succeeded", last.error ?? "generation");
+    assert.equal(last.finalization?.status, "complete", JSON.stringify(last.finalization));
+    assert.equal(last.target.id, performanceId);
+    assert.equal(google.submitCount, 1);
+  } finally { await coordinator.stop(); await provider.close(); }
+  await fixture.reopen();
+  const other = production().performances.find(p => p.id === performanceId);
+  assert.ok(other?.kind === "generated-tts");
+  assert.equal(other.cost.actualMicroUsd, google.costMicroUsd);
+  assert.equal(other.provenance.outputHash, sha256(bytes));
+  assert.equal(other.provenance.outputTechnical.durationSec, 2.25);
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
+
+  const hash = sha256(bytes);
+  const choose = { ...base, kind: "review-performance", requestId: ulid(), performanceId, decision: "accept",
+    expectedReviewHash: before.performanceReview.reviewHash, expectedSelectionHash: before.performanceReview.selectionHash,
+    checkedReading: { hash, textHash } } satisfies ClientMessage;
+  await assert.rejects(reviewPerformance(fixture.store, choose), /current words/);
+  await checkPerformanceWords(fixture.store, { ...base, kind: "check-performance-words", requestId: ulid(),
+    performanceId, alternateFor: original.id, expectedHash: hash, expectedTextHash: textHash },
+    { id: "test", version: "1", async transcribe(audio) { assert.equal(sha256(audio), hash); return text; } });
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  await reviewPerformance(fixture.store, choose);
+  assert.equal(production().performanceReview.reviews.at(-1)?.performanceId, performanceId);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.equal(animaticDecision(production(), cut.range).ok, false);
+
+  const saved = production().timeline;
+  assert.ok(saved?.status === "ready");
+  await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance", requestId: ulid(),
+    performanceId, expectedTimelineRevision: saved.timeline.revision, expectedTimelineHash: saved.hash!,
+    expectedSelectionHash: production().performanceReview.selectionHash, leadInSec: .5,
+    timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+  await fixture.reopen();
+  const revised = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!revised.ok) throw new Error(revised.reason);
+  assert.deepEqual(revised.range.slots, cut.range.slots);
+  const decision = animaticDecision(production(), revised.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const inspect = (id: string) => inspectTakeScore(fixture.store, { ...base, kind: "inspect-take-score",
+    sceneId, approvalId: id, resolution: 720, clipIds: cut.range.slots.map(slot => slot.clipId), requestId: ulid() });
+  assert.equal((await inspect(approvalId)).ok, false);
+  const renewed = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", requestId: renewed,
+    sceneId, previousId: approvalId, expectedDigest: sha256(decision.snapshot) });
+  const score = await inspect(renewed);
+  if (!score.ok) throw new Error(score.reason);
+  assert.deepEqual(score.request.dialogueCues?.map(cue => [cue.performanceId, cue.startFrame, cue.endFrame]),
+    [[performanceId, 12, 66], [recordings[1]!.id, 84, 132]]);
+  assert.deepEqual(score.request.inputAudios.map(item => item.digest), [hash, sha256(recordings[1]!.bytes)]);
+  assert.deepEqual(await readFile(original.path), Buffer.from(original.bytes));
+  assert.deepEqual(production().performances.find(p => p.id === performanceId), other);
 });
 
 it("drops an alternate transcript when the director switches readings during recognition (#3819)", async t => {

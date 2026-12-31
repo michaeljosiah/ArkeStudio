@@ -701,6 +701,16 @@ must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
 one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
 check both a gap and an episode boundary refuse the early start.
 
+For a priced retake, run coordinator `test/queue/dispatcher.test.ts` and
+`test/productions/topview-dialogue.test.ts`. Simulate a failed save for
+generation, conversion and a table read. Check that Activity can retry
+filing, with one provider request and one ledger entry. A missing or
+unreadable cost record must block retry until recovery. In the Episode 2
+fixture, reject the wrong price and repeat the confirmed request. Reopen
+and check the alternate and its cost. Check the words, choose it, then
+replace the clip. Only a fresh approval may use the new reading at frames
+12–65. The reply stays at 84–131. Both services are doubles.
+
 For a replacement next to a fixed sound, run the whole-reading case in
 `library.test.tsx` and the exact-end case in `dialogue-timing.test.ts`.
 At 24 fps, a 48 kHz reading of 100,000 samples starting at frame 6 fits

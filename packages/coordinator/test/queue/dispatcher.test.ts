@@ -54,6 +54,7 @@ async function makeHarness(
     onTerminal?: (job: Job) => void | Promise<void>;
     onFinalizationFailure?: JobQueueOptions["onFinalizationFailure"];
     readImageReferences?: JobQueueOptions["readImageReferences"];
+    readAudioInputs?: JobQueueOptions["readAudioInputs"];
     readVoiceReference?: JobQueueOptions["readVoiceReference"];
     readVideoSource?: JobQueueOptions["readVideoSource"];
     readVideoReferences?: JobQueueOptions["readVideoReferences"];
@@ -84,6 +85,7 @@ function build(
     onTerminal?: (job: Job) => void | Promise<void>;
     onFinalizationFailure?: JobQueueOptions["onFinalizationFailure"];
     readImageReferences?: JobQueueOptions["readImageReferences"];
+    readAudioInputs?: JobQueueOptions["readAudioInputs"];
     readVoiceReference?: JobQueueOptions["readVoiceReference"];
     readVideoSource?: JobQueueOptions["readVideoSource"];
     readVideoReferences?: JobQueueOptions["readVideoReferences"];
@@ -131,6 +133,7 @@ function build(
     ...(opts.onTerminal ? { onTerminal: opts.onTerminal } : {}),
     ...(opts.onFinalizationFailure ? { onFinalizationFailure: opts.onFinalizationFailure } : {}),
     ...(opts.readImageReferences ? { readImageReferences: opts.readImageReferences } : {}),
+    ...(opts.readAudioInputs ? { readAudioInputs: opts.readAudioInputs } : {}),
     ...(opts.readVoiceReference ? { readVoiceReference: opts.readVoiceReference } : {}),
     ...(opts.readVideoSource ? { readVideoSource: opts.readVideoSource } : {}),
     ...(opts.readVideoReferences ? { readVideoReferences: opts.readVideoReferences } : {}),
@@ -460,6 +463,11 @@ describe("an unreadable ledger parks reconciliation instead of answering 'never 
     );
     assert.equal(foldedJob(h, job.id)?.status, "succeeded");
     assert.equal(finalizations, 0, "no follow-on ran ahead of an unconfirmed entry");
+    await assert.rejects(h.queue.retryFinalization(job.id), /confirm the cost record/);
+    h.ledger.failReads = null;
+    await assert.rejects(h.queue.retryFinalization(job.id), /confirm the cost record/);
+    assert.equal(foldedJob(h, job.id)?.finalization?.status, "failed");
+    assert.equal(finalizations, 0, "an explicit retry cannot bypass a missing entry");
     assert.equal(h.ledger.entries.length, 0);
     h.queue.dispose();
 
@@ -1238,6 +1246,42 @@ describe("ephemeral provider voice references", () => {
 });
 
 describe("reference finalization after provider success", () => {
+  for (const kind of ["performance-generation", "performance-conversion", "table-read-cache"]) {
+    it(`keeps ${kind} retryable when filing fails after the provider returns audio`, async t => {
+      const fake = new FakeProvider();
+      fake.inlineArtifacts = [{ name: "read.mp3", contentType: "audio/mpeg", data: Uint8Array.from([0xff, 0xfb, 0x90, 0, ...Array(413).fill(0)]) }];
+      let attempts = 0;
+      const h = await makeHarness({ fake }, { readAudioInputs: async () => [], onTerminal: async job => {
+        assert.equal(job.finalization?.status, "pending");
+        assert.equal(h.ledger.entries.length, 1);
+        if (++attempts === 1) {
+          await h.queue.retryFinalizationsForWorld(job.worldId);
+          throw new Error("World busy");
+        }
+      } });
+      t.after(() => h.queue.dispose());
+      await h.queue.start();
+      const idempotencyKey = "01J8E100000000000000000R77";
+      const job = await h.queue.enqueue({ ...INPUT, idempotencyKey, target: { kind, id: "pf_" + idempotencyKey },
+        capability: kind === "performance-conversion" ? "voice-conversion" : "voice-tts",
+        landing: { dir: ".cache/voice-previews" } });
+      await until(() => {
+        const current = foldedJob(h, job.id);
+        assert.notEqual(current?.status, "failed", current?.error ?? "dispatch");
+        return current?.finalization?.status === "failed";
+      }, "the filing failure", FOLD_MS);
+      assert.equal(foldedJob(h, job.id)?.finalization?.cause, "World busy");
+      assert.equal(attempts, 1, "opening the world did not start a second save");
+      assert.equal(h.events.some(event => event.type === "job.ready"), false);
+      await h.queue.retryFinalization(job.id);
+      assert.equal(foldedJob(h, job.id)?.finalization?.status, "complete");
+      assert.equal(h.events.filter(event => event.type === "job.ready").length, 1);
+      assert.equal(attempts, 2);
+      assert.equal(fake.submitCount, 1);
+      assert.equal(h.ledger.entries.length, 1);
+    });
+  }
+
   it("keeps a failed Bench score filing retryable without another purchase", async t => {
     const fake = new FakeProvider({ supportsIdempotencyKey: true });
     fake.inlineArtifacts = [{ name: "score.mp3", contentType: "audio/mpeg", data: Uint8Array.from([0xff, 0xfb, 0x90, 0, ...Array(413).fill(0)]) }];

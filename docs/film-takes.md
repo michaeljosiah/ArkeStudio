@@ -633,6 +633,12 @@ retake follows the shot with the selected reading.
   **Quote**. Check the price and any request to send a recording before
   deciding whether to continue.
 
+If the reader finished but Studio couldn’t save the result, open
+**Activity** and choose **Try again · no charge** on that job. Studio
+uses the audio it already received. If Studio can’t confirm the cost,
+restart Studio and try saving again in Activity. **Generate again**
+orders a new reading once you approve its price.
+
 Review the new version in **Other readings**. Your earlier recording,
 selection, cast and Cut stay unchanged. To use **Next unrecorded line**,
 open the character in the scene. **Keep** there also selects the reading
