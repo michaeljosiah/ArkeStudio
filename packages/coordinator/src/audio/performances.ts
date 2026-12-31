@@ -11,7 +11,7 @@ import type { AudioMediaTools } from "./media-tools.js";
 import { readAudioBytes } from "./media-tools.js";
 import { acceptPreparedAudio, audioWorldPath, prepareAudio } from "./storage.js";
 import { audioHash } from "./qc.js";
-import { compareAudioTranscript } from "./transcript-comparison.js";
+import { compareAudioTranscript, transcribeReading } from "./transcript-comparison.js";
 import { appendAudioRights, readAudioRights } from "./rights.js";
 import { clearAudioDispatch } from "./dispatch-gate.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
@@ -99,7 +99,13 @@ export async function keepPerformanceRecording(store: WorldStore, tools: AudioMe
   const candidate = await prepareAudio(store, tools, { kind: "performance-recording", productionId: request.productionId, performanceId: id });
   const bytes = await readAudioBytes(await audioWorldPath(store.dir, candidate.stagedFile), store.closingSignal);
   let observedText: string | undefined;
-  if (transcribe) { try { observedText = await transcribe(bytes); } catch { /* Keep remains local and available. */ } }
+  if (transcribe) {
+    try {
+      observedText = request.select === false
+        ? await transcribeReading(bytes, resolved.text, transcribe, store.closingSignal)
+        : await transcribe(bytes);
+    } catch { /* Keep remains local and available for another check. */ }
+  }
   const transcript = compareAudioTranscript({ audioHash: candidate.provenance.outputHash, authoredText: resolved.text,
     transcriber: { id: "voxa-whisper", version: "runtime-unreported" },
     ...(observedText === undefined ? { unavailableReason: transcribe ? "stt-failed" as const : "stt-not-configured" as const } : { observedText }) });

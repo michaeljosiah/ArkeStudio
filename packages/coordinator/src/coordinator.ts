@@ -18164,7 +18164,7 @@ export class Coordinator {
           if (!store || store.worldId !== msg.worldId) throw new Error("Open the recording's world first.");
           if (!this.opts.audioMediaTools || !this.opts.performanceSpool) throw new Error("Keeping a performance requires desktop audio preparation.");
           const performance = await keepPerformanceRecording(store, this.opts.audioMediaTools, this.opts.performanceSpool, msg,
-            this.voiceService ? bytes => this.voiceService!.transcribe(bytes, "audio/wav") : undefined);
+            this.voiceService ? bytes => this.voiceService!.transcribe(bytes, "audio/wav", store.closingSignal) : undefined);
           // Keep selects (SPEC-044 R-15). A step that fails after the record landed names itself;
           // the record stays and nothing is retried against a scene that moved.
           let reason: string | undefined;

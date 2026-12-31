@@ -1054,6 +1054,13 @@ hashes and uses the same spoken words and in-order matching as returned sound.
 Coordinator `audio/performance-words.ts` runs missing checks through local speech
 outside the write gate. It rechecks the file, line and selection under the gate
 and journals comparisons and reviewed exceptions in `performance-words.jsonl`.
+Cut recordings (`select: false` in `audio/performances.ts`) and explicit
+WAV checks share `transcribeReading` in `audio/transcript-comparison.ts`.
+If the spoken words match, use the longest internal gap from `soundSpans`
+on 16-bit PCM. Only check the second part if the first matches the entire
+scripted line. When both match, compare the two transcripts together against
+the original file and text hashes. Recognition failure leaves the reading
+unchecked. Existing checks, Character Keep and word timing stay separate.
 For **Other readings**, `editor-animatic-review.tsx` sends `alternateFor` with
 the selected ID or explicit null for a line with no selection. This allows a
 comparison only. Omitting the field still requires the selected recording.

@@ -607,10 +607,15 @@ more frames at the same start. These lengths cover the whole recordings.
 Check trims and room before the next cue in **Review placement**.
 If Studio shows **Length unknown**, check the recording first.
 Choose **Check words locally** if needed.
-Compare the transcript and any missing or extra words. Recognition can
-miss a repeated line. Even when the transcript matches, listen for each
-word once, in order. If you hear a repeat, close the audition and choose
-**Retake a line**. A transcript alone never selects a reading.
+Compare the transcript and any missing or extra words. When a new Cut
+recording or a locally checked WAV matches the script, Studio also checks
+for a repeat across the longest pause. If it hears the whole line on
+both sides, the second reading appears under **Extra**. A pause between
+sentences is fine. Earlier checks stay as saved.
+
+Listen for each word once, in order. Recognition can still miss a repeat,
+especially without a clear pause. If you hear one, close the audition
+and choose **Retake a line**. A transcript alone never selects a reading.
 
 Choose **Hear reading** to listen to the file on its own. Play it from
 start to finish at normal speed with sound on. If the words match or you

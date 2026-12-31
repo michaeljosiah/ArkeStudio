@@ -6,7 +6,7 @@ import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
+  performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
@@ -816,6 +816,50 @@ it("keeps two spoken blocks on one shot and checks both files even when one guid
   }
   assert.equal(prices, 1);
   assert.deepEqual(await readAudioRights(fixture.store), []);
+});
+
+it("keeps a repeated line as an alternate when the whole transcript missed the repeat (#3819)", async t => {
+  const fixture = await dialogue(t);
+  const { store, base, production, blocks, recordings, cut, sceneId, dir } = fixture;
+  const before = structuredClone(production()), block = blocks[1]!;
+  const capture = async (hear: (bytes: Uint8Array) => Promise<string>) => {
+    const { tools, spool } = await testRecording(join(dir, "retake.webm"), n =>
+      n >= 36000 && n < 60000 ? 0 : Math.round(Math.sin(n / 12) * 3000));
+    return keepPerformanceRecording(store, tools, spool, { ...base, kind: "keep-performance-recording",
+      requestId: ulid(), sceneId, shotId: "sh_13", blockId: block.id, select: false,
+      expectedSceneVersion: production().scenes.find(s => s.id === sceneId)!.version,
+      spoolId: "00000000-0000-4000-8000-000000000000", captureBasis: "self" }, hear);
+  };
+  const heard = ["Only in the water.", "only in the water", "ONLY IN THE WATER!"];
+  const sizes: number[] = [];
+  const transcribe = async (bytes: Uint8Array) => heard[sizes.push(bytes.length) - 1]!;
+  const repeated = await capture(transcribe);
+  assert.equal(performanceWords(repeated, block.text).status, "mismatch");
+  assert.deepEqual(sizes, [192044, 96044, 96044]);
+  assert.equal(repeated.transcript?.status === "compared" && repeated.transcript.observedText, heard.slice(1).join(" "));
+  const retry = await capture(async bytes => {
+    if (bytes.length < sizes[0]!) throw new Error("Local recognizer stopped");
+    return block.text;
+  });
+  assert.equal(performanceWords(retry, block.text).status, "unchecked");
+  const request = { ...base, kind: "check-performance-words", requestId: ulid(), performanceId: retry.id,
+    expectedHash: retry.provenance.outputHash, expectedTextHash: retry.target.authoredTextHash,
+    alternateFor: recordings[1]!.id } satisfies ClientMessage;
+  sizes.length = 0;
+  const local = { id: "test", version: "1", transcribe };
+  await checkPerformanceWords(store, request, local);
+  await checkPerformanceWords(store, request, local);
+  assert.deepEqual(sizes, [192044, 96044, 96044]);
+  await assert.rejects(reviewPerformance(store, { ...base, kind: "review-performance", requestId: ulid(),
+    decision: "accept", performanceId: retry.id, checkedReading: { hash: request.expectedHash, textHash: request.expectedTextHash },
+    expectedReviewHash: before.performanceReview.reviewHash, expectedSelectionHash: before.performanceReview.selectionHash }), /current words/);
+  await fixture.reopen();
+  const words = performanceWords(retry, block.text, production().performanceWordChecks);
+  assert.ok(words.status === "mismatch");
+  assert.deepEqual(words.extra, ["only", "in", "the", "water"]);
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(animaticDecision(production(), cut.range), animaticDecision(before, cut.range));
 });
 
 it("checks an alternate without changing the selection, Cut or approval on reopen (#3819)", async t => {
