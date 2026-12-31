@@ -115,11 +115,11 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
   const { busy, notice, connected, apply } = useConform(world.meta.worldId, productionId, sourceInFrame);
   const production = world.productions.find(item => item.meta.id === productionId);
   const change = groupId && production && returnPictureChange(production, review, groupId, sourceInFrame);
-  const master = firstWord && change && change.shiftedMaster && !isRemoteSession() ? change : null;
   const sourceId = review.retake?.sourceId;
   const pair = useMemo(() => firstWord && groupId && sourceInFrame !== undefined && production && sourceId && !isRemoteSession() &&
     returnPictureAndVoices(production, world.artifacts, sourceId, { clipId: groupId, start: sourceInFrame }),
   [firstWord, groupId, sourceInFrame, production, world.artifacts, sourceId]);
+  const master = firstWord && change && (change.shiftedMaster || pair) && !isRemoteSession() ? change : null;
   if (!groupId && !notice && !busy) return null;
   return <section aria-label="Apply proposed picture">
     {notice && <p role="status">{notice}</p>}

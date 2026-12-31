@@ -1713,10 +1713,14 @@ Compare the source and scene frames shown above **Use slot muted**.
 Choose it to replace just that drawing or Stage blockout. Both cuts stay
 put and the mix plays once. **Undo** restores the picture and timing.
 
-If the reply came a second early, the movie may already have the extra
-second you need before it. Choose **Compare first word with master** on
-that shot. Check the speaker, first and last words and the picture on
-either side of the line.
+If the question is on time but the reply misses its mark, you can keep
+just the question. Before placing either shot, choose **Compare first
+word with master** on the question. This option needs a take ordered
+with checked dialogue and a complete word check. Check the speaker,
+first and last words and the picture on either side of the line.
+
+You can also try this on an early reply. If it came a second early,
+the movie may already have the extra second you need before it.
 
 If the actor finishes early or you prefer the original reading, choose
 **Use this shot with master dialogue**. The movie stays muted and both
@@ -1726,7 +1730,7 @@ before delivery. **Undo** restores the drawing or blockout.
 When the whole reading fits the filed shot and its timing matches, use
 **Try slot dialogue in mix** to listen. To keep it, choose
 **Use this shot and checked dialogue**. Studio starts the footage
-and its voice together. The earlier shot keeps its picture and master.
+and its voice together. The other shot keeps its picture and master.
 Both cuts stay put. One **Undo** restores the previous picture and voice.
 To reject that shot, open **Review restoration** on its selected take.
 

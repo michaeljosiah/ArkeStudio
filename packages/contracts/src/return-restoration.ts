@@ -135,7 +135,8 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     if ((before?.startFrameArtifactId || stageShot === id) && !before?.acceptedTakeId && !before?.trimInSec) references.add(id);
   }
   if (!switched.has(shotId)) return null;
-  if (combined && (part ? !clip || !shift || !references.has(shotId) :
+  if (combined && (part ? !clip || clip.source.kind !== "shot" || clip.source.shotId !== shotId ||
+    clip.audio !== "mute" || clip.durationFrames !== part.takeEnd - part.takeStart || !references.has(shotId) :
     request.pieces.some(piece => !references.has(piece.shotId)))) return null;
   for (const id of continuity) {
     const prior = shots[shots.findIndex(shot => shot.id === id) - 1];

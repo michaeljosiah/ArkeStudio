@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { returnCueSlip, type ReturnWindow, type topviewReturnReview } from "@arke-studio/contracts";
+import { returnCueSlip, returnDialogueAudition, type ReturnWindow, type topviewReturnReview } from "@arke-studio/contracts";
 import { Button } from "./ui.js";
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
@@ -51,7 +51,7 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
           <Button size="sm" disabled={start + duration >= sourceEnd} onClick={() => compare({ clipId, start: start + 1, origin: "Manual" })}>Use later frame</Button>
         </>}
       </>}
-      {cue?.kind === "fits" && cue.shift !== 0 && <p>
+      {cue?.kind === "fits" && (cue.shift !== 0 || returnDialogueAudition(review, { clipId, start: cue.start })) && <p>
         <Button size="sm" variant="outline" onClick={() => compare({ clipId, start: cue.start, origin: "First word" })}>
           {cue.measured ? "Compare first word with master" : "Compare first word at cue"}
         </Button>
