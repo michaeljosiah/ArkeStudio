@@ -75,7 +75,6 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     }
     if (startFrame !== clip.startFrame && timeline.tracks.some(track => track.clips.some(item =>
       item.source.kind === "performance" && item.source.shotId === part.shotId))) {
-      if (startFrame + duration !== clip.startFrame + clip.durationFrames) return null;
       holds.push({ kind: "keep-dialogue-start", clipId });
     }
     before += clip.durationFrames;

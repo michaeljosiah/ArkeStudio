@@ -1648,6 +1648,7 @@ export type SourceLengthFrames = (clip: TimelineClip) => number | undefined;
 
 interface Working {
   timeline: ProductionTimeline;
+  reviewedConform?: boolean;
   sources?: { production: ProductionBundle; artifacts: readonly ArtifactSidecar[] };
   tracks: TimelineTrack[];
   mix: MixSettings;
@@ -2469,8 +2470,8 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       return;
     }
     case "keep-dialogue-start": {
-      // R-14. Only derive an offset from the two pictures in this edit. The command cannot
-      // supply a recording, a time or a new approval, or repair an already moved voice.
+      // R-14. Derive the lead-in from the picture starts. Only a measured return can also
+      // move the far edge of an interior shot. Its caller checks the entire group and mix.
       if (working.effectAuthority !== "human") throw new TimelineOperationRefused("Keeping dialogue across a picture edit requires a human action.");
       const before = basePictureTrack(working.timeline)?.clips.find(item => item.id === command.clipId);
       if (before?.source.kind !== "shot") throw new TimelineOperationRefused("Choose a shot on Picture.");
@@ -2479,7 +2480,7 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
         item.source.kind === "shot" && item.source.shotId === shotId) ?? [];
       const now = pictures(working.tracks), after = now[0];
       if (pictures(working.timeline.tracks).length !== 1 || now.length !== 1 || !after || before.id !== after.id ||
-        before.startFrame === after.startFrame || clipEnd(before) !== clipEnd(after)) {
+        before.startFrame === after.startFrame || (!working.reviewedConform && clipEnd(before) !== clipEnd(after))) {
         throw new TimelineOperationRefused("Move the start of one picture without changing its end.");
       }
       for (const track of working.tracks) {
@@ -2763,6 +2764,8 @@ export interface TrustedTimelineStep {
 }
 
 export interface TrustedTimelineCompileOptions {
+  /** SPEC-069 R-32. Only for the projection and verified batch of a returned pass. */
+  reviewedConform?: boolean;
   /** Measured source lengths, so a tail trim cannot reach past what a source can supply. */
   sourceLength?: SourceLengthFrames;
   /** Live sources supplied by the coordinator while its write gate is held. */
@@ -2918,6 +2921,7 @@ export function compileTrustedTimelineSteps(
   const baseMaterial = authoredTimelineMaterial(timeline);
   const working: Working = {
     timeline: { ...timeline, history: { undo: [], redo: [] } },
+    reviewedConform: options.reviewedConform,
     sources: options.sources,
     tracks: timeline.tracks,
     mix: timeline.mix,
