@@ -1297,6 +1297,10 @@ For SPEC-069 R-29, `topviewSentTake` traces a segment to that filed pass.
 and approval. Generate and Take diagnostics share `SentTakeScore` in
 `editor-take-request.tsx`. It reads only the saved decision, with no current
 media lookup or quote. The existing Score view still serves other providers.
+`ReferenceUse` shows each shot’s saved view, look or prop IDs in both the
+live and sent lists, including different uses of one file. `CompositionMatch`
+renders the same likeness warning for an exact match in either view.
+Only the sealed bindings and recorded guide matches supply it in Sent.
 At enqueue, `productions/topview.ts` records the versions of the character
 and location sheets behind the requested images. It checks every binding
 on a shared image. The pass and its segments keep the same dispatch record

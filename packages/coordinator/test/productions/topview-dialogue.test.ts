@@ -279,7 +279,7 @@ it("validates the recordings used by the exported frames across eight episodes (
 });
 
 it("keeps Episode 2 scene 5 independent across eight episodes when the earlier edit moves (#3823, #3830)", async t => {
-  const fixture = await dialogue(t, { series: true, pause: true });
+  const fixture = await dialogue(t, { series: true, pause: true, sharedAction: true });
   const { base, sceneId, cut, production, recordings } = fixture;
   const saved = production().timeline;
   assert.ok(saved?.status === "ready");
@@ -332,6 +332,20 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13/);
   assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
   assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
+  // The second board doubles as the visible speaker's face. The room,
+  // coat and lamp each have two uses, but only one file to send.
+  const images = plan.request.inputImages;
+  assert.deepEqual(images.map(image => image.bindings.map(b => [b.role, b.shotId])), [
+    [["composition", "sh_12"]],
+    [["composition", "sh_13"], ["face", "sh_12"]],
+    [["room", "sh_12"], ["room", "sh_13"]],
+    [["body", "sh_12"], ["wardrobe", "sh_12"]],
+    [["prop", "sh_12"], ["prop", "sh_13"]],
+  ]);
+  assert.deepEqual(images[2]!.bindings.map(b => b.viewId ?? b.lookId), ["evening", "window"]);
+  assert.deepEqual(images[3]!.bindings.map(b => b.lookId), ["coat", "coat"]);
+  assert.deepEqual(images[4]!.bindings.map(b => b.propState?.referenceId), ["ref-Closed", "ref-Open"]);
+  assert.deepEqual(castCompositionMatches(plan.request).map(match => match.name), ["Image2"]);
   const jobs: EnqueueInput[] = [];
   let prices = 0;
   const service = new TopviewTakes({ store: () => fixture.store, key: async () => "account:test",
@@ -386,7 +400,13 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   const permit = await service.prepare({ ...jobs[0]!, id: ulid() } as Job);
   await permit.revalidate();
   assert.deepEqual(permit.bytes.get(sha256(recordings[1]!.bytes)), recordings[1]!.bytes);
-  const body = happyWanBody(plan.request, () => "handle");
+  const media = [...images, ...plan.request.inputAudios];
+  const ordered = [...permit.bytes.keys()];
+  assert.deepEqual(ordered, media.map(item => item.digest));
+  for (const [digest, bytes] of permit.bytes) assert.equal(sha256(bytes), digest);
+  const body = happyWanBody(plan.request, hash => "file-" + ordered.indexOf(hash));
+  assert.deepEqual([...body.inputImages!, ...body.inputAudios!], media.map(({ name }, i) => ({ name, fileId: "file-" + i })));
+  assert.doesNotMatch(JSON.stringify(body), /ref-Closed|ref-Open|lookId|viewId|guidePortraits|references\//);
   assert.equal(body.prompt, plan.request.prompt);
   assert.match(body.prompt, /Hold the reflection\.\nLet the light fade\.\nNo fishing boats\./);
   assert.doesNotMatch(JSON.stringify(body), /Private opening|Private ending/);
