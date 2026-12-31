@@ -90,12 +90,14 @@ export function failStagePlayblastAction(
   });
 }
 
-export function importShotFrame(worldId: string, productionId: string, shotId: string): void {
+export function importShotFrame(worldId: string, productionId: string, shotId: string,
+  emptySlot?: Extract<ClientMessage, { kind: "import-shot-frame" }>["emptySlot"]): void {
   send({
     kind: "import-shot-frame",
     worldId,
     productionId,
     shotId,
+    ...(emptySlot && { emptySlot }),
     requestId: queueRequest("import-shot-frame"),
   });
 }

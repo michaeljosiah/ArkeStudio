@@ -3183,6 +3183,13 @@ For an empty animatic slot, `take-timing.ts` marks the gap with `canDraw`.
 `editor-take-timing.tsx` opens the same dialog in `scene-workspace/frame-run.tsx`
 in pencil mode. Opening it leaves the Cut in place and sends no quote.
 Missing selections, ambiguous IDs and pinned blockouts keep their repair paths.
+On desktop the same gap offers a local picture. Only the Cut sends
+`emptySlot` (scene ID and version) with `import-shot-frame`. In coordinator
+`takes/drawn-frame.ts`, `emptyShotFrameCheck` checks the version and current
+gap before the native picker opens and again inside the still acceptance
+gate. A late copy remains a Variant. Storyboard and shot page share the
+desktop check in `frame-actions.tsx` and can still replace a selected frame.
+
 Contracts `frame-run.ts` builds the same prompt for preview and dispatch.
 Coordinator `commands/frame-runs.ts` passes the reviewed layout to
 `productions/frame-run.ts`. That request skips the usual scene prompt and

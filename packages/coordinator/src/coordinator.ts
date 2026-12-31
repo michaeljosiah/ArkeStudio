@@ -503,6 +503,7 @@ import { importAudioStudioMedia } from "./productions/audio-studio-import.js";
 import { decideEditorRequest, EditorRequestRefused, readEditorRequest } from "./productions/editor-requests.js";
 import {
   acceptStill,
+  emptyShotFrameCheck,
   fileDrawnFrame,
   recordUploadedShotFrameTake,
   reviewAppendFor,
@@ -11075,6 +11076,12 @@ export class Coordinator {
           this.rejectEnqueue(msg.requestId, msg.kind, "That shot is no longer available.");
           return;
         }
+        const precondition = emptyShotFrameCheck(store, msg);
+        const stale = precondition?.();
+        if (stale) {
+          this.rejectEnqueue(msg.requestId, msg.kind, stale);
+          return;
+        }
         const expectedArtifactId = current.selections[msg.shotId]?.startFrameArtifactId ?? null;
         const expectedTakeId = current.selections[msg.shotId]?.startFrameTakeId ?? null;
 
@@ -11138,6 +11145,7 @@ export class Coordinator {
             by: "user",
             expectedArtifactId,
             expectedTakeId,
+            precondition,
             toPng: this.opts.boundaryFrameMaker,
             requirePng: true,
           });

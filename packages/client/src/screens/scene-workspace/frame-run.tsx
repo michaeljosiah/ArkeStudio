@@ -39,6 +39,7 @@ import {
   clearFrameRunQuote,
   clearFrameRunStartResult,
   frameRunCommand,
+  importShotFrame,
   retryJobFinalization,
   subscribeFrameRunQuote,
   subscribeFrameRunStartResult,
@@ -46,6 +47,7 @@ import {
   useStore,
 } from "../../lib/store.js";
 import { boardsForScene, shotHasFrame, type WorkspaceBoardPack } from "./boards.js";
+import { canImportShotFrame } from "./frame-actions.js";
 
 type ClientState = ReturnType<typeof useClientState>;
 type RunShotView = FrameRunStepState["shots"][number] & {
@@ -192,6 +194,10 @@ export function DrawMissingShot({ worldId, production, sceneId, shotId, number, 
       returnFocus.current = event.currentTarget;
       setOpen(true);
     }}>Draw shot {number}</Button>{" "}
+    {canImportShotFrame() && <><Button variant="outline" size="sm" disabled={busy} onClick={() => {
+      pauseCut();
+      importShotFrame(worldId, production.meta.id, shotId, { sceneId, sceneVersion: scene.version });
+    }}>Import picture for shot {number}</Button>{" "}</>}
     {open && <GenerateFramesDialogOpen pencilOnly state={state} world={world} production={production} scene={scene}
       aspect={productionAspect(production.meta)} videoModel={null} shotId={shotId} returnFocus={returnFocus} onClose={() => setOpen(false)} />}
   </>;

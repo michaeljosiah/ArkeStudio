@@ -283,6 +283,24 @@ describe("the shot page (design turn 145)", () => {
     assert.deepEqual(sceneOf(state).shots[0]!.promptOverride, override);
   });
 
+  it("opens the desktop frame picker from the shot page without a renderer path (#3821)", async t => {
+    const sent: ClientMessage[] = [];
+    const bridge = capture(sent);
+    Object.assign(dom.window, { arke: bridge });
+    t.after(() => { Reflect.deleteProperty(dom.window, "arke"); });
+    __setBridgeForTest(bridge);
+    __connectionStatusForTest("open");
+    const mounted = await mountState();
+    await click(all(mounted, ".fy-swrow__frameactions > button").at(-1)!);
+    const upload = [...dom.document.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => /^(Upload|Replace) frame$/.test(button.textContent!));
+    assert.ok(upload && !upload.disabled);
+    await click(upload);
+    const picks = sent.filter(item => item.kind === "import-shot-frame");
+    assert.deepEqual(picks, [{ kind: "import-shot-frame", worldId: FIXTURE_WORLD_ID, productionId: "saltlight",
+      shotId: "sh_12", requestId: picks[0]?.requestId }]);
+  });
+
   it("rebuilds a dirty prompt without saving the draft first, and a blur out of the card writes it", async () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState;
     sceneOf(state).shots[0]!.promptOverride = { text: "A hand-written prompt", capability: "image", sheetVersions: {} };
