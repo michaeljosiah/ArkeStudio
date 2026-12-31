@@ -1370,12 +1370,11 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    */
   const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy, master);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
-  // A limiter can flush the right samples with a gap in their timestamps. Count the
-  // delivered samples after it, so the last packet cannot lengthen a composited movie.
-  const countSamples = plan.effectRender !== undefined && audioGraph.hasAudio;
-  if (countSamples) filters.push("[aout]asetpts=N/SR/TB[delivered]");
+  // A limiter can leave a gap in the timestamps even on a plain Cut (#3828).
+  // Count delivered samples after it so the audio clock stays continuous.
+  if (audioGraph.hasAudio) filters.push("[aout]asetpts=N/SR/TB[delivered]");
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
-  if (audioGraph.hasAudio) args.push("-map", countSamples ? "[delivered]" : "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
+  if (audioGraph.hasAudio) args.push("-map", "[delivered]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
   if (plan.effectRender) args.push("-pix_fmt", "yuv420p");
   // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
   if (copy === undefined) args.push(...masterOutput(PRESETS[plan.preset].crf, plan.effectRender === undefined), outFile);

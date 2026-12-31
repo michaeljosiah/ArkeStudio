@@ -29,21 +29,27 @@ async function run(tool: "ffmpeg" | "ffprobe", args: string[]): Promise<Uint8Arr
   assert.equal(result.code, 0, result.stderr); return result.stdout;
 }
 
-test("delivers a cue in the last partial AAC packet of a composited scene (#3828)", { skip: !available }, async () => {
+test("delivers a cue in the last partial AAC packet of a composited scene (#3828)", { skip: !available }, () => checkLastPacket(true));
+test("keeps plain Cut audio on time through the last partial AAC packet (#3828)", { skip: !available }, () => checkLastPacket(false));
+
+async function checkLastPacket(composited: boolean) {
   const dir = await mkdtemp(join(tmpdir(), "arke-scene-tail-"));
   try {
-    // The final 752 samples need another AAC packet. Put the only audible cue wholly inside it.
-    const frames = 91, totalSec = frames / 24, samples = frames * 2000;
+    // Short FLAC blocks reproduce the timestamp gap of a long episode in just over 16 seconds.
+    // The only audible cue fits in the final partial packet (752 or 640 samples).
+    const frames = composited ? 91 : 392, totalSec = frames / 24, samples = frames * 2000;
     await run("ffmpeg", ["-f", "lavfi", "-i", `aevalsrc=0.4*sin(2*PI*800*t)*gte(n\\,${samples - 600}):s=48000`,
-      "-af", `atrim=end_sample=${samples}`, "-ac", "2", "-frame_size", "4096", join(dir, "sound.flac")]);
+      "-af", `atrim=end_sample=${samples}`, "-ac", "2", "-frame_size", composited ? "4096" : "256", join(dir, "sound.flac")]);
     const clip = (role: RenderAudioItem["role"], start: number, end: number): RenderAudioItem => ({
       path: "sound.flac", role, gainDb: 0, startSec: start / 24, endSec: end / 24, sourceInSec: 0,
     });
     const out = join(dir, "scene.mp4");
-    const args = buildFfmpegArgs({ preset: "review-cut", frameRate: 24, items: [], overlays: [], totalSec,
-      audio: [clip("music", 71, 84), clip("dialogue", 0, 90), clip("ambience", 0, frames)],
-      effectRender: { rendererVersion: "software-rgba-v2", width: 128, height: 72, frameRate: 24, startFrame: 0, endFrame: frames,
-        pictureLayers: [], effectLayers: [], issues: [] } }, dir, out, "unused.ttf", []);
+    const args = buildFfmpegArgs({ preset: "review-cut", frameRate: 24, overlays: [], totalSec,
+      items: composited ? [] : [{ type: "black", durationSec: totalSec }],
+      audio: composited ? [clip("music", 71, 84), clip("dialogue", 0, 90), clip("ambience", 0, frames)] : [clip("dialogue", 0, frames)],
+      ...(composited && { effectRender: { rendererVersion: "software-rgba-v2", width: 128, height: 72, frameRate: 24, startFrame: 0, endFrame: frames,
+        pictureLayers: [], effectLayers: [], issues: [] } }),
+    }, dir, out, "unused.ttf", []);
     await run("ffmpeg", args);
     const count = await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
       "stream=nb_read_frames", "-of", "csv=p=0", out]);
@@ -60,7 +66,7 @@ test("delivers a cue in the last partial AAC packet of a composited scene (#3828
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-});
+}
 
 test("keeps both ends of a cue on the Cut samples through one or two limiters (#3828)", { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-sound-edges-"));

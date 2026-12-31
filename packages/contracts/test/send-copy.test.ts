@@ -118,11 +118,12 @@ describe("the two passes' arguments", () => {
     assert.equal(after(review, "-map"), "[out]");
     assert.equal(review.includes("-c:a"), false);
     assert.equal(review.includes("[aout]"), false);
+    assert.equal(graphOf(review).includes("[delivered]"), false);
   });
 
   it("encodes a master as H.264 4:2:0 at its preset's quality, its index at the front, when no copy is asked for", () => {
     const args = buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font);
-    assert.deepEqual(args.slice(args.indexOf("-map")), ["-map", "[out]", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k",
+    assert.deepEqual(args.slice(args.indexOf("-map")), ["-map", "[out]", "-map", "[delivered]", "-c:a", "aac", "-b:a", "192k",
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "/world/out.mp4"]);
     assert.equal(args.includes("-pass"), false);
     // The compositor's output asks for 4:2:0 itself, so a composited master asks once.
@@ -181,10 +182,11 @@ describe("a copy's loudness", () => {
   // A raised copy's limiter holds at −2 dB, a decibel under the mix's, so the encode's overshoot between
   // samples stays under −1 dBTP: raised under −1, the owner's chapter 2 measured −0.1 dBTP (issue 3437).
   const held = "alimiter=limit=0.794328:level=false:latency=true";
+  const delivered = "[aout];[aout]asetpts=N/SR/TB[delivered]";
 
   it("is metered in the first pass, after the mix's limiter, into a file beside the pass log", () => {
     const first = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(1)));
-    assert.ok(first.endsWith(`asetpts=PTS-STARTPTS,${limiter},ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=/world/.cache/exports/ex_1-pass-loudness.txt[aout]`), first);
+    assert.ok(first.endsWith(`asetpts=PTS-STARTPTS,${limiter},ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=/world/.cache/exports/ex_1-pass-loudness.txt${delivered}`), first);
     // A Windows path goes through both of the graph's parsers whole.
     assert.equal(sendCopyMeter("C:\\w\\.cache\\exports\\ex_1-pass"), "ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=C\\\\:/w/.cache/exports/ex_1-pass-loudness.txt");
     // A film with no sound has nothing to meter.
@@ -194,10 +196,10 @@ describe("a copy's loudness", () => {
   it("raises a quiet copy in its second pass by one gain after the mix's limiter, and leaves a loud one as mixed", () => {
     const quiet = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, raised(3.9)));
     // On the signal the first pass measured, after the mix's limiter; a second limiter then holds only the peaks the raise lifts (codex on PR 3695).
-    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,${limiter},volume=3.9dB,${held}[aout]`), "the raise is the measured sound's, and a lower ceiling holds what it lifts");
+    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,${limiter},volume=3.9dB,${held}${delivered}`), "the raise is the measured sound's, and a lower ceiling holds what it lifts");
     assert.equal(quiet.includes("ebur128"), false, "the second pass meters nothing");
     const loud = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(2)));
-    assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "an unraised copy keeps the mix's own ceiling");
+    assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}${delivered}`), "an unraised copy keeps the mix's own ceiling");
     assert.equal(quiet.replace(`,volume=3.9dB,${held}`, ""), loud, "the raise and its ceiling are all that differ");
   });
 
@@ -212,7 +214,7 @@ describe("a copy's loudness", () => {
 
   it("never touches the master", () => {
     const master = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font));
-    assert.ok(master.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "nothing between the mix and its limiter");
+    assert.ok(master.endsWith(`asetpts=PTS-STARTPTS,${limiter}${delivered}`), "nothing between the mix and its limiter");
     assert.equal(master.includes("ebur128"), false);
   });
 
