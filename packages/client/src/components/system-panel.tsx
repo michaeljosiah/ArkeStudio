@@ -92,7 +92,11 @@ export function SystemPanel() {
   // local wall clock, never the preceding tick or a clamped host measurement time.
   const now = Date.now();
   useLayoutEffect(() => { if (open) { const body = root.current?.querySelector('.fy-system-scroll'); if (body) body.scrollTop = 0; } }, [open]);
-  useEffect(() => { closeSystemPanel(); }, [path]);
+  const lastPath = useRef(path);
+  useEffect(() => {
+    // The sheet can mount after its opener has been pressed. Only leaving the route closes it.
+    if (lastPath.current !== path) { lastPath.current = path; closeSystemPanel(); }
+  }, [path]);
   useEffect(() => { if (activity.open) closeSystemPanel(); }, [activity.open]);
   useEffect(() => {
     if (!open) return;

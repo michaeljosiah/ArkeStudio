@@ -8,7 +8,7 @@ import { parseHTML } from "linkedom";
 import { deriveDiagnostics, diagnosticsSources, unavailableSystemResources, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { SystemPanel, SystemStatusView } from "../src/components/system-panel.js";
 import { AppChrome } from "../src/components/chrome.js";
-import { closeSystemPanel } from "../src/lib/system-panel.js";
+import { closeSystemPanel, openSystemPanel } from "../src/lib/system-panel.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { SettingsDiagnosticsScreen } from "../src/screens/settings-diagnostics.js";
@@ -124,4 +124,16 @@ it("expires the closed System shortcut's storage warning without a store event o
     assert.equal(trigger.querySelector('.fy-iconbtn__dot'), null); assert.equal(trigger.title, 'System');
     assert.equal(sent.length, 0, 'Presentation expiry must not collect host resources or storage');
   } finally { await act(async () => root.unmount()); container.remove(); __setBridgeForTest(null); t.mock.timers.reset(); }
+});
+
+// The on-demand host intentionally mounts the sheet after its opening request has arrived.
+it("retains an already requested System sheet on its first mount", async () => {
+  const container = document.createElement("div"); document.body.append(container); const root = createRoot(container);
+  __setStateForTest({ ...FIXTURE_STATE, app }, { connection: "open" });
+  try {
+    openSystemPanel();
+    await act(async () => root.render(<MemoryRouter><AppChrome /><SystemPanel /></MemoryRouter>));
+    assert.equal(container.querySelector('[data-system-trigger]')?.getAttribute('aria-expanded'), 'true');
+    assert.ok(document.querySelector('.fy-system-root'));
+  } finally { await act(async () => { closeSystemPanel(); root.unmount(); }); container.remove(); }
 });
