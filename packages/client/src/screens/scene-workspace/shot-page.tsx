@@ -1,7 +1,7 @@
 import { ProductionSpend } from "../../components/production-spend.js";
 import { SceneBackRow, SceneDock, SceneRenameSheet, useSceneDock } from "./responsive-chrome.js";
 import { FOLD_QUERY, useMediaQuery, usePhone } from "../../lib/media-query.js";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   BEFORE_SHOT_NAMES,
@@ -45,7 +45,7 @@ import { stagedShotChanges, useSceneWriter, type SceneWriter } from "./scene-wri
 import { BodyLayer } from "../../components/body-layer.js";
 import { SelectionProvider, type WorkspaceSubject } from "./selection.js";
 import { ShotFields } from "./shot-fields.js";
-import { ShotDirection } from "./shot-direction.js";
+import { preloadable } from "../../lib/preloadable.js";
 import { TakeChecks } from "../../components/take-checks.js";
 import { takeMediaView } from "../../lib/take-presentation.js";
 import { useSceneScore } from "./score.js";
@@ -53,6 +53,9 @@ import { FIX_ASKS, shotBeforeChecks } from "../../lib/shot-checks.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { useGlobalChat } from "../../components/global-chat-context.js";
 import { SceneStage } from "./stage.js";
+
+// Shot Direction shares the Direct lanes. Keep both out of the startup bundle.
+const ShotDirection = preloadable(() => import("./shot-direction.js").then(m => m.ShotDirection));
 
 /**
  * The shot as a page (design turn 145, SPEC-036 as amended): the route 97's Advanced sheet used,
@@ -631,7 +634,7 @@ function ShotWorkspace({
               </div>
             </div>
           ) : view === "direction" ? (
-            <ShotDirection
+            <Suspense fallback={<p>Opening Direction…</p>}><ShotDirection
               // One shot's document, note and retake: another shot's page starts its own.
               key={shot.id}
               world={world}
@@ -664,7 +667,7 @@ function ShotWorkspace({
                 onKeep: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "approve"); },
                 onDiscard: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "deny"); },
               }}
-            />
+            /></Suspense>
           ) : (
             <SceneStage
               head={workspace}

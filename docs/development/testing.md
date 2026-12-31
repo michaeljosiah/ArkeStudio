@@ -1309,6 +1309,27 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Compare a reading with the Cut
+
+In contracts, run `test/score-clock.test.ts` and `test/score-sound.test.ts`.
+Check a reading that extends one sample into the next frame. Shift the
+scene origin and compare its Cut frames with its scene seconds. Keep
+an authored line cue. Mute, duplicate or deselect the reading and check
+that the estimate returns. In the client, run `scene-score-direct.test.tsx`,
+`shot-direction.test.tsx` and `score-sound.test.tsx`. Compare the width
+of a line crossing a reaction and its printed frames in Sheet, then
+rewrite the words.
+
+From the repository root, run `npm run build --workspace @arke-studio/client`
+and `node scripts/check-bundle-budget.mjs`. Check that `score-direct` and
+`shot-direction` have their own scripts outside the initial preload list
+in `packages/client/dist/index.html`. Open both views from Read and Shot.
+
+Coordinator `test/productions/topview-dialogue.test.ts` checks the reply
+at frame 66 after Undo, Redo and reopen. Compare Direct, Sound, the chat
+readout and the saved audio plan with the reviewed Take Score. A request
+starting at frame 72 must start that guide at sample 12,000.
+
 ### Printing scene direction
 
 From `packages/client`, run
@@ -1414,8 +1435,12 @@ undoes the placement before exercising separately approved overlapping voices.
 
 Both versions run at 24 fps with 48 kHz sound. Moving the reaction from frame 72
 to 66 must leave the question on frames 12–107, the click on 144 and the reply
-on 162–221. The test checks the picture and sound inside every frame, including
-the pauses. The reaction clip carries an unwanted 2,880 Hz tone. The test
+on 162–221. Compare Direct, Sound and the Production Chat frame ranges
+with the two recordings in the export plan. Check the sample offsets in
+the reaction request. The test checks the decoded picture and sound
+inside every frame, including the pauses. The first tone gets quieter
+on frames 70–73 to stand in for a breath. This stays audible in the
+same place through both cuts. The reaction carries an unwanted 2,880 Hz tone. The test
 checks it would play with the picture, then mutes the clip's own sound for
 export. The dialogue stays in place and the pause stays quiet.
 

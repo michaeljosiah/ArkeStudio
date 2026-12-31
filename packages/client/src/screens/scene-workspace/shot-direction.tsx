@@ -194,7 +194,10 @@ export function ShotDirection({
     const all = score.beats.flatMap((one) => one.lines);
     return all.filter((line) => line.blockId !== undefined ? covered.has(line.blockId) : line.shotId === shot.id).map((line) => ({ ...line, shotId: shot.id }));
   }, [score, shot.id, shot.covers]);
-  const clock = useMemo(() => scoreClock({ shots: [shot], lines, setUpOf: score.setUpOf, ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }) }), [shot, lines, score.setUpOf, scene.score?.sound]);
+  const clock = useMemo(() => scoreClock({ shots: [shot], lines, setUpOf: score.setUpOf,
+    ...(!proposal && { saved: { production, sceneId: scene.id } }),
+    ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }) }),
+  [shot, lines, score.setUpOf, scene.score?.sound, production, scene.id, proposal]);
   const { visible } = useMemo(() => takeShotCast(shot, world.sheets), [shot, world.sheets]);
   const markdown = useMemo(() => directionMarkdown({
     lines,

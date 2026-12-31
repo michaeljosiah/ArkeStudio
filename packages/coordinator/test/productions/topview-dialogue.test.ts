@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
+  orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
   performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
@@ -666,6 +667,19 @@ it("starts the reply over the previous picture and keeps the exact source throug
   const both = await inspectTakeScore(fixture.store, inspection);
   if (!both.ok) throw new Error(both.reason);
   assert.deepEqual(both.request.dialogueCues?.map(item => [item.startFrame, item.endFrame]), [[12, 60], [66, 114]]);
+  const film = production(), scene = film.scenes.find(item => item.id === sceneId)!;
+  const shots = orderedShots(scene);
+  const score = sceneScore({ scene, beats: [shots.map(shot => shot.id)], defaults: undefined, nameOf: id => id });
+  const lines = score.beats.flatMap(beat => beat.lines);
+  const direct = scoreClock({ shots, lines, saved: { production: film, sceneId } });
+  const board = sceneSoundBoard({ production: film, timeline: saved().timeline, sceneId, score, shots })!;
+  const cues = both.request.dialogueCues!.map(({ startFrame: start, endFrame: end }) => ({ start, end }));
+  assert.deepEqual(direct.lines.map(line => line.cutFrames), cues);
+  assert.deepEqual(board.lanes.flatMap(row => row.lines.map(line => line.cutFrames)), cues);
+  assert.deepEqual(soundBoardRead(board).lines.map(line => line.cutFrames), cues);
+  assert.deepEqual(soundBoardRead(board).lines.map(line => [line.atSec, line.endSec]), [[.5, 2.5], [2.75, 4.75]]);
+  assert.deepEqual(cut.range.plan.audio.filter(item => item.role === "dialogue").map(item => [item.startSec, item.endSec]),
+    [[.5, 2.5], [2.75, 4.75]]);
   const binding = both.request.inputAudios[1]!.bindings[0]!;
   assert.equal(binding.shotId, "sh_13");
   assert.deepEqual(binding.playsIn, ["sh_12", "sh_13"]);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
   characterLabels,
+  cutFrames,
   dubCheckCount,
   DUB_CHECK_FRAMES,
   estimateMicroUsd,
@@ -345,7 +346,8 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     </div>
   );
 
-  const cues = board.lanes.reduce((count, row) => count + row.lines.filter(line => line.timed).length, 0) + board.cues.filter(cue => !cue.outside).length;
+  // A recording can time a line. Only a saved spot counts towards enabling a dub.
+  const cues = board.lanes.reduce((count, row) => count + row.lines.filter(line => line.timed && line.spotId).length, 0) + board.cues.filter(cue => !cue.outside).length;
   const away = board.unplaced + board.outside;
   // The dub's price as its card will quote it: each part's whole seconds at the route's rate.
   const dubPrice = dubModel === undefined ? undefined : scoreDubPlan({ board, speakers: [] }).parts
@@ -378,6 +380,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
         ? <video key={watch.file} ref={watchPlayer} className="fy-sound__watch" src={mediaUrl(slug, watch.file)} controls autoPlay={!suspended} playsInline data-mode={watch.mode}
             onTimeUpdate={event => setWatchSec(event.currentTarget.currentTime)} onEnded={() => setWatchSec(null)} />
         : watch.reason !== undefined ? <p className="fy-sound__note" role="status">{watch.reason}</p> : null}
+      {board.lanes.some(row => row.lines.some(line => !line.timed)) && <small>Outlined lines use rehearsal timing.</small>}
       <div className="fy-sound__board" data-dubbed={check?.levels === undefined ? undefined : "true"}>
         <div className="fy-sound__row fy-sound__row--ruler"><span className="fy-sound__label" /><div className="fy-sound__track">
           {ticks.map(sec => <span key={sec} className="fy-sound__tick fy-mono" style={{ left: pct(sec) }}>{sec === 0 ? "0" : clock(sec)}</span>)}
@@ -411,10 +414,13 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
                 const judged = checked?.lines.get(line.key);
                 const right = judged !== undefined && judged.heard && judged.voice !== "wrong" && judged.words !== "wrong";
                 const why = judged === undefined || right ? null : !judged.heard ? "Not heard" : judged.voice === "wrong" ? "Another voice" : judged.said ? `Heard “${judged.said}”` : "Other words";
-                return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed} title={why === null ? line.text : `${line.text} · ${why}`}
+                const timing = line.cutFrames ? cutFrames(line.cutFrames) : null;
+                return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed}
+                  title={[line.text, timing, why].filter(Boolean).join(" · ")}
                   data-heard={judged === undefined ? undefined : right ? "yes" : "no"}
                   data-proposed={line.spotId !== undefined && proposed?.has(line.spotId) ? "true" : undefined}
-                  style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec), maxWidth: `calc(${pct(room)} - 4px)` }}
+                  style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec),
+                    maxWidth: line.cutFrames ? pct(line.endSec - line.atSec) : `calc(${pct(room)} - 4px)` }}
                   onClick={blockId === undefined ? undefined : () => { if (pressed) close(); else { const spot = lineSpot(blockId, line.atSec); if (spot !== null) open(spot); } }}
                   data-cue={id}>
                   {right ? heardMark : null}<span>{line.text}</span>{line.added ? <i className="fy-score__added" title="Added to the book's words">+</i> : null}

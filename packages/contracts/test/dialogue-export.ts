@@ -14,6 +14,9 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
   });
   const grey = [32, 96, 160, 224];
   const tones = [480, 1440, 960];
+  // A quiet breath within the first recording straddles the original reaction.
+  // A steady tone alone would hide a restart at either picture boundary.
+  const breath = { start: 70, end: 74 };
   try {
     assert.equal(plan.items.length, grey.length);
     for (const [i, item] of plan.items.entries()) {
@@ -42,7 +45,8 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       const path = plan.audio.find(item => item.clipId === "cl_" + name)!.path;
       assert.match(path, /^(productions\/bell-watch\/performances\/pf_\w+\/(ade|ife)|artifacts\/click)\.wav$/);
       mkdirSync(join(world, dirname(path)), { recursive: true });
-      run("-f", "lavfi", "-i", `sine=frequency=${tones[i]}:sample_rate=48000`, "-t", String((end - start) / 24), path);
+      const soften = i === 0 ? ["-af", `aeval='val(0)*if(between(n,${(breath.start - start) * 2000},${(breath.end - start) * 2000 - 1}),0.25,1)'`] : [];
+      run("-f", "lavfi", "-i", `sine=frequency=${tones[i]}:sample_rate=48000`, ...soften, "-t", String((end - start) / 24), path);
     }
     const file = join(world, "supper.mp4");
     run(...buildFfmpegArgs(plan, world, file, "", []));
@@ -69,7 +73,8 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
       const detail = `frame ${frame}, peak ${peak}, cycles ${cycles}`;
       if (cue < 0) assert.ok(peak < 200, detail);
       else {
-        assert.ok(peak > 1500 && peak < 6000, detail);
+        if (frame >= breath.start && frame < breath.end) assert.ok(peak > 400 && peak < 1500, detail);
+        else assert.ok(peak > 1500 && peak < 6000, detail);
         assert.ok(Math.abs(cycles - tones[cue]! * (1500 - onset) / 48000) <= 1, detail);
       }
     }
