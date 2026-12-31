@@ -29,7 +29,7 @@ function fixture() {
     workspace: null, localModel: null };
   const engine: SetupComponent = {
     id: "comfyui-runtime", displayName: "Picture tools", purpose: "Local engine", engine: "comfyui",
-    sizeMb: 10, installLocation: "D:/Studio", state: "downloading", bytesDone: 25, bytesTotal: 100,
+    sizeMb: 10, installLocation: "D:/Studio", licence: { name: "GPL-3.0", source: "github.com/Comfy-Org/ComfyUI" }, state: "downloading", bytesDone: 25, bytesTotal: 100,
     bytesPerSecond: null, pauseSupported: true,
   };
   state.app.setup = { running: true, diskFreeMb: null, diskCheckedAt: null,
@@ -253,6 +253,8 @@ it("reviews only new choices and returns to the same editor after the completed 
     const media = [...document.querySelectorAll(".ij-tool")].find(node => node.textContent?.includes("Picture"))!.querySelector("input")!;
     await act(async () => { media.checked = true; media.click(); });
     assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /D:\/Studio/);
+    assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /GPL-3.0/);
+    assert.equal(document.querySelector('.fy-tool-setup a[href="https://github.com/Comfy-Org/ComfyUI"]')?.textContent, "Review upstream terms");
     assert.equal(commands.length, 1);
     await click("Set up selected tools");
     const next = { ...state.app.onboarding!.plan, media: true };

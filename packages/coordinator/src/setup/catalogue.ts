@@ -357,6 +357,8 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     optional: true,
     requires: ["ollama-runtime"],
     provides: ["gemma4-e2b-it-qat"],
+    // Exact upstream Ollama tag lists Apache-2.0; verified 31 December 2026.
+    licence: { name: "Apache-2.0", source: "https://ollama.com/library/gemma4:e2b-it-qat" },
     spec: { kind: "pull", command: "ollama", args: ["pull", "gemma4:e2b-it-qat"] },
   },
   {
@@ -368,6 +370,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     optional: true,
     requires: ["ollama-runtime"],
     provides: ["gemma4-12b"],
+    licence: { name: "Apache-2.0", source: "https://ollama.com/library/gemma4:12b" },
     spec: { kind: "pull", command: "ollama", args: ["pull", "gemma4:12b"] },
   },
   {
@@ -399,6 +402,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     optional: true,
     requires: ["ollama-runtime"],
     provides: ["gemma4-26b"],
+    licence: { name: "Apache-2.0", source: "https://ollama.com/library/gemma4:26b" },
     spec: { kind: "pull", command: "ollama", args: ["pull", "gemma4:26b"] },
   },
 ] as const;

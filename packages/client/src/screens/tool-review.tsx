@@ -20,6 +20,15 @@ export function ToolChoice({ title, detail, icon, checked, disabled, onChange, f
 export const accounts = [{ id: "openai" as const, name: "ChatGPT", detail: "Sign in with your ChatGPT account.", note: "Requires an eligible plan · uses your plan’s allowance" },
   { id: "github-copilot" as const, name: "GitHub Copilot", detail: "Sign in with your GitHub account.", note: "Requires Copilot access · uses your plan’s allowance" }];
 
+function LicenceSource({ licence }: { licence: NonNullable<SetupComponent["licence"]> }) {
+  let href: string | null = null;
+  try {
+    const source = new URL(licence.source.startsWith("https://") ? licence.source : `https://${licence.source}`);
+    if (source.protocol === "https:" && !source.username && !source.password) href = source.href;
+  } catch { /* Keep any non-URL catalogue description as plain text. */ }
+  return <>{licence.name} · {href ? <a className="fy-set__link" href={href} target="_blank" rel="noopener noreferrer">Review upstream terms</a> : licence.source}</>;
+}
+
 export function ToolReview({ selected, components, advanced = false }: {
   selected: SetupComponent[]; components: SetupComponent[]; advanced?: boolean;
 }) {
@@ -33,7 +42,7 @@ export function ToolReview({ selected, components, advanced = false }: {
     {selected.length > 0 && <details open={advanced || undefined}><summary>{advanced ? "Dependencies and destinations" : "Download details"}</summary>{selected.map(c => <Row key={c.id} title={c.displayName}
       detail={<>{c.installLocation ?? "Managed by the selected service"}
         {!componentIsSettled(c.state) && <> · {size(c.installedMb ?? c.sizeMb)} setup space</>}
-        <br />{c.licence ? `${c.licence.name} · ${c.licence.source}` : "Upstream licence not listed in this catalogue. Review the original model or tool's terms before installation."}
+        <br />{c.licence ? <LicenceSource licence={c.licence} /> : "Upstream licence not listed in this catalogue. Review the original model or tool's terms before installation."}
         {c.caveat && <><br />{c.caveat}</>}
         {c.blockedBy === "disk" && c.detail && <><br />{c.detail}</>}</>}
       state={componentIsSettled(c.state) ? "Already here" : size(remainingDownloadMb([c], components))} />)}</details>}
