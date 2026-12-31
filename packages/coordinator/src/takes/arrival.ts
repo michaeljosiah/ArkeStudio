@@ -27,6 +27,7 @@ import type { WorldStore } from "../world/store.js";
 import type { TakeQcAnalyzer, TakeQcUnavailableReason } from "./qc.js";
 import { POSTER_NAME, writePosterFor, type TakePosterMaker, type TakePosterUnavailableReason } from "./poster.js";
 import { measureReturnPicture, type PictureScan, type PictureTools } from "./return-picture.js";
+import { takeScoreChangesAtArrival } from "../productions/take-request.js";
 import { measureProductionMedia } from "../media/measurement.js";
 import type { MediaProbe } from "../media/probe.js";
 import type { MediaMeasurementResult } from "@arke-studio/contracts";
@@ -161,6 +162,7 @@ async function takeForJob(store: WorldStore, productionId: string, jobId: string
 const NOT_A_SETTING = new Set([
   "topviewCuts", // local evidence only, never a provider setting
   "topviewPicture",
+  "topviewScoreChanges",
   "prompt",
   "text",
   "authoredText",
@@ -290,12 +292,10 @@ export async function recordTakesFromJob(
    */
   const quoted = job.params.generationQuoteProduction === true;
   const rejoins = quoted || job.target.kind === "voice-line" || job.params["landing"] === "frame-slot";
-  if (rejoins) {
-    const existing = await takeForJob(store, job.productionId, job.id);
-    if (existing !== null && !(quoted && job.target.kind === "scene-pass")) {
-      await measureTake(store, job.productionId, existing, options);
-      return [existing];
-    }
+  const filed = rejoins ? await takeForJob(store, job.productionId, job.id) : null;
+  if (filed && !(quoted && job.target.kind === "scene-pass")) {
+    await measureTake(store, job.productionId, filed, options);
+    return [filed];
   }
   const media = job.landedFiles?.[0];
   if (media === undefined) return [];
@@ -306,6 +306,10 @@ export async function recordTakesFromJob(
   const written: Take[] = [];
   const sourceMedia = join(store.dir, media);
   const prepared = await prepareArrival(sourceMedia, job, options, store.closingSignal);
+  // Inspection takes the world's read lock. Keep it outside the filing gate.
+  // Failed inspection must not strand paid media or be mistaken for a match.
+  const topview = job.provider === "topview" && job.capability === "video";
+  const scoreChanges = topview && !filed ? await takeScoreChangesAtArrival(store, job).catch(() => null) : null;
 
   await store.gateOp(async () => {
     const existingPrimary = rejoins ? await takeForJob(store, job.productionId!, job.id) : null;
@@ -421,7 +425,7 @@ export async function recordTakesFromJob(
       params: { ...base.params, ...(scan && mediaHash ? { topviewCuts: { ...scan, sourceHash: mediaHash } } : {}),
         // A new return with no usable scan must not look like a historical take
         // from before picture checks. Keep the candidate and the settled charge.
-        ...(job.provider === "topview" && job.capability === "video" ? { topviewPicture: picture?.evidence ?? null } : {}) },
+        ...(topview ? { topviewPicture: picture?.evidence ?? null, topviewScoreChanges: scoreChanges } : {}) },
       ...(mediaHash ? { mediaHash } : {}),
       ...(qc !== null ? { qc } : {}),
     };
@@ -471,7 +475,7 @@ export async function recordTakesFromJob(
       });
       // A shot the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
       const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec, playsOn: entry.playsOn === true })), cuts, undefined, fixed);
-      const { topviewCuts: _scan, topviewPicture: _picture, ...segmentParams } = primary.params;
+      const { topviewCuts: _scan, topviewPicture: _picture, topviewScoreChanges: _changes, ...segmentParams } = primary.params;
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;

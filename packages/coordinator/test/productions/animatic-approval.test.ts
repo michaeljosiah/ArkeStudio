@@ -279,6 +279,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
       pictureTools: pictureStrip(),
     });
     assert.ok(take);
+    assert.deepEqual(take.params.topviewScoreChanges, [], "rebuild with the ordered Stage camera even after clearing the unused drawing");
     const picture = () => {
       const cut = production().timeline;
       if (cut?.status !== "ready") throw new Error("Missing saved Cut");

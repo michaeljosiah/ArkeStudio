@@ -1299,7 +1299,14 @@ back to its shot. Older requests without these IDs remain readable.
 Filing consumes one landed file. Only an empty job folder under the production's
 `incoming/` is removed. Other outputs and shared directories stay in place.
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
-including unmatched cuts and single-shot results. Contracts `topview-return.ts`
+including unmatched cuts and single-shot results. Before filing, coordinator
+`productions/take-request.ts` rebuilds the sent group under `ownedRead`.
+It uses the original sound, resolution, camera and retake choices without
+pricing or dispatch. Source-only `params.topviewScoreChanges` records the
+differences at arrival. An empty array means the orders matched, null means
+comparison failed and older takes omit the field. This historical check
+cannot authorize placement. See the eight-episode test in
+`test/productions/topview-dialogue.test.ts`. Contracts `topview-return.ts`
 compares the approved scene and request with the current Cut, filed segments and
 hash-matched measurements. Client `components/topview-return.tsx` in Take diagnostics
 scrubs muted footage against the retained composition at the same source frame,
