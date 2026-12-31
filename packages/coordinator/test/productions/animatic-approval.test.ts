@@ -1108,6 +1108,11 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       const chatFence = () => animaticFence(store.getBundle(), "saltlight", "sc_04");
       const chatScene = () => JSON.stringify(animaticRows(store.getBundle(), "saltlight", "sc_04")[0]?.value);
       assert.match(JSON.stringify(chat), /"picture":"footage","approvedReference":"drawing"/);
+      const bundle = store.getBundle();
+      const ordinary = animaticRows({ ...bundle, productions: [{ ...production(), animaticApprovals: [] }] }, "saltlight", "sc_04");
+      assert.equal(ordinary.some(row => row.key.startsWith("group:")), false);
+      assert.match(JSON.stringify(ordinary), /"kind":"timing-only".*"picture":"footage"/);
+      assert.doesNotMatch(JSON.stringify(ordinary), /happyWanSeconds|approvedReference|\.mp4/);
       const again = await inspectTakeScore(store, inspection);
       assert.deepEqual(again, plan, "only the pinned drawing can go in the next request");
       assert.deepEqual(topviewReturnReview(production(), clean, shotId, store.getBundle().artifacts)?.remake?.request, plan.request);

@@ -1073,6 +1073,13 @@ a five-second request and a 12-frame trim. Select a different shot manually
 and return to a suggestion. No edit or quote should be sent. Run the client
 tests above with `test/cut-layout.test.tsx` for the phone sheet.
 
+Put existing footage between a drawing and a Stage shot. The Cut and
+Production Chat should suggest the two shots separately. Include the
+footage by hand to check the full timing and sound without a provider
+duration or **Build Take Score**. On an edit made entirely of footage,
+check **Watch in Takes** and final review. Then place a verified return
+over an approved drawing and check that a retake still uses that drawing.
+
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
 `cut-scenes.test.tsx` refreshes the price below the published rate. Check that

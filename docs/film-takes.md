@@ -856,6 +856,12 @@ Drawings and Stage blockouts are provisional. **Edit Stage** opens that shot.
 of a longer return. Watch it before delivery. Choosing a take does not
 record a viewing.
 
+**Timing only** means the shot already plays footage and has no drawing
+or Stage blockout in the current plan for a new take. Select it to check
+its frames and sound. To build a Take Score, leave those shots unchecked.
+If the whole scene uses existing footage, you can still preview the edit
+and review the finished scene. There are no suggested jobs.
+
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at

@@ -557,6 +557,8 @@ it("requires playback of the working scene and a separate human confirmation bef
   const footage = () => all('[aria-label="Shots in this take"] label');
   assert.ok(footage().length > 0);
   for (const row of footage()) assert.match(row.textContent!, /Awaiting final review/);
+  assert.ok(!find('[aria-label="Suggested takes"]'));
+  assert.doesNotMatch(find(".fy-taketiming").textContent!, /Build Take Score|HappyWan would request|Every shot uses a final still/);
   const button = (label: string) => all('[role="dialog"] button, [aria-label="Scene footage"] button')
     .find(item => item.textContent === label)!;
   const callbacks = new Map<number, FrameRequestCallback>();
@@ -740,7 +742,10 @@ async function mountQuietScene(prepare?: (state: ClientState) => void) {
 }
 
 it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async t => {
-  const { production, capture, decision, digest } = await mountQuietScene();
+  const { production, capture, decision, digest } = await mountQuietScene(state => {
+    const board = rehearsalDrawing(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: board.id };
+  });
   await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
   await click(find(".fy-taketiming button"));
   const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
@@ -763,14 +768,28 @@ it("approves only a watched scene revision and inspects an approved group withou
   next.world!.productions[0]!.animaticApprovals = [{ format: 1, requestId, sceneId: "sc_04", productionId: production.meta.id,
     sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: new Date().toISOString(),
     digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({
-      path: slot.path, hash: digest, file: digest.slice(7) + ".mp4",
+      path: slot.path, hash: digest, file: digest.slice(7) + (slot.still ? ".png" : ".mp4"),
     })) }];
   await act(async () => { __setStateForTest(next); });
   assert.match(find(".fy-taketiming").textContent!, /Approved animatic/);
+  const suggestions = find('[aria-label="Suggested takes"]');
+  assert.match(suggestions.textContent!, /Shots 12, 13 · 10 s/);
+  assert.doesNotMatch(suggestions.textContent!, /14|15/);
+  await act(async () => { all('[aria-label="Shots in this take"] input')[2]!.click(); });
+  assert.match(suggestions.textContent!, /Custom selection/);
+  assert.ok(!button("Build Take Score"));
+  assert.match(find(".fy-taketiming").textContent!, /Shot 14.*timing only/i);
+  await click(button("Shot 14"));
+  await act(async () => {
+    (props(suggestions) as { onChange(e: unknown): void }).onChange({ target: { value: "0" } });
+  });
+  assert.doesNotMatch(suggestions.textContent!, /Custom selection/);
   const compare = (value: string) => act(async () => {
     (props(find('[aria-label="Compare approved animatic"]')) as { onChange(event: unknown): void }).onChange({ target: { value } });
   });
   await compare(requestId);
+  await click(button("Match Cut frame"));
+  assert.equal(find(".fy-taketiming__baseline").nextElementSibling!.textContent, "Approved frame 240");
   const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};
@@ -2270,6 +2289,7 @@ it("explains why a short excerpt needs a different guide before building the sco
   const id = "pf_" + ulid(), hash = await animaticDigest("long recording");
   await mount("/cut?scene=sc_04", state => {
     season(state);
+    rehearsalDrawing(state);
     const production = state.world!.productions[0]!;
     production.meta.kind = "series";
     const page = production.scenes.find(item => item.id === "sc_04")!;
@@ -2399,30 +2419,33 @@ it("previews a take and seeks in film time without rewriting the saved scene (#3
   assert.match(links[0]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_12&take=cut-take-12$/);
   assert.match(links[1]!.getAttribute("href")!, /generate\?scene=sc_04&shot=sh_13&take=selected-segment$/);
   assert.match(panel.textContent!, /Topview return/);
+  assert.ok(!find('[aria-label="Suggested takes"]'));
+  assert.match(panel.textContent!, /Timing only/);
+  assert.doesNotMatch(panel.textContent!, /HappyWan would request/);
   await act(async () => { find('[aria-label="Shots in this take"] input[type="checkbox"]').click(); });
   assert.match(panel.textContent!, /144 frames · 6.000 s/);
   assert.match(panel.textContent!, /Take 0–143Scene 96–239/);
-  const suggestions = find('[aria-label="Suggested takes"]');
-  assert.match(suggestions.textContent!, /Custom selection/);
-  assert.match(suggestions.textContent!, /Shots 12, 13 · 10 s/);
-  await act(async () => {
-    (props(suggestions) as { onChange(e: unknown): void }).onChange({ target: { value: "0" } });
-  });
-  assert.doesNotMatch(suggestions.textContent!, /Custom selection/);
+  await act(async () => { find('[aria-label="Shots in this take"] input[type="checkbox"]').click(); });
   assert.match(panel.textContent!, /240 frames · 10.000 s/);
   await click(find(".fy-taketiming__piece button"));
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
   assert.deepEqual(sent, []);
 });
 
-function rehearsalPictures(state: ClientState) {
-  season(state);
+function rehearsalDrawing(state: ClientState) {
   const world = state.world!, production = world.productions[0]!;
-  production.meta.kind = "series";
   const board = { ...world.artifacts[0]!, id: "ar_01J8G0000000000000000000ZY", kind: "image" as const,
     file: "verse-board.png", production: production.meta.id };
   world.artifacts.push(board);
   production.selections.sh_12 = { trimInSec: 0, startFrameArtifactId: board.id };
+  return board;
+}
+
+function rehearsalPictures(state: ClientState) {
+  season(state);
+  const world = state.world!, production = world.productions[0]!;
+  production.meta.kind = "series";
+  const board = rehearsalDrawing(state);
   const scene = production.scenes.find(item => item.id === "sc_04")!;
   if (!("shots" in scene)) throw new Error("Expected shot fixture");
   const stage = (number: number, id: string, file: string, durationSec: number) => {
