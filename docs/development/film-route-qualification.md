@@ -88,7 +88,12 @@ The question ends at source sample 192,000 in both cuts.
 2. Watch the muted picture with the original readings at speed. Step through
    cuts, first and last visible speech and pauses. Log the approved frame,
    observed frame and difference for each event. Positive means late. Record
-   occluded or off-screen speech separately.
+   occluded or off-screen speech separately. In **Take diagnostics**, use
+   **Review sync with the master → Visible speech** for each speaker.
+   Mark only the first and last movements you see. Both endpoints include
+   the displayed frame. A missing comparison means the edge was outside
+   this passage or the original speech timing was unavailable. Watch with
+   the master again and save the review. Marks alone cannot qualify sync.
 3. Listen to the return alone. Record dropped, repeated or added words,
    spoken directions and speaker changes. Compare the time of each spoken
    cue with the original. Check identity, costume, placement, pose, framing

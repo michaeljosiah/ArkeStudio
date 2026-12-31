@@ -453,6 +453,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
+      frame={group || (mapped && mapped.takeStart !== placed?.takeStart) ? null : frame}
       worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
       repairs={({ interval, latest }) => {
         const slot = review.mapping?.windows.find(window => window.clipId === interval.clipId);
