@@ -7,7 +7,7 @@ import {
   findingWindow, matchesSentTake, MEASURED_WORD_TIMING_ENGINE, parseReturnSyncReviews, returnCadence, returnDialogueAudition, returnScenePauses, returnSyncIntervals, returnVoiceChange, topviewReturnReview, topviewSentTake, ulid,
   applyTimelineCommands, ClientMessageSchema, returnPictureAndVoices, returnPictureChange, returnPictureHold, ReturnPictureSchema, returnRestoration, storyTimelineFingerprint, TimelineClipIdSchema, undoTimelineHistory,
   audioGainDbAt, buildCanonicalAudioGraph, canonicalJson, ProductionTimelineSchema, sha256Hex, takeRequestMaterial, type RenderPlan,
-  confirmedCueFrames, orderedShots, sceneScore, scoreClock,
+  confirmedCueFrames, migrateLegacyScene, orderedShots, sceneScore, scoreClock,
   type ClientMessage, type DomainEvent, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -928,13 +928,14 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   const both = choice();
   assert.ok(both?.checked);
   assert.deepEqual(both.checked.pauses.map(item => item.shift), [6, -6]);
-  const cueFrames = () => {
-    const film = production(), scene = film.scenes.find(item => item.id === score.sceneId)!;
+  const cueFrames = (bundle = store.getBundle()) => {
+    const film = bundle.productions.find(item => item.meta.id === productionId)!;
+    const scene = film.scenes.find(item => item.id === score.sceneId)!;
     const shots = orderedShots(scene);
     const view = sceneScore({ scene, beats: [shots.map(item => item.id)], defaults: undefined, nameOf: id => id });
     const clock = scoreClock({ shots, lines: view.beats.flatMap(beat => beat.lines), sound: scene.score!.sound!,
       saved: { production: film, sceneId: scene.id, artifacts } });
-    const rows = sceneSoundRows(store.getBundle(), productionId, scene.id).filter(item => item.key.startsWith("line:"));
+    const rows = sceneSoundRows(bundle, productionId, scene.id).filter(item => item.key.startsWith("line:"));
     const frames = clock.cues.map(cue => Math.round(cue.at * 24));
     assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch"]);
     assert.deepEqual(rows.map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
@@ -954,6 +955,18 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   await applyReturnConform(store, exchange);
   await store.reload();
   assert.deepEqual(cueFrames(), [24, 84], "only the two confirmed words move their cue marks");
+  const draft = structuredClone(store.getBundle());
+  const draftFilm = draft.productions.find(item => item.meta.id === productionId)!;
+  const scene = draftFilm.scenes.find(item => item.id === score.sceneId)!;
+  if (!("shots" in scene)) throw new Error("Expected a linear scene");
+  scene.shots.push({ id: "sh_new", number: 14, title: "Another angle", description: "The latch.", durationSec: 3 });
+  scene.version++;
+  const layout = captureAnimaticRange(draftFilm, artifacts, score.sceneId);
+  assert.ok(!layout.ok && layout.layout?.unplaced.length === 1);
+  assert.deepEqual(cueFrames(draft), [24, 84], "drafting an angle keeps confirmed words in Direct and Chat");
+  assert.deepEqual(captureAnimaticRange(draftFilm, artifacts, score.sceneId), layout, "the draft still needs placement");
+  draftFilm.scenes[draftFilm.scenes.indexOf(scene)] = migrateLegacyScene(scene);
+  assert.deepEqual(cueFrames(draft), [24, 84], "an unplaced angle in Flow keeps the same timing");
   assert.deepEqual(revisions(), [
     { kind: "pause-revision", clipId: score.pieces[0]!.clipId, approvedFrame: 18, workingFrame: 24, changes: [laterQuestion] },
     { kind: "pause-revision", clipId: score.pieces[1]!.clipId, approvedFrame: 90, workingFrame: 84,
@@ -972,6 +985,8 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   if (first?.source.kind !== "performance") throw new Error("Expected the returned question");
   delete first.source.takeSound;
   assert.equal(confirmedCueFrames(partial, artifacts, score.sceneId), undefined);
+  assert.equal(confirmedCueFrames({ ...partial, scenes: draftFilm.scenes }, artifacts, score.sceneId), undefined,
+    "ignoring a draft picture cannot restore a broken pair of voices");
   const broken = captureAnimaticRange(partial, artifacts, score.sceneId);
   assert.ok(broken.ok);
   assert.equal(finalSceneForReview(partial, artifacts, broken.range).ok, false, "the reply alone cannot keep a shared pause");

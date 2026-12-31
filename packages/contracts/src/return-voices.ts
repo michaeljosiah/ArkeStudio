@@ -6,6 +6,7 @@ import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
 import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
 import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
+import { legacySceneView } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import { captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
@@ -265,7 +266,19 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
 
 /** The same checked mix used for delivery. Never project one side of a broken shared pause. */
 export function confirmedCueFrames(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string) {
-  const current = captureAnimaticRange(production, artifacts, sceneId);
+  let current = captureAnimaticRange(production, artifacts, sceneId);
+  if (!current.ok && current.layout?.unplaced.length && !current.layout.gaps.length) {
+    // A draft angle blocks approval, but it makes no sound on the saved Cut.
+    // Omit it only for this readout. Recheck the whole mix and both voices.
+    const unplaced = new Set(current.layout.unplaced.map(item => item.shotId));
+    const scenes = production.scenes.map(record => {
+      if (record.id !== sceneId) return record;
+      const scene = legacySceneView(record);
+      return { ...scene, shots: scene.shots.filter(shot => !unplaced.has(shot.id)) };
+    });
+    production = { ...production, scenes };
+    current = captureAnimaticRange(production, artifacts, sceneId);
+  }
   return current.ok ? verifiedVoices(production, artifacts, current.range.plan)?.cueFrames : undefined;
 }
 

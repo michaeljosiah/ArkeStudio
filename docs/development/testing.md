@@ -651,6 +651,10 @@ the confirmation and Cancel paths with `topview-return.test.tsx`.
 Add a storyboard angle to the same beat without placing it on the Cut.
 The reading should still span frames 48–107 with the latch at 54.
 In `score-sound.test.ts`, only the new line should use rehearsal timing.
+Repeat after confirming the shifted words in the coordinator fixture.
+Direct and Chat must keep frames 24 and 84 in both linear scenes and
+Flow. Approval must still ask for the missing picture. Break the shared
+pause and check that neither cue can claim confirmed timing.
 
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
