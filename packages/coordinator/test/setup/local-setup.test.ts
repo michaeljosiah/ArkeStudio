@@ -105,6 +105,10 @@ it("fresh and reopened setup makes no downloads until selected, and reuses the s
       assert.equal(ports.calls.filter(call => call.startsWith("fetch ")).length, 0, "startup only detects files");
       assert.ok(ports.calls.filter(call => call.startsWith("run ")).every(call => call.endsWith(" list")), "detection cannot install or pull");
       assert.ok(service.status().components.every(c => c.state === "available" || c.state === "present"));
+      const snapshot = SetupStatusSchema.parse(service.status());
+      for (const entry of SETUP_CATALOGUE.filter(entry => entry.licence)) {
+        assert.deepEqual(snapshot.components.find(component => component.id === entry.id)?.licence, entry.licence);
+      }
       for (const id of ["comfyui-runtime", "ollama-runtime", ...Object.values(VOXA_SETUP_COMPONENT_IDS)]) {
         assert.notEqual(service.status().components.find(c => c.id === id)!.removable, true,
           "optional acquisition must not introduce removal of live runtime/voice files");

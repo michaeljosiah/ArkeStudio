@@ -2,21 +2,31 @@ import { useEffect, useRef, useState } from "react";
 import {
   NEW_ONBOARDING, componentIsSettled, extendOnboarding, harnessModelReference,
   onboardingComponents, onboardingLocalModels, onboardingReview, onboardingWritingModels,
-  onboardingWritingReadiness, type ClientState, type OnboardingPlan,
+  onboardingWritingReadiness, modelPriceCopy, PROVIDERS, type ProviderId, type ClientState, type OnboardingPlan,
 } from "@arke-studio/contracts";
+import { useNavigate } from "react-router";
+import { type ToolContext, CONTEXT_COPY } from "./tool-context.js";
 import { EditorDialog } from "../components/editor-dialog.js";
 import { Cpu, Mic } from "../components/icons.js";
 import {
   addOnboardingTools, cancelVendorSignIn, checkOnboarding, listHarnessModels,
-  refreshVendorAuth, subscribeCommandFailures, useSetup,
+  refreshVendorAuth, subscribeCommandFailures, useSetup, validateProvider,
 } from "../lib/store.js";
+import { ProviderKeyLine } from "./settings-providers.js";
 import { VendorSignInRow } from "./vendor-sign-in-row.js";
 import { accounts, ToolChoice, ToolReview } from "./tool-review.js";
 
-export function ToolSetup({ app, saved, connected, close, returnFocus }: {
-  app: ClientState["app"]; saved: OnboardingPlan; connected: boolean; close(): void; returnFocus(): HTMLElement | null;
+export function ToolSetup({ app, saved, connected, context, close, returnFocus }: {
+  app: ClientState["app"]; saved: OnboardingPlan; connected: boolean; context?: ToolContext; close(): void; returnFocus(): HTMLElement | null;
 }) {
   const setup = useSetup();
+  const navigate = useNavigate();
+  const writingContext = !context || context === "writing";
+  const voiceContext = !context || context === "voice";
+  const pictureContext = !context || context === "portrait" || context === "graphic";
+  const [cloud, setCloud] = useState<ProviderId | "">("");
+  const capability = context && CONTEXT_COPY[context].capability;
+  const cloudProviders = capability ? (Object.keys(PROVIDERS) as ProviderId[]).filter(id => !PROVIDERS[id].local && PROVIDERS[id].credential === "in-app" && PROVIDERS[id].capabilities.includes(capability) && app.manifest?.models.some(model => model.provider === id && model.capability === capability)) : [];
   const [added, setAdded] = useState<OnboardingPlan>(() => ({ ...NEW_ONBOARDING, step: "done", persona: saved.persona }));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -81,11 +91,12 @@ export function ToolSetup({ app, saved, connected, close, returnFocus }: {
     setAdded({ ...added, writing: provider ? "account" : model ? "local" : choice === "existing" ? "existing" : "none",
       harness: choice === "existing" && running ? running : "opencode", account: provider?.id ?? null, modelId: model?.modelId ?? null });
   };
-  return <EditorDialog open title="Set up tools" width={550} onClose={cancel} returnFocus={returnFocus}>
+  return <EditorDialog open title={context ? CONTEXT_COPY[context].title : "Advanced Setup"} width={550} panelClassName={context ? "fy-context-ai-sheet" : undefined} onClose={cancel} returnFocus={returnFocus}>
     <div className="ij fy-tool-setup">
       <p className="ij-lead">Choose what to add. Your current work stays open and your existing tools stay in place.</p>
+      {context && <p className="ij-note">Where supported, run models locally, connect your own cloud provider, or keep both available. Local models use your hardware, disk and their own licences. Cloud work sends the task data to the named provider and uses that account’s allowance or paid usage. Arke never chooses a fallback provider here.</p>}
       {!connected && <p role="status" className="ij-note">Reconnect to check tools. You can keep working offline.</p>}
-      {saved.writing === "none" ? <label className="ij-field">Writing help
+      {writingContext && (saved.writing === "none" ? <label className="ij-field">Writing help
         <select disabled={locked || !!signIn} value={added.writing === "local" ? "local:" + added.modelId : added.account ?? added.writing}
           onChange={e => chooseWriter(e.target.value)}>
           <option value="none">No change</option>
@@ -94,8 +105,8 @@ export function ToolSetup({ app, saved, connected, close, returnFocus }: {
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name} · online</option>)}
           </>}
         </select>
-      </label> : <p className="ij-note">Writing help · {onboardingWritingReadiness(app, saved).detail}</p>}
-      {saved.writing === "none" && !local.length && (!running || running === "opencode") && !account &&
+      </label> : <p className="ij-note">Writing help · {onboardingWritingReadiness(app, saved).detail}</p>)}
+      {writingContext && saved.writing === "none" && !local.length && (!running || running === "opencode") && !account &&
         <p className="ij-note">No suitable local writer confirmed yet. Check again or keep writing manually.</p>}
       {added.writing === "local" && <p className="ij-note">{local.some(m => m.modelId === added.modelId)
         ? (app.ollama?.source === "user-url" ? "Your existing service" : "On this computer") + (app.ollama?.url ? " · " + app.ollama.url : "")
@@ -115,18 +126,33 @@ export function ToolSetup({ app, saved, connected, close, returnFocus }: {
         <p role="status" className="ij-note">{writer.detail}</p>
       </>}
       <div className="ij-options">
-        {!saved.voice && <ToolChoice title="Read aloud and dictate" detail={voice ? "Speech and English dictation" : "Unavailable on this computer"}
+        {voiceContext && !saved.voice && <ToolChoice title="Read aloud and dictate" detail={voice ? "Speech and English dictation" : "Unavailable on this computer"}
           icon={<Mic size={20} />} checked={added.voice} disabled={locked || (!voice && !added.voice)} files={voiceFiles} catalogue={files}
           onChange={value => setAdded({ ...added, voice: value })} />}
-        {!saved.media && <ToolChoice title="Picture and video tools" detail={media ? (external ? "Your existing service. Choose a recipe separately." : "Local engine. Choose a recipe separately.") : "No suitable engine detected"}
+        {pictureContext && !saved.media && <ToolChoice title="Picture and video tools" detail={media ? (external ? "Your existing service. Choose a recipe separately." : "Local engine. Choose a recipe separately.") : "No suitable engine detected"}
           icon={<Cpu size={20} />} checked={added.media} disabled={locked || (!media && !added.media)} files={mediaFiles} catalogue={files}
           onChange={value => setAdded({ ...added, media: value })} />}
       </div>
-      {selected.length > 0 && <ToolReview selected={selected} components={files} />}
+      {cloudProviders.length > 0 && <div className="ij-block fy-set">
+        <label className="ij-field">Connect your own cloud provider
+          <select value={cloud} disabled={locked} onChange={event => setCloud(event.target.value as ProviderId | "")}>
+            <option value="">No provider selected</option>
+            {cloudProviders.map(id => <option key={id} value={id}>{PROVIDERS[id].displayName}</option>)}
+          </select>
+        </label>
+        {cloud && <>
+          <p className="ij-note">When you later generate with {PROVIDERS[cloud].displayName}, task data goes to that provider. Review its terms before saving a key. The current catalogue lists:</p>
+          <ul>{app.manifest?.models.filter(model => model.provider === cloud && model.capability === capability && model.upscale === undefined).map(model => <li key={model.id}>{model.displayName}: {modelPriceCopy(model)}</li>)}</ul>
+          {app.providers.some(provider => provider.id === cloud && provider.configured) ? <><p role="status">This provider is already connected. Existing credentials are retained. Status: {app.providers.find(provider => provider.id === cloud)?.validation ?? "not yet tested"}.</p><button type="button" className="ij-button" disabled={locked || app.providers.some(provider => provider.id === cloud && provider.validation === "testing")} onClick={() => validateProvider(cloud)}>Test connection</button></> : <ProviderKeyLine key={cloud} id={cloud} />}
+        </>}
+      </div>}
+      {context && <p className="ij-note">The local options above stay on this computer unless an existing service you choose is remote. Connect your own cloud provider in Settings to use its models; its fees and data terms apply. Existing providers and files stay in place. No generation starts here.</p>}
+      {context && <button type="button" className="ij-button" onClick={() => { cancel(); navigate("/settings/general"); }}>Advanced Setup in Settings</button>}
+      {selected.length > 0 && <ToolReview selected={selected} components={files} advanced={!!context} />}
       {selected.some(c => c.state === "paused") && <p className="ij-note">Paused files stay paused until you choose Resume.</p>}
       {error && <p role="alert" className="ij-note">{error}</p>}
       <div className="ij-actions">
-        <button type="button" className="ij-button" onClick={cancel}>{pending || (saved.voice && saved.media && saved.writing !== "none") ? "Close" : "Cancel"}</button>
+        <button type="button" className="ij-button" onClick={cancel}>{pending || (saved.voice && saved.media && saved.writing !== "none") ? "Close" : context ? "Not now" : "Cancel"}</button>
         <button type="button" className="ij-button" disabled={locked} onClick={() => {
           setError(null); checkOnboarding();
           if (account) refreshVendorAuth();

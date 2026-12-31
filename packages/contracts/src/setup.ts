@@ -69,6 +69,8 @@ export const SetupComponentSchema = z
     pauseSupported: z.boolean().default(false),
     /** The reason, whenever the state is one that owes you one. */
     detail: z.string().optional(),
+    /** Upstream licence recorded by the setup catalogue, when available. */
+    licence: z.object({ name: z.string().min(1), source: z.string().min(1) }).strict().optional(),
     /** Persistent catalogue requirements, visible before install and independent of progress. */
     caveat: z.string().optional(),
     /** Not a starter recommendation; requires a deliberate model choice in Settings. */

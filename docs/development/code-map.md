@@ -2759,6 +2759,18 @@ world ID. Reconnect loads that draft and waits for matching confirmation. Add st
 passes the name into the full creator without sending it. See client `test/first-world.test.tsx`
 and the coordinator's `test/setup/onboarding-wire.test.ts` for offline recovery.
 
+Turn 305f contextual AI entry (#3970) belongs to `screens/tool-context.ts`,
+`screens/tool-setup-button.tsx` and the lazy `screens/tool-setup.tsx` sheet. The Bible,
+missing character portrait, and supported production kinds use the same session-level quiet
+entry; the Bible stages reviewed writing requests in the existing World Chat composer, never
+sends them. `tool-context.ts` joins product readiness and provider/model checks; a bare engine
+is not a ready recipe. Setup retains the editor and restores its actual selection, offers relevant
+local and provider choices, and routes Advanced Setup through the existing Settings overlay.
+`SetupComponent.licence` is projected from the canonical coordinator catalogue and included in
+optional-tool review freshness. Missing licence data is labelled explicitly rather than invented.
+Tests: client `tool-progress`, coordinator `setup/onboarding`, `setup/onboarding-wire`,
+`setup/local-setup`. Real clean Windows and external newcomer qualification remain #2208.
+
 ## Studio operational session boundary
 
 Studio assistant session boundary (SPEC-061 R-21–R-23): contracts `roster.ts` declares

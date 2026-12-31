@@ -92,6 +92,9 @@ it("a moved destination or insufficient space invalidates an optional tool revie
   const component = SetupComponentSchema.parse({ id: "comfyui-runtime", displayName: "Pictures", purpose: "Pictures", sizeMb: 15, installLocation: "D:/Studio", state: "available" });
   app.setup = { components: [component], diskFreeMb: null, diskCheckedAt: null, running: false };
   const review = onboardingReview(app, added);
+  component.licence = { name: "Revised upstream terms", source: "example.test/model" };
+  assert.notEqual(onboardingReview(app, added), review);
+  delete component.licence;
   assert.equal(validateToolAddition(app, added, review), null);
   component.installLocation = "C:/Studio";
   assert.match(validateToolAddition(app, added, review)!, /changed/);

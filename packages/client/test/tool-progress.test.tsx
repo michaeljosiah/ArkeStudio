@@ -10,6 +10,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { BibleScreen } from "../src/screens/bible.js";
 import { SettingsGeneralScreen } from "../src/screens/settings.js";
+import { ToolSetupButton } from "../src/screens/tool-setup-button.js";
 import { ToolProgress } from "../src/screens/tool-progress.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
@@ -111,7 +112,33 @@ it("never displays the previous service’s successful check after an endpoint c
   assert.doesNotMatch(html, /Old service passed/);
 });
 
-async function openTools() {
+it("shows optional writing help before typing, retains a quiet AI tools affordance after dismissal and remount", async () => {
+  const { state, plan } = fixture();
+  plan.media = false;
+  state.world!.bible = { ...state.world!.bible!, text: "" };
+  const commands: ClientMessage[] = [];
+  __setStateForTest(state);
+  __setBridgeForTest({ send: (raw: string) => commands.push(JSON.parse(raw)) } as unknown as ArkeBridge);
+  const element = document.createElement("div"); document.body.append(element);
+  const root = createRoot(element);
+  const entry = <MemoryRouter><ToolSetupButton context="writing" /></MemoryRouter>;
+  try {
+    await act(async () => root.render(entry));
+    assert.match(element.textContent!, /AI writing help is available/);
+    assert.match(element.textContent!, /Set up AI/);
+    const keep = [...element.querySelectorAll("button")].find(button => button.textContent === "Keep writing")!;
+    await act(async () => keep.click());
+    assert.doesNotMatch(element.textContent!, /AI writing help is available/);
+    assert.match(element.textContent!, /AI tools/);
+    assert.deepEqual(commands, []);
+    await act(async () => root.render(null));
+    await act(async () => root.render(entry));
+    assert.doesNotMatch(element.textContent!, /AI writing help is available/);
+    assert.match(element.textContent!, /AI tools/);
+  } finally { await act(async () => root.unmount()); element.remove(); }
+});
+
+async function openTools(generic = false) {
   const { state, engine, plan } = fixture();
   plan.media = false;
   plan.persona = "lightweight";
@@ -130,7 +157,7 @@ async function openTools() {
   document.body.append(element);
   const root = createRoot(element);
   await act(async () => root.render(<MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/bible`]}>
-    <Routes><Route path="/w/:worldId/bible" element={<BibleScreen />} /></Routes>
+    <Routes><Route path="/w/:worldId/bible" element={generic ? <><ToolProgress inEditor /><BibleScreen /></> : <BibleScreen />} /></Routes>
   </MemoryRouter>));
   const editor = element.querySelector("textarea")!;
   const click = async (text: string) => {
@@ -138,7 +165,7 @@ async function openTools() {
     assert.ok(control && !control.disabled, text);
     await act(async () => control.click());
   };
-  await click("Set up tools");
+  await click(generic ? "Set up tools" : element.querySelector(".fy-tool-open")!.textContent!);
   for (let attempt = 0; attempt < 40 && !document.querySelector(".fy-tool-setup"); attempt++) {
     await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
   }
@@ -148,7 +175,7 @@ async function openTools() {
 }
 
 it("reviews only new choices and returns to the same editor after the completed plan is acknowledged", async () => {
-  const { state, commands, editor, element, click, close } = await openTools();
+  const { state, commands, editor, element, click, close } = await openTools(true);
   try {
     assert.deepEqual(commands.map(c => c.kind), ["check-onboarding"]);
     const media = [...document.querySelectorAll(".ij-tool")].find(node => node.textContent?.includes("Picture"))!.querySelector("input")!;
@@ -179,6 +206,7 @@ async function choose(index: number, value: string) {
 it("stopping an explicitly started sign-in closes the sheet without sending work or changing setup", async () => {
   const { state, commands, editor, element, click, close } = await openTools();
   try {
+    assert.doesNotMatch(document.querySelector(".fy-tool-setup")!.textContent!, /Picture and video tools|Read aloud and dictate/);
     await choose(0, "openai");
     await click("ChatGPT Pro/Plus (browser)");
     const waiting = structuredClone(state);
@@ -195,6 +223,7 @@ it("stopping an explicitly started sign-in closes the sheet without sending work
 it("waits for an explicit model choice after sign-in and never sends the open draft", async () => {
   const { state, commands, editor, element, click, close } = await openTools();
   try {
+    assert.doesNotMatch(document.querySelector(".fy-tool-setup")!.textContent!, /Picture and video tools|Read aloud and dictate/);
     await choose(0, "openai");
     await click("ChatGPT Pro/Plus (browser)");
     const linked = structuredClone(state);
@@ -217,6 +246,7 @@ it("waits for an explicit model choice after sign-in and never sends the open dr
     await act(async () => __applyEventForTest({ type: "onboarding.changed", at: "2026-12-29T10:00:00Z",
       onboarding: { plan: submission.plan, workspace: null, localModel: null } }));
     assert.equal(document.querySelector(".fy-tool-setup"), null);
+    assert.match(element.textContent!, /AI tools ready/);
     assert.equal(element.querySelector("textarea"), editor);
   } finally { await close(); }
 });

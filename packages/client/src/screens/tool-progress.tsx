@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { onboardingComponents, onboardingWritingReadiness, transferProgress } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { useConnection, useSetup, useStoreSelector } from "../lib/store.js";
 import { VoiceLines } from "./local-models.js";
 import { isMoving, needsAttention, ProgressRow } from "./settings-downloads.js";
+import type { ToolContext } from "./tool-context.js";
 import { ToolSetupButton } from "./tool-setup-button.js";
 
 /** Turn 304e. Only the coordinator can start or verify a tool. Expanding this view is a
  * local operation, so the editor, caret and unsent work stay mounted throughout. */
-export function ToolProgress({ inEditor = false }: { inEditor?: boolean }) {
+export function ToolProgress({ inEditor = false, context, readyActions, advanced = false }: { inEditor?: boolean; context?: ToolContext; readyActions?: ReactNode; advanced?: boolean }) {
   const app = useStoreSelector(store => store.state?.app);
   const connection = useConnection();
   const setup = useSetup();
@@ -38,7 +39,7 @@ export function ToolProgress({ inEditor = false }: { inEditor?: boolean }) {
     (inEditor && !active.length && dismissed === headline);
   return (
     <div className="fy-tool-progress">
-      <ToolSetupButton />
+      <ToolSetupButton context={context} readyActions={readyActions} advanced={advanced} />
       {!quiet && <details>
         <summary>Optional tools · <span role="status">{headline}</span></summary>
         <div className="fy-set">

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { bibleSize, freePlanStop, narratorLabelFor, speechPlanLabel, splitBible } from "@arke-studio/contracts";
 import { RichMarkdownEditor } from "../components/editor/rich-markdown-editor.js";
 import { updateRichModeGate, type RichModeGate } from "../components/editor/rich-mode.js";
 import { Button, Callout, IconButton } from "../components/ui.js";
 import { HeldBar } from "../components/held-bar.js";
 import { PageSheet } from "../components/page-sheet.js";
+import { useGlobalChat } from "../components/global-chat-context.js";
+import { chatSurfaceForPage } from "../lib/global-chat.js";
+import { PASSAGE_ACTIONS } from "../lib/passage-actions.js";
 import { ToolProgress } from "./tool-progress.js";
 import { useMediaQuery } from "../lib/media-query.js";
 import { Speaker } from "../components/icons.js";
@@ -53,6 +56,20 @@ export function BibleScreen() {
   const compact = useMediaQuery("(max-width: 843px)");
   const [contentsOpen, setContentsOpen] = useState(false);
   const editorHost = useRef<HTMLDivElement>(null);
+  const location = useLocation(), chat = useGlobalChat();
+  const [writingNotice, setWritingNotice] = useState("");
+  const stageWriting = (line: string) => {
+    const surface = chatSurfaceForPage(state, location.pathname);
+    if (!surface || !chat) { setWritingNotice("Open World Chat to ask about this Bible."); return; }
+    const field = editorHost.current?.querySelector("textarea, [contenteditable=true]");
+    const selection = document.getSelection();
+    const selected = field instanceof HTMLTextAreaElement ? field.value.slice(field.selectionStart, field.selectionEnd) :
+      selection?.anchorNode && selection.focusNode && field?.contains(selection.anchorNode) && field.contains(selection.focusNode) ? selection.toString() : "";
+    const prompt = selected.trim() ? `${line} in this selected Bible passage. Suggest a revision for my review; do not edit automatically.\n\n${selected}` :
+      `${line} in my saved World Bible. Suggest changes for my review; do not edit automatically.`;
+    const result = chat.stageDraft(surface, prompt);
+    setWritingNotice(result === "ready" ? "Review the request in World Chat before sending." : result === "replace-required" ? "Your existing World Chat draft is retained. Finish it before staging another request." : "World Chat is busy. Try again when it is ready.");
+  };
   useEffect(() => { if (!compact) setContentsOpen(false); }, [compact]);
 
   const [draft, setDraft] = useState<string | null>(null);
@@ -385,7 +402,11 @@ export function BibleScreen() {
         {compact && <Button className="fy-bible-contents" onClick={() => setContentsOpen(true)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" /></svg>Contents</Button>}
       </div>
 
-      <ToolProgress inEditor />
+      <ToolProgress inEditor context="writing" readyActions={chat && <>
+        {PASSAGE_ACTIONS.filter(action => ["tighten", "expand", "simplify", "vivid", "critique"].includes(action.id)).map(action =>
+          <button key={action.id} type="button" className="fy-set__link" onMouseDown={event => event.preventDefault()} onClick={() => stageWriting(action.line)}>{action.label}</button>)}
+        {writingNotice && <small role="status">{writingNotice}</small>}
+      </>} />
       <div className="fy-biblegrid">
         <div className="fy-biblegrid__main" ref={editorHost}>
           {richMode ? (
