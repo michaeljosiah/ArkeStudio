@@ -4,7 +4,7 @@ import { isRemoteSession } from "../lib/remote-session.js";
 import { useConnection, useSetup, useStoreSelector } from "../lib/store.js";
 import { VoiceLines } from "./local-models.js";
 import { isMoving, needsAttention, ProgressRow } from "./settings-downloads.js";
-import { ToolSetupButton } from "./tool-setup.js";
+import { ToolSetupButton } from "./tool-setup-button.js";
 
 /** Turn 304e. Only the coordinator can start or verify a tool. Expanding this view is a
  * local operation, so the editor, caret and unsent work stay mounted throughout. */

@@ -139,7 +139,10 @@ async function openTools() {
     await act(async () => control.click());
   };
   await click("Set up tools");
-  assert.ok(document.querySelector('[role="dialog"]'));
+  for (let attempt = 0; attempt < 40 && !document.querySelector(".fy-tool-setup"); attempt++) {
+    await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
+  }
+  assert.ok(document.querySelector(".fy-tool-setup"));
   const close = async () => { await act(async () => root.unmount()); element.remove(); };
   return { state, engine, commands, element, editor, click, close };
 }

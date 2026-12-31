@@ -6,40 +6,14 @@ import {
 } from "@arke-studio/contracts";
 import { EditorDialog } from "../components/editor-dialog.js";
 import { Cpu, Mic } from "../components/icons.js";
-import { isRemoteSession } from "../lib/remote-session.js";
 import {
   addOnboardingTools, cancelVendorSignIn, checkOnboarding, listHarnessModels,
-  refreshVendorAuth, subscribeCommandFailures, useConnection, useSetup, useStoreSelector,
+  refreshVendorAuth, subscribeCommandFailures, useSetup,
 } from "../lib/store.js";
-import { VendorSignInRow } from "./settings.js";
+import { VendorSignInRow } from "./vendor-sign-in-row.js";
 import { accounts, ToolChoice, ToolReview } from "./tool-review.js";
 
-/** Turn 304d. A local draft over the current screen. No navigation, first-run saves,
- * restart, generation or global cancellation on opening or dismissing the sheet. */
-export function ToolSetupButton() {
-  const app = useStoreSelector(store => store.state?.app);
-  const [open, setOpen] = useState(false);
-  const connected = useConnection() === "open";
-  const field = useRef<HTMLElement | null>(null);
-  const plan = app?.onboarding?.plan;
-  if (!app || isRemoteSession() || plan?.step !== "done" || !plan.persona) return null;
-  return <>
-    <button type="button" className="fy-set__link fy-tool-open" aria-haspopup="dialog"
-      onPointerDown={() => {
-        const active = document.activeElement;
-        field.current = active instanceof HTMLElement && active.matches("textarea, input, [contenteditable=true]") ? active : null;
-      }}
-      onClick={event => {
-        if (event.detail === 0) field.current = null;
-        setOpen(true);
-        if (connected) checkOnboarding();
-      }}>Set up tools</button>
-    {open && <ToolSetup app={app} saved={plan} connected={connected} close={() => setOpen(false)}
-      returnFocus={() => field.current?.isConnected ? field.current : null} />}
-  </>;
-}
-
-function ToolSetup({ app, saved, connected, close, returnFocus }: {
+export function ToolSetup({ app, saved, connected, close, returnFocus }: {
   app: ClientState["app"]; saved: OnboardingPlan; connected: boolean; close(): void; returnFocus(): HTMLElement | null;
 }) {
   const setup = useSetup();

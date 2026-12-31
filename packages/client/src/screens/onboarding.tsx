@@ -6,7 +6,7 @@ import { accounts, Row, size, ToolChoice, ToolReview } from "./tool-review.js";
 import { ArrowRight, Check, Cloud, Cpu, Folder, Laptop, Mic, Sliders, TriangleAlert } from "../components/icons.js";
 import { LaunchFrame } from "./launch.js";
 import { EnvironmentWarnings } from "../components/environment-warnings.js";
-import { VendorSignInRow } from "./settings.js";
+import { VendorSignInRow } from "./vendor-sign-in-row.js";
 import { acceptInstalledWriter, checkOnboarding, saveOnboarding, useStore, subscribeCommandFailures,
   refreshVendorAuth, listHarnessModels, chooseClaudeExecutable, chooseCodexExecutable,
   setOllamaUrl, useManagedOllama, chooseComfyUiPath, setComfyUiUrl, clearComfyUiEngine,

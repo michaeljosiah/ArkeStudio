@@ -1,13 +1,13 @@
 import { GlobalChatProvider } from "./components/global-chat.js";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { isSettingsPath, rememberSettingsReturn, settingsReturnPath } from "./lib/settings-return.js";
 import { SessionRefusal, ShellChrome, WorldPickerScreen } from "./screens/shell.js";
 import { StartupScreen } from "./screens/launch.js";
 
 import { QueueToaster } from "./components/queue-toaster.js";
 import { ActivityPanel } from "./components/activity-panel.js";
-import { SystemPanel } from "./components/system-panel.js";
+import { useSystemPanel } from "./lib/system-panel.js";
 import { openActivityPanel, openActivityPanelOnArrival } from "./lib/activity-panel.js";
 import { ImageContextMenu } from "./components/image-context-menu.js";
 import { UpdateAnnouncement } from "./components/update-announcement.js";
@@ -20,6 +20,16 @@ import { Button, Callout } from "./components/ui.js";
 import { RouteErrorBoundary } from "./components/route-error-boundary.js";
 import { Loading } from "./components/loading.js";
 import { preloadable, preloadScreens } from "./lib/preloadable.js";
+// The System status sheet is requested explicitly; keep its diagnostics and storage UI
+// out of launch, then preserve a mounted sheet once first used.
+const SystemPanel = lazy(() => import("./components/system-panel.js").then(module => ({ default: module.SystemPanel })));
+function DeferredSystemPanel() {
+  const open = useSystemPanel();
+  const [used, setUsed] = useState(false);
+  useEffect(() => { if (open) setUsed(true); }, [open]);
+  return open || used ? <Suspense fallback={null}><SystemPanel /></Suspense> : null;
+}
+
 // Every screen but the first is its own chunk, loaded when its route is reached or after
 // start-up (issue 2797); the start-up script carries the shell and the launch screen.
 const NewWorldScreen = preloadable(() => import("./screens/new-world.js").then((m) => m.NewWorldScreen));
@@ -297,7 +307,7 @@ function AppRoutes() {
       <SessionRefusal />
       <QueueToaster />
       <ActivityPanel />
-      <SystemPanel />
+      <DeferredSystemPanel />
       {/* Right-click any picture, anywhere, and copy it. One listener rather than a control on
           each of the twenty-odd frames that draw one. */}
       <ImageContextMenu />
