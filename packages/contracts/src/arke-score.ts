@@ -1,4 +1,6 @@
 import { parseMentions } from "./planning.js";
+import type { ProductionBundle } from "./client-state.js";
+import { productionShape } from "./production-shape.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { shotCoverage, UNTITLED_SHOT, type ScriptBlock, type Shot, type ShotFraming } from "./scene.js";
 import { sha256Hex } from "./sha256.js";
@@ -233,6 +235,19 @@ export function actionLinkChoices(scene: SceneRecord, blockId: string) {
     };
     return [{ shot, duplicates: matches.length, confirm }];
   });
+}
+
+/** A first script replaces the Score's shot-based reading. Never hide a
+ * shot's own dialogue or reuse a link to a missing block by adding a line. */
+export function screenplayEntryShots(production: ProductionBundle, scene: SceneRecord) {
+  const shape = productionShape(production.meta);
+  if (production.spine || shape.medium !== "video" || (shape.kind !== "film" && !shape.isEpisodic)) return [];
+  const shots = orderedShots(scene);
+  const blocks = scene.script?.blocks ?? [];
+  const ids = new Set(blocks.map(block => block.id));
+  if (ids.size !== blocks.length || duplicateShotIds(shots).size ||
+    shots.some(shot => (!blocks.length && shot.audio?.line?.trim()) || shot.covers?.some(link => !ids.has(link.blockId)))) return [];
+  return shots;
 }
 
 /** The scene's lines in order, each with the shot it plays in. */

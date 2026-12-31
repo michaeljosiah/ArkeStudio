@@ -6,6 +6,28 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Write a screenplay for shots you already have
+
+Open the film or episode scene and choose **Score → Read → Shot coverage**.
+If **Take Score timing** finds a Dialogue track with no scripted speech,
+**Open screenplay** takes you to the scene.
+
+1. Choose **Add dialogue** or **Add action**.
+2. Choose **Shot for this line**. For dialogue, choose **Who speaks**.
+   Add the character first if you don't see them.
+3. Type one line and choose **Save words**. Repeat for each line, even
+   when someone says the same words twice. **Discard draft** drops only
+   the unsaved line.
+
+After your first save, Read shows the screenplay. The shot descriptions
+stay on the Storyboard. If the scene already uses dialogue written on
+individual shots and has no script, keep working on those shots. Starting
+a partial screenplay would hide those lines in Read.
+
+Saving words leaves the Cut and the imported recording in place. Return
+to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
+before replacing or muting the guide so each line plays once.
+
 ## Plan a conversation
 
 Mara and Tomas sit across a table. An unopened letter lies between them.
