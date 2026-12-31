@@ -1596,6 +1596,12 @@ together**. Check the join between shots. Pause and choose **Use all
 shots muted** to replace the pictures in one edit. The approved mix
 continues across the cuts. **Undo** restores all the pictures together.
 
+An exact match keeps the shot’s picture fades. If the return needs
+a different starting frame, length or position for a shot with a fade,
+the Cut keeps the current picture. Review that edit before replacing it.
+You can still review a different pause in the dialogue when the
+picture stays on its original frames.
+
 This checks picture timing only. Review visible speech with the master
 and watch the final Cut before delivery. If you ordered shots on either
 side of a gap, preview them separately.

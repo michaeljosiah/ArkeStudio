@@ -49,7 +49,7 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     if (!slot?.segmentId || !slot.filed || slot.shotId !== part.shotId || seen.has(slot.shotId) ||
       slot.sceneStart !== before || part.approvedStart !== before || part.sceneStart !== after) return null;
     seen.add(slot.shotId);
-    const clip = returnSlotClip(timeline, slot.shotId, part.clipId, slot.takeEnd - slot.takeStart);
+    const clip = singleShotClip(timeline, slot.shotId, part.clipId, slot.takeEnd - slot.takeStart);
     if (!clip) return null;
     origin ??= clip.startFrame - before;
     if (origin < 0 || clip.startFrame !== origin + before) return null;
@@ -59,6 +59,8 @@ export function returnPictureEdits(timeline: ProductionTimeline, slots: readonly
     const sourceIn = slot.filed.inSec * timeline.frameRate;
     const skip = part.takeStart - Math.round(sourceIn);
     const duration = part.takeEnd - part.takeStart;
+    // Keep a fade only on the approved source frames and both original Cut edges.
+    if (clip.fade && (skip || part.takeStart !== slot.takeStart || after !== before || duration !== clip.durationFrames)) return null;
     if (Math.abs(sourceIn - Math.round(sourceIn)) > 1e-6 || skip < 0 || skip >= clip.durationFrames ||
       part.takeEnd > slot.filed.outSec * timeline.frameRate + 1e-6 || duration < 1 ||
       part.takeStart !== proposal.sourceIn + after - proposal.sceneStart) return null;

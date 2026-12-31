@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
-  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, seedEmptyPictureTimeline, undoTimelineHistory,
+  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
   type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
@@ -97,6 +97,37 @@ it("groups only a continuous, fully filed match and leaves unused tail frames ou
   assert.deepEqual(preview(pair, [48], 95), []);
   assert.deepEqual(preview([pair[0]!, slot("2", 48, 96, 58, 48, 95.75)]), []);
   assert.deepEqual(preview([pair[0]!, { ...pair[1]!, filed: null }]), []);
+});
+
+it("keeps a picture fade on an exact return and refuses to move or shorten it (#3827)", () => {
+  const pair = [slot("1", 0, 48, 10), slot("2", 48, 96, 58)];
+  const timeline = savedPicture(pair);
+  const clips = timeline.tracks[0]!.clips;
+  clips[0]!.fade = { inFrames: 12 };
+  clips[1]!.fade = { outFrames: 8 };
+  const [match] = returnPictureProposals({ slots: pair, cuts: [48], fps: 24, info: null, findings: [],
+    dialogue: compareReturnWords([], []), mapping: returnWindows(pair, scan(96, 48), 24, 4) });
+  assert.ok(match);
+  const edits = returnPictureEdits(timeline, pair, match);
+  assert.ok(edits);
+  const next = applyTimelineCommands(timeline, edits);
+  assert.deepEqual(next.tracks[0]!.clips, clips.map(clip => ({ ...clip, audio: "mute" })));
+  assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+  const tail = [slot("1", 0, 48, 10, 0, 50)];
+  const single = savedPicture(tail);
+  const slip = returnSlotConform(returnWindows(tail, scan(50), 24, 50 / 24).windows[0]!, 1);
+  assert.ok(slip && returnPictureEdits(single, tail, slip));
+  single.tracks[0]!.clips[0]!.fade = { inFrames: 12 };
+  assert.equal(returnPictureEdits(single, tail, slip), null, "even a one-frame slip changes the faded picture");
+  const moved = structuredClone(pair);
+  moved[0]!.filed!.outSec = moved[1]!.filed!.inSec = 40 / 24;
+  const [change] = returnConforms(returnWindows(moved, scan(96, 40), 24, 4).windows);
+  assert.ok(change);
+  assert.equal(returnPictureEdits(timeline, moved, change), null);
+  delete clips[0]!.fade;
+  assert.equal(returnPictureEdits(timeline, moved, change), null);
+  delete clips[1]!.fade;
+  assert.ok(returnPictureEdits(timeline, moved, change));
 });
 
 it("keeps outer frames and clip identities through one Undo and Redo (#3827)", () => {

@@ -1175,7 +1175,11 @@ choose **Play shots together**, pause and double-click **Use all shots
 muted**. Expect a single request. Check that a request for the first
 shot alone cannot reuse the group digest. In contracts
 `return-mapping.test.ts`, check a missing frame, a gap between shots,
-an extra cut and an unfiled tail.
+an extra cut and an unfiled tail. Keep picture fades on a matching
+pair. Refuse even a one-frame slip or a moved cut on the faded shot.
+In `animatic-approval.test.ts`, check both fades on the selected
+Stage clip after placement, reopen and restoration. The dialogue test
+keeps both picture fades while the room level follows a confirmed pause.
 The following shot uses a Stage movie without a drawing. Both the full
 pass and the single segment must leave that shot’s selection absent.
 Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.

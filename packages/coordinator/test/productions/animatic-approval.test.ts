@@ -161,7 +161,9 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
     baseRevision: timeline.revision, commands: [{ kind: "choose-animatic-picture", picture: "blockout", clipId, drawingId, blockoutId: id }] } as const);
   await assert.rejects(applyTimelineCommand(store, "saltlight", choice(blockoutId)), /Animatic inspector/);
   await assert.rejects(applyHumanTimelineCommand(store, "saltlight", choice(drawingId)), /rehearsal pictures changed/);
-  await applyHumanTimelineCommand(store, "saltlight", choice(blockoutId));
+  const stage = choice(blockoutId);
+  await applyHumanTimelineCommand(store, "saltlight", { ...stage, commands: [...stage.commands,
+    { kind: "picture-fade", clipId, inFrames: 8, outFrames: 6 }] });
   const moved = await read();
   assert.match(JSON.stringify(moved.items), /"status":"changed"/);
   assert.match(JSON.stringify((await read(moved.nextCursor!)).items), /"picture":"blockout"/);
@@ -286,6 +288,7 @@ it("keeps the chosen Stage picture and both approvals across reopen, Undo and Re
       return cut.timeline.tracks.find(track => track.kind === "picture")!.clips[1]!;
     };
     const previous = picture();
+    assert.deepEqual(previous.fade, { inFrames: 8, outFrames: 6 });
     const returned = topviewReturnReview(production(), take, shot.id, store.getBundle().artifacts)!;
     const change = returnPictureChange(production(), returned, clipId, 0);
     assert.ok(change);
