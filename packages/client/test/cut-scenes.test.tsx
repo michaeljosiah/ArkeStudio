@@ -1750,7 +1750,7 @@ it("keeps a hole in Picture reachable when a crossing read blocks preview and ex
       leadInSec: 0, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "across-cuts" } } } }];
   await act(async () => __setStateForTest(next));
   sent = [];
-  assert.match(find(".fy-cuttimeline-error").textContent!, /Preview and export unavailable.*continuous Picture/);
+  assert.match(find(".fy-cuttimeline-error").textContent!, /Preview and export unavailable.*Cut frame 515 · .*continuous Picture/);
   const header = all(".fy-cuthead .ui-btn");
   assert.ok(header.find(item => item.textContent === "Export film")?.hasAttribute("disabled"));
   const toggle = header.find(item => item.textContent === "Animatic");

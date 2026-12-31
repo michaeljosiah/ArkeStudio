@@ -8,6 +8,8 @@ import {
   buildExportPlan,
   buildFfmpegArgs,
   buildRenderPlan,
+  calculateDialogueTiming,
+  dialogueOverlapIssue,
   defaultExportPreset,
   defaultEffectClip,
   deriveCut,
@@ -348,6 +350,20 @@ function production(over: Partial<ProductionBundle> = {}): ProductionBundle {
 }
 
 describe("video sound defaults and export diagnostics (#908)", () => {
+  it("locates only the part of a guide that plays before the segment ends (#3823)", () => {
+    const p = production(), parent = p.takes[0]!;
+    const takeId = "tk_01J8E0000000000000000000S1";
+    const segment = { passTakeId: parent.id, inSec: 1, outSec: 2 };
+    p.takes.push({ ...parent, id: takeId, media: undefined, segment });
+    const clip = { id: "cl_segment", startFrame: 48, durationFrames: 96, sourceInFrames: 6,
+      source: { kind: "take", takeId, label: "Guide", offsetSec: .25 } } as const;
+    const read = calculateDialogueTiming({ shotId: "sh_1", startSec: 2, endSec: 6, source: "timeline-clip" }, 2, .5);
+    assert.ok(read.ok);
+    assert.equal(dialogueOverlapIssue(clip, 24, read.timing, p.takes), null);
+    segment.outSec += 1 / 48000;
+    assert.match(dialogueOverlapIssue(clip, 24, read.timing, p.takes)!, /Cut frame 60 · Dialogue already plays/);
+  });
+
   for (const lane of ["shot", "take", "upper", "audio"] as const) {
     it(`stops ${lane} segment sound before the next shot in its parent file`, () => {
       const p = production({ cut: { audio: [], overlays: [] } }), parent = p.takes[0]!;

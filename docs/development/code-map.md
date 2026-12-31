@@ -1053,8 +1053,11 @@ the mix. `temporaryAudio` in `take-timing.ts` matches clips to the
 scoped render plan after mute, solo and trimming. In `dialogue-timing.ts`,
 `soundFrames` includes partial frames at either edge. The Cut uses the
 same calculation for duplicate readings and the audible intersection of
-two voices. A stale trim points to the saved clip instead of the calculated
-speech window. Animatic shows the first and last Cut
+two voices. Library placement and render planning share
+`dialoguePictureIssue` for the first gap or uncovered tail and
+`dialogueOverlapIssue` for a collision up to a take segment’s out-point.
+`soundClipRefusal` uses the saved clip when a trim moves or a source
+cannot be resolved. Animatic shows the first and last Cut
 frames. Production Chat’s `get_scene_animatic` returns the clip ID and
 the same interval with an exclusive end. Review copies warn. The export
 sheet, Production Chat and the coordinator check other presets before encoding.

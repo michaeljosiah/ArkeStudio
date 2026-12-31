@@ -783,6 +783,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
     assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    const unavailable = captureAnimaticRange({ ...value, performances: value.performances.slice(1) }, input.artifacts, "sc_a");
+    assert.ok(!unavailable.ok);
+    assert.match(unavailable.reason, /Cut frames 12–107 · .*recording.*missing.*choose another reading/);
     const repeated = structuredClone(value);
     assert.ok(repeated.timeline?.status === "ready");
     const tracks = repeated.timeline.timeline.tracks;
