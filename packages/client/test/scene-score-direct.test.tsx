@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
-  performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
+  applyTimelineCommands, DialogueTimingIntentSchema, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
   type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
 } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
@@ -103,6 +103,45 @@ const SCORE: SceneRecord["score"] = {
 };
 
 describe("the Score's Direct view", () => {
+  it("keeps an audible reading over the reaction in Direct and Sound and labels rehearsal after a rewrite (#3820)", async () => {
+    const state = scored(SCORE);
+    const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    film.meta.kind = "film";
+    const scene = film.scenes[0]!;
+    const target = { productionId: film.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
+      blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex("The verse, under the water.") };
+    const id = "pf_01J8G0000000000000000000P1", selectedAt = "2026-08-01T14:01:12Z", hash = "sha256:" + "1".repeat(64);
+    film.performances.push({ id, target, file: "read.wav", provenance: { outputHash: hash, outputTechnical: { durationSec: 2.5 } } } as PerformanceRecord);
+    film.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: selectedAt });
+    film.performanceReview.selections[performanceLineKey(target)] = { target, performanceId: id, selectedAt, selectedBy: "user" };
+    const timing = DialogueTimingIntentSchema.parse({ overflow: { mode: "across-cuts" } });
+    film.timeline = { status: "ready", timeline: applyTimelineCommands(seedStoryPictureTimeline(film), [
+      { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", name: "Voice" },
+      { kind: "place", trackId: "tr_voice", clip: { id: "cl_verse", startFrame: 48, durationFrames: 60, sourceInFrames: 0,
+        source: { kind: "performance", performanceId: id, shotId: target.shotId, label: "Verse", sourceHash: hash, leadInSec: 2, timing } } },
+    ]) };
+    const m = await mount(structuredClone(state));
+    const choose = (view: string) => click(byText(m, '[aria-label="Score view"] button', view));
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
+    const verse = q(m, '.fy-score__block[data-kind="dialogue"]')!;
+    assert.equal(parseFloat(verse.style.left), 20);
+    assert.equal(parseFloat(verse.style.width), 25);
+    await choose("Sound");
+    const voice = q(m, ".fy-sound__line")!;
+    assert.equal(parseFloat(voice.style.left), 20);
+    assert.equal(parseFloat(voice.style.maxWidth), 25);
+    assert.match(voice.title, /Cut frames 48–107/);
+    await choose("Sheet");
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
+    await choose("Sound");
+    scene.script!.blocks[1]!.text = "Listen.";
+    await act(async () => __setStateForTest(structuredClone(state)));
+    assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-timed"), "false");
+    await choose("Direct");
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Rehearsal/);
+  });
+
   it("prints each change of intent once, including beats inside one shot and without a shot (#3833)", async () => {
     const state = scored({ ...SCORE, beats: [
       ...SCORE!.beats!,

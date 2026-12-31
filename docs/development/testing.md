@@ -1301,6 +1301,22 @@ At phone and desktop widths use Enter to draft the request and return
 with **Show passage**. Leave an unsent message in the scene thread
 and repeat. Check the message survives and the selected line has focus.
 
+### Compare a reading with the Cut
+
+In contracts, run `test/score-clock.test.ts` and `test/score-sound.test.ts`.
+Check a reading that extends one sample into the next frame. Shift the
+scene origin and compare its Cut frames with its scene seconds. Keep
+an authored line cue. Mute, duplicate or deselect the reading and check
+that the estimate returns. In the client, run `scene-score-direct.test.tsx`,
+`shot-direction.test.tsx` and `score-sound.test.tsx`. Compare the width
+of a line crossing a reaction and its printed frames in Sheet, then
+rewrite the words.
+
+Coordinator `test/productions/topview-dialogue.test.ts` checks the reply
+at frame 66 after Undo, Redo and reopen. Compare Direct, Sound, the chat
+readout and the saved audio plan with the reviewed Take Score. A request
+starting at frame 72 must start that guide at sample 12,000.
+
 ### Printing scene direction
 
 From `packages/client`, run

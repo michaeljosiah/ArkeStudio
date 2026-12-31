@@ -1739,6 +1739,12 @@ the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 It also checks a signed lead-in against adjacent Picture clips in one scene.
+`score-readings.ts` uses the playback source and placement checks for a
+unique, selected, audible reading. `score-clock.ts` projects those times
+onto a continuous run of shots in Direct and shot Direction. Standalone
+rehearsal uses the existing estimates. `score-sound.ts` puts the same
+readings on the scene clock for Sound, Chat and dub planning. Existing
+spots retain their own take times and a reading never creates a spot.
 Cut Library’s `editor-selected-read.tsx` previews the start. For a single
 placed reading in a film or series, **Review timing** starts from its
 saved lead-in. It checks the editor frames and the audible interval

@@ -1,6 +1,8 @@
 import { DEFAULT_SHOT_SEC, type Shot } from "./scene.js";
 import type { ScoreLine } from "./arke-score.js";
 import type { ScoreSound } from "./score-record.js";
+import type { ProductionBundle } from "./client-state.js";
+import { scoreReadings } from "./score-readings.js";
 
 /*
  * A beat, or a shot, on its clock (design turn 292b, 292g): where each line, each look and each
@@ -34,7 +36,7 @@ function pauseBefore(line: Pick<ScoreLine, "staves">): number {
 
 export interface ClockSpan { start: number; end: number }
 export interface ClockCut extends ClockSpan { shotId: string; letter?: string }
-export interface ClockLine extends ClockSpan { key: string }
+export interface ClockLine extends ClockSpan { key: string; cutFrames?: ClockSpan }
 export interface ClockLook extends ClockSpan { who: string; at: string; glance: boolean; lineKey: string }
 export interface ClockCue { text: string; at: number }
 export interface Clock {
@@ -47,6 +49,18 @@ export interface Clock {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
+/** A beat can start with a pre-lap or finish on the next picture. Leave
+ * those seconds on the ruler. Never compress a recording into its shot. */
+function savedClock(production: ProductionBundle, sceneId: string, shots: readonly { id: string }[], lines: readonly ScoreLine[]) {
+  const readings = scoreReadings(production, sceneId, lines);
+  if (!readings || !shots.length) return null;
+  const cuts = shots.flatMap(shot => readings.slots.filter(slot => slot.shotId === shot.id && slot.sceneId === sceneId));
+  if (cuts.length !== shots.length || cuts.some((slot, i) => slot.shotId !== shots[i]!.id ||
+    (i > 0 && slot.startSec !== cuts[i - 1]!.endSec))) return null;
+  const origin = Math.min(cuts[0]!.startSec, ...Array.from(readings.byLine.values(), item => item.start));
+  return { cuts, origin, byLine: readings.byLine };
+}
+
 /**
  * The clock of a run of shots and the lines they play. Each shot holds its span; the lines it
  * covers run inside it. A line no shot covers yet follows the last span, at its own length, so an
@@ -57,14 +71,19 @@ export function scoreClock(input: {
   lines: readonly ScoreLine[];
   setUpOf?: ReadonlyMap<string, string>;
   sound?: ScoreSound;
+  saved?: { production: ProductionBundle; sceneId: string };
 }): Clock {
+  const saved = input.saved && savedClock(input.saved.production, input.saved.sceneId, input.shots, input.lines);
   const cut: ClockCut[] = [];
   let at = 0;
   for (const shot of input.shots) {
     const length = shot.durationSec ?? DEFAULT_SHOT_SEC;
     const letter = input.setUpOf?.get(shot.id);
-    cut.push({ shotId: shot.id, start: round(at), end: round(at + length), ...(letter === undefined ? {} : { letter }) });
-    at += length;
+    const slot = saved?.cuts[cut.length];
+    const start = saved && slot ? slot.startSec - saved.origin : round(at);
+    const end = saved && slot ? slot.endSec - saved.origin : round(at + length);
+    cut.push({ shotId: shot.id, start, end, ...(letter === undefined ? {} : { letter }) });
+    at = saved ? end : at + length;
   }
   const spanOf = new Map(cut.map((span) => [span.shotId, span]));
   const placed: ClockLine[] = [];
@@ -101,7 +120,15 @@ export function scoreClock(input: {
   }
   const order = new Map(input.lines.map((line, index) => [line.key, index]));
   placed.sort((a, b) => order.get(a.key)! - order.get(b.key)!);
-  const lengthSec = round(last);
+  if (saved) for (const span of placed) {
+    const read = saved.byLine.get(span.key);
+    if (!read) continue;
+    span.start = read.start - saved.origin;
+    span.end = read.end - saved.origin;
+    span.cutFrames = read.frames;
+    last = Math.max(last, span.end);
+  }
+  const lengthSec = saved ? last : round(last);
 
   // A look holds from its moment until the same person looks somewhere else, across lines, or to the
   // clock's end; a glance is given once and held a short while. The moments are taken in time order:

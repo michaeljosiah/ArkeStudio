@@ -1,5 +1,6 @@
 import type { ScoreBeatChange, ScoreLine } from "./arke-score.js";
 import type { ClockLine } from "./score-clock.js";
+import { cutFrames } from "./dialogue-timing.js";
 import type { ScoreLock, ScorePatch, ScoreStaves } from "./score-record.js";
 
 /*
@@ -22,9 +23,11 @@ const STAVE_FIELD = { Playing: "playing", Body: "body", Eyes: "eyes", Listener: 
 
 const seconds = (sec: number) => `${Math.round(sec * 10) / 10} s`;
 
-/** A line's heading: who says it (and whether they are seen), or Action; then when, on the shot's clock. */
+/** Show a recording on the Cut, even when it starts before this shot. */
 export function directionHeading(line: ScoreLine, span: ClockLine | undefined, nameOf: (id: string) => string, onScreen: (id: string) => boolean): string {
-  const when = span === undefined ? "" : span.end - span.start >= 1 && line.kind === "action" ? ` · ${Math.round(span.start * 10) / 10}–${seconds(span.end)}` : ` · ${seconds(span.start)}`;
+  const when = span === undefined ? "" : span.cutFrames ? ` · ${cutFrames(span.cutFrames)}`
+    : line.kind === "dialogue" ? ` · Rehearsal · ${seconds(span.start)}`
+    : span.end - span.start >= 1 ? ` · ${Math.round(span.start * 10) / 10}–${seconds(span.end)}` : ` · ${seconds(span.start)}`;
   if (line.kind === "action" || line.speaker === undefined) return `Action${when}`;
   return `${nameOf(line.speaker).toUpperCase()}${onScreen(line.speaker) ? "" : " · off screen"}${when}`;
 }

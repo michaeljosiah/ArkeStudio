@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, effectiveFraming, framingClause, orderedShots,
+  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, cutFrames, effectiveFraming, framingClause, orderedShots,
   performanceLineKey, pickableArtifacts, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
   scoreCoverage, sha256Hex, stagePlayblastIsStale, stageSourceFingerprintInput,
   type ProductionBundle, type SceneRecord, type SceneScore, type ScoreLine, type WorldBundle,
@@ -40,6 +40,7 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
   const takes = new Map(production.takes.map(take => [take.id, take]));
   const chosen = Object.entries(production.performanceReview.selections).filter(([, entry]) => entry.target.sceneId === scene.id && entry.performanceId);
   const readings = new Map(production.performances.map(item => [item.id, item]));
+  const placed = new Map(board?.lanes.flatMap(row => row.lines.map(line => [line.key, line.cutFrames] as const)));
 
   function reading(line: ScoreLine) {
     const matches = chosen.filter(([, { target }]) => line.blockId ? target.blockId === line.blockId : !target.blockId && target.shotId === line.shotId);
@@ -54,7 +55,9 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       read.target.speakerSheetId !== line.speaker || words.speakerSheetId !== read.target.speakerSheetId ||
       "sha256:" + sha256Hex(words.text) !== read.target.authoredTextHash) return "Reading needs review";
     const length = read.provenance.outputTechnical.durationSec;
-    return length ? "Recording · " + seconds(length) : "Recording length unknown";
+    const label = length ? "Recording · " + seconds(length) : "Recording length unknown";
+    const range = !proposed && placed.get(line.key);
+    return range ? label + " · " + cutFrames(range) : label;
   }
 
   const showLine = (line: ScoreLine) => {
