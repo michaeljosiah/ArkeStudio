@@ -90,9 +90,14 @@ footage while it holds drawings for the rehearsal.
 
 To try the earlier reaction on desktop, open **Take Score timing** and
 choose **Move a picture cut**. Under **Start of shot**, choose **Shot 2 ·
-The listener**. Change **Scene frame** from 72 to 66 and choose **Move cut**.
-Check that Mira finishes at 108. Use **Undo** to
-return to 72 before comparing your export with the first movie.
+The listener**. Change **Scene frame** from 72 to 66. Check that Studio
+shows **6 frames earlier** and says the sound stays in place.
+
+![Move a picture cut shows Shot 2, The listener, moving from frame 72 to 66 while the sound stays in place.](images/supper-move-cut.png)
+
+Choose **Move cut** and play the scene again. Mira should still finish at
+frame 108. Use **Undo** to return to 72 before comparing your export with
+the first movie.
 
 For another plan, use **Stage** to try matched views over each shoulder.
 Keep both cameras on the same side of the line between the diners. If a
@@ -109,8 +114,12 @@ straight to the sample clips.
 
 After watching the scene and checking the words, choose **Approve animatic**.
 The first suggested take covers shots 1 and 2. Check shots 3 and 4 as well.
-With a keyboard, Tab to each checkbox and press Space. Leave the size at
-**720p** and choose **Build Take Score**. This step works offline.
+With a keyboard, Tab to each unchecked box and press Space. All four
+pictures should still say **Drawing · Provisional**.
+
+![All four shots are checked in order, from Supper through The listener and The latch to The answer.](images/supper-shots.png)
+
+Leave the size at **720p** and choose **Build Take Score**. This step works offline.
 Check that the request keeps 228 frames and trims 12.
 Find both voices and the open box for shots 1 and 3. The practice cast
 uses separate silhouette views. Open **Generation prompt**. Mira is in
