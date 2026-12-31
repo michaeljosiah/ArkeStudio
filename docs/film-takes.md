@@ -27,8 +27,9 @@ a partial screenplay would hide those lines in Read.
 
 Saving words leaves the Cut and the imported recording in place. Return
 to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
-to the guide first. Mute its track before placing the readings so each
-line plays once.
+to the guide first. If it shares a track with other scenes, choose **Set
+aside as guide** on that recording before placing the readings. Muting
+the whole track would silence the other scenes too.
 
 ## Plan a conversation
 
@@ -581,11 +582,21 @@ uses its own transcript when available. Listen before relying on the text.
 
 In **Animatic → Take Score timing**, a sound that prevents approval shows
 its Cut frames. Choose **Go to scene frame** to listen from that point.
-**Open shot** takes you to Storyboard. If you brought in a single track for
-the whole conversation, keep it for rehearsal. Link the spoken lines to
-their shots and choose their readings. Mute the rehearsal track, then
-place each reading once on Dialogue. If the track also carries sound you
-need, review the overlap in the Cut before muting the whole track.
+**Open shot** takes you to Storyboard. If you brought in a recording of
+the whole conversation, keep it for rehearsal.
+
+1. Check the name, track and Cut frames beside **Set aside as guide**.
+   Listen for music or effects you still need in that recording.
+2. Choose **Set aside as guide**, then **Move to muted track**. Only
+   this clip moves. Its timing, trim and level stay the same. **Undo**
+   puts it back. You can also unmute the new Guide track to listen again.
+3. Leave the guide muted while you place each reading once on Dialogue.
+   If you still need to write the lines, choose **Open screenplay**.
+
+The shortcut works for an imported dialogue clip entirely inside this
+scene. If it crosses a boundary, follows a picture, supplies another
+clip’s sound or sits on a track with level rides, review it in the Cut.
+Only mute a whole track if you want to silence every clip on it.
 
 When a line has no recording, look for the speaker, shot and line number
 in **Take Score timing**. On a phone, open **Details** first. If the same
@@ -738,7 +749,8 @@ sound**, choose **Listen alone**. Play the whole recording without skipping
 or muting. Even a faint copy of a line can double a voice in the final mix.
 
 - If you hear words, choose **I hear speech**. Use **Go to Cut frame** to
-  find the clip. Remove it or mute its track before approving the scene.
+  find the clip. Remove it or, if you can silence every clip on its
+  track, mute the track before approving the scene.
 - If the recording is clear, choose **No speech heard**. When a recording
   plays several times, one listen covers all its uses in this scene.
 

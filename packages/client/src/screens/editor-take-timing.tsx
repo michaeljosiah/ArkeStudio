@@ -72,7 +72,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
             worldId={review.worldId} close={() => setWatch(null)} />
         </Suspense>}
       </>}
-      {open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+      {open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} onCommands={onCommands} range={capture?.ok ? capture.range : null}
         missingPictures={!!capture && !capture.ok && !!capture.pictureGaps?.length}
         incompleteAudio={capture?.ok ? undefined : capture?.temporary}
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}

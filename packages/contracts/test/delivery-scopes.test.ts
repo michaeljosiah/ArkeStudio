@@ -14,6 +14,7 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  sceneDialogueGuides,
   calculateDialogueTiming,
   performanceClipFrames,
   secondsToFrames,
@@ -992,6 +993,54 @@ describe("one timeline, three delivery scopes (#682)", () => {
         assert.deepEqual(at(plan, frame - start), at(film, frame), `scope at ${start}, Cut frame ${frame}`);
       }
     }
+  });
+
+  it("sets aside only a whole independent dialogue guide and keeps the episode mix reversible (#3822)", () => {
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_1", durationSec: 4 }]),
+      scene("sc_b", 2, [{ id: "sh_2", durationSec: 6 }])], episodes: [episode("ep_one", 1, ["sc_a", "sc_b"])],
+      selections: { sh_1: { trimInSec: 0, startFrameArtifactId: PLATE }, sh_2: { trimInSec: 0, startFrameArtifactId: PLATE } } });
+    value.meta.kind = "series";
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const source = { kind: "artifact" as const, artifactId: BELLS, label: "Voices" };
+    timeline.tracks.push({ id: "tr_voice", name: "Voices", kind: "dialogue", order: 1, muted: false,
+      levelDb: -2, ducks: false, temporary: true, clips: [
+        { id: "cl_before", source, startFrame: 0, durationFrames: 70, sourceInFrames: 0 },
+        { id: "cl_mix", source, startFrame: 100, durationFrames: 149, sourceInFrames: 12, gainDb: -3,
+          soundFade: { inFrames: 4, outFrames: 5 } },
+      ] });
+    const artifacts = [board, { ...board, id: BELLS, file: "voices.wav", kind: "audio" as const,
+      mediaInfo: { durationSec: 12, hasAudio: true } }];
+    const { range } = ok(captureAnimaticRange(value, artifacts, "sc_b"));
+    const choices = () => sceneDialogueGuides(value, range, artifacts);
+    assert.equal(choices().length, 1);
+    const track = timeline.tracks.at(-1)!;
+    const [before, mix] = track.clips;
+    assert.ok(before && mix);
+    const saved = ProductionTimelineSchema.parse(JSON.parse(JSON.stringify(
+      applyTimelineCommands(timeline, choices()[0]!.commands("cl_kept")))));
+    const guide = saved.tracks.at(-1)!;
+    assert.equal(guide.muted, true);
+    assert.equal(guide.levelDb, -2);
+    assert.equal(guide.ducks, false);
+    assert.equal(guide.temporary, true);
+    assert.deepEqual(guide.clips, [{ ...mix, id: "cl_kept", role: "dialogue" }]);
+    const episodeAudio = (cut: typeof timeline) => ok(buildAnimaticPreview({ production: value, artifacts,
+      timeline: { status: "ready", timeline: cut }, preset: "review-cut", scope: { kind: "episode", episodeId: "ep_one" } })).plan.audio;
+    assert.deepEqual(episodeAudio(saved), episodeAudio(timeline).filter(item => item.clipId !== mix.id));
+    const undone = undoTimelineHistory(saved);
+    assert.deepEqual(undone.tracks, timeline.tracks);
+    assert.deepEqual(redoTimelineHistory(undone).tracks, saved.tracks);
+    for (const change of [{ startFrame: 99 }, { durationFrames: 151 }, { linkedClipId: before.id },
+      { anchor: { clipId: before.id, atFrame: 0 } }, { source: { ...source, artifactId: PLATE } }]) {
+      track.clips[1] = { ...mix, ...change };
+      assert.deepEqual(choices(), []);
+    }
+    track.clips[1] = mix;
+    before.performanceSourceClipId = mix.id;
+    assert.deepEqual(choices(), []);
+    delete before.performanceSourceClipId;
+    assert.deepEqual(sceneDialogueGuides(value, range, [board]), []);
   });
 
   it("seeks to the same drawing, footage and sound on exact scene and episode frames (#3822)", () => {
