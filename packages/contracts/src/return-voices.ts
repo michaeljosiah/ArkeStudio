@@ -7,6 +7,7 @@ import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange,
 import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
 import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
 import { legacySceneView } from "./scene-flow.js";
+import { linkedSoundCues } from "./score-record.js";
 import { sha256Hex } from "./sha256.js";
 import { captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
@@ -189,8 +190,11 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
         if (!pause) return null;
         const target = production.performances.find(read => read.id === pause.performanceId)?.target;
         const scene = production.scenes.find(item => item.id === target?.sceneId);
-        const linked = scene?.score?.sound?.cues?.filter(cue => cue.blockId === target?.blockId).map(cue => cue.text);
-        pauses.push({ ...pause, ...(linked?.length && { cues: linked }) });
+        const spots = linkedSoundCues(scene?.score?.spots).filter(cue => cue.blockId === target?.blockId);
+        const notes = scene?.score?.sound?.cues?.filter(cue => cue.blockId === target?.blockId) ?? [];
+        const linked = [...notes, ...spots].map(cue => cue.text);
+        pauses.push({ ...pause, ...(linked.length && { cues: linked }),
+          ...(spots.length && { spots: spots.map(cue => cue.spot) }) });
       }
     }
   }
@@ -345,6 +349,7 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
     ...(checked?.pauses.length && { pauses: checked.pauses.map(pause => pause.changes) }),
     ...(checked?.pauses.some(pause => pause.cues) && { cues: checked.pauses.map(pause => pause.cues ?? []) }),
+    ...(checked?.pauses.some(pause => pause.spots) && { spots: checked.pauses.map(pause => pause.spots ?? []) }),
     approvalId: checked?.record.requestId ?? null, approvalDigest: checked?.record.digest ?? null }));
   return { sound, commands, expectedDigest, checked, groupId: checked?.pauses.length ? "dialogue-pause" : "dialogue",
     shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,

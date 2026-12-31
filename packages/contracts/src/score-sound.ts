@@ -174,7 +174,7 @@ export function sceneSoundBoard(input: {
   }
   const spoken = score.beats.flatMap(beat => beat.lines).filter(line => line.kind === "dialogue" && line.speaker !== undefined);
   const readings = production.timeline?.status === "ready" && production.timeline.timeline === timeline
-    ? scoreReadings(production, sceneId, spoken, input.artifacts) : null;
+    ? scoreReadings(production, sceneId, spoken, input.artifacts, input.spots) : null;
   // A line is in the cut where any shot that covers its block is: the first of them the cut plays.
   const covering = new Map<string, string[]>();
   for (const shot of input.shots ?? []) for (const cover of shot.covers ?? []) covering.set(cover.blockId, [...(covering.get(cover.blockId) ?? []), shot.id]);
@@ -183,6 +183,11 @@ export function sceneSoundBoard(input: {
       ?? (line.shotId !== undefined && spans.has(line.shotId) ? line.shotId : undefined);
   const length = sec(stretch.endFrame - stretch.startFrame);
   const placeSpot = (spot: ScoreSpot): SoundBoardCue => {
+    if (spot.followWord) {
+      const time = readings?.linked.get(spot.id);
+      if (!time) return { spot, outside: true };
+      return { spot, atSec: time.atSec, ...(time.endSec !== undefined && { endSec: time.endSec }), outside: false };
+    }
     // A room's bed and the scene's "no music" are the scene's, start to end, wherever they were placed.
     if (spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true))) return { spot, atSec: 0, endSec: length, outside: false };
     const at = soundBoardPlace({ shots }, spot.takeId, spot.atSec);

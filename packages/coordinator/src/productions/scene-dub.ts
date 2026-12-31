@@ -156,7 +156,7 @@ export function sceneBoardFor(store: WorldStore, productionId: string, sceneId: 
   if (timeline === null) return { ok: false, refusal: "The production has no cut to dub from." } as const;
   const names = new Map(bundle.sheets.map(sheet => [sheet.id, sheet.name]));
   const score = sceneScore({ scene, beats: [], defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf: id => names.get(id) });
-  const board = sceneSoundBoard({ production, timeline, sceneId: scene.id, score, spots: scene.score?.spots ?? [], shots: orderedShots(scene) });
+  const board = sceneSoundBoard({ production, timeline, sceneId: scene.id, score, spots: scene.score?.spots ?? [], shots: orderedShots(scene), artifacts: bundle.artifacts });
   if (board === null) return { ok: false, refusal: `Scene ${scene.number} has no stretch of the cut to dub.` } as const;
   return { ok: true, production, scene, timeline, score, names, board } as const;
 }

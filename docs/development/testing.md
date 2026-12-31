@@ -656,6 +656,15 @@ Direct and Chat must keep frames 24 and 84 in both linear scenes and
 Flow. Approval must still ask for the missing picture. Break the shared
 pause and check that neither cue can claim confirmed timing.
 
+Check the linked room dip and box effect in that fixture. They should
+follow the same two first words through reopen and Undo. The dip must
+stay half a second long. In `scene-score-direct.test.tsx`, rewrite the
+line, open the held effect and choose **Keep take time**. Check that the
+write clears only the link and retains the original take time.
+`score-sound.test.ts` checks the local dub prompt, a muted reading and
+a dip too long for the scene. `productions/scene-score.test.ts` checks
+that the first link raises the world schema and unlinking keeps it there.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.

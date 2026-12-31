@@ -172,6 +172,18 @@ describe("the Score read with its records", () => {
 
 describe("a Score's spotted sounds (turn 294, step 2)", () => {
   const take = "tk_01J8E0000000000000000000T1";
+  it("links only a chosen effect or timed room dip and keeps the person's original placement", () => {
+    const spot = { lane: "effect" as const, takeId: take, atSec: 2, what: "Knock", followWord: "blk_wait" };
+    const patch = { spots: { sp_knock: spot } };
+    assert.equal(ChatSetScorePatchSchema.safeParse(patch).success, false);
+    const linked = applyScorePatch(undefined, ScorePatchSchema.parse(patch), blocks)!;
+    assert.equal(scoreWithin(linked, new Set())?.spots?.[0]?.followWord, "blk_wait", "a lost line can be relinked");
+    const back = applyScorePatch(linked, { spots: { sp_knock: { followWord: null } } }, blocks);
+    assert.deepEqual(back?.spots, [{ id: "sp_knock", lane: "effect", takeId: take, atSec: 2, what: "Knock", by: "person" }]);
+    for (const lane of ["music", "room", "line"] as const) {
+      assert.throws(() => applyScorePatch(undefined, { spots: { sp_knock: { ...spot, lane } } }, blocks));
+    }
+  });
   it("keeps a spot in its take's own seconds, merges a change, takes a flag away, and keeps them in the order heard", () => {
     const placed = applyScorePatch(undefined, ScorePatchSchema.parse({ spots: {
       sp_crack: { lane: "effect", takeId: take, atSec: 19.6, what: "Plastic bottle cracks in his fist", loud: "loud", near: "close" },

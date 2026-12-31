@@ -153,8 +153,9 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       {sound?.bed && <p>{sound.bed}</p>}
       {sound?.music && <p><b>Music</b> {sound.music}</p>}
       {board && board.cues.map(({ spot, atSec, endSec, outside }) => <p key={spot.id}>
-        {outside ? "Outside the Cut" : atSec === undefined ? "Scene" : seconds(atSec)}
+        {outside ? (spot.followWord ? "Check first word and duration" : "Outside the Cut") : atSec === undefined ? "Scene" : seconds(atSec)}
         {endSec !== undefined && <>–{seconds(endSec)}</>} · {spot.dip ? "Falls away" : spot.none ? "No music" : spot.what ?? spot.lane}
+        {spot.followWord && atSec !== undefined && <> · First word at Cut frame {board.startFrame + Math.round(atSec * board.frameRate)}</>}
       </p>)}
       {!sound && (!board || !board.cues.length) && <p>No scene cues yet</p>}
     </footer>

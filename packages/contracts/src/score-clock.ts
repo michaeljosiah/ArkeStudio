@@ -64,7 +64,7 @@ function savedClock(production: ProductionBundle, sceneId: string, shots: readon
   if (!cuts.length || new Set(cuts.map(slot => slot.shotId)).size !== cuts.length ||
     cuts.some((slot, i) => i > 0 && slot.startSec !== cuts[i - 1]!.endSec)) return null;
   const origin = Math.min(cuts[0]!.startSec, ...Array.from(readings.byLine.values(), item => item.start));
-  return { cuts, origin, byLine: readings.byLine, rate: readings.rate };
+  return { cuts, origin, byLine: readings.byLine, rate: readings.rate, linked: readings.linked };
 }
 
 /**
@@ -151,12 +151,15 @@ export function scoreClock(input: {
     return { who: moment.look.who, at: moment.look.at, glance: moment.look.glance === true, lineKey: moment.lineKey, start: round(moment.start), end: round(Math.max(end, moment.start + 0.2)) };
   });
   const startOf = new Map(placed.map((span) => [span.key, span.start]));
-  const cues = (input.sound?.cues ?? []).flatMap((cue) => {
+  const cues: ClockCue[] = (input.sound?.cues ?? []).flatMap((cue) => {
     const line = input.lines.find((candidate) => candidate.blockId === cue.blockId);
     const cutFrame = line && saved?.byLine.get(line.key)?.cueFrame;
     if (saved && cutFrame !== undefined) return [{ text: cue.text, at: Math.max(0, cutFrame / saved.rate - saved.origin), cutFrame }];
     const start = line === undefined ? undefined : startOf.get(line.key);
     return start === undefined ? [] : [{ text: cue.text, at: start }];
   });
+  if (saved) for (const { text, cutFrame } of saved.linked.values()) {
+    cues.push({ text, at: Math.max(0, cutFrame / saved.rate - saved.origin), cutFrame });
+  }
   return { lengthSec, cut, lines: placed, looks, cues };
 }

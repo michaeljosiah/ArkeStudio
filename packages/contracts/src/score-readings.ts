@@ -6,12 +6,14 @@ import { performanceLineKey, resolvePerformanceLine } from "./performance.js";
 import { performanceWords } from "./performance-words.js";
 import { audibleTracks } from "./render-plan.js";
 import { confirmedCueFrames } from "./return-voices.js";
+import { linkedSoundCues, type ScoreSpot } from "./score-record.js";
 import { sha256Hex } from "./sha256.js";
 import { effectiveAudioRole, sceneStretches } from "./timeline.js";
 
 /** SPEC-069 R-12–14. Read the same physical windows as playback. A selected
  * recording alone supplies neither placement nor permission to move a cue. */
-export function scoreReadings(production: ProductionBundle, sceneId: string, lines: readonly ScoreLine[], artifacts?: readonly ArtifactSidecar[]) {
+export function scoreReadings(production: ProductionBundle, sceneId: string, lines: readonly ScoreLine[], artifacts?: readonly ArtifactSidecar[],
+  spots?: readonly ScoreSpot[]) {
   const state = production.timeline;
   if (state?.status !== "ready" || !production.performances.length) return null;
   const scene = production.scenes.find(item => item.id === sceneId);
@@ -20,6 +22,7 @@ export function scoreReadings(production: ProductionBundle, sceneId: string, lin
   if (!scene || !stretch) return null;
   const slots = dialogueSlots(production);
   const rate = timeline.frameRate;
+  const links = linkedSoundCues(spots ?? scene.score?.spots);
   const byLine = new Map<string, { start: number; end: number; frames: ReturnType<typeof soundFrames>; cueFrame?: number }>();
   let confirmed: Map<string, number> | undefined;
   const seen = new Set<string>();
@@ -50,8 +53,9 @@ export function scoreReadings(production: ProductionBundle, sceneId: string, lin
     if (frames.start < stretch.startFrame || frames.end > stretch.endFrame) continue;
     const interval = { start, end, frames };
     byLine.set(line.key, interval);
-    // R-32. A Score cue belongs to the words. A spot placed on a take has its own clock.
-    if (!blockId || !scene.score?.sound?.cues?.some(cue => cue.blockId === blockId)) continue;
+    // R-32. Only explicit links and the Score's own cue notes follow words.
+    if (!blockId || (!scene.score?.sound?.cues?.some(cue => cue.blockId === blockId) &&
+      !links.some(link => link.blockId === blockId))) continue;
     const choice = source.takeSound;
     if (choice?.pauseDigest) {
       if (!artifacts) continue;
@@ -66,5 +70,17 @@ export function scoreReadings(production: ProductionBundle, sceneId: string, lin
       byLine.set(line.key, { ...interval, cueFrame: soundFrames({ startSec: onset, endSec: end }, rate).start });
     }
   }
-  return byLine.size ? { slots, byLine, rate } : null;
+  if (!byLine.size) return null;
+  // Resolve after duplicate readings have been ruled out. Keep a dip whole or hold it for review.
+  const linked = new Map<string, { text: string; cutFrame: number; atSec: number; endSec?: number }>();
+  for (const { spot, text, blockId } of links) {
+    const line = lines.find(item => item.blockId === blockId);
+    const cutFrame = line && byLine.get(line.key)?.cueFrame;
+    if (cutFrame === undefined || cutFrame < stretch.startFrame || cutFrame >= stretch.endFrame) continue;
+    const atSec = (cutFrame - stretch.startFrame) / rate;
+    const endSec = spot.endSec === undefined ? undefined : atSec + (spot.endSec - spot.atSec);
+    if (endSec !== undefined && endSec > (stretch.endFrame - stretch.startFrame) / rate + 1e-6) continue;
+    linked.set(spot.id, { text, cutFrame, atSec, ...(endSec !== undefined && { endSec }) });
+  }
+  return { slots, byLine, rate, linked };
 }

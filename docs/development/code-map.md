@@ -1512,8 +1512,12 @@ screenplay block in that comparison. `score-readings.ts` uses the
 selected recording’s measured first word. For a confirmed pause change
 it uses `confirmedCueFrames`, which checks the actual scene mix through
 the delivery voice checks. Direct, Sheet, Sound and `get_scene_sound`
-share the Cut frame. Keep these Score notes separate from take-relative
-spots and placed clips. Neither changes when the note follows the words.
+share the Cut frame. A person can also set `ScoreSpot.followWord` to a
+dialogue block on an effect or timed room dip. The first link raises the
+world to schema 205. The spot retains its original take time for unlinking.
+`sceneSoundBoard` supplies resolved times to the dub planner. A missing
+word or an overrun holds the spot for review and prevents a new dub.
+Existing Cut clips and unlinked spots keep their own timing.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.

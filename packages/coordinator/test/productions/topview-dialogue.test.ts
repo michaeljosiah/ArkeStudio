@@ -86,7 +86,10 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     scene.script = { blocks: [action, ...blocks] };
     scene.score = { sound: { cues: [
       { blockId: "blk_ask", text: "Bell" }, { blockId: "blk_reply", text: "Latch" },
-    ] } };
+    ] }, spots: [
+      { id: "sp_hush", lane: "room", dip: true, takeId: "tk_01J8E0000000000000000000T1", atSec: .25, endSec: .75, followWord: "blk_ask", by: "person" },
+      { id: "sp_box", lane: "effect", what: "Box closes", takeId: "tk_01J8E0000000000000000000T1", atSec: .5, followWord: "blk_reply", by: "person" },
+    ] };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
     const propId = "prop_" + ulid(), folder = join(dir, "references", propId);
     const states = ["Closed", "Open"].map(name => ({ id: "pst_" + ulid(), name,
