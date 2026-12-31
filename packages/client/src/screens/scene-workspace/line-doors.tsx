@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   formatMicroUsd,
   legacyVoiceModel,
   MAX_PERFORMANCE_RECORDING_BYTES,
+  mutedDialogueGuides,
   PERFORMANCE_AUDIO_FILES,
   speechPlanLabel,
   normalizeSpeechText,
@@ -23,12 +24,15 @@ import {
 import { Button } from "../../components/ui.js";
 import { EditorDialog } from "../../components/editor-dialog.js";
 import { dismissPlayback, playClip, playbackSnapshot } from "../../lib/audio.js";
+import type { Excerpt } from "./guide-excerpt.js";
 import { generatePerformance, send, subscribePerformanceResults, subscribeQueueResults, subscribeVoiceUploadConfirmations, useStoreSelector } from "../../lib/store.js";
 import { RemoteVoiceUploadConfirmation } from "../../components/remote-voice-upload-confirmation.js";
 import { SentAs } from "../../components/voice-direction.js";
 
 /** One line the character speaks in the scene, as the dialog lists it (SPEC-044 R-16). */
 export interface SpokenLine { id: string; shotId: string; blockId?: string; number: number; text: string }
+
+const GuideExcerpt = lazy(() => import("./guide-excerpt.js"));
 
 /** Never substitute another reader from the same provider for the assigned model. */
 export function useLineReader(world: WorldBundle, sheet?: Sheet) {
@@ -107,6 +111,12 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   const stream = useRef<MediaStream | null>(null), recorder = useRef<MediaRecorder | null>(null);
   const captureGeneration = useRef(0), preview = useRef<string | null>(null), pending = useRef<string | null>(null);
   const bridge = globalThis.window?.arke;
+  const guides = review && bridge?.stagePerformanceAudio ? mutedDialogueGuides(production, world.artifacts, scene.id) : [];
+  const [guideId, setGuideId] = useState("");
+  const [excerpt, setExcerpt] = useState<Excerpt | null>(null);
+  const guide = guides.find(item => item.clipId === guideId);
+  const stale = guideId && (!guide || (excerpt && (excerpt.revision !== guide.revision ||
+    excerpt.hash !== guide.file.hash || excerpt.artifactId !== guide.file.id)));
   const stopTracks = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
   const clearPreview = () => {
     if (preview.current) { if (playbackSnapshot().clip?.url === preview.current) dismissPlayback(); URL.revokeObjectURL(preview.current); preview.current = null; }
@@ -114,7 +124,7 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   const discard = () => {
     captureGeneration.current++;
     if (recorder.current?.state === "recording") recorder.current.stop();
-    stopTracks(); clearPreview(); setBlob(null); setPhase("idle"); setNotice("");
+    stopTracks(); clearPreview(); setBlob(null); setGuideId(""); setExcerpt(null); setPhase("idle"); setNotice("");
     // Consent describes these bytes alone, even if the next read has the same words.
     setBasis(""); setOneSpeaker(false); setNoMusic(false); setCloud(false);
   };
@@ -161,7 +171,7 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   const chooseFile = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
     input.value = "";
-    if (!file || !review || busy || !line || blob) return;
+    if (!file || !review || busy || !line || blob || guideId) return;
     const format = PERFORMANCE_AUDIO_FILES.find(item => file.name.toLowerCase().endsWith("." + item.extension));
     if (!format) return setNotice("Choose a WAV, MP3 or M4A recording.");
     if (!file.size) return setNotice("This recording is empty.");
@@ -180,7 +190,19 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
     }
   };
   const keep = async () => {
-    if (!blob || !basis || !line || !bridge?.stagePerformanceAudio) return;
+    if (!basis || !line || !bridge?.stagePerformanceAudio || busy) return;
+    if (excerpt) {
+      if (stale || !oneSpeaker || !noMusic) return;
+      const requestId = ulid(); pending.current = requestId;
+      setPhase("staging");
+      if (!send({ kind: "keep-guide-reading", worldId: world.meta.worldId, productionId: production.meta.id,
+        sceneId: scene.id, shotId: line.shotId, ...(line.blockId ? { blockId: line.blockId } : {}), expectedSceneVersion: scene.version,
+        requestId, guide: excerpt, captureBasis: basis, select: false, attestations: ["single-speaker", "no-music"] })) {
+        pending.current = null; setPhase("captured"); setNotice("The studio disconnected. Try saving again.");
+      }
+      return;
+    }
+    if (!blob) return;
     setPhase("staging");
     const generation = captureGeneration.current;
     try {
@@ -200,23 +222,38 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
   return (
     <LineSheet title="Record a line" onClose={onClose} review={review}>
       <LineChoice production={production} sceneId={scene.id} lines={lines} value={lineId}
-        disabled={busy || blob !== null} onChange={(id) => { discard(); setLineId(id); }} />
+        disabled={busy || blob !== null || !!guideId} onChange={(id) => { discard(); setLineId(id); }} />
       {line ? <blockquote className="fy-linedoor__text">{line.text}</blockquote> : <p className="fy-linedoor__note">no line to read</p>}
-      <div className="fy-linedoor__actions">
+      {guideId ? <>
+        {stale || !guide ? <p role="alert">The guide changed. Discard this excerpt and check the current Cut.</p> : <>
+          {guides.length > 1 && !excerpt ? <label className="fy-linedoor__line">Guide
+            <select value={guideId} onChange={event => setGuideId(event.target.value)}>
+              {guides.map(g => <option key={g.clipId} value={g.clipId}>{g.label}</option>)}
+            </select>
+          </label> : <strong>{guide.label}</strong>}
+          <Suspense fallback={<span role="status">Opening the guide…</span>}>
+            <GuideExcerpt key={[guideId, guide.revision, guide.file.id, guide.file.hash].join("/")} guide={guide} slug={world.meta.slug}
+              excerpt={excerpt} choose={setExcerpt} />
+          </Suspense>
+        </>}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={discard}>Discard</Button>
+      </> : <div className="fy-linedoor__actions">
         <Button size="sm" disabled={busy || !line || blob !== null} onClick={() => { void start(); }}>Start</Button>
         <Button size="sm" disabled={phase !== "recording"} onClick={() => { setPhase("stopping"); recorder.current?.stop(); }}>Stop</Button>
         {review && bridge?.stagePerformanceAudio && !blob && <>
           <input ref={picker} type="file" hidden accept={PERFORMANCE_AUDIO_FILES.map(item => "." + item.extension).join(",")}
             disabled={busy || !line} onChange={event => chooseFile(event.currentTarget)} />
           <Button size="sm" variant="outline" disabled={busy || !line} onClick={() => picker.current?.click()}>Choose recording</Button>
+          {!!guides.length && <Button size="sm" variant="outline" disabled={busy || !line}
+            onClick={() => { discard(); setGuideId(guides[0]!.clipId); }}>From guide</Button>}
         </>}
         {blob && <Button size="sm" variant="ghost" onClick={() => { if (!preview.current) preview.current = URL.createObjectURL(blob); void playClip({ id: `capture/${line?.shotId ?? ""}`, url: preview.current, title: `${sheet.name} · take` }); }}>Play</Button>}
         {blob && <Button size="sm" variant="ghost" disabled={phase === "staging"} onClick={discard}>Discard</Button>}
-      </div>
+      </div>}
       <p role="status" aria-live="polite" className="fy-linedoor__note">
         {phase === "recording" ? "recording · press Stop when finished" : phase === "permission" ? "asking for the microphone" : phase === "staging" ? "keeping" : notice}
       </p>
-      {blob && phase !== "kept" && (
+      {(blob || (excerpt && !stale)) && phase !== "kept" && (
         <div className="fy-linedoor__keep">
           <label>Who performed it
             <select value={basis} disabled={busy} onChange={(event) => setBasis(event.target.value as typeof basis)}>
@@ -228,9 +265,10 @@ export function RecordLineSheet({ world, production, scene, sheet, lines, onClos
           </label>
           <label><input type="checkbox" checked={oneSpeaker} disabled={busy} onChange={(event) => setOneSpeaker(event.target.checked)} /> one speaker</label>
           <label><input type="checkbox" checked={noMusic} disabled={busy} onChange={(event) => setNoMusic(event.target.checked)} /> no music</label>
-          <label><input type="checkbox" checked={cloud} disabled={busy} onChange={(event) => setCloud(event.target.checked)} /> may be sent to cloud models</label>
+          {excerpt ? <p>Only this excerpt is copied. Saving it grants no permission to send audio.</p> :
+            <label><input type="checkbox" checked={cloud} disabled={busy} onChange={(event) => setCloud(event.target.checked)} /> may be sent to cloud models</label>}
           {review && <p>Check the words and listen in Other readings before choosing this recording.</p>}
-          <Button size="sm" variant="primary" disabled={busy || !basis || !bridge?.stagePerformanceAudio} onClick={() => { void keep(); }}>{review ? "Save for review" : "Keep"}</Button>
+          <Button size="sm" variant="primary" disabled={busy || !basis || !bridge?.stagePerformanceAudio || (!!excerpt && (!oneSpeaker || !noMusic))} onClick={() => { void keep(); }}>{review ? "Save for review" : "Keep"}</Button>
           {!bridge?.stagePerformanceAudio && <p className="fy-linedoor__note">Keeping a line needs the desktop app.</p>}
         </div>
       )}

@@ -6948,6 +6948,8 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-linedoor__line > select { flex: 1; min-width: 0; }
 .fy-linedoor__text { margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; font: 400 12px/1.5 var(--font-sans); }
 .fy-linedoor__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fy-linedoor__actions:has(input), .fy-linedoor__actions:has(span) { align-items: center; font-size: var(--text-sm); }
+.fy-linedoor__actions input[type="number"] { width: 108px; padding: 6px; color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 6px; }
 .fy-linedoor__note { margin: 0; font: 400 10px var(--font-mono); color: var(--neutral-400); }
 .fy-linedoor__keep { display: flex; flex-direction: column; gap: 8px; font: 400 11.5px var(--font-sans); }
 .fy-linedoor__keep > label { display: flex; align-items: center; gap: 8px; }

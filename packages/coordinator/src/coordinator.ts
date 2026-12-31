@@ -18166,6 +18166,7 @@ export class Coordinator {
         catch (error) { this.rejectEnqueue(msg.requestId, msg.kind, describeCoordinatorError(error)); }
         return;
       }
+      case "keep-guide-reading":
       case "keep-performance-recording": {
         const store = this.opts.provider.openStore?.();
         try {
@@ -18185,7 +18186,9 @@ export class Coordinator {
             productionId: msg.productionId, status: "kept", performance, ...(reason ? { reason } : {}) });
         } catch {
           this.emit({ type: "performance.result", at: this.nowIso(), requestId: msg.requestId, worldId: msg.worldId,
-            productionId: msg.productionId, status: "refused", reason: "The recording could not be kept. Check the current authored line, desktop audio tools and capture, then retry. Existing performances are retained." });
+            productionId: msg.productionId, status: "refused", reason: msg.kind === "keep-guide-reading"
+              ? "Check the muted guide, excerpt and current line, then try again. Existing readings are unchanged."
+              : "The recording could not be kept. Check the current authored line, desktop audio tools and capture, then retry. Existing performances are retained." });
         }
         return;
       }

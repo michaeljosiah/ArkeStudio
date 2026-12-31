@@ -123,6 +123,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "restore-topview-return": "studio",
   "apply-return-conform": "studio",
   "review-performance": "studio", "purge-performance": "studio", "keep-performance-recording": "studio",
+  "keep-guide-reading": "studio",
   "resume-character-voice-sample": "studio", "prepare-character-voice-sample": "studio", "accept-character-voice-sample": "studio",
   "clear-character-voice-sample": "studio", "withdraw-character-voice-sample": "studio", "generate-character-voice-sample": "studio",
   "generate-character-sheet": "studio", "accept-character-sheet": "studio", "generate-character-looks": "studio",

@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
-  orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
+  mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
   performanceWords, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals,
@@ -19,6 +19,8 @@ import { clearShotFrame } from "../../src/takes/boundary.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { acceptStill, recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { keepPerformanceRecording } from "../../src/audio/performances.js";
+import { createAudioMediaTools } from "../../src/audio/media-tools.js";
+import { createNodeMediaProcessRunner } from "../../src/media/node-media-process.js";
 import { checkPerformanceWords } from "../../src/audio/performance-words.js";
 import { reviewPerformance } from "../../src/audio/performance-review.js";
 import { rejectTake } from "../../src/takes/review.js";
@@ -189,6 +191,77 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   return { get store() { return store; }, production, base, sceneId, cut, dir, recordings, blocks, productionId,
     async reopen() { await store.close(); store = await WorldStore.open(dir); } };
 }
+
+it("keeps only the chosen reply from a muted Episode 2 guide for local review (#3822)", { skip: !hasMediaTools }, async t => {
+  const dir = await makeTempWorld();
+  const runner = createNodeMediaProcessRunner({ ffmpeg: process.env.ARKE_FFMPEG ?? "ffmpeg", ffprobe: process.env.ARKE_FFPROBE ?? "ffprobe" });
+  const tools = createAudioMediaTools(runner);
+  const file = "conversation.flac", path = join(dir, "artifacts", file), artifactId = "ar_" + ulid();
+  const master = wav(Array.from({ length: 7 * 48000 }, (_, i) => Math.round(5000 * Math.sin(i / (i < 192000 ? 14 : 8)))));
+  await writeFile(join(dir, "conversation.wav"), master);
+  const encoded = await runner.run("ffmpeg", ["-nostdin", "-v", "error", "-i", join(dir, "conversation.wav"), path],
+    { signal: t.signal, timeoutMs: 30000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
+  assert.equal(encoded.code, 0, encoded.stderr);
+  const original = await readFile(path), hash = sha256(original).slice(0, 23);
+  await writeFile(path + ".json", JSON.stringify({ id: artifactId, file, kind: "audio", hash, origin: { by: "user" },
+    links: [], created: "2026-08-01T00:00:00Z", mediaInfo: { durationSec: 7, hasAudio: true, hasVideo: false } }));
+  const fixture = await dialogue(t, { series: true }, dir);
+  const { base, sceneId, productionId, production, blocks, cut } = fixture;
+  const timeline = () => {
+    const saved = production().timeline;
+    assert.ok(saved?.status === "ready");
+    return saved.timeline;
+  };
+  const added = newAudioTrack(timeline());
+  const edit = (muted: boolean) => ({ kind: "set-track" as const, trackId: added.trackId, muted });
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "commands", baseRevision: timeline().revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [added, edit(true),
+      { kind: "place", trackId: added.trackId, clip: { id: "cl_guide", startFrame: cut.range.startFrame,
+        durationFrames: 144, sourceInFrames: 12, role: "dialogue", source: { kind: "artifact", artifactId, label: "Conversation" } } }] });
+  const guides = () => mutedDialogueGuides(production(), fixture.store.getBundle().artifacts, sceneId);
+  assert.deepEqual(guides().map(g => [g.inSec, g.outSec]), [[.5, 6.5]]);
+  const before = structuredClone(production());
+  const guide = { clipId: "cl_guide", revision: timeline().revision, artifactId, hash, range: { inSec: 4, outSec: 6 } };
+  const message = ClientMessageSchema.parse({ ...base, kind: "keep-guide-reading", requestId: ulid(), sceneId,
+    shotId: "sh_13", blockId: blocks[1]!.id, guide, expectedSceneVersion: production().scenes.find(s => s.id === sceneId)!.version,
+    select: false, captureBasis: "authorized", attestations: ["single-speaker", "no-music"] });
+  assert.ok(message.kind === "keep-guide-reading");
+  for (const change of [{ select: true }, { cloudBasis: "self" }, { attestations: [] }, { spoolId: "another" }]) {
+    assert.equal(ClientMessageSchema.safeParse({ ...message, ...change }).success, false);
+  }
+  const spool = { async claim() { assert.fail("No capture"); }, async discard() { assert.fail("No spool"); } };
+  for (const change of [{ revision: guide.revision - 1 }, { hash: sha256("other") }, { range: { inSec: 0, outSec: 2 } },
+    { range: { inSec: 5, outSec: 7 } }, { range: { inSec: .5, outSec: 6.5 } }]) {
+    await assert.rejects(keepPerformanceRecording(fixture.store, tools, spool, { ...message, guide: { ...message.guide, ...change } }), /excerpt/);
+  }
+  const read = await keepPerformanceRecording(fixture.store, tools, spool, message, async () => blocks[1]!.text);
+  assert.equal(read.target.blockId, blocks[1]!.id);
+  assert.equal(read.provenance.outputTechnical.durationSec, 2);
+  assert.equal(read.provenance.source.kind, "artifact");
+  assert.deepEqual(read.provenance.source.range, guide.range);
+  assert.equal(read.provenance.source.sourceMediaHash, sha256(original));
+  assert.equal(read.cloudBasis, undefined);
+  const copy = await readFile(join(dir, "productions", productionId, "performances", read.id, read.file));
+  assert.equal(copy.subarray(-192000).equals(master.subarray(44 + 384000, 44 + 576000)), true);
+  await fixture.reopen();
+  assert.deepEqual(await keepPerformanceRecording(fixture.store, tools, spool, message), read);
+  await assert.rejects(keepPerformanceRecording(fixture.store, tools, spool,
+    { ...message, guide: { ...message.guide, range: { inSec: 1, outSec: 3 } } }), /another source/);
+  await assert.rejects(keepPerformanceRecording(fixture.store, tools, spool,
+    { ...message, kind: "keep-performance-recording", spoolId: "85f2c386-8cb7-4458-bb39-5248e677cae4", select: true }), /another source/);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.deepEqual(production().performanceReview, before.performanceReview);
+  assert.deepEqual(production().scenes, before.scenes);
+  assert.deepEqual(await readAudioRights(fixture.store), []);
+  assert.ok(original.equals(await readFile(path)));
+  await assert.rejects(keepPerformanceRecording(fixture.store, tools, spool, { ...message, requestId: ulid() }, async () => {
+    await applyHumanTimelineCommand(fixture.store, productionId, { kind: "commands", baseRevision: timeline().revision,
+      sourceFingerprint: storyTimelineFingerprint(production()), commands: [edit(false)] });
+    return blocks[1]!.text;
+  }), /excerpt/);
+  assert.deepEqual(guides(), []);
+  assert.equal(production().performances.length, before.performances.length + 1);
+});
 
 it("keeps the readings through a three-second picture repair in Episode 2 scene 5 (#3823)", async t => {
   const fixture = await dialogue(t, { series: true, pause: true });

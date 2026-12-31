@@ -654,6 +654,18 @@ the animatic.
   for local use. **Save for review** keeps a copy and measures the audio.
   **Discard** clears the preview and its permissions. To replace an
   existing reading, use **Retake a line → Record again → Choose recording**.
+- If a line is clear in a muted dialogue guide, open **Record a line →
+  From guide** in the desktop app. Pick the imported clip and **Play guide**.
+  Pause and choose **Start here** and **End here**, or type the times in
+  seconds from the start of the trimmed clip. **Play excerpt** to check
+  both ends. The copy includes every sound between the marks. If voices
+  overlap or you hear music, use a separate recording.
+
+  Choose **Use excerpt** only when you recognise the speaker and have
+  permission to keep the recording. Confirm who performed it, **one speaker**
+  and **no music**. **Save for review** adds a local alternative for that
+  line. The guide stays muted and the Cut stays put. Saving the excerpt
+  grants no permission to send it to a provider.
 - With a supported voice assigned, **Generate a line** opens on those
   words. Choose **Quote** to check the reader, destination and price.
   Close to leave without ordering.
