@@ -9,6 +9,7 @@ import { ScriptBlockSchema, type ScriptBlock } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { ProductionBundle } from "./client-state.js";
 import { soundFrames } from "./dialogue-timing.js";
+import { isDuckable } from "./render-plan.js";
 import { animaticLayers, type AnimaticRange } from "./take-timing.js";
 import { MixSettingsSchema } from "./timeline.js";
 
@@ -238,7 +239,7 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
 
 // Keep the signed snapshot and its original place in the film intact. Only the
 // comparison runs on scene time, including for approvals made before this change.
-export function sceneMaterial(snapshot: string) {
+export function sceneMaterial(snapshot: string, speechContext: "audible" | "legacy" = "audible") {
   const value = JSON.parse(snapshot) as AnimaticRange;
   const origin = value.startFrame;
   const { plan } = value;
@@ -257,12 +258,22 @@ export function sceneMaterial(snapshot: string) {
     })),
   };
   const sec = origin / plan.frameRate;
+  // windowPlan keeps neighbouring speech for look-ahead and release.
+  // A voice entirely outside the scene only matters to the review if
+  // its envelope reaches music or ambience that follows speech.
+  const { mix } = plan;
+  const speech = speechContext === "legacy" ? plan.speech : plan.speech.filter(region =>
+    (region.startSec < plan.totalSec && region.endSec > 0) ||
+    (mix.speechFirst && mix.duckingDb !== 0 && plan.audio.some(item =>
+      isDuckable(item.role) && item.ducks !== false &&
+      item.startSec < region.endSec + mix.releaseMs / 1000 &&
+      item.endSec > region.startSec - mix.lookAheadMs / 1000)));
   // SPEC-069 §3.2. A prompt edit advances the scene version. Compare the
   // actual screenplay, pictures and mix here. Keep the version in the
   // signed record and in the stale capture check before a new approval.
   const { sceneVersion: _sceneVersion, ...edit } = value;
   const local = { ...relative(edit), slots: value.slots.map(relative), plan: {
-    ...plan, scope: relative(plan.scope),
+    ...plan, speech, scope: relative(plan.scope),
     range: { startSec: plan.range.startSec - sec, endSec: plan.range.endSec - sec },
     effectRender,
   } };

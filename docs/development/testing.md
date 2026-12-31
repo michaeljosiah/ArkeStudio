@@ -951,6 +951,11 @@ contracts `test/delivery-scopes.test.ts`, ripple the preceding episode,
 then change a visible fade, the mix or the measured source. Only the
 unchanged scene keeps its review.
 
+Place a line entirely outside each edge of the scene. Test with silence,
+with room tone that holds its level and with room tone that ducks under
+speech. Only the last mix should need fresh review. Move one frame of
+the line inside the scene and check it as dialogue in every mix.
+
 Run `node --import tsx --test test/productions/animatic-approval.test.ts`
 from `packages/coordinator`. Check an exact return against the saved
 drawing, replace the file before confirmation, restore it and retry twice.

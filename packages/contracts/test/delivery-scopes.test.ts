@@ -36,6 +36,7 @@ import {
   STAGE_CAMERA_EVALUATOR_VERSION,
   stageSourceFingerprintInput,
   matchesAnimatic,
+  sceneMaterial,
   animaticPictureChanges,
   animaticScriptChanges,
   animaticSoundChanges,
@@ -1550,6 +1551,22 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const receipt = { finalReviewIds: [value.finalSceneReviews[0]!.requestId] };
     assert.deepEqual(evidence(episode), receipt);
     assert.deepEqual(one(range.startFrame), receipt);
+    timeline.tracks.push({ id: "tr_before", name: "Previous scene", kind: "dialogue", order: 2, muted: false, clips: [
+      { id: "cl_before", startFrame: 0, durationFrames: range.startFrame, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Earlier voice" } },
+    ] });
+    assert.equal(capture().plan.speech.at(-1)?.endSec, 0);
+    assert.deepEqual(evidence(episode), receipt, "an earlier voice cannot duck silence");
+    const existing = ok(review());
+    const { revision: _revision, ...render } = existing.plan;
+    const old = JSON.stringify({ ...capture(), plan: render, sources: [...existing.media], approvalId,
+      approvalDigest: value.animaticApprovals[0]!.digest });
+    const saved = value.finalSceneReviews[0]!;
+    saved.digest = "sha256:" + sha256Hex(sceneMaterial(old, "legacy"));
+    assert.notEqual(saved.digest, existing.digest);
+    assert.deepEqual(evidence(episode), receipt, "keep an exact review written with all neighbouring speech");
+    saved.digest = existing.digest;
+    timeline.tracks.pop();
     const firstEpisode = { kind: "episode" as const, episodeId: "ep_one" };
     const second = value.episodes[1]!;
     value.scenes.push(scene("sc_waiting", 3, [{ id: "sh_5" }]));
@@ -1648,6 +1665,48 @@ describe("one timeline, three delivery scopes (#682)", () => {
     for (const value of [{}, { ...prior, sceneId: "sc_b" }, { ...prior, productionId: "other" },
       { ...prior, script: { blocks: [one, one] } }]) {
       assert.equal(animaticScriptChanges({ ...saved, snapshot: JSON.stringify(value) }, page), null);
+    }
+  });
+
+  it("keeps scene approval only when neighbouring speech cannot change the mix (#3817)", () => {
+    const value = production({ takes: [], selections: {} });
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const files = [board, { ...board, id: BELLS, kind: "audio" as const, file: "guide.wav", mediaInfo: { durationSec: 10, hasAudio: true } }];
+    const capture = (id: string) => ok(captureAnimaticRange(value, files, id)).range;
+    const join = capture("sc_b").startFrame;
+    const source = { kind: "artifact" as const, artifactId: BELLS, label: "Guide" };
+    for (const sceneId of ["sc_a", "sc_b"]) {
+      const first = sceneId === "sc_a";
+      timeline.tracks.push({ id: "tr_voice", kind: "dialogue", name: "Other scene", order: 1, muted: true, clips: [
+        { id: "cl_voice", startFrame: first ? join : join - 25, durationFrames: 25, sourceInFrames: 0, source },
+      ] });
+      const voice = timeline.tracks.at(-1)!;
+      timeline.tracks.push({ id: "tr_bed", kind: "ambience", name: "Room", order: 2, muted: true, clips: [
+        { id: "cl_bed", startFrame: 0, durationFrames: 238, sourceInFrames: 0, source },
+      ] });
+      const room = timeline.tracks.at(-1)!;
+      for (const enabled of [false, true]) {
+        room.muted = !enabled;
+        voice.muted = true;
+        const saved = ok(animaticDecision(value, capture(sceneId)));
+        voice.muted = false;
+        const working = capture(sceneId);
+        assert.equal(working.plan.speech.length, 1, "preserve the full envelope in the player");
+        const current = ok(animaticDecision(value, working));
+        assert.equal(matchesAnimatic(saved, current.snapshot), !enabled);
+        assert.equal(matchesAnimatic(current, saved.snapshot), !enabled, "reopen an existing approval");
+        if (enabled) assert.ok(audioAtSec(working.plan, first ? working.plan.totalSec - .01 : 0)[0]!.effectiveGainDb < 0);
+      }
+      room.ducks = false;
+      const held = ok(animaticDecision(value, capture(sceneId)));
+      voice.muted = true;
+      assert.ok(matchesAnimatic(held, ok(animaticDecision(value, capture(sceneId))).snapshot), "room level held under speech");
+      voice.muted = false;
+      voice.clips[0]!.startFrame += first ? -1 : 1;
+      assert.equal(animaticDecision(value, capture(sceneId)).ok, false, "one frame of the guide is audible");
+      timeline.tracks.splice(-2);
     }
   });
 
