@@ -4,7 +4,7 @@ import { requireUnpurgedPerformance, removePartialPerformance } from "./performa
 import { randomUUID } from "node:crypto";
 import { PerformanceIdSchema, PerformanceRecordSchema, PerformanceTargetSchema, resolvePerformanceLine, SlugSchema,
   PerformanceConversionInputSchema, estimateMicroUsd,
-  performanceLineKey, type ProductionBundle,
+  MAX_PERFORMANCE_RECORDING_BYTES, performanceLineKey, performanceRecordingExtension, type ProductionBundle,
   type ClientMessage, type PerformanceRecord, type PerformanceTarget, type ManifestModel, type Job, type TakeCost } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import type { AudioMediaTools } from "./media-tools.js";
@@ -85,8 +85,10 @@ export async function keepPerformanceRecording(store: WorldStore, tools: AudioMe
     const source = await spool.claim(request.spoolId);
     if (!source) throw new Error("The recording spool is unavailable. Capture a fresh recording.");
     {
-      const bytes = await readAudioBytes(source.absolutePath, store.closingSignal, 128 * 1024 * 1024);
-      const file = source.contentType === "audio/mp4" ? "source.m4a" : "source.webm";
+      const extension = performanceRecordingExtension(source.contentType);
+      if (!extension) throw new Error("This recording format is unsupported.");
+      const bytes = await readAudioBytes(source.absolutePath, store.closingSignal, MAX_PERFORMANCE_RECORDING_BYTES);
+      const file = `source.${extension}`;
       await store.ownedWrite(async () => {
         await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/${file}`, true), bytes);
         await atomicWriteFile(await audioWorldPath(store.dir, `${prefix}/source.json`, true), JSON.stringify({ file, hash: audioHash(bytes), target: resolved.target }));

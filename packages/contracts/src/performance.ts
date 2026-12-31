@@ -7,6 +7,20 @@ import { VoiceAssignmentSchema } from "./world.js";
 import { VoiceAudioFormatSchema } from "./voice.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 
+export const MAX_PERFORMANCE_RECORDING_BYTES = 128 * 1024 * 1024;
+export const PERFORMANCE_AUDIO_FILES = [
+  { extension: "wav", contentType: "audio/wav" },
+  { extension: "mp3", contentType: "audio/mpeg" },
+  { extension: "m4a", contentType: "audio/mp4" },
+] as const;
+
+/** Only fixed suffixes cross into the spool and the world. The native probe checks the audio itself. */
+export function performanceRecordingExtension(contentType: string) {
+  const type = contentType.toLowerCase();
+  if (type === "audio/webm" || type === "audio/webm;codecs=opus") return "webm";
+  return PERFORMANCE_AUDIO_FILES.find(item => item.contentType === type)?.extension;
+}
+
 export const PerformanceIdSchema = prefixedIdSchema("pf");
 export const PerformanceTargetSchema = z.object({
   productionId: SlugSchema, sceneId: SceneIdSchema, sceneVersion: z.number().int().positive(), shotId: ShotIdSchema,
