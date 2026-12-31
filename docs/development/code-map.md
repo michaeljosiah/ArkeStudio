@@ -918,6 +918,14 @@ approved references after an exact return and labels the footage playing now.
 a reference and final stills split adjacent groups. The Cut keeps footage
 available to `takeTiming`. Production Chat's `animaticRows` reports its
 working frames as `timing-only` without a provider duration.
+`editor-drawing-rehearsal.tsx` previews one muted shot. Contracts’
+`drawingRehearsal` checks the selected take, its dependants and the
+shot’s own drawing. Coordinator `productions/timeline.ts` repeats the
+check with live selections and verifies both files before committing
+one selection change through `choose-animatic-picture`. Existing Cut
+history restores the trim. No take review or spending decision changes.
+`singleShotClip` allows a picture fade at fixed timing. `returnSlotClip`
+still refuses to slip or retime that fade.
 `takeGuideIssue` counts complete readings by output hash for suggestions and
 manual selections. Both use the manifest limits in `take-request.ts`.
 Inspection still checks the files. The approval stores no new measurements.

@@ -10,19 +10,25 @@ import { returnCueSlip, type ReturnSlot } from "./return-mapping.js";
 import { matchesSentTake } from "./topview.js";
 import { basePictureTrack, holdDialogueStart, type ProductionTimeline, type TimelineClipCommand } from "./timeline.js";
 
-/** A slip needs one unchanged shot, with no linked or overlapping edit. */
-export function returnSlotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
+/** Changing the source at fixed timing may keep a picture fade. */
+export function singleShotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
   const picture = basePictureTrack(timeline);
   if (!picture || picture.muted) return null;
   const matches = picture.clips.filter(item => item.source.kind === "shot" && item.source.shotId === shotId);
   const clip = matches[0];
   if (!clip || matches.length !== 1 || clip.id !== clipId || clip.durationFrames !== duration ||
     clip.sourceInFrames !== sourceIn || clip.speed || clip.reverse || clip.loop || clip.linkedClipId || clip.performanceSourceClipId ||
-    clip.motion || clip.fade || clip.soundFade || clip.soundGate || clip.soundTame ||
+    clip.motion || clip.soundFade || clip.soundGate || clip.soundTame ||
     timeline.transitions?.some(edge => edge.leftClipId === clip.id || edge.rightClipId === clip.id) ||
     timeline.tracks.some(track => track.clips.some(item => item.anchor?.clipId === clip.id ||
       item.linkedClipId === clip.id || item.performanceSourceClipId === clip.id))) return null;
   return clip;
+}
+
+/** Never slip or retime a fade as part of a return. */
+export function returnSlotClip(timeline: ProductionTimeline, shotId: string, clipId: string, duration: number, sourceIn = 0) {
+  const clip = singleShotClip(timeline, shotId, clipId, duration, sourceIn);
+  return clip?.fade ? null : clip;
 }
 
 /** R-32–R-33. Translate a freshly measured preview into ordinary Cut edits.
