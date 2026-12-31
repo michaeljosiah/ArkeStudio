@@ -1798,11 +1798,17 @@ it("saves only the reviewed voice and frames and requires another watch after re
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
   const click = (label: string) => act(async () => button(label)!.click());
   let frame = -1, watched: string | null = null;
-  const render = () => act(async () => root.render(<ReturnSyncReviewPanel worldId={world.meta.worldId}
+  const render = (voiceIds?: ReadonlySet<string>) => act(async () => root.render(<ReturnSyncReviewPanel worldId={world.meta.worldId}
+    voiceIds={voiceIds ?? null}
     productionId={production.meta.id} playing={false} passages={returnSyncIntervals(current, production.returnSyncReviews)}
     frame={frame} watched={watched} seek={at => { frame = at; }} watch={item => { watched = canonicalJson([item.interval, null]); }} />));
   try {
+    await render(new Set(["voice"]));
+    assert.match(container.textContent!, /Take dialogue on Cut · Master comparison optional/);
+    assert.ok(button("Watch with master"));
     await render();
+    assert.match(container.textContent!, /Needs review/);
+    assert.doesNotMatch(container.textContent!, /Master comparison optional/);
     await click("Go to frame 50");
     assert.equal(frame, 50);
     assert.ok(button("Mark first")!.disabled, "another shot");

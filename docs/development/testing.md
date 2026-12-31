@@ -1292,8 +1292,16 @@ For an on-time question and an early reply, try just the question at
 source frame zero. Changing its measured start after preview must block
 placement. With the original measurement, reopen and check that only the
 question uses the returned picture and dialogue. Keep the reply on its
-original picture and master. Review restoration and undo the combined
-edit. In `topview-return.test.tsx` also audition an on-time second shot.
+original picture and master. Then use **Preview slot** and **Use slot
+muted** for the reply. Keep both audio sources unchanged. In **Review
+sync with the master**, only the reply should need review. The question
+should offer an optional comparison. Shorten the last word of the
+returned reply by one frame. Delivery should still ask
+for sync review at frame 84. Shortening the retained question instead
+must invalidate its voice. Restore the reply, check the question still
+uses the movie and restore it separately.
+
+In `topview-return.test.tsx` also audition an on-time second shot.
 Check that a master-only order does not offer that audition.
 
 In `return-conform.test.ts`, reject one segment with a citation and

@@ -1479,6 +1479,13 @@ and trim for a slip. An on-time shot has no trim to recover. When just
 one segment is selected, `compareVoices` uses its planned window and
 checks the muted picture clip against that slot. A single-shot request
 cannot switch another selected segment from the same pass.
+If a later edit adds a muted picture from that pass, `takeDialogueIds`
+identifies the existing `takeSound` readings for verification and for
+the master comparison labels in Take diagnostics. Match those readings
+to their complete cues in the approved slot.
+Recheck the measured words and both edges of the retained dialogue.
+The other shot still needs sync review with its master. For a single
+selection, `returnRestoration` counts only voices in that shot.
 Only whole readings inside that clip use the movie. Their
 `takeSound.offsetSec` includes the difference between the filed source
 start used on the Cut and the planned start. Restoring the master keeps

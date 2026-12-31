@@ -1734,6 +1734,14 @@ and its voice together. The other shot keeps its picture and master.
 Both cuts stay put. One **Undo** restores the previous picture and voice.
 To reject that shot, open **Review restoration** on its selected take.
 
+To finish the exchange with the original reply, choose **Preview slot**
+on the reply and check its planned start. Choose **Use slot muted**.
+The question keeps the voice from the movie. **Take dialogue on Cut**
+means you can skip the master comparison for that line. Use **Watch with
+master** on the reply and review its sync before delivery. To put the drawing
+back without changing the question, open **Review restoration** on
+the reply and choose **Restore previous picture**.
+
 **Restore master dialogue** keeps the chosen picture frames. Watch them
 with the original recording before delivery. A sync review covers only
 the frames you watched. Manual changes to the start under dialogue and

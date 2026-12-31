@@ -56,7 +56,8 @@ function difference(frames: number) {
   return count + (count === 1 ? " frame" : " frames") + (frames < 0 ? " early" : " late");
 }
 
-export function ReturnSyncReviewPanel({ passages, worldId, productionId, frame, seek, watch, watched, playing, repairs }: {
+export function ReturnSyncReviewPanel({ passages, voiceIds, worldId, productionId, frame, seek, watch, watched, playing, repairs }: {
+  voiceIds?: ReadonlySet<string> | null;
   passages: Passage[]; worldId: string; productionId: string; frame: number | null; seek: (frame: number) => void;
   watch: (item: Passage) => void; watched: string | null; playing: boolean;
   repairs?: (item: Passage) => ReactNode;
@@ -111,7 +112,8 @@ export function ReturnSyncReviewPanel({ passages, worldId, productionId, frame, 
       const inShot = frame !== null && frame >= item.picture.start && frame < item.picture.end;
       const heading = item.shotId + " · source frames " + sourceIn + "–" + (sourceEnd - 1);
       return <div role="group" aria-label={heading} key={key} style={{ marginBlock: 8, overflowWrap: "anywhere" }}>
-        <strong>{heading} · {label[decision?.kind ?? "reopen"]}</strong>
+        <strong>{heading} · {open && voiceIds?.has(item.interval.performanceId)
+          ? "Take dialogue on Cut · Master comparison optional" : label[decision?.kind ?? "reopen"]}</strong>
         <p>{item.label} · Scene frames {sceneStart}–{sceneStart + sourceEnd - sourceIn - 1}</p>
         {decision?.kind === "exception" && <p>{decision.reason}</p>}
         {(marks || (open && !remote)) && <details>

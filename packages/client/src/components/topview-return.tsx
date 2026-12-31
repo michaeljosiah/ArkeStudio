@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCadence, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
-  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
+  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, takeDialogueIds, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -137,7 +137,11 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const [blocked, setBlocked] = useState(false);
   const [mixFailed, setMixFailed] = useState(false);
   const productionId = review.remake?.record.productionId;
-  const reviews = world?.productions?.find(item => item.meta.id === productionId)?.returnSyncReviews;
+  const production = world?.productions?.find(item => item.meta.id === productionId);
+  const reviews = production?.returnSyncReviews;
+  const cut = production?.timeline;
+  const voiceIds = useMemo(() => cut?.status === "ready" && review.retake ?
+    takeDialogueIds(cut.timeline, review.retake.sourceId) : null, [cut, review.retake]);
   const passages = useMemo(() => returnSyncIntervals(review, reviews), [review, reviews]);
   const slotButtons = useRef(new Map<string, HTMLButtonElement>());
   const retakeButton = useRef<HTMLButtonElement>(null);
@@ -452,7 +456,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
-    {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages}
+    {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages} voiceIds={voiceIds}
       frame={group || (mapped && mapped.takeStart !== placed?.takeStart) ? null : frame}
       worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
       repairs={({ interval, latest }) => {
