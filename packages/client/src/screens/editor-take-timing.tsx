@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   isStagePicture, takeCueTimes,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
-  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type TimelineClipCommand,
+  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type SceneStretch, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { takesForShot } from "../lib/selectors.js";
@@ -13,8 +13,11 @@ import { SourceMeasurement } from "./editor-media-measurement.js";
 import { TakeRequestPanel } from "./editor-take-request.js";
 import { DrawMissingShot } from "./scene-workspace/frame-run.js";
 
+const SavedScenePreview = lazy(() => import("./scene-workspace/saved-scene-preview.js"));
+
 type Props = {
   previewError: string | null;
+  stretch: SceneStretch | null;
   slug: string | undefined;
   pauseCut: () => void;
   worldId: string;
@@ -33,14 +36,19 @@ type Props = {
 };
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, previewError, readLabels, onSeek, onInspectPicture, onReviewLayout, onCommands, ...review }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const [watch, setWatch] = useState<string | null>(null);
+  // The film monitor can fail on an unrelated scene. Offer the same
+  // saved scene player as Preview only if the scoped plan succeeds.
+  const player = previewError && review.slug && stretch && production.timeline?.status === "ready"
+    ? { slug: review.slug, range: stretch, timeline: production.timeline.timeline } : null;
+  const canWatch = !!player;
   const capture = useMemo<ReturnType<typeof captureAnimaticRange> | null>(() => {
     if (!open) return null;
     const result = captureAnimaticRange(production, artifacts, sceneId);
-    return previewError && result.ok ? { ok: false, reason: previewError } : result;
-  }, [open, production, sceneId, artifacts, previewError]);
+    return previewError && !canWatch && result.ok ? { ok: false, reason: previewError } : result;
+  }, [open, production, sceneId, artifacts, previewError, canWatch]);
   const approval = latestAnimatic(production, sceneId);
   const decision = useMemo(() => capture?.ok ? animaticDecision(production, capture.range) : null, [production, capture]);
   const current = useMemo(() => approval && capture?.ok && decision
@@ -51,11 +59,20 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
   const final = useMemo(() => approval && !gap && capture?.ok ? finalSceneForReview(production, artifacts, capture.range) : null,
     [approval, gap, capture, production, artifacts]);
   const watching = final?.ok && !final.reviewed && !review.disabled && watch === final.digest;
-  useEffect(() => { if (!watching) setWatch(null); }, [watching]);
+  const watchingScene = canWatch && capture?.ok && watch === "scene";
+  useEffect(() => { if (!watching && !watchingScene) setWatch(null); }, [watching, watchingScene]);
   return (
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
-      {open && !watching && !previewError && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+      {player && capture?.ok && !watching && <>
+        <p>The whole film needs repair. You can still review this scene.</p>
+        <Button size="sm" onClick={() => { review.pauseCut(); setWatch("scene"); }}>Watch saved Cut</Button>
+        {watchingScene && <Suspense fallback={<p>Opening saved Cut…</p>}>
+          <SavedScenePreview key={player.timeline.revision} {...player} production={production} artifacts={artifacts}
+            worldId={review.worldId} close={() => setWatch(null)} />
+        </Suspense>}
+      </>}
+      {open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
         missingPictures={!!capture && !capture.ok && !!capture.pictureGaps?.length}
         incompleteAudio={capture?.ok ? undefined : capture?.temporary}
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}

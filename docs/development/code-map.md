@@ -1850,6 +1850,7 @@ its strict shape. Arke's `production-cut-export` asks for one with scope `range`
 from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
 cut is refused on the card in the export's words, and a card holding one raises the world to schema
 166 (`CUT_RANGE_SCHEMA_VERSION`). `cut.tsx` passes the open scene to `editor-export.tsx`.
+
 During Undo or Redo the sheet follows the Cut’s existing pending command
 before calculating scene, episode or film delivery from the saved edit.
 Its saved Picture stretch supplies the same frames as Watch scene. The sheet
@@ -1857,6 +1858,14 @@ checks that window with the episode controls and sends just the two frame
 bounds through `store/takes.ts`. No in or out markers are needed. Start
 with contracts `test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, coordinator
 `test/takes/export-range.test.ts` and `test/world-chat/actions.test.ts`.
+
+For scene and episode review, `windowedDelivery` can leave out a missing
+performance record when the saved reading fits its one shot and both
+fall outside the requested mix, including speech look-ahead and release.
+Keep pre-laps, crossing lines, paired overlaps and master links in scope.
+If the whole film cannot play, `editor-take-timing.tsx` offers the existing
+`SavedScenePreview` for a successful scene capture. The film monitor
+and whole-film export continue to report the missing source.
 
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the

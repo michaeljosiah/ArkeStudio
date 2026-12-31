@@ -1776,7 +1776,7 @@ function CutEditorScreen() {
   const sceneFrame = stretch && stretch.startFrame <= reviewFrame && reviewFrame < stretch.endFrame
     ? reviewFrame - stretch.startFrame : null;
   const timing = inspectingAnimatic && timingScene && production && worldArtifacts && <TakeTimingPreview key={timingScene.sceneId}
-    previewError={renderError}
+    previewError={renderError} stretch={timingScene.stretch}
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
     onReviewLayout={() => setReviewLayout({ sceneId: timingScene.sceneId, again: true })}

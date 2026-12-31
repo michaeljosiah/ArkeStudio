@@ -2091,6 +2091,54 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(early("sh_2").ok, false, "one frame without picture");
   });
 
+  it("keeps a ready scene and episode playable when a distant reading is missing (#3823)", () => {
+    const value = production({ selections: {}, takes: [] });
+    value.meta.kind = "series";
+    for (const id of ["sh_1", "sh_2", "sh_3", "sh_4"]) value.selections[id] = { startFrameArtifactId: PLATE, trimInSec: 0 };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const scene = (id: string) => captureAnimaticRange(value, [board], id);
+    const episode = (episodeId: string) => buildAnimaticPreview({ production: value, timeline: value.timeline, artifacts: [board],
+      scope: { kind: "episode", episodeId }, preset: "review-cut" });
+    const ready = ok(scene("sc_b")), expected = ok(episode("ep_two"));
+    const clip = { id: "cl_missing", startFrame: 0, durationFrames: 25, sourceInFrames: 0,
+      source: { kind: "performance", performanceId: "pf_01J8G0000000000000000000P1", shotId: "sh_1", sourceHash: board.hash,
+        label: "Missing line", leadInSec: 0, timing: DialogueTimingIntentSchema.parse({}) } } satisfies TimelineClip;
+    timeline.tracks.push({ id: "tr_dialogue", kind: "dialogue", name: "Dialogue", order: 1, muted: false, clips: [clip] });
+    const missing = scene("sc_a");
+    assert.ok(!missing.ok);
+    assert.match(missing.reason, /Cut frames 0–24 · .*recording is missing/);
+    assert.equal(episode("ep_one").ok, false);
+    assert.equal(buildAnimaticPreview({ production: value, timeline: value.timeline, artifacts: [board],
+      scope: { kind: "production" }, preset: "review-cut" }).ok, false);
+    assert.deepEqual(ok(scene("sc_b")), ready);
+    assert.deepEqual(ok(episode("ep_two")), expected);
+    const picture = basePictureTrack(timeline)!.clips.find(item => item.source.kind === "shot" && item.source.shotId === "sh_3")!;
+    picture.performanceSourceClipId = clip.id;
+    assert.equal(scene("sc_b").ok, false, "a picture in this scene names the missing master");
+    delete picture.performanceSourceClipId;
+    clip.source.timing.overflow = { mode: "overlap", withShotId: "sh_3" };
+    assert.equal(scene("sc_b").ok, false, "keep the named partner");
+    clip.source.timing.overflow = { mode: "forbid" };
+    timeline.mix = { ...timeline.mix, releaseMs: 3000 };
+    assert.equal(scene("sc_b").ok, false, "the director extended the speech release");
+    timeline.mix.releaseMs = DEFAULT_MIX.releaseMs;
+    clip.source.shotId = "sh_3";
+    assert.equal(scene("sc_b").ok, false, "the shot still needs its recording after an edit moved the clip");
+    clip.source.shotId = "sh_2";
+    clip.startFrame = 50;
+    clip.durationFrames = 37;
+    assert.equal(scene("sc_b").ok, false, "speech release can still duck the next scene");
+    clip.durationFrames = 39;
+    assert.equal(scene("sc_b").ok, false, "one frame crosses into the next scene");
+    clip.source.shotId = "sh_4";
+    clip.startFrame = 188;
+    assert.equal(scene("sc_a").ok, true, "an unavailable later line stays in its own scene too");
+    clip.source.shotId = "sh_3";
+    clip.startFrame = 88;
+    assert.equal(scene("sc_a").ok, false, "the next line can duck the end of this scene");
+  });
+
   it("retains mutual dialogue approval across an episode boundary without delivering the partner's excluded sound (#895)", () => {
     const value = production();
     const timeline = seedStoryPictureTimeline(value);
