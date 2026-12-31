@@ -6,7 +6,8 @@ import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  performanceWords, TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
+  performanceWords, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals,
+  TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError, SHIPPED_MANIFEST } from "@arke-studio/providers";
 import { Coordinator } from "../../src/coordinator.js";
@@ -24,6 +25,7 @@ import { placeSelectedPerformance } from "../../src/audio/performance-placement.
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
 import { applyHumanTimelineCommand, applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { inspectTakeScore, takeScoreChangesAtArrival } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
@@ -38,7 +40,8 @@ import { wav } from "../audio/helpers.js";
 import { FakeProvider } from "../queue/fake-provider.js";
 import { until } from "../wait.js";
 import { makeTempRoot, makeTempWorld } from "../world/helpers.js";
-import { checkDeliverySound, checkDialogue, checkMeasuredCut, checkSyncReviews, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
+import { checkDeliverySound, checkDialogue, checkMeasuredCut, checkSegmentWords, checkSyncReviews,
+  checkThreeShotExport, dialogueReturn, fileDialogue, hasMediaTools } from "./dialogue-return.js";
 
 async function unfinishedSeries(root: string, sceneId: string) {
   const meta = join(root, "production.json");
@@ -62,7 +65,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false } = {}, worldDir?: string) {
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false, insert = false } = {}, worldDir?: string) {
   const dir = worldDir ?? await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -80,6 +83,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
     ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
   if (reverse) scene.shots[1].covers.push(scene.shots[0].covers[0]);
+  if (insert) scene.shots.push({ id: "sh_14", number: 14, title: "Hands", description: "Hands on the rail.", durationSec: 3 });
   if (sharedAction) {
     const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
     scene.script = { blocks: [action, ...blocks] };
@@ -1191,8 +1195,8 @@ it("checks a missing transcript locally and keeps a misheard name only by review
   assert.deepEqual(production().timeline, before.timeline);
 });
 
-it("requires a fresh quote and approval for each half of an equally priced shot group (#3824, #3826)", async t => {
-  const { store, production, base, sceneId, cut, recordings } = await dialogue(t);
+async function quotedDialogue(fixture: Awaited<ReturnType<typeof dialogue>>) {
+  const { store, production, base, sceneId, cut } = fixture;
   const decision = animaticDecision(production(), cut.range);
   if (!decision.ok) throw new Error(decision.reason);
   const approvalId = ulid();
@@ -1219,6 +1223,87 @@ it("requires a fresh quote and approval for each half of an equally priced shot 
       microUsdPerCredit: 50000, allowUploadAndSpend: true, acceptsUnreservedPrice: true } satisfies ClientMessage;
     return { approval, request: plan.request };
   };
+  return { service, quote, jobs, approvalId, get prices() { return prices; } };
+}
+
+it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true, insert: true });
+  const { store, production, base, sceneId, cut, recordings, dir } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const { approval } = await quote(cut.range.slots.map(item => item.clipId));
+  assert.equal((await service.run(approval)).kind, "queued");
+  const input = jobs[0]!, incoming = input.landing!.dir;
+  await mkdir(join(dir, incoming), { recursive: true });
+  const movie = incoming + "/take.mp4";
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 2.75, undefined, 6.25));
+  const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+  const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
+  const reply = segments[1];
+  assert.ok(pass && reply);
+  const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
+  assert.deepEqual(review().cuts, [66, 150]);
+  const lines = fixture.blocks.map(block => block.text);
+  for (const [i, recording] of recordings.entries()) {
+    const text = lines[i]!;
+    await checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(), measureTiming: true,
+      performanceId: recording.id, expectedHash: sha256(recording.bytes), expectedTextHash: sha256(text) },
+    { id: "test", version: "1", async transcribe() { throw new Error("Already checked"); },
+      async transcribeWords() { return { text, seconds: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "test" },
+        words: text.split(" ").map((token, n) => ({ text: token, startSec: .25 + n * .25, endSec: .5 + n * .25, probability: .95 })) }; } });
+  }
+  await checkSegmentWords(store, segments, lines, 18, 90);
+  const together = returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id);
+  assert.ok(together, JSON.stringify(review().dialogue));
+  assert.deepEqual(together.checked.pauses, []);
+  await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
+    groupId: together.groupId, sound: "picture-and-take", expectedDigest: together.expectedDigest });
+  const combined = returnRestoration(production(), reply.id, "sh_13");
+  assert.ok(combined?.combined && combined.dialogue.length === 2);
+  await applyHumanTimelineCommand(store, base.productionId, { kind: "undo", baseRevision: together.baseRevision + 1,
+    restoreReturn: { takeId: reply.id, shotId: "sh_13", timelineHash: combined.timelineHash } });
+  const change = returnPictureChange(production(), review(), cut.range.slots[0]!.clipId);
+  assert.ok(change, JSON.stringify(review().findings));
+  assert.deepEqual(change.proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[72, 66], [144, 150]]);
+  const before = structuredClone(production());
+  const start = cut.range.startFrame;
+  const command = { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
+    groupId: change.groupId, expectedDigest: change.expectedDigest } satisfies ClientMessage;
+  await applyReturnConform(store, command);
+  await fixture.reopen();
+  const placed = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!placed.ok) throw new Error(placed.reason);
+  assert.deepEqual(placed.range.slots.map(s => [s.startFrame - start, s.endFrame - start]), [[0, 66], [66, 150], [150, 216]]);
+  assert.deepEqual(placed.range.plan.audio, cut.range.plan.audio);
+  assert.deepEqual(returnSyncIntervals(review()).map(({ interval }) => [interval.sourceIn, interval.sourceEnd]), [[12, 60], [84, 132]]);
+  assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
+  await assert.rejects(applyReturnConform(fixture.store, { ...command, requestId: ulid() }), /changed/);
+  const undo = returnRestoration(production(), reply.id, "sh_13");
+  assert.ok(undo);
+  const state = production().timeline;
+  assert.ok(state?.status === "ready" && before.timeline?.status === "ready");
+  assert.equal(state.timeline.revision, before.timeline.timeline.revision + 1);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "undo", baseRevision: state.timeline.revision,
+    restoreReturn: { takeId: reply.id, shotId: "sh_13", timelineHash: undo.timelineHash } });
+  await fixture.reopen();
+  const restored = production().timeline;
+  assert.ok(restored?.status === "ready");
+  assert.deepEqual(restored.timeline.tracks, before.timeline.timeline.tracks);
+  assert.deepEqual(production().selections, before.selections);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "redo", baseRevision: restored.timeline.revision });
+  await fixture.reopen();
+  const redone = production().timeline;
+  assert.ok(redone?.status === "ready");
+  assert.deepEqual(redone.timeline.tracks, state.timeline.tracks);
+  assert.equal(production().takes.find(item => item.id === pass.id)?.cost.actualMicroUsd, 200000);
+  assert.equal(jobs.length, 1);
+  await checkThreeShotExport(fixture.store, review(), start, placed.range.plan);
+});
+
+it("requires a fresh quote and approval for each half of an equally priced shot group (#3824, #3826)", async t => {
+  const fixture = await dialogue(t);
+  const { store, production, sceneId, cut, recordings } = fixture;
+  const orders = await quotedDialogue(fixture);
+  const { service, quote, jobs, approvalId } = orders;
   const saved = structuredClone(production().selections);
   const group = await quote(cut.range.slots.map(slot => slot.clipId));
   const before = await readAudioRights(store);
@@ -1233,11 +1318,11 @@ it("requires a fresh quote and approval for each half of an equally priced shot 
     assert.ok(refused.kind === "refused" && /fresh Topview price/.test(refused.reason));
     halves.push(half);
   }
-  assert.equal(prices, 3);
+  assert.equal(orders.prices, 3);
   assert.equal(jobs.length, 0);
   assert.deepEqual(await readAudioRights(store), before);
   for (const half of halves) assert.equal((await service.run(half.approval)).kind, "queued");
-  assert.equal(prices, 5);
+  assert.equal(orders.prices, 5);
   assert.deepEqual(jobs.map(job => TopviewDecisionSchema.parse(job.params.topviewDecision).request), halves.map(h => h.request));
   assert.deepEqual(production().selections, saved);
   assert.equal(latestAnimatic(production(), sceneId)?.requestId, approvalId);

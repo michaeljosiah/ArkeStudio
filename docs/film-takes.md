@@ -1672,6 +1672,11 @@ the filed footage. The scene starts and ends on the same frames. The
 original mix plays once. In the Cut, **Undo** restores the pictures and
 timing together, even after you reopen the world.
 
+For three shots, watch both cuts around the middle speaker. Suppose
+the reply starts at frame 84. The picture can cut to the speaker at
+66 instead of 72 and leave at 150 instead of 144. The reply still
+starts at 84. Listen through the next shot before accepting the timing.
+
 After placing the whole take, open **Take diagnostics** to compare the
 measured transition on the Cut with the approved transition. A new
 Take Score still uses the approved timing. Final scene review plays the

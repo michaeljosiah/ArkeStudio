@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
-  ReturnSyncReviewSchema, type ProductionBundle, type TimelineClip,
+  DialogueTimingIntentSchema, ReturnSyncReviewSchema, type ProductionBundle, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -164,6 +164,31 @@ it("keeps outer frames and clip identities through one Undo and Redo (#3827)", (
     assert.deepEqual(redoTimelineHistory(undone).tracks, changed.tracks);
     assert.deepEqual(timeline, before);
   }
+});
+
+it("holds the exact sample between two moved edges only for a reviewed group (#3827)", () => {
+  const slots = [slot("1", 0, 48, 0, 0, 52), slot("2", 48, 96, 48, 52, 92), slot("3", 96, 144, 96, 92, 144)];
+  const timeline = savedPicture(slots);
+  const leadInSec = .5 + 1 / 48000;
+  const read = { id: "cl_read", startFrame: 731 + 60, durationFrames: 18, sourceInFrames: 0,
+    source: { kind: "performance", performanceId: "pf_01J8G0000000000000000000P1", shotId: "sh_2",
+      label: "Reply", sourceHash: "sha256:" + "a".repeat(64), leadInSec, timing: DialogueTimingIntentSchema.parse({}) } } satisfies TimelineClip;
+  timeline.tracks.push({ id: "tr_dialogue", kind: "dialogue", name: "Dialogue", order: 1, muted: false, clips: [read] });
+  const [plan] = returnConforms(returnWindows(slots, scan(144, 52, 92), 24, 6).windows);
+  assert.ok(plan);
+  const edits = returnPictureEdits(timeline, slots, plan);
+  assert.ok(edits);
+  assert.throws(() => applyTimelineCommands(timeline, edits, { effectAuthority: "human" }), /without changing its end/);
+  assert.throws(() => applyTimelineCommands(timeline, edits, { reviewedConform: true }), /requires a human/);
+  const options = { effectAuthority: "human", reviewedConform: true } as const;
+  const next = applyTimelineCommands(timeline, edits, options);
+  const held = next.tracks[1]!.clips[0]!;
+  assert.ok(held.source.kind === "performance");
+  assert.equal(Math.round(held.source.leadInSec * 48000), 16001);
+  assert.equal(held.startFrame, read.startFrame);
+  assert.deepEqual(undoTimelineHistory(next).tracks, timeline.tracks);
+  read.startFrame++;
+  assert.throws(() => applyTimelineCommands(timeline, edits, options), /existing dialogue placement/);
 });
 
 it("keeps the reaction outside a conform and refuses an unfiled tail, manual trim or changed picture", () => {

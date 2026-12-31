@@ -351,7 +351,7 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
   let timeline = state.timeline;
   if (picture.edits.length) {
     try {
-      timeline = applyTimelineCommands(timeline, picture.edits, { effectAuthority: "human",
+      timeline = applyTimelineCommands(timeline, picture.edits, { effectAuthority: "human", reviewedConform: true,
         sources: { production: projected, artifacts }, sourceLength: sourceLengthFramesFor(projected, artifacts) });
     } catch { return null; }
   }

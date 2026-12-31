@@ -36,15 +36,20 @@ const { mediaProbe, agentMediaTools: tools } = createNodeMediaHost({ ffmpeg, ffp
 
 /** An offline provider double. Keep the two-second guides on their
  * original clock even when the picture cuts to the reaction early. */
-export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3, starts = [500, 3500]) {
+export async function dialogueReturn(dir: string, recordings: { path: string }[], fps: number, cut = 3, starts = [500, 3500], insert?: number) {
   // The same cut can carry new readings. FFmpeg on Windows can refuse
   // an existing path and still exit successfully, leaving the old sound.
   const out = join(dir, "return-" + ulid() + ".mp4");
+  const duration = insert ? 9 : 6;
+  const pictures = ["testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
+    "smptebars=size=320x180:rate=" + fps + ":duration=" + ((insert ?? duration) - cut)];
+  if (insert) pictures.push("color=black:size=320x180:rate=" + fps + ":duration=" + (duration - insert));
+  const n = pictures.length;
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
-    "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=" + fps + ":duration=" + cut,
-    "-f", "lavfi", "-i", "smptebars=size=320x180:rate=" + fps + ":duration=" + (6 - cut),
+    ...pictures.flatMap(source => ["-f", "lavfi", "-i", source]),
     ...recordings.flatMap(read => ["-i", read.path]),
-    "-filter_complex", `[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]adelay=${starts[0]}[a];[3:a]adelay=${starts[1]}[b];[a][b]amix=normalize=0,apad=whole_dur=6[s]`,
+    "-filter_complex", pictures.map((_, i) => `[${i}:v]`).join("") + `concat=n=${n}:v=1:a=0[v];` +
+      `[${n}:a]adelay=${starts[0]}[a];[${n + 1}:a]adelay=${starts[1]}[b];[a][b]amix=normalize=0,apad=whole_dur=${duration}[s]`,
     "-map", "[v]", "-map", "[s]", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac", out],
   { windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, String(result.stderr));
@@ -55,6 +60,33 @@ export async function dialogueReturn(dir: string, recordings: { path: string }[]
 // question and six-frame advance of the reply lengthen both scene holds.
 const laterQuestion = { side: "before", sceneEdge: true, master: 18, words: 24 };
 const earlierReply = { side: "after", sceneEdge: true, master: 30, words: 36 };
+
+export async function checkSegmentWords(store: WorldStore, shots: Take[], lines: string[],
+  questionFrame: number, replyFrame: number, shortReply = false) {
+  for (const take of shots) {
+    const { inSec, outSec } = take.segment!;
+    const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
+      const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
+      return { text, startSec, endSec: startSec + .25, probability: .95 };
+    })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
+    if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
+    let segment: Buffer | undefined;
+    await checkTake(store, "saltlight", take.id, { tools, now: () => store.now(), speech: async bytes => {
+      const { samples, rate } = readSpeechWav(bytes);
+      // The repeat check may ask for just one side of a pause. Return
+      // only words in the supplied samples, timed from that excerpt.
+      const pcm = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+      segment ??= pcm;
+      const offset = segment.indexOf(pcm);
+      assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
+      const start = offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
+      const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
+        .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
+      return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
+        engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
+    } }, store.closingSignal);
+  }
+}
 
 /** A second local movie cuts to the reaction during the question. The
  * approved voice windows and both word checks stay on the same clock. */
@@ -70,6 +102,8 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
       { mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal) });
   }
   const [pass, ...segments] = await fileCut(2.25);
+  const checkWords = (question: number, reply: number, shots = segments, short = false) =>
+    checkSegmentWords(store, shots, lines, question, reply, short);
   assert.ok(pass);
   assert.deepEqual(segments.map(take => take.segment?.inSec), [0, 2.25]);
   const artifacts = store.getBundle().artifacts;
@@ -156,31 +190,6 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.match(checkMix()!, /needs review at Cut frame 54/);
   mixed.returnSyncReviews.find(row => row.interval.sourceId === pass.id && row.interval.sourceIn === 12)!.interval.sourceEnd = 60;
   assert.match(checkMix()!, /needs review at Cut frame 12/);
-  async function checkWords(questionFrame: number, replyFrame: number, shots = segments, shortReply = false) {
-    for (const take of shots) {
-      const { inSec, outSec } = take.segment!;
-      const words = lines.flatMap((line, index) => line.split(" ").map((text, i) => {
-        const startSec = (index ? replyFrame : questionFrame) / 24 + i * .25 - inSec;
-        return { text, startSec, endSec: startSec + .25, probability: .95 };
-      })).filter(word => word.startSec >= 0 && word.endSec <= outSec - inSec);
-      if (shortReply && take === shots[1]) words.at(-1)!.endSec -= 2 / 24;
-      let segment: Buffer | undefined;
-      await checkTake(store, productionId, take.id, { tools, now: () => store.now(), speech: async bytes => {
-        const { samples, rate } = readSpeechWav(bytes);
-        // The repeat check may ask for just one side of a pause. Return
-        // only words in the supplied samples, timed from that excerpt.
-        const pcm = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
-        segment ??= pcm;
-        const offset = segment.indexOf(pcm);
-        assert.ok(offset >= 0 && offset % samples.BYTES_PER_ELEMENT === 0);
-        const start = offset / samples.BYTES_PER_ELEMENT / rate, seconds = samples.length / rate;
-        const heard = words.filter(w => w.startSec >= start && w.endSec <= start + seconds)
-          .map(w => ({ ...w, startSec: w.startSec - start, endSec: w.endSec - start }));
-        return { text: heard.map(word => word.text).join(" "), seconds, words: heard,
-          engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
-      } }, store.closingSignal);
-    }
-  }
   await checkWords(18, 90);
   const voices = returnVoiceChange(production(), artifacts, pass.id);
   assert.ok(voices?.checked, JSON.stringify(review().dialogue));
@@ -416,7 +425,7 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await coordinator["changeLog"].drain();
 }
 
-export function fileDialogue(store: WorldStore, job: Job, entry: LedgerEntry) {
+export function fileDialogue(store: WorldStore, job: Job, entry: Pick<LedgerEntry, "actualMicroUsd" | "actualSource">) {
   return recordTakesFromJob(store, job, entry.actualMicroUsd, {
     mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal),
   }, entry.actualSource);
@@ -540,6 +549,44 @@ export function deliveryProbe(store: WorldStore, encode = false) {
     return events.filter(event => event.type === "export.progress").at(-1);
   };
   return { timeline, production, productionId, coordinator, deliver, events, calls: () => calls };
+}
+
+/** The three patterns have no visible speakers. Check the full scene on the episode clock. */
+export async function checkThreeShotExport(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
+  start: number, plan: RenderPlan) {
+  const { productionId, coordinator, deliver } = deliveryProbe(store, true);
+  for (const { interval } of returnSyncIntervals(review)) {
+    await reviewReturnSync(store, { kind: "review-return-sync", worldId: store.worldId, productionId,
+      requestId: ulid(), previousId: null, interval, decision: { kind: "offscreen" } });
+  }
+  const result = await deliver(start, start + 216);
+  await coordinator["changeLog"].drain();
+  assert.ok(result?.status === "done" && result.output, result?.error ?? "Expected a nine-second export");
+  const output = join(store.dir, result.output), signal = store.closingSignal;
+  const frames = async (path: string) => {
+    const video = (await tools.probe(path, signal)).streams.find(stream => stream.kind === "video")!;
+    const { frames } = await tools.grayFrames!(path, video, 0, 10, { fps: null, edge: 64 }, signal);
+    assert.equal(frames.length, 216);
+    return frames;
+  };
+  const expected = await frames(join(store.dir, review.sourcePath!)), actual = await frames(output);
+  for (const [i, frame] of actual.entries()) {
+    const difference = frame.reduce((sum, pixel, j) => sum + Math.abs(pixel - expected[i]![j]!), 0);
+    assert.ok(difference / frame.length < 8, "wrong picture at scene frame " + i);
+  }
+  const audio = (await tools.probe(output, signal)).streams.find(stream => stream.kind === "audio")!;
+  const decoded = await tools.pcmAudio!(output, audio, 0, 9, { rate: 16000, channels: 2 }, signal);
+  const mix = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), signal);
+  assert.equal(mix.length, 9 * 16000);
+  assert.equal(decoded.length, mix.length * 2);
+  for (const channel of [0, 1]) {
+    let noise = 0, signalPower = 0;
+    for (const [i, value] of mix.entries()) {
+      noise += (decoded[2 * i + channel]! - value) ** 2;
+      signalPower += value * value;
+    }
+    assert.ok(noise < signalPower * .02, "both readings once with the original pauses, channel " + channel + " error " + noise / signalPower);
+  }
 }
 
 /** Feed just the bed through the export mixer so the speech cannot mask its level. */

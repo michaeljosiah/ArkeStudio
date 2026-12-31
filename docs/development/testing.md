@@ -1203,6 +1203,14 @@ earlier and choose **Use slot muted**. Check the first drawing, both cut
 positions and room track after reopen. A changed in point with the old
 digest must fail. A manual slip across even one frame of dialogue stays in preview.
 
+In `return-mapping.test.ts`, move both edges of the middle picture and
+check a lead-in one sample beyond a frame boundary. Refuse an ordinary
+roll, a suggestion and a previously moved reading. In the native three-shot
+`topview-dialogue.test.ts` case, compare cuts at 72 and 144 with the
+measured 66 and 150. Try the checked voices, restore, then use the masters.
+Reopen, Undo and Redo. Compare all 216 exported frames and both decoded
+channels against the test patterns and original mix.
+
 In the native `topview-dialogue.test.ts` reaction test, the movie cuts
 at frame 48 instead of 72. Its reply starts 24 frames early. The
 first shot keeps its drawing and master. Check that **Compare first word

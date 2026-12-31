@@ -1433,8 +1433,11 @@ the preceding pass’s last frame (SPEC-013 R-12). The ordinary Cut history
 owns the selection changes, mute and timing together.
 
 For a moved reaction, `returnPictureEdits` uses `keep-dialogue-start` to
-preserve the incoming recording’s exact start. The outgoing line still
-needs permission to cross the cut. `returnRestoration` checks the derived
+preserve the incoming recording’s exact start. An interior shot can
+change both edges. Only the checked return projection and the host’s
+verified batch supply `reviewedConform` to the timeline compiler. An
+ordinary picture roll still keeps the far edge fixed. The outgoing
+line still needs permission to cross the cut. `returnRestoration` checks the derived
 lead-in against the original picture movement before offering restoration.
 After reopen, `approvedTakeRange` rebuilds the continuous pass or the
 single aligned shot from the cut scan. `beforePictureConform` verifies the selected segments, muted

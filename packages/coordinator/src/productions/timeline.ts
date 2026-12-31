@@ -447,10 +447,10 @@ async function writeTimeline(
             files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(boundedBy.selections, null, 2) + "\n"));
           }
         }
+        const reviewedConform = switches.length > 0 && !!checkBatch && command.reviewedConform === true;
         if (switches.length > 0) {
           const reviewsRaw = await readOptional(store, reviewsPath);
           const selectionsRaw = await readOptional(store, selectionsPath);
-          const reviewedConform = !!checkBatch && command.reviewedConform === true;
           const planned = planTakeSwitches(
             production,
             store.getBundle().artifacts,
@@ -478,6 +478,7 @@ async function writeTimeline(
         refuseUnknownLibraryItems(clipCommands, boundedBy, store.getBundle().artifacts);
         next = applyTimelineCommands(current, clipCommands, {
           effectAuthority,
+          reviewedConform,
           label,
           selections: selectionChanges,
           sourceLength: sourceLengthFramesFor(boundedBy, store.getBundle().artifacts),
