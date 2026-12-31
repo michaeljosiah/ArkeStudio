@@ -71,7 +71,7 @@ import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBoo
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { preloadable } from "../../lib/preloadable.js";
 
-// Read opens first. Warm the other Score views after startup (#2797).
+// Read opens first. Warm the other Score views after startup (issue 2797).
 const SceneScoreDirect = preloadable(() => import("./score-direct.js").then(m => m.SceneScoreDirect));
 const SceneScoreSound = preloadable(() => import("./score-sound.js").then((m) => m.SceneScoreSound));
 const DirectionSheet = preloadable(() => import("./score-sheet.js").then((m) => m.DirectionSheet));
