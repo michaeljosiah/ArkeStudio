@@ -632,6 +632,13 @@ the time the first speaker needs to finish. Choose **Place selected read**.
 If the voices would overlap, adjust the lead-in or review the overlap in
 the Cut. Use **Locate in timeline** to hear a line you’ve already placed.
 
+To change the timing of a placed reading, select it in **Library → Audio**.
+Choose **Review timing**, change **Lead-in (seconds)** and compare the old
+and new Cut frames. Choose **Move reading on Cut** or **Cancel**. Only
+that line moves. Play the pause again before approving the scene.
+**Undo** restores the previous start. If you trimmed the clip, changed its
+mix or paired it with another voice, review that edit in the Cut first.
+
 To hear a reply while you still see the listener, choose **Review placement**
 on the reply. Enter `-0.25` in **Lead-in** to start a quarter second early.
 At 24 fps, if the shot begins at frame 72, you’ll hear the reply from frame 66.

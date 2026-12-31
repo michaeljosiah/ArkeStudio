@@ -1680,7 +1680,11 @@ the clip IDs in the windowed audio plan, including partial frames. Whole
 films, publications and delivered audio-reactive effects keep the full check.
 Contracts `dialogue-timing.ts` distinguishes lines by the recorded target block.
 It also checks a signed lead-in against adjacent Picture clips in one scene.
-Cut Library’s `editor-selected-read.tsx` previews the start. The existing
+Cut Library’s `editor-selected-read.tsx` previews the start. For a single
+placed reading in a film or series, **Review timing** starts from its
+saved lead-in. It checks the editor frames and the audible interval
+against other clips on the lane. Replacement keeps the original start.
+Locate remains read-only. See `client/test/library.test.tsx`. The existing
 `place-selected-performance` command verifies the selection and collisions
 in `audio/performance-placement.ts`. A pre-lap in a clip, history or pending
 editor command raises the world to schema 204 on write. Shot plans keep
