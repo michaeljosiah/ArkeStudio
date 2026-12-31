@@ -612,6 +612,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
   const confirmed: number[] = [];
   const draw = (frames: number) => act(async () => root.render(<ReturnPauseDecision connected key={frames}
     pauses={[{ speaker: "Ife", shift: -frames, approvedFrame: 120, workingFrame: 120 - frames,
+      cues: ["Latch"],
       ...(frames < 0 && { dip: { startFrame: 24, endFrame: 60 } }), changes: [
       { side: "before", master: 91, words: 91 - frames }, { side: "after", master: 54, words: 54 + frames },
     ] }]} confirm={() => confirmed.push(frames)} />));
@@ -625,6 +626,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     await click("Review pause change");
     assert.match(container.textContent!, /Ife starts 24 frames early/);
     assert.match(container.textContent!, /from Cut frame 120 to 96/);
+    assert.match(container.textContent!, /Latch follows the first word to Cut frame 96/);
     assert.match(container.textContent!, /every line in this pass/);
     assert.doesNotMatch(container.textContent!, /Speech first/);
     assert.match(container.textContent!, /Before the line · Master pause 91 frames · Return pause 67 frames · 24 frames shorter/);

@@ -1,6 +1,7 @@
 import { basePictureTrack, framesToSeconds, sceneStretches, type ProductionTimeline, type TimelineClip } from "./timeline.js";
 import { clipSourceInSec } from "./editor-clip-speed.js";
 import type { ProductionBundle } from "./client-state.js";
+import type { ArtifactSidecar } from "./artifact.js";
 import type { SceneScore } from "./arke-score.js";
 import type { ScoreSpot } from "./score-record.js";
 import { scoreReadings } from "./score-readings.js";
@@ -54,6 +55,8 @@ export interface SoundBoardLine {
   /** A placed recording or a spot times this line. */
   timed: boolean;
   cutFrames?: { start: number; end: number };
+  /** First word on the Cut for a sound cue tied to this block. */
+  cueFrame?: number;
   spotId?: string;
 }
 
@@ -136,6 +139,7 @@ function clipShots(clip: TimelineClip, takes: ReadonlyMap<string, { coversShots:
 /** The scene's sound board, or null where the scene has no stretch of the cut to draw it on. */
 export function sceneSoundBoard(input: {
   production: ProductionBundle;
+  artifacts?: readonly ArtifactSidecar[];
   timeline: Pick<ProductionTimeline, "tracks" | "frameRate">;
   sceneId: string;
   score: Pick<SceneScore, "beats" | "setUpOf">;
@@ -170,7 +174,7 @@ export function sceneSoundBoard(input: {
   }
   const spoken = score.beats.flatMap(beat => beat.lines).filter(line => line.kind === "dialogue" && line.speaker !== undefined);
   const readings = production.timeline?.status === "ready" && production.timeline.timeline === timeline
-    ? scoreReadings(production, sceneId, spoken) : null;
+    ? scoreReadings(production, sceneId, spoken, input.artifacts) : null;
   // A line is in the cut where any shot that covers its block is: the first of them the cut plays.
   const covering = new Map<string, string[]>();
   for (const shot of input.shots ?? []) for (const cover of shot.covers ?? []) covering.set(cover.blockId, [...(covering.get(cover.blockId) ?? []), shot.id]);
@@ -219,7 +223,9 @@ export function sceneSoundBoard(input: {
       const span = spans.get(shotId!)!, siblings = untimed.get(shotId!)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
       at = { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) };
     }
+    const cueFrame = readings?.byLine.get(line.key)?.cueFrame;
     lane.lines.push({ key: line.key, ...(line.blockId === undefined ? {} : { blockId: line.blockId }), speaker: line.speaker!, text: line.text, added: line.added, ...(shotId === undefined ? {} : { shotId }), ...at,
+      ...(cueFrame === undefined ? {} : { cueFrame }),
       timed: timed !== undefined, ...(entry.cutFrames && { cutFrames: entry.cutFrames }), ...(spot !== undefined ? { spotId: spot.id } : {}) });
   }
   const cues = (input.spots ?? []).filter(spot => spot.lane !== "line").map(placeSpot);
@@ -245,6 +251,7 @@ export interface SoundBoardRead {
   lines: Array<{ blockId?: string; speaker: string; text: string; added?: true; atSec: number; endSec: number; timed: boolean;
     /** Absolute Cut frames, end exclusive. Millisecond rounding can hide a final frame. */
     cutFrames?: SoundBoardLine["cutFrames"];
+    cueFrame?: number;
     /** Its spot, on its take's clock, where one times it. */
     spot?: { id: string; takeId: string; atSec: number; endSec?: number; by: "arke" | "person" } }>;
   cues: Array<ScoreSpot & { sceneAtSec?: number; sceneEndSec?: number; outside?: true }>;
@@ -268,6 +275,7 @@ export function soundBoardRead(board: SoundBoard, spots: readonly ScoreSpot[] = 
       return { ...(line.blockId === undefined ? {} : { blockId: line.blockId }), speaker: line.speaker, text: line.text, ...(line.added ? { added: true as const } : {}),
         atSec: ms(line.atSec), endSec: ms(line.endSec), timed: line.timed,
         ...(line.cutFrames && { cutFrames: line.cutFrames }),
+        ...(line.cueFrame === undefined ? {} : { cueFrame: line.cueFrame }),
         ...(spot === undefined ? {} : { spot: { id: spot.id, takeId: spot.takeId, atSec: spot.atSec, ...(spot.endSec === undefined ? {} : { endSec: spot.endSec }), by: spot.by } }) };
     }),
     cues: board.cues.map(cue => ({ ...cue.spot, ...(cue.outside ? { outside: true as const } : { sceneAtSec: ms(cue.atSec!), ...(cue.endSec === undefined ? {} : { sceneEndSec: ms(cue.endSec) }) }) })),

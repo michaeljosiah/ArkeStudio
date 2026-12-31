@@ -639,6 +639,16 @@ first word in Take Score timing and Chat. Jump to its new Cut frame.
 Check that Undo removes the change and that a stale word measurement
 cannot stand in for confirmation after Redo.
 
+In the same two-shot fixture, compare the bell and latch cues on the
+question and reply with `get_scene_sound`. The recordings begin at
+frames 12 and 84. Their first words are at 18 and 90. Confirm the
+changed pauses, reopen and check that Direct and Chat now put the
+cues at 24 and 84. Undo must restore 18 and 90. Renaming a cue must
+invalidate the open comparison. Removing half of a shared pause must
+withhold the confirmed cue positions. In the client, check the cue
+in Direct, Sound and Sheet with `scene-score-direct.test.tsx` and
+the confirmation and Cancel paths with `topview-return.test.tsx`.
+
 For the delivery check, mute both the returned picture and the selected
 Dialogue track. A one-frame master at frame 12 and a Production Chat
 request must stop before encoding. The silent lead-in can still export.

@@ -133,7 +133,9 @@ export function ScoreLanes({
       {compact ? null : (
         <div className="fy-score__lane fy-score__lane--sound"><span className="fy-score__lanelabel"><Speaker size={13} />Sound</span><div className="fy-score__track">
           <span className="fy-score__bed" style={at(0, length, length)} />
-          {clock.cues.map((cue, index) => <span key={index} className="fy-score__cue" style={{ left: pct(cue.at, length) }}>{cue.text}</span>)}
+          {clock.cues.map((cue, index) => <span key={index} className="fy-score__cue" style={{ left: pct(cue.at, length) }}>
+            {cue.text}{cue.cutFrame !== undefined && <> · Cut frame {cue.cutFrame}</>}
+          </span>)}
         </div></div>
       )}
     </div>
@@ -210,12 +212,12 @@ export function SceneScoreDirect({
   const names = useMemo(() => new Map([...characterLabels(world.sheets)].map(([id, { label }]) => [id, label])), [world.sheets]);
   const shotsById = useMemo(() => new Map(orderedShots(scene).map((shot) => [shot.id, shot])), [scene]);
   const clock = useMemo(() => beat === undefined ? null : scoreClock({
-    ...(!proposed && { saved: { production, sceneId: scene.id } }),
+    ...(!proposed && { saved: { production, sceneId: scene.id, artifacts: world.artifacts } }),
     shots: beat.shotIds.flatMap((shotId) => shotsById.get(shotId) ?? []),
     lines: beat.lines,
     setUpOf: score.setUpOf,
     ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }),
-  }), [beat, shotsById, score.setUpOf, scene.score?.sound, production, scene.id, proposed]);
+  }), [beat, shotsById, score.setUpOf, scene.score?.sound, production, scene.id, proposed, world.artifacts]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [intentOpen, setIntentOpen] = useState(false);
   if (beat === undefined || clock === null) return null;

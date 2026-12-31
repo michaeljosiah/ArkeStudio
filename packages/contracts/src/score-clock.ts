@@ -2,6 +2,7 @@ import { DEFAULT_SHOT_SEC, type Shot } from "./scene.js";
 import type { ScoreLine } from "./arke-score.js";
 import type { ScoreSound } from "./score-record.js";
 import type { ProductionBundle } from "./client-state.js";
+import type { ArtifactSidecar } from "./artifact.js";
 import { scoreReadings } from "./score-readings.js";
 
 /*
@@ -38,7 +39,7 @@ export interface ClockSpan { start: number; end: number }
 export interface ClockCut extends ClockSpan { shotId: string; letter?: string }
 export interface ClockLine extends ClockSpan { key: string; cutFrames?: ClockSpan }
 export interface ClockLook extends ClockSpan { who: string; at: string; glance: boolean; lineKey: string }
-export interface ClockCue { text: string; at: number }
+export interface ClockCue { text: string; at: number; cutFrame?: number }
 export interface Clock {
   lengthSec: number;
   cut: ClockCut[];
@@ -51,8 +52,8 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /** A beat can start with a pre-lap or finish on the next picture. Leave
  * those seconds on the ruler. Never compress a recording into its shot. */
-function savedClock(production: ProductionBundle, sceneId: string, shots: readonly { id: string }[], lines: readonly ScoreLine[]) {
-  const readings = scoreReadings(production, sceneId, lines);
+function savedClock(production: ProductionBundle, sceneId: string, shots: readonly { id: string }[], lines: readonly ScoreLine[], artifacts?: readonly ArtifactSidecar[]) {
+  const readings = scoreReadings(production, sceneId, lines, artifacts);
   if (!readings) return null;
   // A beat may start halfway through the previous beat's picture.
   const ids = new Set(shots.map(shot => shot.id));
@@ -61,7 +62,7 @@ function savedClock(production: ProductionBundle, sceneId: string, shots: readon
   if (!cuts.length || cuts.length !== ids.size || new Set(cuts.map(slot => slot.shotId)).size !== ids.size ||
     cuts.some((slot, i) => i > 0 && slot.startSec !== cuts[i - 1]!.endSec)) return null;
   const origin = Math.min(cuts[0]!.startSec, ...Array.from(readings.byLine.values(), item => item.start));
-  return { cuts, origin, byLine: readings.byLine };
+  return { cuts, origin, byLine: readings.byLine, rate: readings.rate };
 }
 
 /**
@@ -74,9 +75,9 @@ export function scoreClock(input: {
   lines: readonly ScoreLine[];
   setUpOf?: ReadonlyMap<string, string>;
   sound?: ScoreSound;
-  saved?: { production: ProductionBundle; sceneId: string };
+  saved?: { production: ProductionBundle; sceneId: string; artifacts?: readonly ArtifactSidecar[] };
 }): Clock {
-  const saved = input.saved && savedClock(input.saved.production, input.saved.sceneId, input.shots, input.lines);
+  const saved = input.saved && savedClock(input.saved.production, input.saved.sceneId, input.shots, input.lines, input.saved.artifacts);
   const cut: ClockCut[] = [];
   let at = 0;
   const shots: typeof input.shots = saved ? saved.cuts.map(slot => ({ id: slot.shotId })) : input.shots;
@@ -150,6 +151,8 @@ export function scoreClock(input: {
   const startOf = new Map(placed.map((span) => [span.key, span.start]));
   const cues = (input.sound?.cues ?? []).flatMap((cue) => {
     const line = input.lines.find((candidate) => candidate.blockId === cue.blockId);
+    const cutFrame = line && saved?.byLine.get(line.key)?.cueFrame;
+    if (saved && cutFrame !== undefined) return [{ text: cue.text, at: Math.max(0, cutFrame / saved.rate - saved.origin), cutFrame }];
     const start = line === undefined ? undefined : startOf.get(line.key);
     return start === undefined ? [] : [{ text: cue.text, at: start }];
   });

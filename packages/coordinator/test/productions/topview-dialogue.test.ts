@@ -84,6 +84,9 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   if (sharedAction) {
     const action = { id: "blk_flare", kind: "action", text: "A flare descends." };
     scene.script = { blocks: [action, ...blocks] };
+    scene.score = { sound: { cues: [
+      { blockId: "blk_ask", text: "Bell" }, { blockId: "blk_reply", text: "Latch" },
+    ] } };
     for (const shot of scene.shots) shot.covers.push({ blockId: action.id, textDigest: sha256(action.text) });
     const propId = "prop_" + ulid(), folder = join(dir, "references", propId);
     const states = ["Closed", "Open"].map(name => ({ id: "pst_" + ulid(), name,

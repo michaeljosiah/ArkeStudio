@@ -1525,6 +1525,16 @@ align them, choose **Review pause change**. Compare the approved and
 returned Cut frames for each first word. Studio shows the pause between
 two shifted lines once, before the second line.
 
+If you wrote a sound cue against a line in the Score, check its name
+and new Cut frame here. A latch tied to the reply follows its first
+measured word. If the word moves from frame 90 to 84, the latch mark
+does too. **Direct** and **Sheet** show the frame beside the cue. Hover
+over the line in **Sound** to check the frame there.
+
+This changes the timing of the note. A sound you placed on a take or
+an audio clip you edited on the Cut keeps its own timing. Listen to the
+mix before confirming. **Undo** restores the earlier cue marks.
+
 Check **Scene start to first word** when the opening line moves and
 **Last word to scene end** when the closing line moves. A scene with
 one line shows both. If that line comes in six frames early, the opening

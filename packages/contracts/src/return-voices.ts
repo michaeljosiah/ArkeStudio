@@ -7,7 +7,7 @@ import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange,
 import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
 import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
 import { sha256Hex } from "./sha256.js";
-import type { AnimaticRange } from "./take-timing.js";
+import { captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
 import { topviewReturnReview } from "./topview-return.js";
 import { applyTimelineCommands, basePictureTrack, sourceLengthFramesFor, type ProductionTimeline, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
@@ -186,7 +186,10 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
         const pause = changedPause(state.timeline, review, approved, takeId, i, picture.clipId,
           picture.passStart, audition.dips[i], changes[i]!);
         if (!pause) return null;
-        pauses.push(pause);
+        const target = production.performances.find(read => read.id === pause.performanceId)?.target;
+        const scene = production.scenes.find(item => item.id === target?.sceneId);
+        const linked = scene?.score?.sound?.cues?.filter(cue => cue.blockId === target?.blockId).map(cue => cue.text);
+        pauses.push({ ...pause, ...(linked?.length && { cues: linked }) });
       }
     }
   }
@@ -226,6 +229,7 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
   if (state?.status !== "ready") return null;
   const heard = new Set(plan.audio.map(item => item.clipId));
   const checked = new Map<string, Choice>();
+  const cueFrames = new Map<string, number>();
   const pauses: PauseRevision[] = [];
   const slips = appliedSlips(production, state.timeline);
   const passes = new Map<string, ReturnType<typeof checkedReturnVoices>>();
@@ -243,6 +247,7 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
     if (choice.pauseDigest) {
       const pause = pass.pauses.find(item => item.digest === choice.pauseDigest);
       if (!pause) return null;
+      cueFrames.set(clip.id, pause.workingFrame);
       const { clipId, approvedFrame, workingFrame, changes } = pause;
       pauses.push({ clipId, approvedFrame, workingFrame, changes });
     }
@@ -255,7 +260,13 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
       if (choice.pauseDigest && heard.has(id) && checked.get(id)?.pauseDigest !== choice.pauseDigest) return null;
     }
   }
-  return { checked, pauses: pauses.sort((a, b) => a.workingFrame - b.workingFrame) };
+  return { checked, cueFrames, pauses: pauses.sort((a, b) => a.workingFrame - b.workingFrame) };
+}
+
+/** The same checked mix used for delivery. Never project one side of a broken shared pause. */
+export function confirmedCueFrames(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], sceneId: string) {
+  const current = captureAnimaticRange(production, artifacts, sceneId);
+  return current.ok ? verifiedVoices(production, artifacts, current.range.plan)?.cueFrames : undefined;
 }
 
 export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan) {
@@ -320,6 +331,7 @@ export function returnVoiceChange(production: ProductionBundle, artifacts: reado
   // Require a new preview before confirming a change to the displayed pauses.
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({ takeId, sound, commands, timeline: state.hash,
     ...(checked?.pauses.length && { pauses: checked.pauses.map(pause => pause.changes) }),
+    ...(checked?.pauses.some(pause => pause.cues) && { cues: checked.pauses.map(pause => pause.cues ?? []) }),
     approvalId: checked?.record.requestId ?? null, approvalDigest: checked?.record.digest ?? null }));
   return { sound, commands, expectedDigest, checked, groupId: checked?.pauses.length ? "dialogue-pause" : "dialogue",
     shift: slip?.frames ?? 0, restorePicture: !!restoring?.size,
