@@ -1167,6 +1167,13 @@ person mouths the words. The strip marks that frame and holds the footage
 even when every word matches. **Prepare retake** asks for only the assigned
 speaker to mouth the line. Check the new price before approving a retake.
 
+If the return ends early, misses a cut or adds one, compare it with the
+approved shots. **Prepare retake** can ask for the full ending, separate
+shots or only the planned cuts. Check the detected cuts yourself. A cut
+can be hard to see. Studio ignores cuts after the edit ends and a shift
+alone doesn’t change the count. Building the new Take Score leaves the
+original and the Cut in place. Check the fresh price before generating.
+
 Check **First** and **Last** for a figure visible for just one frame.
 Studio also flags a sudden local change between matching still frames,
 even between two strip samples. A flash or flare keeps its own label.

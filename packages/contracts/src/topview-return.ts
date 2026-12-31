@@ -353,6 +353,9 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
   const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
+  // Match the original scan to the probe. A cut in an unused handle does not split the edit.
+  const editCutCount = scan && comparison.cuts && info?.hasVideo && Math.abs(scan.durationSec - info.durationSec) <= .025
+    ? comparison.cuts.filter(frame => frame < request.durationFrames).length : null;
   const issues: string[] = [];
   const current = latest && request.approvalId === latest.requestId && request.approvalDigest === latest.digest;
   const matches = current && artifacts && currentScene(production, artifacts, request, latest, comparingForRetake);
@@ -392,7 +395,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
+  return { fps, sourceFrames, editCutCount, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
     conform: matches && !superseded ? matches.conforms.get(source.id) : undefined,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames

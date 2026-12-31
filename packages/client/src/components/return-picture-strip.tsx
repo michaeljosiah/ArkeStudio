@@ -174,7 +174,7 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     {(findings.length > 0 || exclusions.length > 0) && <div>
       {isRemoteSession() ? <p>Open Studio on the host to record a decision or prepare a retake.</p> : !retake ?
         <p>Check the approved edit before allowing an exception or preparing a retake.</p> : exclusions.length > 0 && <>
-        {findings.every(item => item.excepted) && <p>Review the dialogue before requesting another performance.</p>}
+          {findings.every(item => item.excepted) && <p>Check the shots and any dialogue against the sent Take Score.</p>}
         <Button ref={retakeButton} size="sm" aria-expanded={preparing} onClick={() => prepare(!preparing)}>
           {preparing ? "Close retake" : "Prepare retake"}
         </Button>

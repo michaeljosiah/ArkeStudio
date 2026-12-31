@@ -1573,8 +1573,11 @@ the changed scene. Take diagnostics links a speaking passage back to the
 scene on the Cut. The link leaves playback evidence and decisions alone.
 
 A retake opens the existing Take Score panel. In `return-sync.ts`,
-`retakeExclusions` combines unresolved picture findings, word differences
-and the intervals currently marked for repair. It uses fixed directions
+`retakeExclusions` combines unresolved picture findings, word differences,
+short footage, cut count differences and intervals marked for repair.
+`topviewReturnReview` counts detected cuts inside the requested edit when
+the original scan and probe agree on duration. Both checks use the edit
+length before whole-second padding. The prompt uses fixed directions
 and job times so transcripts and reviewer notes stay local. Only the
 source take ID travels with inspection and quote commands. The coordinator
 rebuilds exclusions from unresolved findings for the approved group and binds
