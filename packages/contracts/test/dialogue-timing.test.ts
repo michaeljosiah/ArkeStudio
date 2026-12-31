@@ -31,13 +31,16 @@ it("allows a reply exactly on the next frame but catches one sample past it (#38
     assert.ok(a.ok);
     const boundary = dialogueTimingProblems([a.timing], [first], first.endSec);
     const pair = dialogueTimingProblems([a.timing, b.timing], [first, next], next.endSec);
+    const cut = dialogueTimingProblems([a.timing, b.timing], [first, next], next.endSec, { tracks: [], frameRate: 25, takes: [] });
     if (!samples) {
       assert.deepEqual(boundary, []);
       assert.deepEqual(pair, []);
+      assert.deepEqual(cut, []);
     } else {
       assert.match(boundary.join(" "), /exceeds the production/);
       assert.match(boundary.join(" "), /exceeds its slot/);
       assert.match(pair.join(" "), /overlap lacks mutual approval/);
+      assert.match(cut.join(" "), /overlap lacks mutual approval.*Cut frame 203\./);
     }
   }
 });
@@ -91,6 +94,19 @@ it("permits adjacent distinct blocks on one shot and refuses duplicate, unidenti
   assert.match(check({ ...second, blockId: first.blockId }).join(" "), /duplicate/);
   assert.match(check(b.timing).join(" "), /duplicate/);
   assert.match(check({ ...second, speechStartSec: 3.9 }).join(" "), /mutual/);
+});
+it("locates both placements of a line and only the audible overlap on the film clock (#3823)", () => {
+  const a = calculateDialogueTiming(slot, 2, 0), b = calculateDialogueTiming(slot, 2, 2);
+  assert.ok(a.ok && b.ok);
+  const mix = { tracks: [], frameRate: 24 as const, takes: [] };
+  const repeated = dialogueTimingProblems([b.timing, a.timing], [slot], 6, mix);
+  assert.equal(repeated.length, 1);
+  assert.match(repeated[0]!, /Cut frames 48–95 and Cut frames 96–143.*Keep one/);
+  const earlier = calculateDialogueTiming(slot, 2, 1.5);
+  assert.ok(earlier.ok);
+  const collision = dialogueTimingProblems([{ ...a.timing, blockId: "blk_a" }, { ...earlier.timing, blockId: "blk_b" }], [slot], 6, mix);
+  assert.equal(collision.length, 1);
+  assert.match(collision[0]!, /Cut frames 84–95.*Move one/);
 });
 it("checks the intersecting partner when a neighbouring shot contains a second read", () => {
   const next = { ...slot, shotId: "sh_b", startSec: 6, endSec: 10 };

@@ -3,6 +3,7 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { defaultExportPreset } from "./cut.js";
+import { soundFrames } from "./dialogue-timing.js";
 import type { EffectRenderProjection } from "./editor-effect-render-plan.js";
 import { sceneUnderLook } from "./production-look.js";
 import { happyWanDuration, happyWanGuideIssue } from "./take-request.js";
@@ -71,13 +72,6 @@ export function animaticContinuity(production: ProductionBundle, range: Animatic
     const { moved } = whereaboutsMoved(whereaboutsIn(notes.get(before.shotId)?.ends), whereaboutsIn(opening.opens));
     return moved.length ? [{ before, after, moved }] : [];
   });
-}
-
-/** Include partial frames on either edge without adding a frame for rounding error.
- * Use the plan origin for Cut frames or omit it for scene time. The end is exclusive. */
-export function soundFrames(cue: { startSec: number; endSec: number }, fps: number, originSec = 0) {
-  const start = Math.floor((originSec + cue.startSec) * fps + 1e-7);
-  return { start, end: Math.max(start + 1, Math.ceil((originSec + cue.endSec) * fps - 1e-7)) };
 }
 
 // R-20, R-36. Follow the actual mix after mute, solo and range trimming.
