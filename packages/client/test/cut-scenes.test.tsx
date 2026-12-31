@@ -1127,6 +1127,53 @@ async function openVerseTiming(size: number) {
   await click(find(".fy-taketiming button"));
 }
 
+for (const size of [1360, 390]) it(`starts with dialogue before either picture exists at ${size}px (#3819, #3823)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    const film = state.world!.productions[0]!;
+    const page = film.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) { delete shot.audio; delete shot.covers; }
+  });
+  const saved = structuredClone(mounted!);
+  const empty = structuredClone(saved);
+  const film = empty.world!.productions[0]!;
+  delete film.selections.sh_12;
+  delete film.selections.sh_13;
+  await act(async () => __setStateForTest(empty));
+  sent = [];
+  await openVerseTiming(size);
+  const timing = () => find(".fy-taketiming").textContent!;
+  assert.match(timing(), /Open screenplay/);
+  assert.doesNotMatch(timing(), /Approve animatic|Build Take Score|Record a line/);
+  const scripted = structuredClone(empty);
+  const scene = scripted.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected a shot fixture");
+  scene.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", text: "Wait.", speaker: "maren-kest" })) };
+  const links = scene.script.blocks.map(({ id }) => ({ blockId: id, textDigest: "sha256:" + sha256Hex("Wait.") }));
+  scene.shots[0]!.covers = links;
+  scene.shots[1]!.covers = links.slice(1);
+  await act(async () => __setStateForTest(scripted));
+  const buttons = () => all('[aria-label="Animatic checks"] button').filter(item => item.textContent === "Record a line");
+  assert.equal(buttons().length, 2, "shared coverage once, repeated words twice");
+  assert.equal(all('[aria-label="Missing pictures"] li').length, 2);
+  assert.doesNotMatch(timing(), /Open screenplay|Approve animatic|Build Take Score/);
+  await click(buttons()[1]!);
+  const dialog = () => find(".fy-editordialog__panel");
+  assert.match(dialog().textContent!, /Maren Kest.*Shot 12.*Line 2.*Wait\./);
+  const drawn = structuredClone(scripted);
+  drawn.world!.productions[0]!.selections = saved.world!.productions[0]!.selections;
+  await act(async () => __setStateForTest(drawn));
+  assert.equal(buttons().length, 2);
+  assert.match(dialog().textContent!, /Line 2/, "the last picture arriving keeps this recording open");
+  await click(dialog().querySelector('[aria-label="Close"]')!);
+  assert.doesNotMatch(timing(), /Approve animatic|Build Take Score/);
+  assert.deepEqual(sent, []);
+});
+
 for (const size of [1360, 390]) it(`prepares the exact missing reading from the Cut at ${size}px (#3819, #3823)`, async t => {
   width = dom.window.innerWidth = size;
   t.after(() => { width = dom.window.innerWidth = 1360; });

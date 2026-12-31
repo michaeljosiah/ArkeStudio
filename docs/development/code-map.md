@@ -965,6 +965,12 @@ across angles, even if a different block uses the same words. Keep recorded
 lines in **Retake a line**. Target the angle with a selection among the
 current links. Skip changed or ambiguous coverage and conflicting selections.
 See the angle and coverage cases in `delivery-scopes.test.ts`.
+While `captureAnimaticRange` reports missing pictures, `editor-take-timing.tsx`
+keeps approval unavailable. The review can still open the screenplay and
+show unrecorded lines from `filmReadingPlan`. Keep the controls keyed by
+occurrence, speaker and words so a picture arriving during recording
+preserves the open sheet. When Picture is complete, display the checks
+and frame intervals from `animaticDecision`.
 `scene-workspace/line-doors.tsx` shares capture, voice assignment, price
 and transfer confirmation. From the Cut, save with `select: false` for
 word checking and audition in Other readings. The character dialog keeps
