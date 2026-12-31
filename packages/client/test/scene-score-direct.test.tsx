@@ -108,8 +108,10 @@ describe("the Score's Direct view", () => {
     const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;
     film.meta.kind = "film";
     const scene = film.scenes[0]!;
+    const words = "The verse, @maren-kest.";
+    scene.script!.blocks[1]!.text = words;
     const target = { productionId: film.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
-      blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex("The verse, under the water.") };
+      blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex(words) };
     const id = "pf_01J8G0000000000000000000P1", selectedAt = "2026-08-01T14:01:12Z", hash = "sha256:" + "1".repeat(64);
     film.performances.push({ id, target, file: "read.wav", provenance: { outputHash: hash, outputTechnical: { durationSec: 2.5 } } } as PerformanceRecord);
     film.performanceReview.reviews.push({ target, performanceId: id, decision: "accept", by: "user", requestId: id.slice(3), ts: selectedAt });
@@ -125,6 +127,7 @@ describe("the Score's Direct view", () => {
     await choose("Direct");
     assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
     const verse = q(m, '.fy-score__block[data-kind="dialogue"]')!;
+    assert.doesNotMatch(verse.title, /@maren-kest/);
     assert.equal(parseFloat(verse.style.left), 20);
     assert.equal(parseFloat(verse.style.width), 25);
     await choose("Sound");
@@ -134,6 +137,15 @@ describe("the Score's Direct view", () => {
     assert.match(voice.title, /Cut frames 48–107/);
     await choose("Sheet");
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
+    scene.score = { beats: [
+      { id: "bt_rail", from: "blk_rail", name: "The rail" },
+      { id: "bt_verse", from: "blk_verse", name: "The verse" },
+      { id: "bt_lamps", from: "blk_lamps", name: "The lamps" },
+    ] };
+    await act(async () => __setStateForTest(structuredClone(state)));
+    await choose("Read");
+    await click(q(m, '[aria-label="Direct beat 2"]')!);
+    assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
     await choose("Sound");
     scene.script!.blocks[1]!.text = "Listen.";
     await act(async () => __setStateForTest(structuredClone(state)));

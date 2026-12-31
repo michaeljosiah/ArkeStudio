@@ -32,7 +32,8 @@ export function scoreReadings(production: ProductionBundle, sceneId: string, lin
     if (seen.has(line.key)) { byLine.delete(line.key); continue; }
     seen.add(line.key);
     const words = resolvePerformanceLine(scene, shotId, blockId);
-    if (!words.ok || words.blockId !== blockId || line.text.trim() !== words.text.trim() ||
+    // The Score expands mentions for display. Check the original words against the recording.
+    if (!words.ok || words.blockId !== blockId ||
       line.speaker !== speakerSheetId || words.speakerSheetId !== speakerSheetId ||
       !slots.some(slot => slot.shotId === shotId && slot.sceneId === sceneId) ||
       "sha256:" + sha256Hex(words.text) !== authoredTextHash ||

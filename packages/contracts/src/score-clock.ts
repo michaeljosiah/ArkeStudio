@@ -53,10 +53,13 @@ const round = (n: number) => Math.round(n * 100) / 100;
  * those seconds on the ruler. Never compress a recording into its shot. */
 function savedClock(production: ProductionBundle, sceneId: string, shots: readonly { id: string }[], lines: readonly ScoreLine[]) {
   const readings = scoreReadings(production, sceneId, lines);
-  if (!readings || !shots.length) return null;
-  const cuts = shots.flatMap(shot => readings.slots.filter(slot => slot.shotId === shot.id && slot.sceneId === sceneId));
-  if (cuts.length !== shots.length || cuts.some((slot, i) => slot.shotId !== shots[i]!.id ||
-    (i > 0 && slot.startSec !== cuts[i - 1]!.endSec))) return null;
+  if (!readings) return null;
+  // A beat may start halfway through the previous beat's picture.
+  const ids = new Set(shots.map(shot => shot.id));
+  for (const line of lines) if (line.shotId && readings.byLine.has(line.key)) ids.add(line.shotId);
+  const cuts = readings.slots.filter(slot => slot.sceneId === sceneId && ids.has(slot.shotId));
+  if (!cuts.length || cuts.length !== ids.size || new Set(cuts.map(slot => slot.shotId)).size !== ids.size ||
+    cuts.some((slot, i) => i > 0 && slot.startSec !== cuts[i - 1]!.endSec)) return null;
   const origin = Math.min(cuts[0]!.startSec, ...Array.from(readings.byLine.values(), item => item.start));
   return { cuts, origin, byLine: readings.byLine };
 }
@@ -76,7 +79,8 @@ export function scoreClock(input: {
   const saved = input.saved && savedClock(input.saved.production, input.saved.sceneId, input.shots, input.lines);
   const cut: ClockCut[] = [];
   let at = 0;
-  for (const shot of input.shots) {
+  const shots: typeof input.shots = saved ? saved.cuts.map(slot => ({ id: slot.shotId })) : input.shots;
+  for (const shot of shots) {
     const length = shot.durationSec ?? DEFAULT_SHOT_SEC;
     const letter = input.setUpOf?.get(shot.id);
     const slot = saved?.cuts[cut.length];
