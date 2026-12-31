@@ -41,8 +41,8 @@ import {
  * now has three ticks per microsecond for fractional-rate sources (#3828).
  * The effect cut's insert decodes 250 ms before its audio trim to retain the first AAC
  * samples (#3828). The same nine compositor frame limits moved into the picture filter
- * to keep the last AAC packet (#3828). The eight with sound count delivered samples after
- * the limiter. Each change applies to films with or without text.
+ * to keep the last AAC packet (#3828). All eleven movies with sound count delivered samples
+ * after the limiter, including the three plain cuts. Each change applies with or without text.
  *
  * Nothing here may gain text. A case that needs it belongs in the text tests, where its plan is
  * expected to differ; a case added here later has no recording from before the change, so it

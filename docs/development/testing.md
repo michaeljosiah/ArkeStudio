@@ -3899,12 +3899,13 @@ For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
 
-In `export-sound-format-native.test.ts`, also decode the composited
-91-frame movie. Only the last partial AAC packet contains a tone.
-Check all 91 pictures and the tone in the last 480 samples before the
-end. A decoder can return padding beyond the end. Ignore that padding
-when checking the cue. The send-copy and crossfade contract tests check
-the picture filter’s exact frame limit.
+In `export-sound-format-native.test.ts`, decode both the 91-frame
+composited movie and the 392-frame plain Cut. The latter uses 256-sample
+FLAC blocks to reproduce a long episode’s timestamp gap in 16 seconds.
+Check the picture count and audio stream duration to within 1 ms of
+the Cut. Only the last partial AAC packet contains a tone. Listen for it
+in the last 480 samples before the end, ignoring decoder padding beyond
+the Cut. The send-copy and crossfade tests check the picture frame limit.
 
 Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
 `packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A

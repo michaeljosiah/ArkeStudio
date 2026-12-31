@@ -273,7 +273,8 @@ describe("the arguments sound produces", () => {
 
   it("maps picture and sound, and asks for a codec the container accepts", () => {
     const args = argsFor([], [{ path: "artifacts/bells.wav", startSec: 0, endSec: 3, gainDb: 0 }]);
-    assert.equal(args[args.indexOf("[aout]") - 1], "-map");
+    assert.ok(graphOf(args).endsWith("[aout]asetpts=N/SR/TB[delivered]"));
+    assert.equal(args[args.lastIndexOf("-map") + 1], "[delivered]");
     assert.equal(args[args.indexOf("-c:a") + 1], "aac");
   });
 });

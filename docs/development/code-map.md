@@ -1919,9 +1919,12 @@ the start of an AAC cue or counting a late stream's missing lead twice.
 For a composited movie, `effectPictureGraph` in `cut.ts` limits the
 picture with `trim=end_frame` before the HD colour conversion. An output
 `-frames:v` can end the encode while the last AAC packet is still waiting.
-The audio graph keeps its own bounds for masters and both copy passes.
-The export counts samples again after the limiter to keep the audio
-timestamps continuous. The mixed samples and analysis stay the same.
+
+For both plain and composited Cuts, `buildFfmpegArgs` counts samples
+after the limiter with `asetpts=N/SR/TB` on masters and both copy passes.
+Without this step a gap in the limiter’s timestamps can extend the audio
+stream even when the sample count is right. The mix and loudness
+measurement stay the same.
 
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
