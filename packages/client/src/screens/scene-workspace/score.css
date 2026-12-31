@@ -373,6 +373,7 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-sound__cuerow { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .fy-sound__cuerow > span:first-child { width: 44px; font: var(--type-label); color: var(--muted-foreground); }
 .fy-sound__cuerow > b { font: var(--type-mono); color: var(--foreground); }
+.fy-sound__cuerow select { min-width: 0; flex: 1; text-overflow: ellipsis; font: inherit; color: var(--foreground); background: var(--background); }
 .fy-sound__nudge { width: 28px; padding: 0; justify-content: center; }
 .fy-sound__seg button { font: var(--type-label); }
 @media (max-width: 720px) {

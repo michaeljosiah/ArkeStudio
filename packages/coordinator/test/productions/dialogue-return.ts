@@ -935,18 +935,27 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
     const view = sceneScore({ scene, beats: [shots.map(item => item.id)], defaults: undefined, nameOf: id => id });
     const clock = scoreClock({ shots, lines: view.beats.flatMap(beat => beat.lines), sound: scene.score!.sound!,
       saved: { production: film, sceneId: scene.id, artifacts } });
-    const rows = sceneSoundRows(bundle, productionId, scene.id).filter(item => item.key.startsWith("line:"));
-    const frames = clock.cues.map(cue => Math.round(cue.at * 24));
-    assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch"]);
-    assert.deepEqual(rows.map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
+    const rows = sceneSoundRows(bundle, productionId, scene.id);
+    const frames = clock.cues.slice(0, 2).map(cue => Math.round(cue.at * 24));
+    assert.deepEqual(clock.cues.map(cue => cue.text), ["Bell", "Latch", "Room dip", "Box closes"]);
+    assert.deepEqual(clock.cues.slice(2).map(cue => cue.cutFrame), frames);
+    assert.deepEqual(rows.filter(item => item.key.startsWith("line:")).map(item => (item.value as { cueFrame?: number }).cueFrame), frames);
+    const spots = rows.filter(item => item.key.startsWith("cue:")).map(item => item.value as { sceneAtSec: number; sceneEndSec?: number });
+    assert.deepEqual(spots.map(item => item.sceneAtSec * 24), frames);
+    assert.equal(spots[0]!.sceneEndSec, spots[0]!.sceneAtSec + .5);
     return frames;
   };
   assert.deepEqual(cueFrames(), [18, 90], "the sound marks follow first words, not the heads of the files");
-  assert.deepEqual(both.checked.pauses.map(item => item.cues), [["Bell"], ["Latch"]]);
+  assert.deepEqual(both.checked.pauses.map(item => item.cues), [["Bell", "Room dip"], ["Latch", "Box closes"]]);
   const renamed = structuredClone(production());
   renamed.scenes.find(item => item.id === score.sceneId)!.score!.sound!.cues![0]!.text = "Knock";
   const recheck = returnVoiceChange(renamed, artifacts, pass.id);
   assert.notEqual(recheck?.expectedDigest, both.expectedDigest, "a renamed sound cannot use the earlier comparison");
+  const longer = structuredClone(production());
+  longer.scenes.find(item => item.id === score.sceneId)!.score!.spots![0]!.endSec = 1;
+  const longerDip = returnVoiceChange(longer, artifacts, pass.id);
+  assert.ok(longerDip?.checked);
+  assert.notEqual(longerDip.expectedDigest, both.expectedDigest, "a longer dip needs a new comparison even with the same label");
   const exchange = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
     groupId: both.groupId, sound: both.sound, requestId: ulid(), expectedDigest: both.expectedDigest } satisfies ClientMessage;
   await assert.rejects(applyReturnConform(store, { ...exchange, expectedDigest: early.expectedDigest }), /Review the dialogue/);

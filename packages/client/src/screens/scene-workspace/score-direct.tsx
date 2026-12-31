@@ -74,6 +74,12 @@ export function ScoreLanes({
 }) {
   const length = clock.lengthSec;
   const lineOf = new Map(lines.map((line) => [line.key, line]));
+  // A cue note, a dip and an effect can deliberately share one word.
+  const marksAt = new Map<number, string[]>();
+  for (const cue of clock.cues) {
+    const label = cue.cutFrame === undefined ? cue.text : cue.text + " · Cut frame " + cue.cutFrame;
+    marksAt.set(cue.at, [...(marksAt.get(cue.at) ?? []), label]);
+  }
   return (
     <div className="fy-score__lanes" data-proposed={proposed || undefined} data-compact={compact || undefined}>
       <div className="fy-score__lane fy-score__lane--ruler"><span className="fy-score__lanelabel" /><div className="fy-score__track">
@@ -133,8 +139,8 @@ export function ScoreLanes({
       {compact ? null : (
         <div className="fy-score__lane fy-score__lane--sound"><span className="fy-score__lanelabel"><Speaker size={13} />Sound</span><div className="fy-score__track">
           <span className="fy-score__bed" style={at(0, length, length)} />
-          {clock.cues.map((cue, index) => <span key={index} className="fy-score__cue" style={{ left: pct(cue.at, length) }}>
-            {cue.text}{cue.cutFrame !== undefined && <> · Cut frame {cue.cutFrame}</>}
+          {[...marksAt].map(([time, labels]) => <span key={time} className="fy-score__cue" style={{ left: pct(time, length) }} title={labels.join(" · ")}>
+            {labels[0]}{labels.length > 1 && " +" + (labels.length - 1)}
           </span>)}
         </div></div>
       )}

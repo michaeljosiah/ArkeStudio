@@ -110,7 +110,9 @@ describe("the Score's Direct view", () => {
     const scene = film.scenes[0]!;
     const words = "The verse, @maren-kest.";
     scene.script!.blocks[1]!.text = words;
-    scene.score = { ...scene.score, sound: { cues: [{ blockId: "blk_verse", text: "Latch" }] } };
+    const effect = { id: "sp_box", lane: "effect" as const, takeId: "tk_01J8E0000000000000000000T1",
+      atSec: .25, what: "Box closes", followWord: "blk_verse", by: "person" as const };
+    scene.score = { ...scene.score, sound: { cues: [{ blockId: "blk_verse", text: "Latch" }] }, spots: [effect] };
     const target = { productionId: film.meta.id, sceneId: scene.id, sceneVersion: scene.version, shotId: "sh_12",
       blockId: "blk_verse", speakerSheetId: "maren-kest", authoredTextHash: "sha256:" + sha256Hex(words) };
     const id = "pf_01J8G0000000000000000000P1", selectedAt = "2026-08-01T14:01:12Z", hash = "sha256:" + "1".repeat(64);
@@ -137,6 +139,7 @@ describe("the Score's Direct view", () => {
     assert.equal(parseFloat(verse.style.width), 25);
     const cue = q(m, ".fy-score__cue")!;
     assert.match(cue.textContent!, /Latch · Cut frame 54/);
+    assert.match(cue.title, /Box closes · Cut frame 54/);
     assert.equal(parseFloat(cue.style.left), 22.5);
     await choose("Sound");
     const voice = q(m, ".fy-sound__line")!;
@@ -144,7 +147,22 @@ describe("the Score's Direct view", () => {
     assert.equal(parseFloat(voice.style.maxWidth), 25);
     assert.match(voice.title, /Cut frames 48–107/);
     assert.match(voice.title, /Sound cue at Cut frame 54/);
+    const fx = q(m, ".fy-sound__fx")!;
+    assert.equal(parseFloat(fx.style.left), 22.5);
+    await click(fx);
+    assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /Keep take time.*The verse/);
+    assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
+    assert.equal(q(m, ".fy-sound__nudge"), null);
+    const spotted = structuredClone(state);
+    const withSpot = spotted.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    withSpot.score!.spots!.push({ id: "sp_verse", lane: "line", takeId: effect.takeId, atSec: .25, blockId: "blk_verse", by: "person" });
+    await act(async () => __setStateForTest(spotted));
+    assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-cue"), "sp_verse");
+    assert.match(q(m, '[aria-label="Follow first word"]')!.textContent!, /The verse/);
+    assert.match(q(m, ".fy-sound__cue")!.textContent!, /Cut frame 54/);
+    await act(async () => __setStateForTest(structuredClone(state)));
     await choose("Sheet");
+    assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Box closes · First word at Cut frame 54/);
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Recording · 2\.5 s · Cut frames 48–107/);
     assert.match(q(m, 'article[aria-label="Direction sheet"]')!.textContent!, /Latch · Cut frame 54/);
     // A new angle in the same beat has no picture on the saved Cut yet.
@@ -157,7 +175,7 @@ describe("the Score's Direct view", () => {
     assert.match(q(m, ".fy-score__cue")!.textContent!, /Latch · Cut frame 54/);
     assert.equal(parseFloat(q(m, ".fy-score__cue")!.style.left), 22.5);
     assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Cut frames 48–107/);
-    scene.score = { beats: [
+    scene.score = { spots: [effect], beats: [
       { id: "bt_rail", from: "blk_rail", name: "The rail" },
       { id: "bt_verse", from: "blk_verse", name: "The verse" },
       { id: "bt_lamps", from: "blk_lamps", name: "The lamps" },
@@ -170,7 +188,20 @@ describe("the Score's Direct view", () => {
     scene.script!.blocks[1]!.text = "Listen.";
     await act(async () => __setStateForTest(structuredClone(state)));
     assert.equal(q(m, ".fy-sound__line")!.getAttribute("data-timed"), "false");
+    assert.equal(q(m, ".fy-sound__fx"), null);
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    await click(byText(m, "button", "Review Box closes"));
+    const select = q(m, '[aria-label="Follow first word"]')!;
+    assert.match(select.textContent!, /Line unavailable/);
+    const key = Object.keys(select).find(candidate => candidate.startsWith("__reactProps$"))!;
+    const props = (select as unknown as Record<string, { onChange(event: { target: { value: string } }): void }>)[key]!;
+    await act(async () => props.onChange({ target: { value: "" } }));
     await choose("Direct");
+    const message = sent.findLast(item => item.kind === "scene-command");
+    assert.ok(message?.kind === "scene-command" && message.command.kind === "set-score");
+    assert.equal(message.command.score.spots?.sp_box?.followWord, null);
+    assert.equal(message.command.score.spots?.sp_box?.atSec, .25);
     assert.match(q(m, ".fy-score__detailwho")!.textContent!, /Rehearsal/);
   });
 

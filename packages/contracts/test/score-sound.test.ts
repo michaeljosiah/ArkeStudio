@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DialogueTimingIntentSchema, performanceLineKey, scoreClock, sha256Hex, type PerformanceRecord } from "../src/index.js";
+import { DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, scoreClock, scoreDubPlan, sha256Hex, type PerformanceRecord } from "../src/index.js";
 import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardRead, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
@@ -80,8 +80,33 @@ describe("the Score's sound board", () => {
     const cue: ScoreSpot = { id: "sp_wait", lane: "line", takeId, atSec: .25, endSec: 1, blockId, by: "person" };
     const hand = board([cue]);
     assert.deepEqual([hand.atSec, hand.endSec, hand.spotId, hand.cutFrames], [.25, 1, cue.id, undefined]);
+    assert.ok(hand.hasReading, "a hand-timed line can still offer its audible recording to an effect");
+    const effect: ScoreSpot = { id: "sp_click", lane: "effect", what: "Click", takeId, atSec: .5, by: "person" };
+    const spots: ScoreSpot[] = [effect, { ...effect, id: "sp_latch", what: "Latch", followWord: blockId },
+      { id: "sp_hush", lane: "room", dip: true, takeId, atSec: .25, endSec: .75, followWord: blockId, by: "person" }];
+    assert.equal(sound(spots).outside, 2, "no measured start yet");
+    assert.match(scoreDubPlan({ board: sound(spots), speakers: [] }).refusals.join(" "), /first word/i);
+    made.performanceWordChecks = [{ requestId: id.slice(3), ts: AT, performanceId: id,
+      comparison: { status: "compared", audioHash: hash, targetTextHash: digest, observedText: text,
+        transcriber: { id: "test", version: "1", normalizationVersion: 1 }, result: "exact", differences: [], boundaryAlignment: "unavailable" },
+      speech: { startSec: .25, endSec: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } } }];
+    const linked = sound(spots);
+    const spotted = sound([...spots, cue]);
+    assert.equal(spotted.lanes[0]!.lines[0]!.atSec, .25);
+    assert.equal(spotted.cues[1]!.atSec, 1.25, "link to the word, even when the line itself is spotted on the take");
+    assert.deepEqual(linked.cues.map(item => [item.atSec, item.endSec]), [[.5, undefined], [1.25, undefined], [1.25, 1.75]]);
+    assert.equal(soundBoardRead(linked).cues[1]!.sceneAtSec, 1.25);
+    const bed: ScoreSpot = { ...effect, id: "sp_bed", lane: "room", what: "Surf" };
+    const dub = scoreDubPlan({ board: sound([...spots, bed]), speakers: [{ sheetId: speaker, name: "Ife" }] });
+    assert.match(dub.parts[0]!.prompt, /1\.3 Latch/);
+    assert.match(dub.parts[0]!.prompt, /falls away from 1\.3 to 1\.8/);
+    assert.equal(linked.lanes[0]!.lines[0]!.cueFrame, 126, "Cut frames include the preceding scene");
+    assert.equal(spots[1]!.atSec, .5, "the take's own placement survives");
+    assert.equal(sound([{ ...spots[2]!, endSec: 59 }]).outside, 1, "never shorten a linked dip to fit");
     const voice = timeline.tracks.find(track => track.id === "tr_voice")!;
     voice.muted = true;
+    assert.equal(board([cue]).hasReading, undefined);
+    assert.equal(sound(spots).outside, 2, "a muted reading cannot time a sound");
     assert.equal(board().timed, false);
     voice.muted = false;
     voice.clips.push({ ...voice.clips[0]!, id: "cl_copy" });

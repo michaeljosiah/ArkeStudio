@@ -54,6 +54,8 @@ export interface SoundBoardLine {
   endSec: number;
   /** A placed recording or a spot times this line. */
   timed: boolean;
+  /** A hand spot can draw the line while its audible recording still supplies the words. */
+  hasReading?: true;
   cutFrames?: { start: number; end: number };
   /** First word on the Cut for a sound cue tied to this block. */
   cueFrame?: number;
@@ -174,7 +176,7 @@ export function sceneSoundBoard(input: {
   }
   const spoken = score.beats.flatMap(beat => beat.lines).filter(line => line.kind === "dialogue" && line.speaker !== undefined);
   const readings = production.timeline?.status === "ready" && production.timeline.timeline === timeline
-    ? scoreReadings(production, sceneId, spoken, input.artifacts) : null;
+    ? scoreReadings(production, sceneId, spoken, input.artifacts, input.spots) : null;
   // A line is in the cut where any shot that covers its block is: the first of them the cut plays.
   const covering = new Map<string, string[]>();
   for (const shot of input.shots ?? []) for (const cover of shot.covers ?? []) covering.set(cover.blockId, [...(covering.get(cover.blockId) ?? []), shot.id]);
@@ -183,6 +185,11 @@ export function sceneSoundBoard(input: {
       ?? (line.shotId !== undefined && spans.has(line.shotId) ? line.shotId : undefined);
   const length = sec(stretch.endFrame - stretch.startFrame);
   const placeSpot = (spot: ScoreSpot): SoundBoardCue => {
+    if (spot.followWord) {
+      const time = readings?.linked.get(spot.id);
+      if (!time) return { spot, outside: true };
+      return { spot, atSec: time.atSec, ...(time.endSec !== undefined && { endSec: time.endSec }), outside: false };
+    }
     // A room's bed and the scene's "no music" are the scene's, start to end, wherever they were placed.
     if (spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true))) return { spot, atSec: 0, endSec: length, outside: false };
     const at = soundBoardPlace({ shots }, spot.takeId, spot.atSec);
@@ -223,9 +230,10 @@ export function sceneSoundBoard(input: {
       const span = spans.get(shotId!)!, siblings = untimed.get(shotId!)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
       at = { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) };
     }
-    const cueFrame = readings?.byLine.get(line.key)?.cueFrame;
+    const reading = readings?.byLine.get(line.key);
     lane.lines.push({ key: line.key, ...(line.blockId === undefined ? {} : { blockId: line.blockId }), speaker: line.speaker!, text: line.text, added: line.added, ...(shotId === undefined ? {} : { shotId }), ...at,
-      ...(cueFrame === undefined ? {} : { cueFrame }),
+      ...(reading && { hasReading: true as const }),
+      ...(reading?.cueFrame === undefined ? {} : { cueFrame: reading.cueFrame }),
       timed: timed !== undefined, ...(entry.cutFrames && { cutFrames: entry.cutFrames }), ...(spot !== undefined ? { spotId: spot.id } : {}) });
   }
   const cues = (input.spots ?? []).filter(spot => spot.lane !== "line").map(placeSpot);

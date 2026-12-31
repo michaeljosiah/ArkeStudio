@@ -239,6 +239,25 @@ cue attached to its take. If Direct says **Rehearsal** or Sound shows an
 outline, check the words, the selected reading and the audible Dialogue
 track on the Cut. An estimate can differ from the recorded performance.
 
+### Time a sound to a word
+
+In a film or episode, open **Score → Sound** and select an effect or a
+timed dip in the room sound. Under **Follow first word**, choose the
+speaker and line. Studio shows the Cut frame of the first measured word.
+A dip keeps its duration. Choose **Keep take time** to restore the original
+placement and nudge it by hand. Existing sounds keep their take time until
+you choose a line. If you timed the dialogue by hand, the effect can
+still follow the recording’s first word. Your dialogue mark stays put.
+
+If the first word has no time yet, open **Measure dialogue pauses** in
+the animatic review and choose **Measure speech locally** for the reading.
+If the timing is uncertain, the line changes, its reading is muted or
+the dip would run past the scene, use **Review** beside the sound. Check
+the words and the audible recording, choose another line or return to
+take time before dubbing.
+The link times the request for a dub. Listen to any sound already on the
+Cut separately. You can still move that audio yourself.
+
 ## Watch the edited scene from Preview
 
 The **Preview** strip plays shots in scene order. If a trimmed segment
@@ -1541,9 +1560,10 @@ measured word. If the word moves from frame 90 to 84, the latch mark
 does too. **Direct** and **Sheet** show the frame beside the cue. Hover
 over the line in **Sound** to check the frame there.
 
-This changes the timing of the note. A sound you placed on a take or
-an audio clip you edited on the Cut keeps its own timing. Listen to the
-mix before confirming. **Undo** restores the earlier cue marks.
+Effects and room dips set to **Follow first word** move with that note.
+Sounds set to **Keep take time** and audio clips you edited on the Cut
+keep their own timing. Listen to the mix before confirming. **Undo**
+restores the earlier cue marks.
 
 Check **Scene start to first word** when the opening line moves and
 **Last word to scene end** when the closing line moves. A scene with
