@@ -56,6 +56,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
     <div className="fy-taketiming">
       <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
       {open && !watching && !previewError && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} range={capture?.ok ? capture.range : null}
+        missingPictures={!!capture && !capture.ok && !!capture.pictureGaps?.length}
         incompleteAudio={capture?.ok ? undefined : capture?.temporary}
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
       {approval && capture?.ok && <div aria-label="Scene footage" role="group">

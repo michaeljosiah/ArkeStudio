@@ -9,8 +9,9 @@ Bench take when you want to enlarge the frames you already have.
 ## Write a screenplay for shots you already have
 
 Open the film or episode scene and choose **Score → Read → Shot coverage**.
-If **Take Score timing** finds a Dialogue track with no scripted speech,
-**Open screenplay** takes you to the scene.
+You can start from **Animatic → Take Score timing** on the Cut, even
+before you have drawings. If the scene needs pictures or has imported
+Dialogue and you haven't written the lines yet, choose **Open screenplay**.
 
 1. Choose **Add dialogue** or **Add action**.
 2. Choose **Shot for this line**. For dialogue, choose **Who speaks**.
@@ -556,7 +557,10 @@ need, review the overlap in the Cut before muting the whole track.
 When a line has no recording, look for the speaker, shot and line number
 in **Take Score timing**. On a phone, open **Details** first. If the same
 words occur twice, choose the line you want. Another angle covering that
-line can use the same recording.
+line can use the same recording. You can record and place the readings
+while pictures are missing. Listen to the pauses, then time the pictures
+against the voices. Every shot needs a picture before you can approve
+the animatic.
 
 - Choose **Record a line**. Press **Start**, read the words and press
   **Stop**. Listen back and confirm who performed it. **Save for review**
