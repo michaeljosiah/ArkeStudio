@@ -12,7 +12,7 @@ import { GlobalChatContext } from "../src/components/global-chat-context.js";
 import { createGlobalChatController } from "../src/lib/global-chat.js";
 import { BibleScreen } from "../src/screens/bible.js";
 import { SettingsGeneralScreen } from "../src/screens/settings.js";
-import { contextualSettingsPath } from "../src/screens/tool-context.js";
+import { contextualReady, contextualSettingsPath } from "../src/screens/tool-context.js";
 import { ToolSetupButton } from "../src/screens/tool-setup-button.js";
 import { ToolProgress } from "../src/screens/tool-progress.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
@@ -179,13 +179,20 @@ it("legacy completed profiles open existing settings without reopening first run
 
 it("ready Bible actions stage a real World Chat request without sending or replacing a parked draft", async () => {
   const { state, plan } = fixture();
-  Object.assign(plan, { writing: "account", account: "openai", modelId: "openai/writing", media: false });
+  Object.assign(plan, { writing: "none", media: false });
   state.app.harnessInfo = null;
   state.app.harness = { engine: "opencode", launchEngine: "opencode", claudePath: null, codexPath: null, harnesses: [] };
   state.app.health.harness = { status: "healthy" };
   state.app.vendorAuth.vendors[0]!.connections = [{ kind: "stored", id: "fixture", label: "Fixture" }];
   state.app.harnessModels = [{ provider: "openai", id: "writing", displayName: "Writer", isDefault: true }];
   state.app.harnessModelStatus = { status: "ready" };
+  state.app.agents.push({ name: "story-writer", model: "openai/writing", description: "Fixture", brief: "Fixture", shippedBrief: "Fixture", edited: false });
+  assert.equal(contextualReady(state, "writing"), true, "manual onboarding later gains an inherited Settings writer");
+  const staleWriter = structuredClone(state);
+  staleWriter.app.agents.find(agent => agent.name === "story-writer")!.model = "other/missing";
+  assert.equal(contextualReady(staleWriter, "writing"), false, "subsequent unavailable Settings writer must not look ready");
+  staleWriter.app.agents.push({ name: "world-builder", model: "openai/writing", description: "Fixture", brief: "Fixture", shippedBrief: "Fixture", edited: false });
+  assert.equal(contextualReady(staleWriter, "writing"), true, "explicit role choice supersedes the inherited writer");
   const commands: ClientMessage[] = [], owner = createGlobalChatController();
   __setStateForTest(state);
   __setBridgeForTest({ send: (raw: string) => commands.push(JSON.parse(raw)) } as unknown as ArkeBridge);

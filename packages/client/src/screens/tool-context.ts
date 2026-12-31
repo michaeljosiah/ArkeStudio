@@ -1,5 +1,5 @@
 import type { Capability, ClientState } from "@arke-studio/contracts";
-import { findHarnessModel, onboardingWritingReadiness, supportsVoiceUse } from "@arke-studio/contracts";
+import { findHarnessModel, inheritsWriterModel, onboardingWritingReadiness, supportsVoiceUse } from "@arke-studio/contracts";
 import { languageChoiceReason } from "../components/harness-models.js";
 import { usableModels } from "../components/dispatch-bar.js";
 
@@ -27,7 +27,9 @@ export function contextualReady(state: ClientState | null, context: ToolContext)
     const plan = state.app.onboarding?.plan;
     // World Chat uses the world-builder role. A stale explicit override must not be masked by
     // an earlier successful onboarding check for the story-writer role.
-    const selected = state.app.agents.find(agent => agent.name === "world-builder")?.model;
+    const explicit = state.app.agents.find(agent => agent.name === "world-builder")?.model;
+    const inherited = inheritsWriterModel("world-builder") ? state.app.agents.find(agent => agent.name === "story-writer")?.model : undefined;
+    const selected = explicit ?? inherited;
     if (selected) {
       if (languageChoiceReason(state, selected, true) !== undefined) return false;
       const model = findHarnessModel(selected, state.app.harnessModels, state.app.manifest?.models);
@@ -35,7 +37,11 @@ export function contextualReady(state: ClientState | null, context: ToolContext)
       if (model.provider === "ollama" && state.app.ollama?.state !== "ready") return false;
       const account = state.app.vendorAuth.vendors.find(vendor => vendor.id === model.provider);
       if (account?.needsSignIn) return false;
-      if (plan?.writing === "local" && model.provider === "ollama" && !onboardingWritingReadiness(state.app, plan).ready) return false;
+      // A Settings choice supersedes onboarding history. Only require its recorded local check
+      // when the historic plan actually names the effective model.
+      if (plan?.writing === "local" && model.provider === "ollama" &&
+        findHarnessModel(plan.modelId ?? "", state.app.harnessModels, state.app.manifest?.models) === model &&
+        !onboardingWritingReadiness(state.app, plan).ready) return false;
       return true;
     }
     return !!plan && onboardingWritingReadiness(state.app, plan).ready;
