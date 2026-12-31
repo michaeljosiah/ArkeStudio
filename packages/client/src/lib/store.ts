@@ -121,7 +121,7 @@ export {
   cancelAccountSignIn, signOutAccount, openAccountPage, removeVendorConnection, setAgentConfig,
   listHarnessModels, setRoutingDefault, setProductionModel, setWorldModel, setResearchWeb,
   setImageInspection, setWorldImageInspection, setLocalSampling, adapterCommand, setModelEnabled,
-  setSpendThreshold, detectRuntimes, checkOnboarding, saveOnboarding, acceptInstalledWriter, detectHarnesses,
+  setSpendThreshold, detectRuntimes, checkOnboarding, saveOnboarding, addOnboardingTools, acceptInstalledWriter, detectHarnesses,
   setHarnessEngine, chooseClaudeExecutable, clearClaudeExecutable, chooseCodexExecutable,
   clearCodexExecutable, setSpeechBackend, chooseVoxaExecutable, clearVoxaExecutable, useBundledVoxa, restartVoxa,
   repairVoiceModels,

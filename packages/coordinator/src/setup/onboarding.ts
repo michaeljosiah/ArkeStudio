@@ -1,7 +1,7 @@
 import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { onboardingComponents, onboardingLocalModels, type ClientState, type OnboardingPlan, type OnboardingStatus } from "@arke-studio/contracts";
+import { onboardingComponents, onboardingLocalModels, onboardingReview, onboardingWritingReadiness, type ClientState, type OnboardingPlan, type OnboardingStatus } from "@arke-studio/contracts";
 
 /** A small real create/flush/remove check in both destinations; it neither moves nor opens a world. */
 export async function checkOnboardingWorkspace(root: string): Promise<OnboardingStatus["workspace"]> {
@@ -17,6 +17,25 @@ export async function checkOnboardingWorkspace(root: string): Promise<Onboarding
   } catch (error) {
     return { path: root, ready: false, detail: `Your Arke folder could not save a file: ${error instanceof Error ? error.message : String(error)}` };
   }
+}
+
+/** Revalidate just the requested additions. An earlier selection is never new consent. */
+export function validateToolAddition(app: ClientState["app"], added: OnboardingPlan, review: string | undefined): string | null {
+  if (review !== onboardingReview(app, added)) return "Your tools changed. Review the selection again.";
+  const problem = validateOnboardingPlan(added, app);
+  if (problem) return problem;
+  if (added.writing === "account" || added.writing === "existing") {
+    const writer = onboardingWritingReadiness(app, added);
+    if (!writer.ready) return writer.detail;
+  }
+  const files = onboardingComponents(added, app.setup?.components ?? [], app.voiceRuntime?.backend ?? "voxa");
+  if ((added.media && !files.some(c => c.id === "comfyui-runtime")) ||
+    (added.voice && !app.voiceRuntime?.bundledAvailable) ||
+    (added.writing === "local" && !files.some(c => c.engine === "ollama" && c.provides?.includes(added.modelId!)))) {
+    return "The selected tools are unavailable. Check this computer again.";
+  }
+  const blocked = files.find(c => c.state === "blocked" && c.blockedBy === "disk");
+  return blocked ? blocked.detail ?? "Make room on the selected drive and check again." : null;
 }
 
 /** Recheck the choices at acceptance; the renderer cannot invent a downloadable model. */

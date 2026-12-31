@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { join } from "node:path";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { NEW_ONBOARDING, onboardingComponents, OnboardingPlanSchema, SetupComponentSchema } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, extendOnboarding, onboardingComponents, onboardingReview, OnboardingPlanSchema, SetupComponentSchema } from "@arke-studio/contracts";
 import { AppSettingsFile } from "../../src/app-settings.js";
-import { checkOnboardingWorkspace, validateOnboardingPlan } from "../../src/setup/onboarding.js";
+import { checkOnboardingWorkspace, validateOnboardingPlan, validateToolAddition } from "../../src/setup/onboarding.js";
 import { ReadModel } from "../../src/read-model.js";
 import { tempDir } from "../tmp.js";
 
@@ -56,6 +56,47 @@ it("unknown hardware cannot turn a local writing choice into an accepted downloa
   const app = new ReadModel("test").getState().app;
   assert.match(validateOnboardingPlan({ ...NEW_ONBOARDING, persona: "guided", writing: "local", modelId: "made-up" }, app)!, /not been confirmed/);
   assert.equal(validateOnboardingPlan({ ...NEW_ONBOARDING, persona: "lightweight" }, app), null);
+});
+
+it("adding a tool preserves completed setup, writer consent and explicit overrides across restart", async () => {
+  const path = join(await tempDir("arke-onboarding-tools-"), "settings.json");
+  const file = new AppSettingsFile(path);
+  const previous = OnboardingPlanSchema.parse({ persona: "guided", step: "done", writing: "local", modelId: "writer", voice: true });
+  const before = await file.setOnboarding(previous, undefined, "http://127.0.0.1:11434");
+  const added = OnboardingPlanSchema.parse({ persona: "guided", step: "done", media: true });
+  const completed = extendOnboarding(previous, added)!;
+  assert.deepEqual(completed, { ...previous, media: true });
+  assert.equal(extendOnboarding(previous, { ...added, voice: true }), null);
+  assert.equal(extendOnboarding(previous, { ...added, writing: "account", account: "openai", modelId: "other" }), null);
+  assert.equal(extendOnboarding({ ...previous, step: "review" }, added), null);
+  const guard = { previous, valid: () => true };
+  await file.setOnboarding(completed, undefined, undefined, guard);
+  await assert.rejects(file.setOnboarding(previous, undefined, undefined, guard), /tools changed/);
+  const saved = await new AppSettingsFile(path).load();
+  assert.deepEqual(saved.onboarding, completed);
+  assert.deepEqual(saved.onboardingWriter, before.onboardingWriter);
+  // A later explicit writer supersedes pending consent, even across another tool addition.
+  await file.setOnboarding(previous);
+  await file.setAgent("story-writer", { model: "my/choice" });
+  const overridden = await file.setOnboarding(completed, undefined, undefined, guard);
+  assert.equal(overridden.onboardingWriter, undefined);
+  assert.equal(overridden.agents["story-writer"]?.model, "my/choice");
+});
+
+it("a moved destination or insufficient space invalidates an optional tool review", () => {
+  const app = new ReadModel("test").getState().app;
+  const added = OnboardingPlanSchema.parse({ persona: "lightweight", step: "done", media: true });
+  app.onboarding = { plan: { ...added, media: false }, workspace: null, localModel: null };
+  app.runtime = { probes: { vramMb: 24000, memMb: 64000, diskFreeMb: 100000, accelerators: ["cuda"], platform: "win32" },
+    detectedAt: "2026-12-28T12:00:00Z", recommended: {}, models: [] };
+  const component = SetupComponentSchema.parse({ id: "comfyui-runtime", displayName: "Pictures", purpose: "Pictures", sizeMb: 15, installLocation: "D:/Studio", state: "available" });
+  app.setup = { components: [component], diskFreeMb: null, diskCheckedAt: null, running: false };
+  const review = onboardingReview(app, added);
+  assert.equal(validateToolAddition(app, added, review), null);
+  component.installLocation = "C:/Studio";
+  assert.match(validateToolAddition(app, added, review)!, /changed/);
+  Object.assign(component, { state: "blocked", blockedBy: "disk", detail: "Not enough room on C" });
+  assert.match(validateToolAddition(app, added, onboardingReview(app, added))!, /Not enough room/);
 });
 
 it("voice onboarding selects the chosen recognizer's format without treating GGML as converted weights", () => {

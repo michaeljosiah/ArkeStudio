@@ -3,7 +3,7 @@ import { SceneBackRow, SceneDock, SceneRenameSheet, useSceneDock } from "./respo
 import { FOLD_QUERY, useMediaQuery, usePhone } from "../../lib/media-query.js";
 import { PageSheet } from "../../components/page-sheet.js";
 import { useGlobalChat } from "../../components/global-chat-context.js";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   DEFAULT_SHOT_SEC,
@@ -90,6 +90,9 @@ const DirectionSheet = preloadable(() => import("./score-sheet.js").then((m) => 
  */
 /** The scene page's tabs (turn 292 put the Score first). */
 type SceneView = "score" | "storyboard" | "flow" | "plan" | "preview";
+
+// Optional tool controls load with this part of the scene; they are not launch requirements.
+const ToolProgress = lazy(() => import("../tool-progress.js").then(module => ({ default: module.ToolProgress })));
 
 export function SceneWorkspace({
   world,
@@ -591,6 +594,7 @@ export function SceneWorkspace({
           {renameOpen && <SceneRenameSheet title="Rename scene" value={scene.title} locked={locked} onClose={() => setRenameOpen(false)} onCommit={title => write({ kind: "edit-scene", title })} />}
           <ScreenSourceNotice world={world} production={production} target={{ sceneId: scene.id }} record={scene} />
           <PageSheet open={synopsisOpen} onClose={() => setSynopsisOpen(false)} title="Scene details" keepMounted>
+            <Suspense fallback={null}><ToolProgress inEditor /></Suspense>
             <SceneSynopsis scene={scene} onCommit={(synopsis) => write({ kind: "edit-scene", synopsis })} />
             <SceneCamera scene={scene} disabled={locked} onCommit={(defaults) => write({ kind: "edit-scene", defaults })} />
           </PageSheet>
@@ -682,6 +686,7 @@ export function SceneWorkspace({
               }}>
                 <summary aria-label="Scene details" title="Scene details"><More size={18} /></summary>
                 <div className="fy-sw__detailspanel">
+                  <Suspense fallback={null}><ToolProgress inEditor /></Suspense>
                   <SceneSynopsis scene={scene} onCommit={(synopsis) => write({ kind: "edit-scene", synopsis })} />
                   <SceneCamera scene={scene} disabled={locked} onCommit={(defaults) => write({ kind: "edit-scene", defaults })} />
                   {scene.inherits?.timeOfDay === undefined ? null : <span>{scene.inherits.timeOfDay}</span>}

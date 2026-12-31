@@ -14,8 +14,8 @@ import { productionSpend as deriveProductionSpend, tracksProductionSpend } from 
 import { readProductionSpend } from "./spend/read.js";
 import type { ProductionSpendProjection, WorldBundle } from "@arke-studio/contracts";
 import { savedPicture, openSavedPicture, type SavedPicture } from "./productions/audiobook-picture-reuse.js";
-import { onboardingComponents, onboardingWritingReadiness, onboardingWritingModels, type OnboardingPlan } from "@arke-studio/contracts";
-import { checkOnboardingWorkspace, validateOnboardingPlan } from "./setup/onboarding.js";
+import { extendOnboarding, onboardingComponents, onboardingWritingReadiness, onboardingWritingModels, type OnboardingPlan } from "@arke-studio/contracts";
+import { checkOnboardingWorkspace, validateOnboardingPlan, validateToolAddition } from "./setup/onboarding.js";
 import { OnboardingWriter, writerFilesPresent } from "./setup/onboarding-writer.js";
 import { createStudioAssistantHost, type StudioAssistantHost, type StudioAssistantHostOptions } from "./studio-assistant/host.js";
 import { RecoveryActionRegistry } from "./recovery/actions.js";
@@ -18680,7 +18680,11 @@ export class Coordinator {
       case "save-onboarding": {
         if (!this.appSettings || !this.opts.appRoot || this.stopping) return;
         const refuse = (reason: string) => this.emit({ at: this.nowIso(), type: "command.failed", command: msg.kind, requestId: null, reason });
+        const extending = msg.action === "extend";
+        const previous = this.readModel.getState().app.onboarding?.plan;
         const plan: OnboardingPlan = { ...msg.plan, step: msg.action === "finish" ? "done" : msg.action === "install" ? "progress" : msg.plan.step };
+        const completed = extending ? previous && extendOnboarding(previous, plan) : plan;
+        if (!completed) return refuse("Choose a new tool after completing setup. Your existing choices are kept.");
         if (msg.action !== "save" && plan.persona === null) return refuse("Choose how you want to set up Arke.");
         if (msg.action === "save" && plan.step === "done") return refuse("Use Start using Arke to finish setup.");
         // Lightweight needs only a writable folder. The parallel check may still be detecting optional AI tools.
@@ -18699,7 +18703,11 @@ export class Coordinator {
         if (this.stopping) return;
         const app = this.readModel.getState().app;
         let writingModel: string | undefined;
-        const acceptsWriter = plan.writing === "local" && (msg.action === "install" || msg.verifyLocal);
+        if (extending) {
+          const reason = validateToolAddition(app, plan, msg.review);
+          if (reason) return refuse(reason);
+        }
+        const acceptsWriter = plan.writing === "local" && (extending || msg.action === "install" || msg.verifyLocal);
         if (msg.verifyLocal && !writerFilesPresent(app, plan)) return refuse("The selected writing files are missing. Check the download plan again.");
         const endpoint = acceptsWriter ? this.opts.ollama?.service.endpoint() : undefined;
         if (acceptsWriter && !endpoint) return refuse("The local writing service is unavailable. Choose another writer or set up writing later.");
@@ -18711,7 +18719,19 @@ export class Coordinator {
             if (!selected.reason) writingModel = selected.sessionModel;
           }
         }
-        const settings = await this.appSettings.setOnboarding(plan, writingModel, endpoint);
+        if (extending && (plan.writing === "account" || plan.writing === "existing") && !writingModel) {
+          return refuse("Check the selected account and writing model again.");
+        }
+        const extension = extending && previous ? { previous, valid: () => !this.stopping &&
+          !validateToolAddition(this.readModel.getState().app, plan, msg.review) &&
+          (!acceptsWriter || endpoint === this.opts.ollama?.service.endpoint()) } : undefined;
+        const settings = await this.appSettings.setOnboarding(completed, writingModel, endpoint, extension)
+          .catch((error: unknown) => {
+            if (!extending) throw error;
+            refuse(error instanceof Error ? error.message : "Could not save the selected tools.");
+            return null;
+          });
+        if (!settings) return;
         this.agentOverrides = settings.agents;
         this.refreshAgents(settings.agents);
         if (plan.persona !== "lightweight" || plan.writing !== "none") await this.emitHarnessStatus();
@@ -18719,11 +18739,11 @@ export class Coordinator {
         // A check can complete while this plan is being saved. Preserve the observations that are current at publication.
         const observed = this.readModel.getState().app.onboarding;
         const workspace = msg.action === "save" ? observed?.workspace ?? checkedWorkspace : checkedWorkspace;
-        const localModel = !acceptsWriter && plan.writing === "local" && observed?.localModel?.modelId === plan.modelId ? observed.localModel : null;
-        this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan, workspace, localModel } });
+        const localModel = !acceptsWriter && completed.writing === "local" && observed?.localModel?.modelId === completed.modelId ? observed.localModel : null;
+        this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan: completed, workspace, localModel } });
         this.onboardingWriter?.restore(settings.onboardingWriter);
         this.transport.broadcastSnapshot();
-        if (msg.action === "install" && this.setup) {
+        if ((msg.action === "install" || (extending && (plan.media || plan.voice || plan.writing === "local"))) && this.setup) {
           for (const component of onboardingComponents(plan, this.setup.status().components, settings.voxa.backend ?? app.voiceRuntime?.backend ?? "voxa")) this.setup.installClosure(component.id);
           await this.setup.run();
           if (!this.stopping) await this.setup.run();

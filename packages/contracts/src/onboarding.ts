@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { HarnessEngineSchema } from "./harness.js";
-import { setupClosure, type SetupComponent } from "./setup.js";
+import { componentIsSettled, setupClosure, type SetupComponent } from "./setup.js";
 import { harnessModelDisabled, harnessModelMissingInput, harnessModelReference } from "./harness-models.js";
 import type { ClientState } from "./client-state.js";
 
@@ -55,6 +55,33 @@ export function onboardingComponents(plan: OnboardingPlan, components: readonly 
     for (const id of setupClosure(components, root).componentIds) ids.add(id);
   }
   return components.filter(c => ids.has(c.id));
+}
+
+/** Turn 304d. Re-entry submits only new choices. Never turn previously skipped, failed
+ * or paused components into another installation request. */
+export function extendOnboarding(previous: OnboardingPlan, added: OnboardingPlan): OnboardingPlan | null {
+  if (previous.step !== "done" || !previous.persona || added.step !== "done" || added.persona !== previous.persona ||
+    (added.media && previous.media) || (added.voice && previous.voice) ||
+    (!added.media && !added.voice && added.writing === "none")) return null;
+  if (added.writing !== "none" && (previous.writing !== "none" || !added.modelId ||
+    (added.writing === "account" ? !added.account : !!added.account))) return null;
+  return {
+    ...previous, voice: previous.voice || added.voice, media: previous.media || added.media,
+    ...(added.writing === "none" ? {} : {
+      writing: added.writing, harness: added.harness, account: added.account, modelId: added.modelId,
+    }),
+  };
+}
+
+/** Opaque comparison for a local review. Never include credentials or authored content.
+ * Progress bytes can change while the author reads. A different service or set of files
+ * needs a new review. This is a freshness check, not a substitute for host validation. */
+export function onboardingReview(app: ClientState["app"], added: OnboardingPlan): string {
+  const files = onboardingComponents(added, app.setup?.components ?? [], app.voiceRuntime?.backend ?? "voxa");
+  return JSON.stringify([app.onboarding?.plan, added,
+    added.writing === "local" ? [app.ollama?.source, app.ollama?.url] : null,
+    added.media ? [app.comfyui?.engine.source, app.comfyui?.engine.location] : null,
+    files.map(c => [c.id, c.installLocation, c.sizeMb, c.installedMb, componentIsSettled(c.state)])]);
 }
 
 /** The account catalogue comes from the running harness; no generation is used as a sign-in probe. */
