@@ -32,7 +32,7 @@ import { CrossfadeSchema, TransitionCommandSchema, isTransitionCommand, applyTra
   transitionKey, transitionInactiveReason, transitionProtectionProblem, type Crossfade, type TransitionCommand } from "./editor-transitions.js";
 import type { ProductionBundle } from "./client-state.js";
 import { deriveCut, type CutEntry, type DerivedCut } from "./cut.js";
-import { ArtifactIdSchema, ShotIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
+import { ArtifactIdSchema, SceneIdSchema, ShotIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 import { orderedShots } from "./scene-flow.js";
 import { ShotSelectionSchema, sortScenes, type Shot } from "./scene.js";
 import { orderedAnchors, type ProductionSpine } from "./spine.js";
@@ -650,7 +650,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
   z.object({ kind: z.literal("keep-dialogue-start"), clipId: TimelineClipIdSchema }).strict(),
   z.object({ kind: z.literal("choose-animatic-picture"), clipId: TimelineClipIdSchema, picture: z.enum(["drawing", "blockout", "still"]),
-    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema.nullable() }).strict(),
+    drawingId: z.string().min(1).nullable(), blockoutId: ArtifactIdSchema.nullable(),
+    setAside: z.object({ sceneId: SceneIdSchema, digest: FullSha256Schema }).strict().optional() }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
   z.object({ kind: z.literal("move-to-order"), clipId: TimelineClipIdSchema, index: WholeFrameSchema }).strict(),
   z.object({ kind: z.literal("move-to-frame"), clipId: TimelineClipIdSchema, startFrame: WholeFrameSchema }).strict(),

@@ -2451,6 +2451,42 @@ function rehearsalDrawing(state: ClientState) {
   return board;
 }
 
+it("reviews one muted take against its drawing and cancels without changing the Cut (#3822)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    const previous = production.selections.sh_12!;
+    const take = production.takes.find(item => item.id === previous.acceptedTakeId)!;
+    take.mediaHash = "sha256:" + "a".repeat(64);
+    rehearsalDrawing(state);
+    production.selections.sh_12!.acceptedTakeId = take.id;
+    if (production.timeline?.status !== "ready") assert.fail("Expected a saved Cut");
+    production.timeline.timeline.tracks.find(track => track.kind === "picture")!.clips.find(clip => clip.id === "cl_12")!.audio = "mute";
+  });
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  await act(async () => { await import("../src/screens/editor-drawing-rehearsal.js"); });
+  sent = [];
+  const button = (label: string) => all(".fy-taketiming button").find(item => item.textContent === label)!;
+  await click(button("Review drawing for shot 12"));
+  assert.match(find('[aria-label="Review drawing"]').textContent!, /Undo restores the take and its trim/);
+  await click(button("Cancel"));
+  assert.equal(find('[aria-label="Review drawing"]'), null);
+  await click(button("Review drawing for shot 12"));
+  const next = structuredClone(mounted!);
+  next.world!.productions[0]!.takes.find(item => item.id === "cut-take-12")!.mediaHash = "sha256:" + "b".repeat(64);
+  await act(async () => { __setStateForTest(next); });
+  assert.equal(find('[aria-label="Review drawing"]'), null);
+  assert.equal(sent.length, 0);
+  await click(button("Review drawing for shot 12"));
+  await click(button("Rehearse with drawing"));
+  const message = sent.find(item => item.kind === "timeline-command")!;
+  assert.ok(ClientMessageSchema.safeParse(message).success);
+  const edit = message.commands[0];
+  assert.ok(edit?.kind === "choose-animatic-picture" && edit.picture === "drawing" && edit.clipId === "cl_12");
+  assert.equal(edit.setAside?.sceneId, "sc_04");
+});
+
 function rehearsalPictures(state: ClientState) {
   season(state);
   const world = state.world!, production = world.productions[0]!;

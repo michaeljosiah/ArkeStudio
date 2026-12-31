@@ -14,6 +14,7 @@ import { TakeRequestPanel } from "./editor-take-request.js";
 import { DrawMissingShot } from "./scene-workspace/frame-run.js";
 
 const SavedScenePreview = lazy(() => import("./scene-workspace/saved-scene-preview.js"));
+const DrawingRehearsal = lazy(() => import("./editor-drawing-rehearsal.js"));
 
 type Props = {
   previewError: string | null;
@@ -118,6 +119,9 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
       {capture && (capture.ok
         ? <Group key={(current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
             range={capture.range} onSeek={onSeek}
+            rehearsal={slot => <Suspense fallback={null}><DrawingRehearsal key={slot.clipId} production={production}
+              artifacts={artifacts} range={capture.range} slot={slot} worldId={review.worldId} urlFor={review.urlFor}
+              disabled={review.disabled} onCommands={onCommands} /></Suspense>}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
             request={ids => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval}
               clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
@@ -187,8 +191,9 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
     action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
 }
 
-function Group({ range, references, onSeek, request, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
+function Group({ range, references, onSeek, request, rehearsal, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
   range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[]) => React.ReactNode;
+  rehearsal: (slot: AnimaticRange["slots"][number]) => React.ReactNode;
 }) {
   const { slots, plan } = range;
   const pictures = useMemo(() => slots.map(slot => workingPicture(production, range.sceneId, slot)),
@@ -246,7 +251,8 @@ function Group({ range, references, onSeek, request, readLabels, production, wor
       </div>
       {!timing.ok ? <p role="status">{timing.reason}</p> : <>
         <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
-        {footage ? <p>Shot {footage.number} uses footage for timing only. Choose drawings or a Stage blockout to build a Take Score.</p>
+        {footage ? <><p>Shot {footage.number} uses footage for timing only. Choose drawings or a Stage blockout to build a Take Score.</p>
+          {rehearsal(footage)}</>
           : seconds ? <p>HappyWan would request {seconds} s{tail ? " · Trim " + tail + (tail === 1 ? " frame" : " frames") + " from the end" : ""}</p>
           : <p role="status">This selection exceeds 45 seconds. Choose fewer shots, divide a long shot into separate shots in the scene or change route.</p>}
         {!footage && guideIssue && <p role="status">{guideIssue} Each complete recording counts once, even if only an excerpt plays.</p>}

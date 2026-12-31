@@ -148,6 +148,7 @@ export * from "./editor-effect-authoring.js";
 export * from "./editor-effect-audio-source.js";
 export * from "./render-plan.js";
 export * from "./take-timing.js";
+export * from "./drawing-rehearsal.js";
 export * from "./animatic-approval.js";
 export * from "./take-request.js";
 export * from "./topview.js";

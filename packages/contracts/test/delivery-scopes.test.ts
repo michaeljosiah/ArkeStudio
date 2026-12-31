@@ -14,6 +14,8 @@ import {
   ProductionTimelineSchema,
   redoTimelineHistory,
   captureAnimaticRange,
+  drawingRehearsal,
+  returnSlotClip,
   sceneDialogueGuides,
   calculateDialogueTiming,
   performanceClipFrames,
@@ -449,6 +451,47 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(check(200, 201), 200);
     clip.source = { kind: "artifact", artifactId: PLATE, label: "Still" };
     assert.equal(draftSlateFrame(value, render(entire)), null, "a placed still is black under an image, never a slate");
+  });
+
+  it("keeps picture fades during drawing rehearsal and protects linked or reviewed footage (#3822)", () => {
+    const value = production();
+    const take = value.takes.find(item => item.id === TAKE_C)!;
+    take.mediaHash = value.takeMediaInfo[TAKE_C]!.sourceHash;
+    value.selections.sh_4 = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    const clip = basePictureTrack(timeline)!.clips[2]!;
+    clip.fade = { inFrames: 12 };
+    clip.audio = "mute";
+    value.timeline = { status: "ready", timeline };
+    const capture = () => ok(captureAnimaticRange(value, [board], "sc_b")).range;
+    const range = capture();
+    const preview = () => drawingRehearsal(value, [board], range, clip.id);
+    assert.match(preview()?.reason ?? "", /Choose a drawing/);
+    value.selections.sh_3!.startFrameArtifactId = PLATE;
+    value.selections.sh_4!.startFrameTakeId = TAKE_C;
+    assert.match(preview()?.reason ?? "", /Another shot/);
+    delete value.selections.sh_4!.startFrameTakeId;
+    const next = value.takes[0]!;
+    next.continuedFrom = TAKE_C;
+    assert.match(preview()?.reason ?? "", /Another shot/);
+    delete next.continuedFrom;
+    take.continuedFrom = TAKE_A;
+    assert.equal(preview(), null);
+    delete take.continuedFrom;
+    take.params.topviewDecision = {};
+    assert.equal(preview(), null);
+    delete take.params.topviewDecision;
+    const plan = preview();
+    assert.ok(plan?.command);
+    assert.equal(returnSlotClip(timeline, "sh_3", clip.id, clip.durationFrames), null, "never retime a fade");
+    const edited = applyTimelineCommands(timeline, [plan.command], { selections: [plan.change] });
+    assert.deepEqual(edited.tracks, timeline.tracks);
+    value.timeline.timeline = edited;
+    value.selections.sh_3 = plan.change.after;
+    const after = capture();
+    assert.equal(after.slots[0]!.sourceId, PLATE);
+    assert.deepEqual(after.plan.audio, range.plan.audio);
+    assert.deepEqual(after.slots[1], range.slots[1]);
   });
 
   it("keeps only the chosen shot still in delivery, on its own clock, outside generation (#3828)", () => {

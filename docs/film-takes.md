@@ -862,6 +862,22 @@ its frames and sound. To build a Take Score, leave those shots unchecked.
 If the whole scene uses existing footage, you can still preview the edit
 and review the finished scene. There are no suggested jobs.
 
+To try a new picture on an existing edit, select just that shot in
+**Take Score timing**. Choose **Open shot** if it needs a drawing.
+An opening frame taken from earlier footage still depends on that take.
+For linked shots, choose each shot’s own drawing first, starting with
+the last shot. Return to **Animatic** on the Cut.
+
+On a single muted shot, choose **Review drawing for shot** and check
+the picture and frame numbers. **Cancel** leaves the edit alone.
+**Rehearse with drawing** sets the take aside on the saved Cut. It
+stays in Takes. Picture fades, shot lengths and the separate mix stay
+in place. **Undo** restores the selection and trim. Review the scene
+again before building a new Take Score.
+
+Keep the existing edit if you need the take’s own sound. Split shots,
+linked edits and reviewed returns keep their existing controls.
+
 **Suggested takes** groups two or three neighbouring shots where possible.
 It tries to keep each reading together and considers camera set-ups and the
 whole seconds HappyWan would charge for. Check the tail trim and listen at

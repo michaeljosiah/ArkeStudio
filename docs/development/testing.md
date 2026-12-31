@@ -1085,6 +1085,17 @@ duration or **Build Take Score**. On an edit made entirely of footage,
 check **Watch in Takes** and final review. Then place a verified return
 over an approved drawing and check that a retake still uses that drawing.
 
+On the saved edit, give one ordinary muted shot its own drawing.
+Keep a nonzero take trim and a separate dialogue track. At desktop
+and phone widths, select the shot in **Take Score timing**, review
+the drawing and cancel with the keyboard. Check that nothing changed.
+Confirm **Rehearse with drawing** and check the suggestion, the same
+Cut frames, fades and sound. Reopen, Undo and check the original trim.
+Redo should recover the drawing. Try changing the trim, replacing the
+drawing bytes or removing the movie before confirming. Each should
+leave the selection untouched. Keep a take used by the next shot’s
+opening frame selected until that link is resolved.
+
 In the offline client tests, `topview-return.test.tsx` checks replaced bytes
 at the same path, reordered pictures, a changed voice guide and quote expiry.
 `cut-scenes.test.tsx` refreshes the price below the published rate. Check that
