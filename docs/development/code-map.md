@@ -1475,7 +1475,11 @@ holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
 For a single measured shot within a longer order, the request names the
 clip and source frame. `placedReturnConform` rechecks the segment, words
-and trim. Only whole readings inside that clip use the movie. Their
+and trim for a slip. An on-time shot has no trim to recover. When just
+one segment is selected, `compareVoices` uses its planned window and
+checks the muted picture clip against that slot. A single-shot request
+cannot switch another selected segment from the same pass.
+Only whole readings inside that clip use the movie. Their
 `takeSound.offsetSec` includes the difference between the filed source
 start used on the Cut and the planned start. Restoring the master keeps
 the picture. Sync and delivery use the same shifted span by clip ID.

@@ -83,8 +83,9 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     // The head of a later shot can precede its planned cut. Never borrow
     // another line or audition an arbitrary trim as a measured match.
     const cue = returnCueSlip(slot, dialogue);
-    if (cue?.kind !== "fits" || !cue.measured || !cue.shift || !aligned || cue.start !== preview?.start ||
+    if (cue?.kind !== "fits" || !cue.measured || !aligned || cue.start !== preview?.start ||
       cue.start + slot.duration > sourceFrames) return null;
+    if (!cue.shift && (slots.length < 2 || review.findings.length || request.sound !== "checked-return-or-master")) return null;
     slip = cue.shift;
   } else if (shift > 0 && aligned && range.sourceEnd + shift <= sourceFrames &&
     windows?.length === slots.length && windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {

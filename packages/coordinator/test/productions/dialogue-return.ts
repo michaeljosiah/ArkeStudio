@@ -980,6 +980,43 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.equal(flagged.remake, null, "a finding inside the selected segment still blocks reconstruction");
   assert.equal(flagged.retake?.sourceId, pass.id, "the reported movie can still be reviewed for a retake");
   await history("undo");
+  // The question now matches exactly. A six-frame change to the
+  // reply's pause must not travel with the independent first shot.
+  await matchWords(0);
+  const preview = { clipId: score.pieces[0]!.clipId, start: 0 };
+  const question = returnPictureAndVoices(production(), artifacts, pass.id, preview);
+  assert.ok(question);
+  assert.equal(question.checked.voices.size, 1);
+  assert.deepEqual(question.checked.pauses, []);
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id, { ...preview, start: 1 }), null);
+  const beforeQuestion = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(beforeQuestion.ok);
+  const priorTracks = structuredClone(timeline().tracks);
+  const priorSelections = structuredClone(production().selections);
+  const useQuestion = { kind: "apply-return-conform", worldId: store.worldId, productionId, sourceId: pass.id,
+    requestId: ulid(), groupId: preview.clipId, sound: "picture-and-take", sourceInFrame: 0,
+    expectedDigest: question.expectedDigest } satisfies ClientMessage;
+  await matchWords(0, .5);
+  await assert.rejects(applyReturnConform(store, useQuestion), /changed/);
+  await matchWords(0);
+  await applyReturnConform(store, { ...useQuestion, requestId: ulid() });
+  await store.reload();
+  assert.equal(production().selections.sh_12?.acceptedTakeId, segments[0]!.id);
+  assert.deepEqual(production().selections.sh_13, priorSelections.sh_13);
+  const kept = captureAnimaticRange(production(), artifacts, score.sceneId);
+  assert.ok(kept.ok);
+  const heard = kept.range.plan.audio.filter(item => item.role === "dialogue");
+  assert.equal(heard[0]!.path, diagnose().sourcePath);
+  assert.deepEqual(heard[1], beforeQuestion.range.plan.audio.filter(item => item.role === "dialogue")[1]);
+  const restoration = returnRestoration(production(), segments[0]!.id, "sh_12");
+  assert.ok(restoration?.combined && restoration.dialogue.length === 1);
+  assert.equal(choice()?.sound, "master");
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision,
+    restoreReturn: { ...target, timelineHash: restoration.timelineHash } });
+  await store.reload();
+  assert.deepEqual(production().selections, priorSelections);
+  assert.deepEqual(timeline().tracks, priorTracks);
+  await matchWords(0, .5);
   await placePictures(2);
   const before = structuredClone(timeline().tracks);
   const revisions = () => animaticRows(store.getBundle(), productionId, score.sceneId)
@@ -1109,6 +1146,13 @@ async function checkVoiceChoice(store: WorldStore, pass: Take, segments: Take[],
   assert.deepEqual(revisions(), []);
   await assert.rejects(applyReturnConform(store, { ...confirm, requestId: ulid() }), /Review the dialogue/);
   await history("undo");
+  // Both lines now match. A single-shot choice must never bring in
+  // the first voice along with the reply on an already edited Cut.
+  const second = { clipId: score.pieces[1]!.clipId, start: score.pieces[1]!.takeStart };
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id, second)?.checked.voices.size, 1);
+  assert.ok(firstOnly.timeline?.status === "ready");
+  assert.equal(returnPictureAndVoices({ ...production(), selections: firstOnly.selections, timeline: firstOnly.timeline },
+    artifacts, pass.id, second), null);
   // The cached measurement still names the reviewed movie. Swap one byte
   // on disk without changing its size, path, job or any selection.
   const file = join(store.dir, diagnose().sourcePath!);

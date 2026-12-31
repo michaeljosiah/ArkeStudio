@@ -5,6 +5,7 @@ import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
 import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
+import { returnSlotConform } from "./return-conform.js";
 import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
 import { legacySceneView } from "./scene-flow.js";
 import { linkedSoundCues } from "./score-record.js";
@@ -151,7 +152,18 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   const { record, request } = review.remake;
   const { fps, slots, dialogue } = review;
   if (request.sound !== "checked-return-or-master") return null;
-  const part = review.conform?.slots.length === 1 ? review.conform : null;
+  // An on-time segment has no conform to recover. Use its own measured
+  // interval when it is the only picture from this pass on the Cut.
+  let part = review.conform?.slots.length === 1 ? review.conform : null;
+  if (!review.conform && slots.length > 1) {
+    const selected = slots.filter(slot => slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId);
+    if (selected.length === 1) {
+      const slot = review.mapping?.windows.find(item => item.clipId === selected[0]!.clipId);
+      if (!slot || singleShotClip(state.timeline, slot.shotId, slot.clipId, slot.duration)?.audio !== "mute") return null;
+      part = returnSlotConform(slot, slot.plannedIn);
+      if (!part) return null;
+    }
+  }
   const range = part ? { sourceIn: part.plannedIn, sourceEnd: part.plannedIn + part.duration, sceneStart: part.sceneStart }
     : returnSoundRange(slots, 0, review.sourceFrames);
   if (!range || (!part && range.sourceEnd !== request.durationFrames) ||
@@ -369,7 +381,8 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
   const first = review?.slots[0];
   if (!review || !first || review.decision.request.sound !== "checked-return-or-master") return null;
   const audition = returnDialogueAudition(review, preview);
-  if (!audition || (preview && review.slots.length < 2)) return null;
+  if (!audition || (preview && (review.slots.length < 2 || review.slots.some(slot =>
+    slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId)))) return null;
   const picture = preview ? returnPictureChange(production, review, preview.clipId, preview.start, true)
     : returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined);
   if (!picture || picture.switches.length !== (preview ? 1 : review.slots.length)) return null;
