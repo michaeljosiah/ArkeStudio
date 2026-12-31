@@ -1883,8 +1883,11 @@ performance record when the saved reading fits its one shot and both
 fall outside the requested mix, including speech look-ahead and release.
 Keep pre-laps, crossing lines, paired overlaps and master links in scope.
 If the whole film cannot play, `editor-take-timing.tsx` offers the existing
-`SavedScenePreview` for a successful scene capture. The film monitor
-and whole-film export continue to report the missing source.
+`SavedScenePreview` for a successful scene capture. On desktop, `cut.tsx`
+checks the open scene with the saved range render plan before offering
+**Export scene**. The sheet checks the selected preset and range again
+on each saved revision. The film monitor and whole-film export continue
+to report the missing source.
 
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the

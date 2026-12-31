@@ -1730,7 +1730,7 @@ for (const size of [1360, 390]) it(`reviews unplaced shots and empty Picture fra
   assert.deepEqual(mounted!.world!.productions[0]!.timeline, before);
 });
 
-it("opens the saved scene when the whole film needs an earlier recording (#3823)", async () => {
+it("watches and exports only the saved scene when an earlier recording is missing (#3823, #3828)", async () => {
   await mountQuietScene(state => {
     const saved = state.world!.productions[0]!.timeline;
     assert.ok(saved?.status === "ready");
@@ -1757,8 +1757,36 @@ it("opens the saved scene when the whole film needs an earlier recording (#3823)
   assert.equal(position.getAttribute("aria-valuetext"), "Scene frame 96 · Cut frame 516");
   await click(all('[role="dialog"] button').find(item => item.textContent === "Close")!);
   assert.match(find(".fy-taketiming").textContent!, /Approve animatic/);
-  assert.ok(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Export film")?.hasAttribute("disabled"));
+  const open = all(".fy-cuthead .ui-btn").find(item => item.textContent === "Export scene");
+  assert.ok(open && !open.hasAttribute("disabled"));
+  assert.match(find(".fy-cuttimeline-error").textContent!, /Whole film.*recording is missing/);
+  await click(open);
+  assert.match(find(".fy-exsheet__blocker").textContent!, /Whole film.*recording is missing/);
+  assert.ok(find(".fy-exsheet__foot [data-primary]").hasAttribute("disabled"));
+  const action = find('[aria-label="Export open scene"] button');
+  assert.ok(action && !action.hasAttribute("disabled"));
   assert.deepEqual(sent, []);
+  await click(action);
+  assert.equal(sent.length, 1);
+  const request = ClientMessageSchema.parse(sent[0]);
+  assert.ok(request.kind === "export-cut");
+  assert.deepEqual(request.range, { startFrame: 420, endFrame: 1608 });
+  assert.equal(request.episodeId, undefined);
+
+  // A new snapshot can put the missing reading inside the scene while the sheet is open.
+  const next = structuredClone(mounted!);
+  const saved = next.world!.productions[0]!.timeline;
+  assert.ok(saved?.status === "ready");
+  const missing = saved.timeline.tracks.find(track => track.id === "tr_dialogue")!.clips[0]!;
+  assert.ok(missing.source.kind === "performance");
+  missing.source.shotId = "sh_12";
+  missing.startFrame = 420;
+  saved.timeline.revision++;
+  await act(async () => __setStateForTest(next));
+  assert.match(find('[aria-label="Export open scene"]').textContent!, /recording is missing/);
+  assert.equal(find('[aria-label="Export open scene"] button'), null);
+  assert.ok(find(".fy-exsheet__foot [data-primary]").hasAttribute("disabled"));
+  assert.equal(sent.length, 1);
 });
 
 it("keeps a hole in Picture reachable when a crossing read blocks preview and export (#3823)", async () => {
