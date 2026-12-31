@@ -10,6 +10,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { BibleScreen } from "../src/screens/bible.js";
 import { SettingsGeneralScreen } from "../src/screens/settings.js";
+import { contextualSettingsPath } from "../src/screens/tool-context.js";
 import { ToolSetupButton } from "../src/screens/tool-setup-button.js";
 import { ToolProgress } from "../src/screens/tool-progress.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
@@ -138,6 +139,42 @@ it("shows optional writing help before typing, retains a quiet AI tools affordan
   } finally { await act(async () => root.unmount()); element.remove(); }
 });
 
+it("reveals only a task's cloud providers, exact catalogue price and no connection request until an explicit action", async () => {
+  const { state, plan } = fixture(); plan.media = false;
+  state.app.manifest!.models.push({ id: "fixture-image", provider: "openai", capability: "image", displayName: "Fixture image model", accepts: { referenceImages: 0, referenceRoles: false, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perImage", microUsdPerImage: 40_000 } });
+  const commands: ClientMessage[] = [];
+  __setStateForTest(state);
+  __setBridgeForTest({ send: (raw: string) => commands.push(JSON.parse(raw)) } as unknown as ArkeBridge);
+  const element = document.createElement("div"); document.body.append(element); const root = createRoot(element);
+  try {
+    await act(async () => root.render(<MemoryRouter><ToolSetupButton context="portrait" /></MemoryRouter>));
+    await act(async () => element.querySelector<HTMLButtonElement>(".fy-tool-open")!.click());
+    for (let attempt = 0; attempt < 40 && !document.querySelector(".fy-tool-setup"); attempt++) await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
+    const select = document.querySelector<HTMLSelectElement>(".fy-tool-setup select")!;
+    assert.deepEqual([...select.options].map(option => option.value), ["", "openai"]);
+    await act(async () => { Object.defineProperty(select, "value", { value: "openai", writable: true, configurable: true }); select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+    assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /Fixture image model.*\$0\.04/);
+    assert.ok(document.querySelector('input[aria-label="OpenAI API key"]'));
+    assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /may restart your writing assistant/);
+    await act(async () => __setStateForTest(state, { connection: "closed" }));
+    assert.equal(document.querySelector('input[aria-label="OpenAI API key"]'), null);
+    assert.match(document.querySelector(".fy-tool-setup")!.textContent!, /Reconnect before entering or testing a provider key/);
+    assert.deepEqual(commands.map(command => command.kind), ["check-onboarding"]);
+    await act(async () => [...document.querySelectorAll(".fy-tool-setup button")].find(button => button.textContent === "Not now")!.click());
+    assert.deepEqual(commands.map(command => command.kind), ["check-onboarding"]);
+  } finally { await act(async () => root.unmount()); element.remove(); }
+});
+
+it("legacy completed profiles open existing settings without reopening first run", () => {
+  const { state, plan } = fixture(); plan.persona = null; plan.media = false;
+  __setStateForTest(state);
+  const html = renderToString(<MemoryRouter><ToolSetupButton context="music" /></MemoryRouter>);
+  assert.match(html, /settings\/models\?half=local&amp;kind=music/);
+  assert.equal(contextualSettingsPath("music", true), "/settings/providers?provider=ace-music");
+  assert.equal(contextualSettingsPath("portrait"), "/settings/models?half=local&kind=image");
+  assert.equal(contextualSettingsPath("voice"), "/settings/models?half=local&kind=voice-tts");
+});
+
 async function openTools(generic = false) {
   const { state, engine, plan } = fixture();
   plan.media = false;
@@ -247,6 +284,11 @@ it("waits for an explicit model choice after sign-in and never sends the open dr
       onboarding: { plan: submission.plan, workspace: null, localModel: null } }));
     assert.equal(document.querySelector(".fy-tool-setup"), null);
     assert.match(element.textContent!, /AI tools ready/);
+    const changed = structuredClone(linked);
+    changed.app.onboarding = { plan: submission.plan, workspace: null, localModel: null };
+    changed.app.agents.push({ name: "world-builder", model: "other/missing", description: "Fixture", brief: "Fixture", shippedBrief: "Fixture", edited: true });
+    await act(async () => __setStateForTest(changed));
+    assert.doesNotMatch(element.textContent!, /AI tools ready/, "stale World Chat override takes precedence over a previously verified onboarding writer");
     assert.equal(element.querySelector("textarea"), editor);
   } finally { await close(); }
 });

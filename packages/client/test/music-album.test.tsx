@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { ClientMessage, ClientState, DomainEvent } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, type ClientMessage, type ClientState, type DomainEvent } from "@arke-studio/contracts";
 import {
   DOOR_CHOICES, KINDS_BY_DOOR, KIND_PLATES, MUSIC_KIND_CHOICES, NewProductionScreen,
 } from "../src/screens/world-productions.js";
@@ -131,6 +131,16 @@ describe("the Listen door (238a, R-2)", () => {
     assert.equal(DOOR_CHOICES.indexOf(listen), 3);
     assert.ok(existsSync(fileURLToPath(new URL("../public/doors/listen.webp", import.meta.url))));
   });
+});
+
+it("offers optional music tools without creating an album or installing anything", async () => {
+  const state = withMusic();
+  state.app.onboarding = { plan: { ...NEW_ONBOARDING, persona: "lightweight", step: "done" }, workspace: null, localModel: null };
+  const m = await mount(state, `/w/${FIXTURE_WORLD_ID}/productions/new`);
+  await press([...m.container.querySelectorAll(".fy-door")].find(card => /Make music/.test(card.textContent ?? "")), "Make music");
+  assert.match(m.container.querySelector(".fy-context-ai")?.textContent ?? "", /AI music tools/);
+  assert.match(m.container.textContent!, /Album/);
+  assert.match(m.container.textContent!, /Create/);
 });
 
 describe("What kind of music? (238b, R-3)", () => {

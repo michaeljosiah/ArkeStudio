@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { Sparkle } from "../components/icons.js";
-import { CONTEXT_COPY, contextualReady, type ToolContext } from "./tool-context.js";
+import { CONTEXT_COPY, contextualReady, contextualSettingsPath, type ToolContext } from "./tool-context.js";
 import { EditorDialog } from "../components/editor-dialog.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { checkOnboarding, useConnection, useStoreSelector } from "../lib/store.js";
@@ -55,11 +56,12 @@ export function ToolSetupButton({ context, readyActions, advanced = false }: { c
   const [dismissed, setDismissed] = useState<ToolContext | null>(null);
   const connected = useConnection() === "open";
   const field = useRef<FieldSnapshot | null>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const plan = app?.onboarding?.plan;
-  if (!app || isRemoteSession() || plan?.step !== "done" || !plan.persona) return null;
+  if (!app || isRemoteSession() || plan?.step !== "done") return null;
+  const legacy = !plan.persona;
   const ready = !!context && connected && contextualReady(state, context);
-  const visible = !!context && !ready && dismissed !== context && !dismissedContexts.has(context);
+  const visible = !!context && connected && !ready && dismissed !== context && !dismissedContexts.has(context);
   const dismiss = () => { if (context) { dismissedContexts.add(context); setDismissed(context); } };
   const close = () => { dismiss(); setOpen(false); };
   const restore = () => returnField(field.current) ?? opener.current;
@@ -67,19 +69,21 @@ export function ToolSetupButton({ context, readyActions, advanced = false }: { c
   return <>
     <div className={context ? "fy-context-ai" : undefined}>
       {visible && <><Sparkle size={16} /><span>{CONTEXT_COPY[context!].title}</span></>}
+      {context && !connected && <span role="status">Reconnect to check AI tools. You can keep working.</span>}
       {ready && <><Sparkle size={16} /><span role="status">AI tools ready</span>{readyActions}</>}
-      <button ref={opener} type="button" className="fy-set__link fy-tool-open" aria-haspopup="dialog"
+      {legacy ? <Link ref={node => { opener.current = node; }} className="fy-set__link fy-tool-open" to={advanced ? "/settings/models?half=local" : contextualSettingsPath(context, !!app.aceMusic)} onClick={dismiss}>{label}</Link> :
+      <button ref={node => { opener.current = node; }} type="button" className="fy-set__link fy-tool-open" aria-haspopup="dialog"
         onPointerDown={() => { field.current = captureField(); }}
         onClick={event => {
           if (event.detail === 0) field.current = null;
           setOpen(true);
           if (connected) checkOnboarding();
-        }}>{label}</button>
+        }}>{label}</button>}
       {visible && <button type="button" className="fy-set__link" onPointerDown={() => { field.current = captureField(); }} onClick={() => {
         dismiss(); const target = restore(); target?.focus();
       }}>{CONTEXT_COPY[context!].preparation}</button>}
     </div>
-    {open && <Suspense fallback={<EditorDialog open title="Set up tools" onClose={close} returnFocus={restore}>
+    {open && <Suspense fallback={<EditorDialog open title="Set up tools" panelClassName={context ? "fy-context-ai-sheet" : undefined} onClose={close} returnFocus={restore}>
       <div className="ij"><p role="status">Opening setup.</p><button type="button" className="ij-button" onClick={close}>Cancel</button></div>
     </EditorDialog>}>
       <ToolSetup app={app} saved={plan} connected={connected} context={context} close={close} returnFocus={restore} />

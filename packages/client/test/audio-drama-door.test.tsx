@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { ProductionSetupStateSchema, WorldChatWorkspaceSchema, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
+import { NEW_ONBOARDING, ProductionSetupStateSchema, WorldChatWorkspaceSchema, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
 import { ProductionSetupScreen } from "../src/screens/production-setup.js";
 import {
   DOOR_CHOICES, KINDS_BY_DOOR, KIND_PLATES, NewProductionScreen, STORY_KIND_CHOICES,
@@ -104,6 +104,21 @@ async function fire(el: HTMLInputElement, handler: "onChange" | "onBlur", value:
     (el as unknown as Record<string, Record<string, (event: { target: HTMLInputElement; currentTarget: HTMLInputElement }) => void>>)[key]![handler]!({ target: el, currentTarget: el });
   });
 }
+
+it("offers only the relevant optional AI capability for a story kind, with no upsell for Other", async () => {
+  const state = withStories();
+  state.app.onboarding = { plan: { ...NEW_ONBOARDING, persona: "lightweight", step: "done" }, workspace: null, localModel: null };
+  const m = await mount(state, NEW);
+  const write = [...m.container.querySelectorAll("button")].find(button => button.textContent?.includes("Tell a story"))!;
+  await act(async () => write.dispatchEvent(new dom.Event("click", { bubbles: true })));
+  for (const [kind, invitation] of [["Novel", "AI writing help"], ["Audio drama", "AI voice tools"], ["Graphic novel", "AI illustration tools"], ["Other", ""]]) {
+    const card = [...m.container.querySelectorAll(".fy-radio")].find(button => button.textContent?.startsWith(kind!))!;
+    await act(async () => card.dispatchEvent(new dom.Event("click", { bubbles: true })));
+    const row = m.container.querySelector(".fy-context-ai");
+    if (invitation) assert.match(row?.textContent ?? "", new RegExp(invitation)); else assert.equal(row, null);
+    assert.equal(m.sent.some(message => message.kind === "save-onboarding" || message.kind === "production-setup"), false);
+  }
+});
 
 describe("Tell a story asks what kind of story (design turn 230b)", () => {
   it("offers a novel, an audio drama or neither, and names audio drama on the card", () => {

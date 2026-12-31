@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   NEW_ONBOARDING, componentIsSettled, extendOnboarding, harnessModelReference,
   onboardingComponents, onboardingLocalModels, onboardingReview, onboardingWritingModels,
-  onboardingWritingReadiness, modelPriceCopy, PROVIDERS, type ProviderId, type ClientState, type OnboardingPlan,
+  onboardingWritingReadiness, modelPriceCopy, LLM_ENV_PROVIDERS, PROVIDERS, type ProviderId, type ClientState, type OnboardingPlan,
 } from "@arke-studio/contracts";
 import { useNavigate } from "react-router";
-import { type ToolContext, CONTEXT_COPY } from "./tool-context.js";
+import { type ToolContext, CONTEXT_COPY, contextualSettingsPath } from "./tool-context.js";
 import { EditorDialog } from "../components/editor-dialog.js";
 import { Cpu, Mic } from "../components/icons.js";
 import {
@@ -85,6 +85,7 @@ export function ToolSetup({ app, saved, connected, context, close, returnFocus }
     started.current = null;
     close();
   };
+  const openSettings = (path: string) => { cancel(); navigate(path); };
   const chooseWriter = (choice: string) => {
     const provider = accounts.find(a => a.id === choice);
     const model = local.find(m => "local:" + m.modelId === choice);
@@ -93,8 +94,9 @@ export function ToolSetup({ app, saved, connected, context, close, returnFocus }
   };
   return <EditorDialog open title={context ? CONTEXT_COPY[context].title : "Advanced Setup"} width={550} panelClassName={context ? "fy-context-ai-sheet" : undefined} onClose={cancel} returnFocus={returnFocus}>
     <div className="ij fy-tool-setup">
-      <p className="ij-lead">Choose what to add. Your current work stays open and your existing tools stay in place.</p>
-      {context && <p className="ij-note">Where supported, run models locally, connect your own cloud provider, or keep both available. Local models use your hardware, disk and their own licences. Cloud work sends the task data to the named provider and uses that account’s allowance or paid usage. Arke never chooses a fallback provider here.</p>}
+      <p className="ij-lead">Add only what you need. Your work and existing tools stay in place.</p>
+      {context && <p className="ij-note">Local tools use your hardware, storage and model licences. Cloud tools send the requested work to your chosen provider under its terms and fees. Keep both available, where supported. No automatic fallback.</p>}
+      {context && app.runtime && <p className="ij-note">Detected hardware: {app.runtime.probes.memMb == null ? "memory not measured" : `${Math.round(app.runtime.probes.memMb / 1024)} GB memory`}, {app.runtime.probes.vramMb == null ? "graphics memory not measured" : `${Math.round(app.runtime.probes.vramMb / 1024)} GB graphics memory`}. Setup will recheck actual disk destinations and compatible models before accepting downloads.</p>}
       {!connected && <p role="status" className="ij-note">Reconnect to check tools. You can keep working offline.</p>}
       {writingContext && (saved.writing === "none" ? <label className="ij-field">Writing help
         <select disabled={locked || !!signIn} value={added.writing === "local" ? "local:" + added.modelId : added.account ?? added.writing}
@@ -126,13 +128,22 @@ export function ToolSetup({ app, saved, connected, context, close, returnFocus }
         <p role="status" className="ij-note">{writer.detail}</p>
       </>}
       <div className="ij-options">
-        {voiceContext && !saved.voice && <ToolChoice title="Read aloud and dictate" detail={voice ? "Speech and English dictation" : "Unavailable on this computer"}
+        {voiceContext && !saved.voice && <ToolChoice title="Read aloud and dictate" detail={voice ? "Local speech and English dictation; production voices have their own models" : "Unavailable on this computer"}
           icon={<Mic size={20} />} checked={added.voice} disabled={locked || (!voice && !added.voice)} files={voiceFiles} catalogue={files}
           onChange={value => setAdded({ ...added, voice: value })} />}
-        {pictureContext && !saved.media && <ToolChoice title="Picture and video tools" detail={media ? (external ? "Your existing service. Choose a recipe separately." : "Local engine. Choose a recipe separately.") : "No suitable engine detected"}
+        {pictureContext && !saved.media && <ToolChoice title="Picture and video tools" detail={media ? (external ? "Your existing service (which may be remote). Choose a recipe separately." : "Local engine. Choose a recipe separately.") : "No suitable engine detected"}
           icon={<Cpu size={20} />} checked={added.media} disabled={locked || (!media && !added.media)} files={mediaFiles} catalogue={files}
           onChange={value => setAdded({ ...added, media: value })} />}
       </div>
+      {context === "writing" && <div className="ij-block">
+        <p className="ij-note">The direct choices above are the supported first-run selections. For other supported writing providers or your own API key, use existing Settings; keep any existing account or local model available.</p>
+        <button type="button" className="ij-button" onClick={() => openSettings("/settings/sign-in")}>Other writing sign-ins</button>
+        <button type="button" className="ij-button" onClick={() => openSettings("/settings/providers")}>Provider keys</button>
+      </div>}
+      {(context === "portrait" || context === "graphic" || context === "voice" || context === "music") && <div className="ij-block">
+        <p className="ij-note">{context === "music" ? "For local music, use the existing ACE Music runtime where supported. If you connect a cloud provider too, you can choose the available model when creating." : context === "voice" ? "For actual character voices, review the available speech models. Installing speech tools alone does not prove a production voice is ready." : "The local media engine is only the foundation. Review the specific image recipe, weights, hardware and licence before using it."}</p>
+        <button type="button" className="ij-button" onClick={() => openSettings(contextualSettingsPath(context, !!app.aceMusic))}>{context === "music" ? app.aceMusic ? "Set up ACE Music locally" : "Review local music models" : context === "voice" ? "Review production voice models" : "Review local image recipes"}</button>
+      </div>}
       {cloudProviders.length > 0 && <div className="ij-block fy-set">
         <label className="ij-field">Connect your own cloud provider
           <select value={cloud} disabled={locked} onChange={event => setCloud(event.target.value as ProviderId | "")}>
@@ -141,13 +152,14 @@ export function ToolSetup({ app, saved, connected, context, close, returnFocus }
           </select>
         </label>
         {cloud && <>
-          <p className="ij-note">When you later generate with {PROVIDERS[cloud].displayName}, task data goes to that provider. Review its terms before saving a key. The current catalogue lists:</p>
+          <p className="ij-note">When you later generate with {PROVIDERS[cloud].displayName}, task data goes to that provider. Review its terms before saving a key. Saving a key connects it now; Not now retains that explicit connection. The current catalogue lists:</p>
           <ul>{app.manifest?.models.filter(model => model.provider === cloud && model.capability === capability && model.upscale === undefined).map(model => <li key={model.id}>{model.displayName}: {modelPriceCopy(model)}</li>)}</ul>
-          {app.providers.some(provider => provider.id === cloud && provider.configured) ? <><p role="status">This provider is already connected. Existing credentials are retained. Status: {app.providers.find(provider => provider.id === cloud)?.validation ?? "not yet tested"}.</p><button type="button" className="ij-button" disabled={locked || app.providers.some(provider => provider.id === cloud && provider.validation === "testing")} onClick={() => validateProvider(cloud)}>Test connection</button></> : <ProviderKeyLine key={cloud} id={cloud} />}
+          {(LLM_ENV_PROVIDERS as readonly string[]).includes(cloud) && <p className="ij-note">Saving this provider key may restart your writing assistant. Your editor stays open; finish any running AI work first.</p>}
+          {!connected ? <p role="status">Reconnect before entering or testing a provider key.</p> : app.providers.some(provider => provider.id === cloud && provider.configured) ? <><p role="status">This provider is already connected. Existing credentials are retained. Status: {app.providers.find(provider => provider.id === cloud)?.validation ?? "not yet tested"}.</p><button type="button" className="ij-button" disabled={locked || app.providers.some(provider => provider.id === cloud && provider.validation === "testing")} onClick={() => validateProvider(cloud)}>Test connection</button></> : <ProviderKeyLine key={cloud} id={cloud} />}
         </>}
       </div>}
-      {context && <p className="ij-note">The local options above stay on this computer unless an existing service you choose is remote. Connect your own cloud provider in Settings to use its models; its fees and data terms apply. Existing providers and files stay in place. No generation starts here.</p>}
-      {context && <button type="button" className="ij-button" onClick={() => { cancel(); navigate("/settings/general"); }}>Advanced Setup in Settings</button>}
+      {context && <p className="ij-note">No generation starts here. Existing provider connections and files are retained.</p>}
+      {context && <button type="button" className="ij-button" onClick={() => openSettings("/settings/general")}>Advanced Setup in Settings</button>}
       {selected.length > 0 && <ToolReview selected={selected} components={files} advanced={!!context} />}
       {selected.some(c => c.state === "paused") && <p className="ij-note">Paused files stay paused until you choose Resume.</p>}
       {error && <p role="alert" className="ij-note">{error}</p>}

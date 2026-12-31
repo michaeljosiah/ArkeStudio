@@ -1,5 +1,5 @@
 import type { Capability, ClientState } from "@arke-studio/contracts";
-import { onboardingWritingReadiness, supportsVoiceUse } from "@arke-studio/contracts";
+import { findHarnessModel, onboardingWritingReadiness, supportsVoiceUse } from "@arke-studio/contracts";
 import { languageChoiceReason } from "../components/harness-models.js";
 import { usableModels } from "../components/dispatch-bar.js";
 
@@ -12,15 +12,33 @@ export const CONTEXT_COPY: Record<ToolContext, { title: string; preparation: str
   music: { title: "AI music tools are available", preparation: "Keep creating", capability: "music" },
 };
 
+/** Existing Settings routes are the honest path for capabilities not installed by first-run. */
+export function contextualSettingsPath(context: ToolContext | undefined, aceAvailable = false): string {
+  if (context === "portrait" || context === "graphic") return "/settings/models?half=local&kind=image";
+  if (context === "voice") return "/settings/models?half=local&kind=voice-tts";
+  if (context === "music") return aceAvailable ? "/settings/providers?provider=ace-music" : "/settings/models?half=local&kind=music";
+  return "/settings/general";
+}
+
 /** Never equate installed engines or a credential with an available task recipe. */
 export function contextualReady(state: ClientState | null, context: ToolContext): boolean {
   if (!state) return false;
   if (context === "writing") {
     const plan = state.app.onboarding?.plan;
-    if (plan && onboardingWritingReadiness(state.app, plan).ready) return true;
-    // Existing installations can have their own explicit world-builder model, independent of the first-run plan.
+    // World Chat uses the world-builder role. A stale explicit override must not be masked by
+    // an earlier successful onboarding check for the story-writer role.
     const selected = state.app.agents.find(agent => agent.name === "world-builder")?.model;
-    return !!selected && languageChoiceReason(state, selected, true) === undefined;
+    if (selected) {
+      if (languageChoiceReason(state, selected, true) !== undefined) return false;
+      const model = findHarnessModel(selected, state.app.harnessModels, state.app.manifest?.models);
+      if (!model) return false;
+      if (model.provider === "ollama" && state.app.ollama?.state !== "ready") return false;
+      const account = state.app.vendorAuth.vendors.find(vendor => vendor.id === model.provider);
+      if (account?.needsSignIn) return false;
+      if (plan?.writing === "local" && model.provider === "ollama" && !onboardingWritingReadiness(state.app, plan).ready) return false;
+      return true;
+    }
+    return !!plan && onboardingWritingReadiness(state.app, plan).ready;
   }
   const capability = CONTEXT_COPY[context].capability!;
   return usableModels(state, capability).some(model => {
