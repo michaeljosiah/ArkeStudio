@@ -8,7 +8,7 @@ import type { WorldStore } from "../world/store.js";
 import { readAudioBytes } from "./media-tools.js";
 import { currentPerformanceTarget, performanceTarget, readPerformance } from "./performances.js";
 import { audioWorldPath } from "./storage.js";
-import { compareAudioTranscript, type AudioTranscriber } from "./transcript-comparison.js";
+import { compareAudioTranscript, transcribeReading, type AudioTranscriber } from "./transcript-comparison.js";
 
 type Request = Extract<ClientMessage, { kind: "check-performance-words" }>;
 type LocalSpeech = AudioTranscriber & { transcribeWords?: (wav: Uint8Array, signal: AbortSignal) => Promise<AcousticWords> };
@@ -71,7 +71,10 @@ export async function checkPerformanceWords(store: WorldStore, request: Request,
   } else if (!measureTiming && !exception && initial.words.status === "unchecked") {
     if (!transcriber) throw new Error("Start local speech recognition and check again.");
     try {
-      observedText = await transcriber.transcribe(initial.bytes, initial.read.file.endsWith(".mp3") ? "audio/mpeg" : "audio/wav", store.closingSignal);
+      const signal = store.closingSignal;
+      observedText = initial.read.file.endsWith(".mp3")
+        ? await transcriber.transcribe(initial.bytes, "audio/mpeg", signal)
+        : await transcribeReading(initial.bytes, initial.text, bytes => transcriber.transcribe(bytes, "audio/wav", signal), signal);
     } catch { throw new Error("Local speech recognition failed. Check the voice service and try again."); }
     if (typeof observedText !== "string" || observedText.length > 100_000) throw new Error("Local speech recognition returned an unusable transcript.");
   }
