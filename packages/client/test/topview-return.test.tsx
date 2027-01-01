@@ -506,7 +506,26 @@ it("keeps later mix edits separate from picture restoration and refuses a later 
 });
 
 it("keeps rejection alone and lets the director reject one segment with a reviewed restoration (#3827)", async () => {
-  const { world, production, segment, timeline, hash } = switchedPass();
+  const { world, production, segment, timeline, hash, take, decision } = switchedPass();
+  // A separate one-shot order arrived after the two shots under review.
+  const order = structuredClone(decision);
+  order.request.sceneId = "sc_03";
+  order.request.inputImages = [];
+  order.request.pieces = [{ clipId: "cl_06", shotId: "sh_06", startFrame: 0, endFrame: 216, takeStart: 0, takeEnd: 216, sceneStart: 0 }];
+  Object.assign(order.request, { durationFrames: 216 }, happyWanEstimate(216, 24, 720));
+  const later = { ...take, id: "tk_" + ulid(), jobId: "jb_" + ulid(), coversShots: ["sh_06"], params: { topviewDecision: order } };
+  production.takes.push(later);
+  const after = { ...production.selections.sh_06, acceptedTakeId: later.id, trimInSec: 0 };
+  timeline.history.undo.push({ kind: "change", label: "Use take", clips: [], tracks: [], cues: [],
+    selections: [{ shotId: "sh_06", before: production.selections.sh_06!, after }] });
+  production.selections.sh_06 = after;
+  // A selection-only switch has no clip edits. Check the order itself
+  // for shared picture references before moving it past another entry.
+  order.request.pieces[0]!.clipId = "cl_12";
+  assert.ok(returnRestoration(production, later.id, "sh_06"));
+  assert.equal(returnRestoration(production, segment.id, "sh_13"), null);
+  order.request.pieces[0]!.clipId = "cl_06";
+  assert.equal(returnRestoration(production, segment.id, "sh_13")?.laterPlacements, 1);
   segment.provenance.sheets = { "the-vigil": 2, "maren-kest": 5 };
   const { document, window } = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, Node: window.Node, IS_REACT_ACT_ENVIRONMENT: true });
@@ -525,7 +544,9 @@ it("keeps rejection alone and lets the director reject one segment with a review
     await act(async () => document.querySelector<HTMLButtonElement>(".fy-reject-take__citations button:last-child")!.click());
     await click("Review restoration");
     assert.match(document.body.textContent!, /Reject for sh_13/);
+    assert.match(document.body.textContent!, /Later independent takes will stay on the Cut/);
     const rows = Array.from(document.querySelectorAll("li"), row => row.textContent);
+    assert.ok(rows.every(item => !item?.includes("sh_06")));
     assert.ok(rows.includes("sh_12 · Cut frames 420–523 → 420–515 · Current take from source frame 0"));
     assert.ok(rows.includes("sh_13 · Cut frames 524–659 → 516–659 · Current take from source frame 58"));
     await click("Back");

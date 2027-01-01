@@ -1597,13 +1597,16 @@ the movie voices fail the original reading check, only a verified
 `approvedTakeRange` can supply the original guides for this comparison.
 For a selected return, `components/return-restoration.tsx` shows the prior
 selections and any timing changes before the director restores them.
-Contracts `return-restoration.ts` limits the shortcut to the latest Cut
-switch for this pass, its continuity links, muting a return over a drawing
+Contracts `return-restoration.ts` finds the latest switch for the selected
+shot and checks its continuity links, muting a return over a drawing
 or the requested Stage blockout, and any internal picture cuts
 that preserve the covered intervals (SPEC-069 R-33, SPEC-037 R-16–R-17).
 Coordinator `productions/timeline.ts` rechecks the saved timeline hash,
 revision and live selections under the world gate, then uses ordinary Undo.
-Keep independent mix settings in order. Walk later dialogue switches
+Keep mix settings and independent later placements in their original
+order on Undo. Check each later placement with the same inverse against
+the saved Cut. Refuse shared sources, shots, continuity selections,
+clips and readings (SPEC-069 R-48). Walk later dialogue switches
 backward in memory. Each step must alternate between this pass and
 its masters. Compare every track with `masterTracks` for that pass
 alone, including any linked picture slip. Even two manual trims that

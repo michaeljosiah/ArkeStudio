@@ -70,7 +70,8 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
           setNotice("");
           review(plan.timelineHash);
         }}>Review restoration</Button> : <>
-        <strong>{rejection ? `Reject for ${shotId} and undo this placement?` : "Undo the latest return placement?"}</strong>
+        <strong>{rejection ? `Reject for ${shotId} and undo this placement?` : "Undo this return placement?"}</strong>
+        {plan.laterPlacements > 0 && <p>Later independent takes will stay on the Cut.</p>}
         {plan.laterMixEdits > 0 && <p>Your later mix settings will stay in place.</p>}
         <ul>
           {plan.selections.map(({ shotId, previous, picture, continuity }) => <li key={shotId}>

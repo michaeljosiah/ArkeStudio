@@ -1965,8 +1965,15 @@ restoring the picture. **Redo** once to bring back the footage with
 the voices you chose when placing it. Each further **Redo** replays
 one dialogue choice in order.
 Later mix settings such as speech ducking or master loudness stay in place.
-If you trimmed a clip, switched a take or changed a track, review those
-edits on the Cut first.
+If you trimmed a clip or changed a track, review those edits on the Cut first.
+
+You can also restore an earlier take after placing a separate one.
+Suppose you placed the reply first, then the question. Open **Review
+restoration** on the reply. If the preview says later takes will stay on
+the Cut, check that it lists only the reply’s shots and recordings.
+Restoring the reply leaves the question and its voice in place.
+If the orders share a shot, a continuity choice or a reading, review
+the edits together on the Cut.
 
 ### Reject a shot and restore its previous picture
 
