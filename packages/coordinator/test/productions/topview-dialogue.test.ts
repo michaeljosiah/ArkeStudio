@@ -1966,7 +1966,15 @@ it("fits one late reply under its master and requires a new review on the trimme
   await checkSegmentWords(store, [take], [lines[1]!], 24, 0, true);
   assert.equal(production().takeChecks![take.id]!.items.find(item => item.id === "words")?.result, "pass");
   assert.deepEqual(review().cuts, []);
-  assert.equal(returnPictureAndVoices(production(), artifacts, take.id), null, "the actor finished two frames early");
+  const alternative = returnPictureAndVoices(production(), artifacts, take.id);
+  assert.equal(alternative?.groupId, "dialogue-pause", "the actor finished two frames early");
+  assert.equal(alternative.shift, 6);
+  assert.deepEqual(alternative.checked.pauses[0]?.changes, [
+    { side: "before", master: 36, words: 36 },
+    { side: "after", sceneEdge: true, master: 24, words: 26 },
+  ]);
+  await assert.rejects(applyReturnConform(store, { ...base, kind: "apply-return-conform", requestId: ulid(),
+    sourceId: take.id, groupId: "dialogue", sound: "picture-and-take", expectedDigest: alternative.expectedDigest }), /Compare/);
   const original = returnSyncIntervals(review())[0]!.interval;
   const change = returnPictureChange(production(), review(), slot.clipId, 6);
   assert.ok(change?.shiftedMaster, "the first word still identifies the picture start");

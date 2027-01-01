@@ -1548,9 +1548,12 @@ and frame count. The comparison removes that change only while the same
 shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
-blockout. Reviewing a changed pause leaves the picture in place.
-For a continuous pass, try a whole-picture slip first. When the first
-word moves, pause review requires a verified shortage of spare frames.
+blockout. When the whole order covers one shot, use its spare frames
+to align the first word before comparing the remaining pauses. Keep
+the automatic dip in source frames. Subtract the slip for its audition
+and for the word positions on the Cut. A pause after the slip still
+requires a director’s decision. When the first word would move on
+the Cut, pause review requires a verified shortage of spare frames.
 For a whole pass, compare the two measured edges independently inside
 the existing Dialogue clip. A changed duration still blocks automatic
 placement and a partial slip. The automatic dip follows both measured

@@ -795,8 +795,32 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   assert.equal(choice(), null, "a further cut removes the handle");
   scan.cuts = [];
   speech.words.at(-1)!.endSec += 1 / 24;
-  assert.equal(choice(), null, "a longer line changes the pause");
+  const longer = choice();
+  assert.ok(longer?.checked, "align the entrance before reviewing the longer line");
+  assert.equal(longer.groupId, "dialogue-pause");
+  assert.equal(longer.shift, 24);
+  assert.notEqual(longer.expectedDigest, change.expectedDigest);
+  const [pause] = longer.checked.pauses;
+  assert.ok(pause);
+  assert.equal(pause.shift, 0);
+  assert.equal(pause.workingFrame, picture().startFrame + 18);
+  assert.deepEqual(pause.lastWord, { approved: picture().startFrame + 53, working: picture().startFrame + 54 });
+  assert.deepEqual(pause.changes, [
+    { side: "before", sceneEdge: true, master: 18, words: 18 },
+    { side: "after", master: 36, words: 35 },
+  ]);
+  assert.deepEqual(state.timeline.tracks, before);
+  state.timeline = applyTimelineCommands(state.timeline, longer.commands);
+  assert.equal(picture().sourceInFrames, 24);
+  assert.deepEqual(picture().source, pinned);
+  const heardLonger = captureAnimaticRange(production, artifacts, sceneId);
+  assert.ok(heardLonger.ok);
+  assert.equal(heardLonger.range.plan.audio[0]?.sourceInSec, 1.5);
+  const longerPlan = { ...heardLonger.range.plan, preset: "master" as const };
+  assert.equal(filmDeliveryRefusal(production, longerPlan, artifacts), null);
   speech.words.at(-1)!.endSec -= 1 / 24;
+  assert.match(filmDeliveryRefusal(production, longerPlan, artifacts) ?? "", /restore the master/);
+  state.timeline = undoTimelineHistory(state.timeline);
   assert.deepEqual(state.timeline.tracks, before);
   state.timeline = applyTimelineCommands(state.timeline, change.commands);
   assert.deepEqual(undoTimelineHistory(state.timeline).tracks, before);

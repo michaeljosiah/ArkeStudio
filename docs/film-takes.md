@@ -1628,6 +1628,13 @@ six spare frames in the final shot, within the tail on the order.
 **Restore master dialogue** keeps those picture frames. Watch the masters
 against them before delivery.
 
+For a take of one shot, Studio can line up the first word even when
+the actor changes pace. Suppose the line starts two frames late and
+ends six frames late. With two spare frames, picture and dialogue
+can start at source frame 2. The first word now lands on time and
+the pause before the reply is four frames shorter. Listen to that
+pause before confirming. Both picture cuts keep their positions.
+
 If a pause would change, choose **Review pause change** first. Compare
 the spoken frames and the length of the pause. **Cancel** keeps the
 drawings and recordings. **Confirm timing and use picture and dialogue**

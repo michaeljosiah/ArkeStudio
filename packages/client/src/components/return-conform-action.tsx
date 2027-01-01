@@ -38,15 +38,17 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 }
 
 /** Keep the decision local until the director confirms this exact comparison. */
-export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }: {
+export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, sourceIn = 0 }: {
   pauses: (Omit<PauseRevision, "clipId"> & { speaker: string; shift: number;
     cues?: string[];
     dip?: { startFrame: number; endFrame: number } | undefined })[];
-  confirm: () => void; connected: boolean; withPicture?: boolean;
+  confirm: () => void; connected: boolean; withPicture?: boolean; sourceIn?: number;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
+  const changesPicture = withPicture || sourceIn > 0;
   return <>
+    {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn} to align the first word. Both cuts stay in place.</p>}
     {pauses.map(({ speaker, shift, approvedFrame, workingFrame, lastWord, dip, changes, cues }) => <div key={approvedFrame}>
       {shift === 0 ? <p>{speaker} starts on time at Cut frame {approvedFrame}.</p>
         : <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
@@ -61,11 +63,11 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }:
     </div>)}
     <p>{pauses.some(pause => pause.shift !== 0) && "There isn’t enough spare footage to align the dialogue. "}
       Try return dialogue in mix and listen to the whole exchange.
-      Confirmation uses the take’s dialogue for every line in this pass. {withPicture
+      Confirmation uses the take’s dialogue for every line in this pass. {changesPicture
         ? "The picture and voices will change together." : "The picture stays on its approved frames."}</p>
     <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}
     <Button size="sm" disabled={!connected} onClick={confirm}>
-      {withPicture ? "Confirm timing and use picture and dialogue" : "Confirm timing and use take dialogue"}
+      {changesPicture ? "Confirm timing and use picture and dialogue" : "Confirm timing and use take dialogue"}
     </Button>
   </>;
 }
@@ -87,13 +89,13 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
         Undo restores the previous pictures and recordings together.</p>
       {pair.proposal.moves.map(move => <p key={move.clipId}>{move.shotId} starts at scene frame {move.sceneStart}
         {" "}instead of {move.approvedStart}.</p>)}
-      {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn} to keep the approved pauses.</p>}
-      {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture
+      {sourceIn > 0 && !pair.checked.pauses.length && <p>Start picture and dialogue at source frame {sourceIn} to keep the approved pauses.</p>}
+      {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture sourceIn={sourceIn}
         pauses={pair.checked.pauses} connected={connected} confirm={place} />
         : <Button size="sm" disabled={!connected} onClick={place}>Use picture and checked dialogue</Button>}
     </> : !change ?
       <p>Check each line against its master. To try one shot from a longer take, look for Compare first word with master in Slot preview.</p>
-      : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected}
+      : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected} sourceIn={change.shift}
           confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
         Start picture and voice together there. Both cuts and the approved pauses stay in place.</>

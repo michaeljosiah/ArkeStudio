@@ -66,8 +66,8 @@ type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
 /** R-32. Measure each shared pause once, using both returned word edges.
  * Show it before the reply if that moved, otherwise after the question. */
-function pausesByLine({ sceneSpeech, slots, dialogue }: Review) {
-  const outer = returnScenePauses(sceneSpeech, slots, dialogue);
+function pausesByLine({ sceneSpeech, slots, dialogue }: Review, sourceIn: number) {
+  const outer = returnScenePauses(sceneSpeech, slots, dialogue, sourceIn);
   const gaps = returnLineGaps(slots, dialogue);
   if (!outer || gaps.length !== dialogue.cues.length - 1 || !outer.length && !gaps.length) return null;
   const changes = dialogue.cues.map((): PauseRevision["changes"] => []);
@@ -75,7 +75,7 @@ function pausesByLine({ sceneSpeech, slots, dialogue }: Review) {
   for (const { cue, masterFrames, wordFrames } of gaps) {
     if (masterFrames === undefined || wordFrames < 0) return null;
     const reply = dialogue.cues[cue]!;
-    const moved = reply.firstWordFrame !== reply.master?.firstWordFrame;
+    const moved = reply.firstWordFrame !== reply.master!.firstWordFrame + sourceIn;
     changes[moved ? cue : cue - 1]!.push({ side: moved ? "before" : "after", master: masterFrames, words: wordFrames });
   }
   for (const pause of outer) if (pause.side === "after") changes.at(-1)!.push(pause);
@@ -85,12 +85,13 @@ function pausesByLine({ sceneSpeech, slots, dialogue }: Review) {
 /** A shifted line must still fit its approved Dialogue window. Only an
  * automatic dip on a continuous bed can follow it without a wider conform. */
 function changedPause(timeline: ProductionTimeline, review: Review, approved: AnimaticRange, takeId: string,
-  index: number, clipId: string, passStart: number, dip: Choice["dip"], changes: PauseRevision["changes"]) {
+  index: number, clipId: string, passStart: number, sourceIn: number, dip: Choice["dip"], changes: PauseRevision["changes"]) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[index];
   if (!cue?.master || cue.firstWordFrame === undefined || cue.lastWordEnd === undefined ||
     !sceneSpeech || changes.some(item => item.words < 0)) return null;
-  const shift = cue.firstWordFrame - cue.master.firstWordFrame;
+  const first = cue.firstWordFrame - sourceIn, end = cue.lastWordEnd - sourceIn;
+  const shift = first - cue.master.firstWordFrame;
   // The saved mix is scene-local. Check subtitles and effects on today's
   // Cut clock, even after a different episode moves the entire scene.
   const from = (slots[0]!.sceneStart + cue.startFrame) / review.fps;
@@ -110,10 +111,10 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes: savedChanges }));
   // A different duration needs its own comparison. Word ends are exclusive.
-  const lastWord = cue.lastWordEnd === cue.master.lastWordEnd + shift ? undefined
-    : { approved: passStart + cue.master.lastWordEnd - 1, working: passStart + cue.lastWordEnd - 1 };
+  const lastWord = end === cue.master.lastWordEnd + shift ? undefined
+    : { approved: passStart + cue.master.lastWordEnd - 1, working: passStart + end - 1 };
   return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId, lastWord,
-    approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
+    approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + first };
 }
 
 /** A reading can run over a reaction. Check the entire Dialogue window
@@ -193,7 +194,8 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   const cues = part ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
   const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
   if (!timing?.measured || timing.lines.length !== cues.length || timing.lines.some(line => !line.master)) return null;
-  const changed = (line: typeof timing.lines[number]) => line.offset !== 0 || line.lastWordEnd !== line.master?.lastWordEnd;
+  const changed = (line: typeof timing.lines[number], sourceIn: number) =>
+    line.offset !== sourceIn || line.lastWordEnd !== line.master!.lastWordEnd + sourceIn;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
   const pauses = [];
@@ -206,25 +208,30 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     // when switching back to the masters, and never slip a second time.
     if (timing.shift !== review.conform.sourceIn ||
       returnDialogueAudition(review)?.sourceIn !== timing.shift) return null;
-  } else if (timing.lines.some(changed)) {
+  } else if (timing.lines.some(line => changed(line, 0))) {
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
+    let slippedPicture: { clipId: string; passStart: number } | undefined;
     if (audition.sourceIn) {
       const [slot] = slots;
       if (!slot || slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
       const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
       if (clip?.source.kind !== "shot" || clip.audio !== "mute") return null;
       slip = { clipId: clip.id, frames: audition.sourceIn, duration: clip.durationFrames };
-    } else {
-      const changes = pausesByLine(review);
+      slippedPicture = { clipId: clip.id, passStart: clip.startFrame };
+    }
+    // Align the first word before comparing pauses. A different ending
+    // still needs confirmation even if the shot has enough spare frames.
+    if (timing.lines.some(line => changed(line, audition.sourceIn))) {
+      const changes = pausesByLine(review, audition.sourceIn);
       if (!changes) return null;
       for (const [i, line] of timing.lines.entries()) {
-        if (!changed(line)) continue;
-        const picture = pausePicture(original.timeline.timeline, review, line);
+        if (!changed(line, audition.sourceIn)) continue;
+        const picture = slippedPicture ?? pausePicture(original.timeline.timeline, review, line);
         if (!picture) return null;
         const pause = changedPause(state.timeline, review, approved, takeId, i, picture.clipId,
-          picture.passStart, audition.dips[i], changes[i]!);
+          picture.passStart, audition.sourceIn, audition.dips[i], changes[i]!);
         if (!pause) return null;
         const target = production.performances.find(read => read.id === pause.performanceId)?.target;
         const scene = production.scenes.find(item => item.id === target?.sceneId);
