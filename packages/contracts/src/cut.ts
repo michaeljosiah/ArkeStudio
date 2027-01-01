@@ -994,8 +994,9 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  * 4 places clips in samples and compensates the lookahead of every film limiter (#3828).
  * 5 decodes the lead into a movie's audio trim before cutting its first samples (#3828).
  * 6 evaluates speech ducking on the same short blocks as fades (#3828).
+ * 7 carries a mixed film's silent tail through its final picture (#3828).
  */
-export const MIX_GRAPH_REVISION = 6;
+export const MIX_GRAPH_REVISION = 7;
 
 /** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
 export function limiterFilter(ceilingDb: number): string {
@@ -1067,7 +1068,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      *
      * The fade remains last and reuses those same blocks. Regrouping them
      * back to 1,024 made FFmpeg n8.1.2 stop the film's closing `apad` early: a four-second film
-     * came out 3.54 seconds long. One regroup per chain keeps the length, mixed or alone.
+     * came out 3.54 seconds long. Keep one regroup per chain.
      */
     // A gate shares the fade's stage (R-57): it too moves faster than a decoder's frame, and one regroup a chain is the rule above.
     // So does a ride (R-82): a 10 dB rise over half a second at the decoder's frame is a staircase of half-decibel steps.
@@ -1113,8 +1114,16 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     // One clip needs no mixer; asking amix for a single input is a filter that does nothing.
     const mixed = audioLabels.length === 1 ? audioLabels[0]! : "[amix]";
     if (audioLabels.length > 1) {
+      // With delayed voices and a ducked bed, FFmpeg sometimes ended the audio
+      // at the last voice despite the final apad (#3828). Give the mixer an
+      // input that lasts the whole Cut when every real clip ends early.
+      const silentTail = plan.audio.every(clip => clip.endSec < plan.totalSec);
+      if (silentTail) {
+        filters.push(`anullsrc=r=48000:cl=stereo:d=${plan.totalSec}[silence]`);
+        audioLabels.unshift("[silence]");
+      }
       filters.push(
-        `${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=longest[amix]`,
+        `${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=${silentTail ? "first" : "longest"}[amix]`,
       );
     }
     // Conformed to the film, so a sound placed near the end cannot extend it and one that stops

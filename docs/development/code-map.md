@@ -2045,6 +2045,11 @@ delay. Evaluate the gain on the film clock after the delay. Only speech
 whose look ahead or release reaches that clip enters the expression.
 Fades, gates and rides reuse those blocks. Keep a single regrouping per
 chain to preserve the end of the mix.
+Revision 7 keeps the silent tail when a Cut mixes several sounds and
+they all end before the last picture. A silent 48 kHz stereo input lasts
+the length of the Cut and sets the mixer's duration. Keep normalization
+off so the extra input cannot lower the voices. A single clip still
+uses its own padding. A Cut without sound still has no audio stream.
 
 For a composited movie, `effectPictureGraph` in `cut.ts` limits the
 picture with `trim=end_frame` before the HD colour conversion. An output

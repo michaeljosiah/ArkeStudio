@@ -4095,6 +4095,14 @@ For a trimmed AAC movie, compare the first 4,800 samples on each channel with
 a continuous decode. Include trims before and after a delayed audio stream
 begins, plus a reply 3.5 seconds into the movie.
 
+In `export-sound-format-native.test.ts`, check a 165-frame Cut with two
+late cues. Both channels must carry the first and last samples of each
+cue and silence from frame 96 through frame 164. Check the mixer output
+before final padding as well as the limited mix. In the full Episode 2
+practice case, repeat the HD export on the same inputs. Expect 7,083
+pictures at 24 fps and 14,166,000 audio samples per channel at 48 kHz
+before decoder padding. The shorter track was intermittent in HD.
+
 In `export-sound-format-native.test.ts`, decode both the 91-frame
 composited movie and the 392-frame plain Cut. The latter uses 256-sample
 FLAC blocks to reproduce a long episode’s timestamp gap in 16 seconds.
