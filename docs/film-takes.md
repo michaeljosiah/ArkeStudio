@@ -1709,8 +1709,10 @@ under the returned words. **Review pause change** shows the source
 frames for those words. Listen for the level to fall just before the
 line and come back up after it. Studio uses the existing look ahead,
 release and level settings. The background keeps playing from the same
-place. Keep the master if another cue plays during the look ahead or
-release, or if either falls outside the preview.
+place. A room recording can start or end inside the preview if it runs
+steadily from the start of the look ahead through the end of the release
+for the original Dialogue clip. Keep the master if the recording falls
+short, another cue plays during the dip or the preview cuts it off.
 **Restore master dialogue** restores the previous dip too.
 
 For a reply at 3 seconds, an 80 ms look ahead starts lowering the

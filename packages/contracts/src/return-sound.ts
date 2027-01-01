@@ -26,8 +26,8 @@ export function matchesReturnVoiceWindow(voice: Pick<RenderAudioItem, "startSec"
     cue.lastWordEnd !== undefined && cue.lastWordEnd - shift <= end + 1e-6;
 }
 
-// R-32. Only a continuous bed with automatic ducking follows the line.
-// A spot, level ride, fade or joined speech region needs a wider review.
+// R-32. The bed must cover the full dip, including look ahead and release.
+// Its edges outside that interval do not move with the words.
 function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFrame: number; lastWordEnd: number }, fps: number) {
   if (!plan.mix.speechFirst || !plan.mix.duckingDb) return null;
   // The returned words fit inside the approved clip, so its envelope
@@ -37,7 +37,8 @@ function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFr
   if (from < 0 || to > plan.totalSec) return null;
   const background = plan.audio.filter(item => item !== voice && item.startSec < to && item.endSec > from);
   if (!background.length || background.some(item => !isDuckable(item.role) || item.ducks === false ||
-    item.startSec > 0 || item.endSec < plan.totalSec || item.gate || item.fadeIn || item.fadeOut || item.rides?.length)) return null;
+    item.startSec > from + 1e-9 || item.endSec < to - 1e-9 ||
+    item.gate || item.fadeIn || item.fadeOut || item.rides?.length)) return null;
   const region = plan.speech.find(item => item.startSec === voice.startSec && item.endSec === voice.endSec);
   if (!region) return null;
   const dip = { startFrame: line.firstWordFrame, endFrame: line.lastWordEnd };

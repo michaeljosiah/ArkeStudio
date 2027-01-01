@@ -1362,11 +1362,19 @@ shot alone cannot reuse the group digest. In contracts
 an extra cut and an unfiled tail. Keep picture fades on a matching
 pair. Refuse even a one-frame slip or a moved cut on the faded shot.
 In `animatic-approval.test.ts`, check both fades on the selected
-Stage clip after placement, reopen and restoration. The dialogue test
-keeps both picture fades while the room level follows a confirmed pause.
+Stage clip after placement, reopen and restoration.
 The following shot uses a Stage movie without a drawing. Both the full
 pass and the single segment must leave that shot’s selection absent.
 Run `test/takes/takes.test.ts` for ordinary acceptance with a chained frame.
+
+Keep both picture fades while the room level follows a confirmed pause.
+In `dialogue-return.ts`, the original line spans 0.5–2.5 seconds. With
+80 ms look ahead and 400 ms release, a steady room clip covering
+0.42–2.9 seconds can follow the new words. Cut one frame or one sample
+from either edge and check that the offer disappears. Decode the bed
+from frames 10–74 at 24 fps. Check silence outside it, full level at
+0.65 seconds, the dip at 1.25 and recovery at 3. Undo and restore the
+master separately. Both should keep the original room clip.
 
 Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
