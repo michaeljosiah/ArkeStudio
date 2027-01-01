@@ -341,7 +341,8 @@ function revisedMovieSync(production: ProductionBundle, artifacts: readonly Arti
     ...slot, takeId: production.selections[slot.shotId]?.acceptedTakeId,
   }));
   if (!windows.length || windows.some(slot => slot.takeStart < 0 || slot.takeEnd > sourceFrames)) return;
-  return { record, sourceId: source.id, windows, speech: edit.speech, ...(decision.ok && { readings: decision.readings }) };
+  return { record, sourceId: source.id, windows, speech: edit.speech,
+    ...(decision.ok && { readings: decision.readings.map(({ performanceId, label }) => ({ performanceId, label })) }) };
 }
 
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
