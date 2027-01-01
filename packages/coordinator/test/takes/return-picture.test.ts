@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { findingWindow, pictureExclusions, returnPicture, ReturnPictureSchema, ulid, type FindingReview } from "@arke-studio/contracts";
 import { decodePng } from "../../src/references/png.js";
+import { localPeopleCounter } from "../../src/media/local-people.js";
 import { measureReturnPicture, scanReturnPicture } from "../../src/takes/return-picture.js";
 
 const hash = "sha256:" + "a".repeat(64);
@@ -12,6 +13,60 @@ function clip() {
   const frames = times.map(() => new Uint8Array(width * height).fill(60));
   return { frames, times, width, height };
 }
+
+function toolsFor(picture: ReturnType<typeof clip>) {
+  return {
+    probe: async () => ({ durationSec: 2, streams: [{ kind: "video" as const, index: 0, codec: "h264", startTimeSec: 0, durationSec: 2 }] }),
+    grayFrames: async () => ({ ...picture, fps: 24 }),
+  };
+}
+
+it("sends only the displayed samples to an explicitly configured local counter (#3827)", async () => {
+  const picture = clip(), stop = new AbortController();
+  picture.frames[3]!.fill(255);
+  picture.times[13] = .57;
+  assert.equal(localPeopleCounter({}), undefined);
+  assert.equal(localPeopleCounter({ ARKE_PEOPLE_PYTHON: "python" }), undefined);
+  const counter = localPeopleCounter({ ARKE_PEOPLE_PYTHON: process.execPath }, async (file, args, input, timeout, signal) => {
+    assert.equal(file, process.execPath);
+    assert.deepEqual(args.slice(0, 2), ["-B", "-c"]);
+    assert.deepEqual(args.slice(3), ["40", "24"]);
+    assert.equal(signal, stop.signal);
+    assert.equal(timeout, 30_000);
+    const indices = [0, 3, 6, 12, 18, 24, 30, 36, 42, 47];
+    assert.deepEqual(input, Buffer.concat(indices.map(i => picture.frames[i]!)));
+    return indices.map(i => ({ faces: i >= 12 ? 1 : 0, bodies: i === 47 ? 1 : 0 }));
+  })!;
+  assert.throws(() => counter(40, 4, [new Uint8Array(160), new Uint8Array(160)], stop.signal));
+  const scan = await measureReturnPicture(toolsFor(picture), "clip.mp4", hash, stop.signal, counter);
+  const source = { id: "source", mediaHash: hash, params: { topviewPicture: scan!.evidence } };
+  const { samples } = returnPicture(source, "film", 24, 2)!;
+  assert.deepEqual(samples.filter(s => s.finding).map(s => [s.frame, s.finding, s.peopleChanged]),
+    [[3, "flash", false], [12, "change", true], [47, "change", true]]);
+  assert.deepEqual(samples[0]!.counts, { faces: 0, bodies: 0 });
+  assert.equal(samples.find(sample => sample.frame === 12)!.endSec, .57);
+  assert.equal(samples.at(-1)!.endSec, 2);
+  assert.deepEqual(samples.at(-1)!.counts, { faces: 1, bodies: 1 });
+  assert.match(pictureExclusions(samples).join(" "), /appear or vanish/);
+  const evidence = scan!.evidence;
+  evidence.people!.counts[1]!.faces = 1;
+  const flash = returnPicture(source, "film", 24, 2)!.samples[1]!;
+  assert.equal(flash.finding, "flash");
+  assert.equal(flash.endSec, 4 / 24);
+  assert.match(pictureExclusions([flash]).join(" "), /flashes.*appear or vanish/);
+});
+
+it("falls back to the complete light strip on partial, malformed or failed counts and honours cancellation", async () => {
+  const picture = clip(), stop = new AbortController();
+  picture.frames[3]!.fill(255);
+  const tools = toolsFor(picture);
+  const expected = scanReturnPicture(picture, 2, hash);
+  for (const count of [async () => [{ faces: 1, bodies: 0 }], async () => Array(10).fill({ faces: -1, bodies: 1 }),
+    async () => { throw new Error("worker failed"); }]) {
+    assert.deepEqual(await measureReturnPicture(tools, "clip.mp4", hash, stop.signal, count), expected);
+  }
+  assert.equal(await measureReturnPicture(tools, "clip.mp4", hash, stop.signal, async () => stop.abort()), null);
+});
 
 it("compares endpoints and retains native flash and flare frames between quarter seconds (#3827)", () => {
   const picture = clip();

@@ -8,7 +8,7 @@ import { returnConforms, returnGroupSlip, returnSlotConform, type ReturnConform 
 import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison, type PauseRevision } from "./return-voices.js";
 import { returnCueSlip, returnTailFrames, returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
-import { measuredReturnPicture, returnPicture } from "./return-picture.js";
+import { measuredReturnPicture, returnPicture, topviewCutScan } from "./return-picture.js";
 import { beforePictureConform, filedReturnSlots, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
@@ -17,22 +17,6 @@ import { TopviewDecisionSchema } from "./topview.js";
 
 function frames(count: number) {
   return Math.abs(count) + (Math.abs(count) === 1 ? " frame" : " frames");
-}
-
-const scanSchema = z.object({
-  sourceHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  durationSec: z.number().positive().finite(),
-  cuts: z.array(z.number().positive().finite()),
-});
-
-/** Only evidence from the original media can describe a return. An empty
- * measurement means no transitions detected. No measurement means unknown. */
-export function topviewCutScan(source: Take) {
-  const parsed = scanSchema.safeParse(source.params.topviewCuts);
-  if (!parsed.success || parsed.data.sourceHash !== source.mediaHash) return null;
-  const { durationSec, cuts } = parsed.data;
-  if (cuts.some((at, i) => at >= durationSec || (i > 0 && at <= cuts[i - 1]!))) return null;
-  return { durationSec, cuts };
 }
 
 function matchesTiming(range: AnimaticRange, request: TakeRequest) {

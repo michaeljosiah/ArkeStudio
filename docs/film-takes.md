@@ -1317,6 +1317,13 @@ In **Take diagnostics → Picture continuity**, compare **First** and
 A voice alone doesn’t put someone in the frame. Extra footage beyond the
 plan has no assigned cast.
 
+If your host has the optional local check, each thumbnail shows **Faces**
+and **Bodies**. Compare the two counts separately. One person can register
+in both, a turn can hide a face, and someone can go undetected. **Check
+people** marks a change within a shot. Studio starts a fresh comparison
+at a cut when the measured cuts match the Take Score. If counts are
+unavailable, inspect each shot yourself.
+
 For a picture without a flag, choose **Watch around frame** to play up to
 a second on either side, muted. Check who enters and leaves and how they
 got there. A figure that fades in beside a closed car door can trigger
@@ -1326,7 +1333,7 @@ footage even if the strip is clear.
 
 If a passenger suddenly stands beside a car and the door stayed shut,
 find the first frame where you see them outside. Choose **Watch change**
-for an **Abrupt picture change** or **Watch around frame** for an
+for **Check people** or **Abrupt picture change**, or **Watch around frame** for an
 unmarked sample. After playback, choose **Flag impossible entrance**
 or **Flag impossible exit**. You can do this before recording an
 exception. The strip labels your report at that frame. **Prepare retake**

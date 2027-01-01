@@ -21,7 +21,9 @@ function reportLabel(issue: NonNullable<Sample["reported"]>) {
 }
 
 function findingLabel(item: Sample) {
-  return item.reported ? reportLabel(item.reported) : item.finding ? label[item.finding] : "Frame";
+  if (item.reported) return reportLabel(item.reported);
+  if (item.peopleChanged && item.finding) return item.finding === "change" ? "Check people" : label[item.finding] + " · Check people";
+  return item.finding ? label[item.finding] : "Frame";
 }
 
 // The sent plan supplies comparison labels only. A voice guide can belong to
@@ -108,8 +110,9 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
     </div>;
   };
   const tile = (item: typeof samples[number], title: string) => {
-    const { index, frame, at, finding } = item;
-    return <button key={index} type="button" aria-label={title + " · frame " + frame}
+    const { index, frame, at, finding, counts } = item;
+    const detections = counts && `Faces ${counts.faces} · Bodies ${counts.bodies}`;
+    return <button key={index} type="button" aria-label={title + " · frame " + frame + (detections ? " · " + detections : "")}
       style={{ flex: "0 0 auto", padding: 4, borderRadius: 6, cursor: "pointer", color: "inherit",
         background: "var(--card)", border: finding ? "2px solid var(--primary)" : "1px solid var(--border)" }}
       onClick={() => { select(at); seek(frame, at); }}>
@@ -119,11 +122,14 @@ export const ReturnPictureStrip = memo(function ReturnPictureStrip({ review, slu
           left: -(index % RETURN_STRIP_COLUMNS) * 100 + "%", top: -Math.floor(index / RETURN_STRIP_COLUMNS) * 100 + "%" }} />
       </span>}
       {title} · {frame}
+      {detections && <small style={{ display: "block" }}>{detections}</small>}
     </button>;
   };
   return <section aria-label="Picture continuity">
     <strong>Picture continuity</strong>
     <p>Compare who is present at each end. Check entrances and exits on the strip. People are not identified automatically.</p>
+    <p>{samples[0]!.counts ? "Face and body counts can miss people or count the same person twice. Check each shot."
+      : "Face and body counts unavailable. Check each shot."}</p>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       {[samples[0]!, samples.at(-1)!].map((item, i) => <div key={item.index} style={{ flex: "1 1 112px", minWidth: 0 }}>
         {tile(item, i ? "Last" : "First")}

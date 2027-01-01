@@ -397,6 +397,21 @@ moving figure, a different background and a flare. With native FFmpeg,
 one finding for frames 8–10 between samples and another for frame 35 alone
 even when the decoder prints its time as 1.458333 seconds.
 
+To exercise the optional people check, set `ARKE_PEOPLE_PYTHON` on the
+host to the absolute path of a trusted local Python executable with NumPy
+and OpenCV (tested with 4.13.0 and its bundled classifiers). Studio
+downloads nothing. Restart the host to use it for new Topview returns.
+Unset the variable to disable the check. Existing strips stay unchanged.
+
+From `packages/coordinator`, with FFmpeg and FFprobe available, run
+`node --import tsx --test --test-name-pattern="local OpenCV" test/media/agent-media-tools.test.ts`.
+Check that the test runs. It only registers with the variable set.
+The portrait and model sheet from The Undersong appear at frame 12
+and disappear at frame 36. Expect separate face and body counts, with
+neither on the black endpoints. The ordinary strip tests use doubles
+for failure and cancellation. Client `topview-return.test.tsx` checks
+the matching cut, a moved cut, the review hold and a reversed insert.
+
 In `productions/animatic-approval.test.ts`, report an exit at frame 11,
 allow a watched exception and place the take. Reopen the finding. Each
 one-frame master using source frame 11, 12 or 13 must stop before encoding.

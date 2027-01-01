@@ -2,6 +2,7 @@ import {
   RETURN_STRIP_COLUMNS, ReturnPictureSchema, type ReturnPicture, type ReturnPictureFinding,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
+import { localPeopleCounter } from "../media/local-people.js";
 import { encodePng, solidImage } from "../references/png.js";
 
 type Picture = { frames: Uint8Array[]; width: number; height: number; times?: number[] };
@@ -152,13 +153,28 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
 
 /** Optional bounded local analysis. A failed decode must never lose a paid
  * take, and a missing strip can never be read as a clean check. */
-export async function measureReturnPicture(tools: PictureTools, file: string, sourceHash: string, signal: AbortSignal) {
+export async function measureReturnPicture(tools: PictureTools, file: string, sourceHash: string, signal: AbortSignal,
+  countPeople = localPeopleCounter()) {
   if (!tools.grayFrames || signal.aborted) return null;
   try {
     const { streams, durationSec } = await tools.probe(file, signal);
     const video = streams.find(stream => stream.kind === "video");
     if (!video || !durationSec || durationSec > 60) return null;
     const picture = await tools.grayFrames(file, video, 0, durationSec, { fps: null, times: true, edge: 112 }, signal);
-    return signal.aborted ? null : scanReturnPicture(picture, durationSec, sourceHash);
+    const scan = signal.aborted ? null : scanReturnPicture(picture, durationSec, sourceHash);
+    if (!scan || !countPeople) return scan;
+    try {
+      const times = picture.times!;
+      const positions = new Map(times.map((time, i) => [time, i]));
+      const { width, height, samples } = scan.evidence;
+      const indices = samples.map(sample => positions.get(sample.at)!);
+      const counts = await countPeople(width, height, indices.map(i => picture.frames[i]!), signal);
+      // A count describes the frame on screen, whose length can vary. A
+      // flash or fade may already cover a longer interval on that frame.
+      const result = ReturnPictureSchema.safeParse({ ...scan.evidence, people: { method: "opencv-hog-haar-v1", counts },
+        samples: samples.map((sample, i) => ({ ...sample, endSec: sample.endSec ?? times[indices[i]! + 1] ?? durationSec })) });
+      if (result.success) scan.evidence = result.data;
+    } catch { /* A missing or failed detector leaves the original strip and light checks intact. */ }
+    return signal.aborted ? null : scan;
   } catch { return null; }
 }
