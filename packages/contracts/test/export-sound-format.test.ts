@@ -21,6 +21,17 @@ test("the film's format is 48 kHz in two channels", () => {
   assert.equal(MIX_FORMAT, "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC");
 });
 
+test("a mixed episode keeps the silence after the last reply through the final picture (#3828)", () => {
+  const plan: Mix = { audio: [sound("question", 4438 / 24), sound("reply", 4504 / 24)],
+    totalSec: 7083 / 24, mix: { ...DEFAULT_MIX }, speech: [] };
+  const graph = graphOf(plan);
+  assert.deepEqual(graph.args, ["-i", "artifacts/question.wav", "-i", "artifacts/reply.wav"]);
+  assert.match(graph.filters.join(";"), /anullsrc=r=48000:cl=stereo:d=295\.125\[silence\];\[silence\]\[ac0\]\[ac1\]amix=inputs=3:normalize=0:duration=first/);
+  for (const audio of [[], plan.audio.slice(0, 1), [...plan.audio, sound("door", plan.totalSec - 2)]]) {
+    assert.doesNotMatch(graphOf({ ...plan, audio }).filters.join(";"), /anullsrc/);
+  }
+});
+
 test("every sound is brought to the film's format at the head of its chain, one sound or many", () => {
   const one: Mix = { audio: [sound("line", 0)], totalSec: 4, mix: { ...DEFAULT_MIX }, speech: [] };
   assert.deepEqual(chains(one).map(chain => chain.startsWith(`[0:a]${MIX_FORMAT},apad=`)), [true], "a film with one sound is still that format");

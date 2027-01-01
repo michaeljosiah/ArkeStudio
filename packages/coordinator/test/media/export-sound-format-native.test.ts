@@ -94,6 +94,35 @@ test("keeps both ends of a cue on the Cut samples through one or two limiters (#
   }
 });
 
+test("the mixer itself reaches the last frame after two late cues end (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-mix-tail-"));
+  try {
+    const path = join(dir, "cue.wav");
+    await run("ffmpeg", ["-f", "lavfi", "-i", "aevalsrc=0.2*(eq(n\\,0)+eq(n\\,3999)):s=48000",
+      "-af", "atrim=end_sample=4000", "-c:a", "pcm_f32le", path]);
+    const totalSec = 165 / 24;
+    const audio: RenderAudioItem[] = [46, 94].map(frame => ({ path, role: "dialogue", gainDb: 0,
+      startSec: frame / 24, endSec: (frame + 2) / 24, sourceInSec: 0 }));
+    const graph = buildCanonicalAudioGraph({ audio, totalSec, mix: { ...DEFAULT_MIX }, speech: [] }, [path, path]);
+    // A final apad after the mixer intermittently stopped at the last cue.
+    // Check the stream before that padding as well as the delivered mix.
+    for (const limited of [false, true]) {
+      const filters = limited ? graph.filters : graph.filters.slice(0, -1);
+      const bytes = await run("ffmpeg", [...graph.args, "-filter_complex", filters.join(";"),
+        "-map", limited ? "[aout]" : "[amix]", "-f", "f32le", "pipe:1"]);
+      const pcm = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      assert.equal(pcm.length, 165 * 2000 * 2);
+      for (const channel of [0, 1]) {
+        const peaks: number[] = [];
+        for (let i = channel; i < pcm.length; i += 2) if (Math.abs(pcm[i]!) > 1e-6) peaks.push((i - channel) / 2);
+        assert.deepEqual(peaks, [92000, 95999, 188000, 191999]);
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a trimmed movie starts with the same AAC samples as a continuous decode (#3828)", { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-aac-edges-"));
   try {

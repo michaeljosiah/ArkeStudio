@@ -823,6 +823,7 @@ describe("text in the cut's plan (SPEC-065)", () => {
     // Picture timestamps use the same 1/3000000 time base as the plain Cut (#3828).
     // Plain picture (#3542) and burned caption (#3073) windows exclude their end frame.
     // Sound chains gained 48 kHz stereo (SPEC-038 R-51) and sample timestamps after the delay and the limiter (R-19).
+    // When every sound ends early, the mixer carries silence to the final picture (R-19, #3828).
     // These edits were made by hand. See the cases' header.
     // Every master's encode carries masterOutput's H.264, 4:2:0 and fast start, also added by hand (the editor review, 2026-12-17).
     // A plain cut's placed pictures are read for their own windows and a second, a still shifted to its start as a clip is, also by hand (the editor review, 2026-12-17).
