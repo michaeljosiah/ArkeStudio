@@ -258,6 +258,11 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const start = item.startSec * fps, end = item.endSec * fps;
     const collapsed = Math.round(start) === Math.round(end);
     const speaking = pieces.filter(piece => piece.takeStart / fps < item.endSec && piece.takeEnd / fps > item.startSec);
+    const wholeReading = item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6;
+    // A file offset alone cannot say which syllables a visible mouth should form.
+    if (local && !wholeReading && speaking.some(piece => visible.get(piece.clipId)?.has(speakerSheetId))) {
+      throw new Error(`Only part of ${who}’s line plays while the speaker is visible. To keep recordings local, include the full reading or use an off-screen reaction.`);
+    }
     const automatic = speaking.filter(piece => !authored.has(piece.shotId));
     const { playing, body, eyes, listener } = line.staves ?? {};
     const notes = { ...(playing && { playing }), ...(body && { body }), ...(eyes && { eyes }), ...(listener && { listener }) };
@@ -270,13 +275,14 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
       } }),
       startFrame: collapsed ? Math.floor(start + 1e-9) : Math.round(start),
       endFrame: collapsed ? Math.ceil(end - 1e-9) : Math.round(end),
-      wholeReading: item.sourceInSec < 1e-6 && Math.abs(item.endSec - item.startSec - duration) < 1e-6 });
+      wholeReading });
     const playsIn = [...new Set(speaking.map(piece => piece.shotId))];
     bindings.push({ role: "guide", subject: who, shotId, path: item.path,
       ...(playsIn.some(id => id !== shotId) ? { playsIn } : {}) });
     const [from, to] = takeCueTimes(item.startSec, item.endSec);
     const [guideIn, guideOut] = takeCueTimes(excerpt.sourceInSec, excerpt.sourceOutSec);
-    directions.push(local ? `[${from}–${to}s] ${who} · “${line.text}”`
+    const context = wholeReading ? "" : `Off-screen excerpt ${guideIn}–${guideOut}s of the reading. Full line for context only · `;
+    directions.push(local ? `[${from}–${to}s] ${who} · ${context}“${line.text}”`
       : `[${from}–${to}s] ${who}, use ${happyWanReference({ name })} from ${guideIn}s to ${guideOut}s${excerpt.startSample === null ? "" : " (start sample " + excerpt.startSample + ")"} for “${line.text}”.`,
       ...(automatic.length === speaking.length ? performance : []));
     for (const piece of speaking) {

@@ -976,6 +976,10 @@ Look for **Local master** under each line and check its excerpt. There
 should be no Audio files in the request. Changing this choice clears the
 score and price. Review the rebuilt request before approving it.
 
+For a visible speaker, include the full reading in the group. A reaction
+can use just part of an off-screen line. The prompt gives the start and
+end within that reading and labels the full sentence as context.
+
 The returned picture plays over the original voices. Check each speaking
 interval with the master active before final export. A retake starts with
 the same choice. Check it again when you start a different group.

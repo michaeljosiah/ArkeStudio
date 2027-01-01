@@ -616,7 +616,13 @@ it("names the reaction in the prompt and checks guide permission on the original
   assert.ok(local.ok);
   assert.equal(local.request.inputAudios.length, 0);
   assert.equal(local.request.dialogueCues?.[0]?.localMaster?.startSample, 72000);
+  assert.match(happyWanBody(local.request, () => "file").prompt,
+    /\[0\.000–0\.500s\] .*Off-screen excerpt 1\.500–2\.000s.*Full line for context only/);
   assert.match(local.request.prompt, /In shot 13, .*speaks off screen/);
+  const first = await inspectTakeScore(fixture.store, { ...inspection, sound: "local-master", clipIds: [cut.range.slots[0]!.clipId] });
+  assert.ok(!first.ok && /speaker is visible.*include the full reading/.test(first.reason));
+  const together = await inspectTakeScore(fixture.store, { ...inspection, sound: "local-master", clipIds: cut.range.slots.map(slot => slot.clipId) });
+  assert.ok(together.ok && together.request.dialogueCues?.every(cue => cue.wholeReading));
   assert.deepEqual(castCompositionMatches(local.request), castCompositionMatches(request));
   assert.throws(() => happyWanBody({ ...local.request, inputImages: [{ ...request.inputImages[0]!,
     digest: request.inputAudios[0]!.digest }] }, () => "file"), /out of the upload/);
