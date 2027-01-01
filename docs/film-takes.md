@@ -1657,6 +1657,16 @@ six spare frames in the final shot, within the tail on the order.
 If the reply finishes two frames early after that adjustment, check
 the two extra frames of silence at the end. Studio waits for you to
 confirm the longer pause before placing either shot.
+
+If the camera and question are six frames late but the reply is only
+three frames late, listen from source frame 6. The picture cut and
+question now land on time. The reply starts three frames early.
+Check both pauses in **Review pause change**. In this example the
+gap between speakers shrinks from 36 to 33 frames and the closing
+pause grows from 24 to 27. Confirm only if the new rhythm works.
+If the trim would cut off a word, keep the original recordings or
+try another take.
+
 **Restore master dialogue** keeps those picture frames. Watch the masters
 against them before delivery.
 

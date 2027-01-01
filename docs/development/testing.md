@@ -1433,6 +1433,13 @@ on frame 111 instead of 113. Check that ordinary placement fails,
 then confirm the closing pause changing from 24 to 26 frames.
 Reopen, Undo, Redo and switch between both voice choices. An older
 segment ending at frame 138 cannot supply the final six frames.
+Repeat with the reply only three frames late in the movie. Keep
+the six-frame trim and the picture cut at scene frame 72. Check the
+reply at 87 instead of 90, the shared pause at 33 instead of 36 and
+the closing pause at 27 instead of 24. Require a director decision.
+In `topview-return.test.tsx`, check the room stays on the scene clock
+while its dip follows the trimmed reply. With no verified picture
+trim, different voice offsets cannot supply one.
 `return-mapping.test.ts` also checks unequal, fractional and extra cuts.
 
 In `topview-return.test.tsx`, check **Timing before trims** while
