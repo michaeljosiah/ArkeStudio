@@ -639,9 +639,12 @@ function checkRoomDip(plan: RenderPlan) {
   assert.equal(mixed.status, 0, String(mixed.stderr));
   const pcm = new Float32Array(Uint8Array.from(mixed.stdout).buffer);
   const power = (at: number) => pcm.subarray(at * 16000, (at + .1) * 16000).reduce((sum, x) => sum + x * x, 0);
+  assert.equal(pcm.length, Math.round(plan.totalSec * 16000));
   const changeDb = (at: number) => 10 * Math.log10(power(at) / power(.65));
+  assert.equal(power(.2), 0, "no room sound before the bed");
   assert.ok(Math.abs(changeDb(1.25) - plan.mix.duckingDb) < .1);
   assert.ok(Math.abs(changeDb(3)) < .1);
+  assert.equal(power(3.5), 0, "the room recording ends before the reply");
 }
 
 /** Simulate a longer single-shot return on a copy. The filmmaker can
@@ -877,7 +880,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   // The pause changes while the picture keeps both original Cut edges.
   if (!withPin) picture().fade = { inFrames: 12, outFrames: 12 };
   state.timeline.tracks.push({ id: "tr_room", name: "Room", kind: "ambience", muted: false, order: 8, clips: [
-    { id: "cl_room", startFrame: picture().startFrame, sourceInFrames: 0, durationFrames: 144,
+    { id: "cl_room", startFrame: picture().startFrame + 10, sourceInFrames: 0, durationFrames: 65,
       source: { kind: "artifact", artifactId: room.id, label: "Room" } },
   ] });
   const mixed = captureAnimaticRange(production, media, sceneId);
@@ -894,9 +897,11 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   const heardMix = returnDialogueAudition(mixReview);
   assert.ok(heardMix);
   assert.deepEqual(heardMix.mix.speech, [{ startSec: 1, endSec: 2.5 }]);
-  // The original line spans .5–2.5 s. A spot may miss the dialogue clip
-  // and still change level when the background follows the new words.
+  // A second clip must cover the entire .42–2.9 s dip or miss it.
+  // At 24 fps frames 10 to 69 suffice. Check both edges down to one sample.
   for (const [startSec, endSec, follows] of [
+    [0, 6, true], [10 / 24, 70 / 24, true], [11 / 24, 70 / 24, false], [10 / 24, 69 / 24, false],
+    [.42, 2.9, true], [.42 + 1 / 48000, 2.9, false], [.42, 2.9 - 1 / 48000, false],
     [.46, .50, false], [2.75, 2.85, false], [0, .40, true], [2.91, 3, true],
   ] as const) {
     const copy = structuredClone(mixReview);

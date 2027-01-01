@@ -1588,9 +1588,13 @@ Existing Cut clips and unlinked spots keep their own timing.
 The movie plays at normal speed on its original clock. The picture and
 the Dialogue window do not move. A second changed take in the same
 scene needs a wider comparison.
-`return-sound.ts` checks a steady ambience or music bed for automatic
-ducking under each shifted line. `returnDialogueAudition` previews
-the measured speech regions. After confirmation `takeSound.dip` holds
+`speechDip` in `return-sound.ts` checks each overlapping ambience or music
+clip from the approved Dialogue start minus look ahead to its end plus
+release. That interval covers both mixes because the returned words must
+fit the same clip. Bed edges outside it stay fixed. A gap inside it, a
+fade, a gate, a ride or an overlapping spot still blocks the change.
+`returnDialogueAudition` previews the measured speech regions.
+After confirmation `takeSound.dip` holds
 the same source frame bounds. `audioFromTimeline` resolves those frames
 into the shared preview and export speech regions. The editor keeps
 the background clips and mix settings intact. Without a confirmed dip
