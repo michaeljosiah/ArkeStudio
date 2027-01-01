@@ -536,6 +536,9 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5)]);
   return <section aria-label="Topview return">
     <strong>Topview return · {review.fps} fps Cut</strong>
+    {review.decision.approval.useCheckedReturn && !review.unresolved && production.selections[shotId]?.acceptedTakeId !== take.id &&
+      <p>Off the Cut. Working placement requires every local check and a matching visual review for every shot in the original session.
+        You can still compare the return here.</p>}
     <SentTakeScore decision={review.decision} />
     <p>Scene frame {review.piece.sceneStart} · {review.wanted} frames needed</p>
     <p>Planned source frames {review.piece.takeStart}–{review.piece.takeEnd - 1}

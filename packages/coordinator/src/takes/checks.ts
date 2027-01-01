@@ -16,6 +16,7 @@ import { audioWorldPath } from "../audio/storage.js";
 import { appendFlushed } from "../flushed-append.js";
 import { withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
+import { tryWorkingReturn } from "../productions/working-return.js";
 
 /*
  * The checks after a take comes back (design turns 287 and 288c). Gold on Gold's first Wan pass
@@ -1287,7 +1288,7 @@ export function checkTake(store: WorldStore, productionId: string, takeId: strin
  * Appended, as dialogue feedback is: the newest line for a take is its checks.
  */
 export async function recordTakeChecks(store: WorldStore, productionId: string, record: TakeChecksRecord): Promise<boolean> {
-  return store.ownedWrite(async () => {
+  const filed = await store.ownedWrite(async () => {
     const production = store.getBundle().productions.find(p => p.meta.id === productionId);
     const take = production?.takes.find(candidate => candidate.id === record.takeId);
     if (!production || !take || takeCheckSource(production.takes, take)?.hash !== record.sourceHash) return false;
@@ -1298,4 +1299,6 @@ export async function recordTakeChecks(store: WorldStore, productionId: string, 
     await appendFlushed(path, `${JSON.stringify(TakeChecksRecordSchema.parse(record))}\n`);
     return true;
   });
+  if (filed) await tryWorkingReturn(store, productionId, record.takeId);
+  return filed;
 }

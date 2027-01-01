@@ -389,6 +389,16 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In coordinator `productions/topview-dialogue.test.ts`, run the cases
+matching `fully checked live return` with FFmpeg and FFprobe. They use
+a temporary Episode 2 project, a provider double, synthetic video and
+controlled evidence for the visual and audio checks. Verify that filing
+the visual review first or last places both shots just once, preserves
+the chosen sound and leaves final review open. Undo and check again.
+Repeat after opting out, ordering a replacement, reopening the world or
+filing an uncertain look. Each keeps the original Cut. Client
+`cut-scenes.test.tsx` checks that refreshing the quote clears the choice.
+
 In `takes/return-picture.test.ts`, a figure beside a closed door appears or
 vanishes for one or more frames. Check the timestamp of the first restored
 frame, including a change that spans a strip sample. Compare an ordinary

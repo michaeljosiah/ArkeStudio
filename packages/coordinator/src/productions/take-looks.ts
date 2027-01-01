@@ -3,6 +3,7 @@ import { canonicalJson, takeCheckSource, takeLookKey, takeLookPhotos, takeLookSh
   type ProductionBundle, type Take, type TakeLookInput, type TakeLookKits, type TakeLookRecord } from "@arke-studio/contracts";
 import { audioWorldPath } from "../audio/storage.js";
 import { appendFlushed } from "../flushed-append.js";
+import { tryWorkingReturn } from "./working-return.js";
 import { WorldStateStaleError, type WorldStatePrecondition, type WorldStore } from "../world/store.js";
 
 /*
@@ -57,7 +58,7 @@ export function takeLookPhotosByKey(kits: TakeLookKits, production: ProductionBu
  */
 export async function fileTakeLooks(store: WorldStore, productionId: string, looks: readonly TakeLookInput[],
   options: { by: string; requestId: string; precondition?: WorldStatePrecondition; photos?: Readonly<Record<string, Record<string, string>>> | undefined }): Promise<{ filed: number }> {
-  return store.ownedWrite(async () => {
+  const filed = await store.ownedWrite(async () => {
     const stale = options.precondition?.();
     if (stale) throw new WorldStateStaleError(stale);
     const bundle = store.getBundle(), production = bundle.productions.find((candidate) => candidate.meta.id === productionId);
@@ -88,6 +89,8 @@ export async function fileTakeLooks(store: WorldStore, productionId: string, loo
         ...answers, likenessPhotos: now[key] ?? {}, by: options.by, requestId: options.requestId })];
     });
     if (records.length > 0) await appendFlushed(path, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
-    return { filed: records.length };
+    return records;
   });
+  for (const record of filed) await tryWorkingReturn(store, productionId, record.takeId);
+  return { filed: filed.length };
 }

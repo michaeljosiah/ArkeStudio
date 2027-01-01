@@ -30,6 +30,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
   const [rights, setRights] = useState(false);
   const [allowCast, setAllowCast] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [workingQuote, setWorkingQuote] = useState<string>();
   const pending = useRef<string | null>(null);
   const connected = useConnection() === "open";
   const [submitted, setSubmitted] = useState<string>();
@@ -121,6 +122,7 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
       ...(audio && basis ? { guideBasis: basis } : {}) };
     if (send(approve && quote ? {
       ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
+      ...(workingQuote === quote.id && { useCheckedReturn: true as const }),
       microUsdPerCredit: rateMicros, allowUploadAndSpend: true, acceptsUnreservedPrice: true,
     } : {
       ...base, kind: "quote-topview", sceneId, approvalId, resolution, sound: score.sound, clipIds: score.pieces.map(piece => piece.clipId),
@@ -197,6 +199,12 @@ export function TopviewApproval({ score, worldId, digest, disabled, lastQuote, s
         </label>
         {rateMicros > 0 ? <p>Ledger estimate · ${(topviewLedgerCost(budgetMicros, rateMicros) / 1e6).toFixed(6)}</p>
           : <p>Enter your plan’s positive unit cost in USD, up to six decimal places.</p>}
+        <label><input type="checkbox" name="useCheckedReturn" disabled={locked} checked={workingQuote === quote.id}
+          onChange={event => { setWorkingQuote(event.target.checked ? quote.id : undefined); setConsent(false); }} />
+          Put this take on the working Cut if all checks pass
+        </label>
+        {workingQuote === quote.id && <p>Keep this world open. After local checks and a matching visual review of each shot,
+          Studio can replace the approved drawings or blockout in one edit. Changed timing waits for you. Watch the scene before final delivery.</p>}
         <label><input type="checkbox" aria-label="Accept a variable final charge" disabled={locked} checked={consent} onChange={event => setConsent(event.target.checked)} />
           I accept that the final charge can change.
         </label>

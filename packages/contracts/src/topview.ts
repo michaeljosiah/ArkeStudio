@@ -22,6 +22,8 @@ export const TopviewApprovalSchema = z.object({ ...base, kind: z.literal("approv
   microUsdPerCredit: z.number().int().positive().max(1_000_000_000),
   ...rights, allowUploadAndSpend: z.literal(true),
   acceptsUnreservedPrice: z.literal(true),
+  // Local edit choice for this order only. Never part of the provider payload.
+  useCheckedReturn: z.literal(true).optional(),
 }).strict();
 
 export const TopviewQuoteSchema = z.object({

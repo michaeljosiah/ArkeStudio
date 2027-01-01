@@ -14,7 +14,7 @@ type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
 /** R-33. A prompt or a reference can change without revising the animatic.
  * Rebuild only the ordered shots, including the original camera and retake
  * choices. A historical comparison can never authorize placement or spend. */
-export async function takeScoreChangesAtArrival(store: WorldStore, job: Job) {
+export async function takeScoreChangesAtArrival(store: WorldStore, job: Pick<Job, "params" | "productionId">, underWriteGate = false) {
   const decision = TopviewDecisionSchema.safeParse(job.params.topviewDecision).data;
   if (!decision || !matchesSentTake(decision) || decision.approval.worldId !== store.worldId ||
     decision.request.productionId !== job.productionId) return null;
@@ -23,19 +23,23 @@ export async function takeScoreChangesAtArrival(store: WorldStore, job: Job) {
   const camera = request.inputVideos?.[0]?.bindings.find(item => item.role === "camera");
   const cameraClipId = camera && pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
   if (request.inputVideos && !cameraClipId) return null;
-  const rebuilt = await inspectTakeScore(store, {
+  const rebuilt = await inspect(store, {
     kind: "inspect-take-score", requestId: approval.requestId, worldId: store.worldId,
     productionId, sceneId, approvalId, clipIds: pieces.map(piece => piece.clipId), resolution, sound,
     ...(cameraClipId && { cameraClipId }), ...(retakeFor && { retakeFor }),
-  }, !!cameraClipId);
+  }, !!cameraClipId, underWriteGate);
   return rebuilt.ok ? takeRequestChanges(request, rebuilt.request) : null;
 }
 
 /** Local inspection only. No adapter, uploader, wallet, queue or dispatch capability. */
-export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera = false) {
+export function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera = false) {
+  return inspect(store, inspection, supportsCamera, false);
+}
+
+async function inspect(store: WorldStore | null | undefined, inspection: Inspection, supportsCamera: boolean, underWriteGate: boolean) {
   try {
     if (!store || store.worldId !== inspection.worldId) throw new Error("Open this scene’s world.");
-    return await store.ownedRead(async () => {
+    const rebuild = async () => {
       const world = store.getBundle();
       const { productionId, sceneId, clipIds, resolution, cameraClipId } = inspection;
       if (cameraClipId && !supportsCamera) throw new Error("This route cannot accept a camera clip. Approve a drawing or change route.");
@@ -194,7 +198,9 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         resolution, ...timing, ...manifest, ...(retakeFor ? { retakeFor } : {}), prompt });
       checkHappyWanReferences(request);
       return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)), ...(dialogueOverlap ? { dialogueOverlap: true as const } : {}) };
-    });
+    };
+    // Placement already owns the write gate. Queuing an owned read there would wait on itself.
+    return await (underWriteGate ? rebuild() : store.ownedRead(rebuild));
   } catch (error) {
     const reason = error instanceof Error && !("code" in error) && error.name === "Error"
       ? error.message : "Check that all the approved media and kit files are available locally.";

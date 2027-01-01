@@ -18,7 +18,7 @@ import { freezeProductionAudioCue, productionAudioCueBody, executeProductionAudi
 import { WorldChatProductionMusicActionSchema } from "@arke-studio/contracts";
 import { JOIN_VERDICT_NAMES, WorldChatProductionJoinVerdictsActionSchema } from "@arke-studio/contracts";
 import { fileJoinVerdicts, JOIN_CHANGED, joinsNamed } from "../productions/join-verdicts.js";
-import { TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, takeLookShot, WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
+import { TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, takeLookShot, topviewSentTake, WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
 import { fileTakeLooks, TAKE_LOOK_CHANGED, takeLookPhotosByKey, takesLooked } from "../productions/take-looks.js";
 import { clockLabel } from "../media/contact-sheet.js";
 import { CLIP_IMPORT_FIELDS } from "@arke-studio/contracts";
@@ -4334,13 +4334,15 @@ async function sharedResourceProjection(
       const production = bundle.productions.find((candidate) => candidate.meta.id === payload.action.productionId);
       const takes = takesLooked(production, payload.action.looks), looks = payload.action.looks;
       if (production === undefined || takes === null) throw new Error(TAKE_LOOK_CHANGED);
+      const working = takes.some(take => topviewSentTake(production, take, take.coversShots[0]!)?.decision.approval.useCheckedReturn);
       const counted = TAKE_LOOK_ANSWERS.performance.flatMap((answer) => {
         const count = looks.filter((look) => look.performance.answer === answer).length;
         return count === 0 ? [] : [`${count} ${TAKE_LOOK_ANSWER_NAMES[answer]!.toLowerCase()}`];
       });
       shown = {
         title: `File ${looks.length} take look${looks.length === 1 ? "" : "s"}`,
-        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's note, description, camera words or whereabouts change.",
+        consequence: "Records the visual review beside each take. A different trim or shot direction needs a new review." +
+          (working ? " If the original order is still active and all checks pass, Studio can place the take on the working Cut. Undo restores the previous edit." : ""),
         affectedTargets: [...intent.targets],
         ripples: [],
         permissionReason: "authored-change",

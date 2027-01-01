@@ -936,6 +936,8 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(generate.hasAttribute("disabled"));
   await change('[aria-label="Accept a variable final charge"]', { checked: true });
   assert.ok(!generate.hasAttribute("disabled"));
+  await change('[name="useCheckedReturn"]', { checked: true });
+  assert.ok(generate.hasAttribute("disabled"), "a changed editing choice needs the final price consent again");
   await click(button("Refresh price and balance"));
   const refreshed = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(refreshed.kind === "quote-topview");
@@ -950,11 +952,15 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.match(review, /Topview estimate · 1.60 credits → 1.70 credits/);
   assert.match(review, /API balance · 5.00 credits → 4.00 credits/);
   assert.ok(generate.hasAttribute("disabled"), "an unchanged budget never carries the previous acceptance");
+  assert.equal((find('[name="useCheckedReturn"]') as HTMLInputElement).checked, false);
+  await change('[name="useCheckedReturn"]', { checked: true });
+  assert.match(find('[aria-label="Topview approval"]').textContent!, /matching visual review/);
   await change('[aria-label="Accept a variable final charge"]', { checked: true });
   await click(generate);
   const approval = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(approval.kind === "approve-topview-take" && approval.quoteId === quoteId && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1700000 && approval.budgetMicros === 2000000);
   assert.equal(approval.guideBasis, "licensed");
+  assert.equal(approval.useCheckedReturn, true);
   assert.equal(approval.acceptsGuideSilence, true);
   assert.equal(approval.allowCastAsComposition, true);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);

@@ -1608,6 +1608,20 @@ also offers the same preview with a citation. For that explicit choice,
 `restore-topview-return` checks the sheet against the selected take and
 commits the rejection from `takes/review.ts` with the inverse. Redo leaves
 the feedback on file. Ordinary `reject-take` still records feedback alone.
+For working placement (SPEC-069 R-33), `editor-topview.tsx` scopes the
+choice to one quote. Coordinator `productions/topview.ts` registers it
+in `productions/working-return.ts` for the open world and binds it to the
+authorized job at dispatch. A newer order for any of the shots supersedes
+the whole group. The saved decision alone grants no edit.
+
+After `takes/checks.ts` and `productions/take-looks.ts` finish their
+respective writes, contracts `working-return.ts` checks every original
+slot, its measurements, visual answers, strip and sound. The last check
+can place a matching group through `productions/return-conform.ts`.
+The timeline write gate rebuilds the Take Score, rechecks the order and
+keeps edit protections. One history entry restores both picture and sound.
+Working placement writes no human acceptance or final review.
+
 For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 `media/agent-media-tools.ts` reads the filter’s presentation timestamps and

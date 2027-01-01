@@ -274,6 +274,20 @@ export function applyHumanTimelineCommand(
   write: TimelineWrite,
   checkBatch?: CheckEditorBatch,
 ): Promise<{ dropped: string[] }> {
+  return editorBatch(store, productionId, write, "human", checkBatch);
+}
+
+/** A checked return has no authority to release protections or record a
+ * human acceptance. Its caller must verify both the live order and the edit. */
+export function applyWorkingReturnBatch(store: WorldStore, productionId: string, write: TimelineWrite, checkBatch: CheckEditorBatch) {
+  if (write.kind !== "commands" || !write.reviewedConform || !write.commands.some(c => c.kind === "switch-take")) {
+    throw new TimelineCommandRefused("Check the returned picture before placing it.");
+  }
+  return editorBatch(store, productionId, write, "suggestion", checkBatch);
+}
+
+function editorBatch(store: WorldStore, productionId: string, write: TimelineWrite,
+  authority: "human" | "suggestion", checkBatch?: CheckEditorBatch) {
   // Only the coordinator's reviewed return supplies both the derived
   // commands and a check of the resulting picture and sound. Keep arbitrary
   // editor placement of a performance refused, including a takeSound copy.
@@ -289,7 +303,7 @@ export function applyHumanTimelineCommand(
         await validateSelectedRead(store, production, read);
       }
     } : undefined;
-  return writeTimeline(store, productionId, write, "human", validate, checkBatch);
+  return writeTimeline(store, productionId, write, authority, validate, checkBatch);
 }
 
 async function writeTimeline(
@@ -472,10 +486,10 @@ async function writeTimeline(
           }
           selectionChanges = planned.changes;
           boundedBy = { ...production, selections: planned.selections };
-          files.push(
-            fileFor(reviewsPath, reviewsRaw, (reviewsRaw ?? "") + planned.decisions.map((decision) => JSON.stringify(decision)).join("\n") + "\n"),
-            fileFor(selectionsPath, selectionsRaw, JSON.stringify(planned.selections, null, 2) + "\n"),
-          );
+          if (effectAuthority === "human" || !reviewedConform) {
+            files.push(fileFor(reviewsPath, reviewsRaw, (reviewsRaw ?? "") + planned.decisions.map((decision) => JSON.stringify(decision)).join("\n") + "\n"));
+          }
+          files.push(fileFor(selectionsPath, selectionsRaw, JSON.stringify(planned.selections, null, 2) + "\n"));
         }
         const label =
           command.label ??
