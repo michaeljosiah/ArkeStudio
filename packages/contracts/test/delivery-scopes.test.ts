@@ -836,7 +836,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     // Split the speaking picture twice while Ade is talking. Picture still
     // has three pieces. The line keeps one anchor and one source interval.
     const parts = applyTimelineCommands(timeline, [
-      { kind: "split", clipId: ids[0]!, atFrame: 24, newClipId: "cl_middle" },
+      { kind: "split", clipId: basePictureTrack(timeline)!.clips[0]!.id, atFrame: 24, newClipId: "cl_middle" },
       { kind: "split", clipId: "cl_middle", atFrame: 48, newClipId: "cl_end" },
     ]);
     const split = { ...value, timeline: { status: "ready" as const, timeline: parts } };
