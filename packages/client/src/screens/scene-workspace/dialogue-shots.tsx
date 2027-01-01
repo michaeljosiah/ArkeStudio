@@ -1,8 +1,54 @@
 import { useState } from "react";
-import type { SceneRecord, ScoreCoverageLink, WorldBundle } from "@arke-studio/contracts";
+import type { SceneRecord, ScoreCoverageLink, ScriptBlock, WorldBundle } from "@arke-studio/contracts";
 import { useGlobalChat } from "../../components/global-chat-context.js";
 import { Button, Select } from "../../components/ui.js";
 import { conversationProps } from "../../lib/global-chat.js";
+import type { SceneWriter } from "./scene-writer.js";
+
+type Script = { blocks: readonly ScriptBlock[]; characters: ReadonlyMap<string, string> };
+
+function BlockOptions({ blocks, characters, moving }: Script & { moving?: number }) {
+  return blocks.map((block, index) => (
+    <option key={index} value={block.id} disabled={moving !== undefined && (index === moving || index === moving + 1)}>
+      {index + 1} · {block.kind === "action" ? "Action" : characters.get(block.speaker ?? "") ?? "Missing speaker"} · {block.text.slice(0, 72)}
+    </option>
+  ));
+}
+
+/** Positions are for display. A move names the two saved blocks, even when their words match. */
+export function ReorderScreenplay({ blocks, characters, write }: Script & { write: SceneWriter["write"] | undefined }) {
+  const [moving, setMoving] = useState<string | null>(null);
+  const [before, setBefore] = useState("");
+  if (moving === null) return <Button size="sm" variant="ghost" disabled={!write}
+    onClick={() => setMoving("")}>Reorder screenplay</Button>;
+  const from = blocks.findIndex(block => block.id === moving);
+  const target = before === "end" ? blocks.length : blocks.findIndex(block => block.id === before);
+  const position = target > from ? target - 1 : target;
+  const ready = from >= 0 && position >= 0 && position !== from;
+  return <section className="fy-score__exchange" aria-label="Reorder screenplay">
+    <label>Line to move
+      <Select label="Line to move" value={moving} disabled={!write}
+        onChange={event => { setMoving(event.currentTarget.value); setBefore(""); }}>
+        <option value="">Choose a line…</option>
+        <BlockOptions blocks={blocks} characters={characters} />
+      </Select>
+    </label>
+    <label>Place before
+      <Select label="Place before" value={before} disabled={!write || from < 0} onChange={event => setBefore(event.currentTarget.value)}>
+        <option value="">Choose a position…</option>
+        <BlockOptions blocks={blocks} characters={characters} moving={from} />
+        <option value="end" disabled={from === blocks.length - 1}>End of scene</option>
+      </Select>
+    </label>
+    <p role="status">{ready && `Line ${from + 1} will become line ${position + 1}. `}
+      Shot links and recordings stay with their lines. The Cut stays in place. Check the timing in Animatic.</p>
+    <div>
+      <Button size="sm" variant="outline" disabled={!write || !ready}
+        onClick={() => ready && write?.({ kind: "move-script-block", blockId: moving, before: before === "end" ? null : before })}>Move line</Button>
+      <Button size="sm" variant="ghost" onClick={() => { setMoving(null); setBefore(""); }}>Cancel</Button>
+    </div>
+  </section>;
+}
 
 /** The selection belongs to Read. Only an editable request goes into the scene conversation. */
 export function DialogueShots({ scene, world, productionId, characters, coverage }: {
@@ -58,9 +104,7 @@ export function DialogueShots({ scene, world, productionId, characters, coverage
     <label>{label}
       <Select label={label} value={value} onChange={event => { choose(event.currentTarget.value); setNotice(""); }}>
         <option value="">Choose a block…</option>
-        {blocks.map((block, index) => <option key={index} value={block.id}>
-          {index + 1} · {block.kind === "action" ? "Action" : characters.get(block.speaker ?? "") ?? "Missing speaker"} · {block.text.slice(0, 72)}
-        </option>)}
+        <BlockOptions blocks={blocks} characters={characters} />
       </Select>
     </label>
   );

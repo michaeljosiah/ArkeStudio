@@ -1,6 +1,6 @@
 import { ScoreCardSummary, scoreChanged } from "./score-card.js";
 import { useMemo } from "react";
-import { scoreCoverage, stageLineCrossings, type SceneRecord, type ScoreCoverageLink } from "@arke-studio/contracts";
+import { scoreCoverage, screenplayChanges, stageLineCrossings, type SceneRecord, type ScoreCoverageLink } from "@arke-studio/contracts";
 import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, shotViewChoice, shotViewLabel, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
 import { lookTileLabel } from "../lib/look-tile-label.js";
 import { useWorld } from "../lib/store.js";
@@ -141,6 +141,8 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
   </div>;
   const beforeBlocks = new Map(preview.before?.script?.blocks.map(block => [block.id, block]) ?? []);
   const blocks = scene.script?.blocks ?? [];
+  const moved = new Map(screenplayChanges(preview.before?.script?.blocks ?? [], blocks)
+    ?.filter(change => change.reasons.includes("Order")).map(change => [change.id, change.before!.number]));
   const removedBlocks = preview.before?.script?.blocks.filter(block => !blocks.some(current => current.id === block.id)) ?? [];
   const shots = orderedShots(scene);
   const stageChanged = shots.filter(shot => shot.staging && JSON.stringify(shot.staging) !== JSON.stringify(preview.before ? orderedShots(preview.before).find(old => old.id === shot.id)?.staging : undefined));
@@ -152,11 +154,13 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
     {/* Arke's Score, pictures first (design turn 292c, 292f): what Approve writes, in a word or two each. */}
     {scoreChanged(preview.before, scene) && <ScoreCardSummary world={home} production={production} before={preview.before} after={scene} />}
     {blocks.length + removedBlocks.length > 0 && <section className="fy-production-preview__script" aria-label="Resulting screenplay">
-      {blocks.map(block => {
+      {blocks.map((block, index) => {
         const old = beforeBlocks.get(block.id);
+        const from = moved.get(block.id);
         const links = coverage?.rows.get(block.id);
         const changed = !old || old.text !== block.text || old.kind !== block.kind || old.speaker !== block.speaker;
-        return <div key={block.id} data-kind={block.kind} data-changed={changed || undefined}>
+        return <div key={block.id} data-kind={block.kind} data-changed={changed || from !== undefined || undefined}>
+          {from !== undefined && <small>{from === index + 1 ? "Order changed" : `Line ${from} → ${index + 1}`}</small>}
           {changed && <small>{old ? "Changed" : "Inserted"}</small>}
           {block.speaker && <strong>{world?.sheets.find(sheet => sheet.id === block.speaker)?.name ?? block.speaker}</strong>}
           {old && changed && <del>{old.text}</del>}<p>{block.text}</p>

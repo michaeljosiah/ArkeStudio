@@ -343,6 +343,47 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("previews script order, cancels, and moves only the selected line on the current revision (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    production.meta.kind = "film";
+    const scene = production.scenes[0]!;
+    const [action, first, reply] = scene.script!.blocks;
+    reply!.text = first!.text;
+    const commands = captureCommands();
+    const { m, button } = await openLineEntry(state);
+    const panel = () => q(m, 'section[aria-label="Reorder screenplay"]');
+    const pick = async (label: string, value: string) => act(async () => {
+      const field = panel()!.querySelector(`select[aria-label="${label}"]`)!;
+      Object.defineProperty(field, "value", { configurable: true, value });
+      field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("Reorder screenplay"));
+    await pick("Line to move", action!.id);
+    await pick("Place before", "end");
+    assert.match(panel()!.textContent!, /Line 1 will become line 4/);
+    await click(panel()!.querySelectorAll("button")[1]!);
+    assert.equal(panel(), null);
+    await click(button("Reorder screenplay"));
+    await pick("Line to move", reply!.id);
+    await pick("Place before", first!.id);
+    assert.match(panel()!.textContent!, /Line 3 will become line 2/);
+    const updated = structuredClone(state);
+    const current = updated.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!;
+    current.version++;
+    await act(async () => __setStateForTest(updated));
+    assert.equal(panel(), null);
+    await click(button("Reorder screenplay"));
+    assert.ok(button("Move line").disabled);
+    await pick("Line to move", reply!.id);
+    await pick("Place before", first!.id);
+    assert.deepEqual(commands(), []);
+    await click(button("Move line"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, current.version);
+    assert.deepEqual(commands()[0]!.command, { kind: "move-script-block", blockId: reply!.id, before: first!.id });
+  });
+
   it("links an existing reaction to one spoken line only on confirmation (#3818)", async () => {
     const state = withScript();
     const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;

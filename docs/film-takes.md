@@ -25,6 +25,18 @@ stay on the Storyboard. If the scene already uses dialogue written on
 individual shots and has no script, keep working on those shots. Starting
 a partial screenplay would hide those lines in Read.
 
+To put a missing action ahead of a reply, save the action first. In
+**Shot coverage**, choose **Reorder screenplay**. Pick the action under
+**Line to move** and the reply under **Place before**. You can also
+choose **End of scene**. Check the line numbers and speakers, especially
+if two people say the same words. Choose **Move line** to save, or
+**Cancel** to leave the order alone.
+
+The shot links and recordings stay with each line. The Cut still plays
+the original timing. Return to **Animatic** to compare the new order
+with the approved script and listen before approving it. To put the
+line back, move it before its original neighbour or to the end.
+
 Saving words leaves the Cut and the imported recording in place. Return
 to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
 to the guide first. If it shares a track with other scenes, choose **Set

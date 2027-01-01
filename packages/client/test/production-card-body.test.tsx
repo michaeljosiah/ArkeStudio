@@ -28,6 +28,19 @@ function card(patch: Partial<ConversationActionCard> = {}): ConversationActionCa
 }
 afterEach(() => __setStateForTest(FIXTURE_STATE));
 
+it("shows a proposed exchange of identical lines without striking out unchanged words (#3818)", () => {
+  __setStateForTest(state);
+  const blocks = ["alice", "bob"].map(speaker => ({ id: "blk_" + speaker, speaker, kind: "dialogue" as const, text: "You knew." }));
+  const before = { ...scene, script: { blocks } };
+  const preview = (lines: typeof blocks) => parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()}
+    preview={{ kind: "scene", before, after: { ...scene, script: { blocks: lines } } }} /></MemoryRouter>))
+    .document.querySelector('[aria-label="Resulting screenplay"]')!;
+  const moved = preview([...blocks].reverse());
+  assert.match(moved.textContent!, /Line 2 → 1bobYou knew\.Line 1 → 2aliceYou knew\./);
+  assert.equal(moved.querySelector("del"), null);
+  assert.doesNotMatch(preview([{ ...blocks[0]!, id: "blk_new" }, ...blocks]).textContent!, /→/);
+});
+
 it("compares the reaction on its own line and checks camera sides only with staging (#3851)", () => {
   __setStateForTest(state);
   const blocks = ["alice", "bob"].map(speaker => ({ id: "blk_" + speaker, speaker, kind: "dialogue", text: "You knew." }));

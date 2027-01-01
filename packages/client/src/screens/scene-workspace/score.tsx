@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
+  canReorderScreenplay,
   characterLabels,
   openingFinding,
   narrationFindings,
@@ -11,7 +12,6 @@ import {
   sceneUnderLook,
   screenplayEntryShots,
   scoreCoverage,
-  takeShotCast,
   type ArtifactSidecar,
   type ProductionBundle,
   type SceneRecord,
@@ -29,10 +29,10 @@ import { sceneCast } from "./cast-picker.js";
 import type { SceneWriter } from "./scene-writer.js";
 
 // Keep editing and repair controls off the startup path until the director opens coverage.
-const LinkShot = lazy(() => import("./coverage-repairs.js").then(module => ({ default: module.LinkShot })));
-const LineSpeaker = lazy(() => import("./coverage-repairs.js").then(module => ({ default: module.LineSpeaker })));
+const LineCoverage = lazy(() => import("./coverage-repairs.js").then(module => ({ default: module.LineCoverage })));
 const ScoreWords = lazy(() => import("./score-words.js").then(module => ({ default: module.ScoreWords })));
 const DialogueShots = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.DialogueShots })));
+const ReorderScreenplay = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.ReorderScreenplay })));
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
@@ -174,45 +174,15 @@ export function SceneScoreRead({
         ) : (
           <p className="fy-score__act">{entry.text}</p>
         )}
-        {links ? (
-          <div className="fy-score__coverage">
-            {narration.filter(note => note.blockId === entry.blockId).map(note =>
-              <p key={note.message}>Suggestion · {note.message}</p>)}
-            {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
-              <div key={shot.id}>
-                <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
-                {entry.kind === "dialogue" && status === "fresh" && <span>
-                  {!entry.speaker || !labels.has(entry.speaker) ? "Check speaker"
-                    : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
-                </span>}
-                {status === "ambiguous" ? <span>Ambiguous link</span> : null}
-                {confirm ? <>
-                  <span>Text changed</span>
-                  <Button size="sm" variant="outline" disabled={!write}
-                    aria-label={`Confirm shot ${shot.number} still covers this line`}
-                    onClick={() => write?.({ kind: "edit-shot", shotId: shot.id, change: confirm() })}>Still covers this line</Button>
-                </> : null}
-              </div>
-            ))}
-            {block?.kind === "dialogue" && links[0] ? (
-              <Suspense fallback={null}>
-                <LineSpeaker key={`${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
-              </Suspense>
-            ) : null}
-            {block && links[0] && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
-              <Suspense fallback={null}>
-                <ScoreWords key={address} address={address} block={block} shotId={links[0].shot.id} version={scene.version}
-                  write={write} refusalVersion={refusalVersion} />
-              </Suspense>
-            ) : null}
-            {entry.blockId ? (
-              <Suspense fallback={null}>
-                <LinkShot key={`${scene.id}:${scene.version}`} production={production} scene={scene}
-                  blockId={entry.blockId} kind={entry.kind} another={block?.kind === "dialogue"} write={write} />
-              </Suspense>
-            ) : null}
-          </div>
-        ) : null}
+        {links && <div className="fy-score__coverage">
+          {narration.filter(note => note.blockId === entry.blockId).map(note =>
+            <p key={note.message}>Suggestion · {note.message}</p>)}
+          <Suspense fallback={null}>
+            <LineCoverage world={world} scene={scene} production={production} entry={entry} links={links}
+              block={block} address={address} characters={characters} knownSpeaker={!!entry.speaker && labels.has(entry.speaker)}
+              write={write} refusalVersion={refusalVersion} onOpenShot={onOpenShot} />
+          </Suspense>
+        </div>}
       </li>
     );
   };
@@ -225,6 +195,9 @@ export function SceneScoreRead({
       {coverage && entryShots.length > 0 && <Suspense fallback={null}>
         <ScoreWords key={newLine} address={newLine}
           add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
+      </Suspense>}
+      {coverage && scene.script && canReorderScreenplay(production, scene) && <Suspense fallback={null}>
+        <ReorderScreenplay key={`${newLine}:${scene.version}`} blocks={scene.script.blocks} characters={characters} write={write} />
       </Suspense>}
       {!!coverage?.size && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
       {!!coverage?.size && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>

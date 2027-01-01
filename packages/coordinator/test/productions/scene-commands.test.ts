@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { dialogueLinkChoices, linearizeSceneFlow, orderedShots, sceneBeats, sceneCommandBatchCandidate, SceneRecordSchema, scoreCoverage, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
+import { dialogueLinkChoices, linearizeSceneFlow, orderedShots, sceneBeats, sceneCommandBatchCandidate, SceneOperationRefused, SceneRecordSchema, scoreCoverage, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
 import {
   applySceneCommand,
   applySceneCommands,
@@ -69,6 +69,34 @@ async function worldPrint(dir: string): Promise<string> {
 const shotIds = (record: SceneRecord): string[] => orderedShots(record).map((shot) => shot.id);
 
 describe("manual beat lines (#1384)", () => {
+  it("reopens a reordered conversation with unchanged coverage and refuses a stale move (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const question = { id: "blk_ask", kind: "dialogue", speaker: "maren-kest", text: "Did you hear it?" };
+    const reply = { ...question, id: "blk_reply", text: "The water." };
+    const blocks = [reply, question];
+    raw.shots[0].covers = blocks.map(block => ({ blockId: block.id, textDigest: sha256(block.text) }));
+    await writeFile(path, JSON.stringify({ ...raw, script: { blocks } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const move = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID, baseVersion: raw.version,
+      command: sceneCommandFrom({ kind: "move-script-block", blockId: question.id, before: reply.id }) };
+    try {
+      await applySceneCommand(store, move);
+      const stable = await worldPrint(dir);
+      await assert.rejects(applySceneCommand(store, move), SceneVersionMoved);
+      await assert.rejects(applySceneCommand(store, { ...move, baseVersion: raw.version + 1 }), SceneOperationRefused);
+      assert.equal(await worldPrint(dir), stable);
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const scene = reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === SCENE_ID)!;
+    assert.equal(scene.version, raw.version + 1);
+    assert.deepEqual(scene.script?.blocks, [question, reply]);
+    assert.deepEqual(orderedShots(scene), raw.shots);
+    assert.deepEqual([...scoreCoverage(scene).values()].map(links => links[0]!.status), ["fresh", "fresh"]);
+  });
+
   it("reopens a repaired line with the chosen speaker and leaves the other shots intact (#3818)", async () => {
     const dir = await makeTempWorld();
     const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);

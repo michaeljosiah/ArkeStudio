@@ -306,9 +306,12 @@ export function animaticScriptChanges(record: Pick<AnimaticApproval, "snapshot" 
   try { old = scriptReview.parse(JSON.parse(record.snapshot)); }
   catch { return null; }
   if (old.sceneId !== scene.id || old.productionId !== record.productionId) return null;
-  const index = (blocks: ScriptBlock[]) => new Map(blocks.map((block, i) => [block.id, { ...block, number: i + 1 }]));
-  const prior = old.script?.blocks ?? [];
-  const current = scene.script?.blocks ?? [];
+  return screenplayChanges(old.script?.blocks ?? [], scene.script?.blocks ?? []);
+}
+
+/** Compare a proposal and a pinned edit by the same stable line identities. */
+export function screenplayChanges(prior: readonly ScriptBlock[], current: readonly ScriptBlock[]) {
+  const index = (blocks: readonly ScriptBlock[]) => new Map(blocks.map((block, i) => [block.id, { ...block, number: i + 1 }]));
   const approved = index(prior);
   const now = index(current);
   if (approved.size !== prior.length || now.size !== current.length) return null;

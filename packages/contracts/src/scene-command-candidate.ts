@@ -9,8 +9,10 @@ import type { WorldBundle } from "./client-state.js";
 import { stampScreenSources } from "./screen-adaptation.js";
 import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
+import { canReorderScreenplay } from "./arke-score.js";
 
 export type SemanticSceneCommand =
+  | { kind: "move-script-block"; blockId: string; before: string | null }
   | { kind: "set-beat-line"; shotId: string; blockId?: string; text: string; speaker?: string; textDigest: string }
   | {
       kind: "edit-scene";
@@ -80,6 +82,21 @@ export type NewShotId = (taken: readonly string[]) => string;
  * Caller supplies the complete production snapshot, including preceding dry-run commands. */
 export function sceneCommandCandidate(bundle: WorldBundle, productionId: string, record: SceneRecord, command: SemanticSceneCommand, newShotId: NewShotId = nextShotIdIn): GraphScene {
   switch (command.kind) {
+    case "move-script-block": {
+      const production = bundle.productions.find(p => p.meta.id === productionId);
+      if (!production || !record.script || !canReorderScreenplay(production, record)) {
+        throw new SceneOperationRefused(["Choose a film or episode scene with distinct screenplay blocks."]);
+      }
+      // SPEC-023 R-13. Reorder only the script. Citations, readings and beat starts follow IDs.
+      const blocks = [...record.script.blocks];
+      const from = blocks.findIndex(block => block.id === command.blockId);
+      if (from < 0) throw new SceneOperationRefused(["This line is no longer in the scene."]);
+      const [line] = blocks.splice(from, 1);
+      const to = command.before === null ? blocks.length : blocks.findIndex(block => block.id === command.before);
+      if (to < 0 || to === from) throw new SceneOperationRefused(["Choose a different position in this screenplay."]);
+      blocks.splice(to, 0, line!);
+      return editScene({ ...record, script: { blocks } }, {});
+    }
     case "set-beat-line": {
       const shots = orderedShots(record), shot = shots.find(one => one.id === command.shotId);
       if (!shot) throw new SceneOperationRefused(["This beat is no longer in the scene."]);
