@@ -17,6 +17,7 @@ import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { frameDifference, ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
 import { MakeFinal, SentTakeScore } from "../screens/editor-take-request.js";
+import { syncRepairReading } from "../screens/editor-selected-read.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
@@ -497,15 +498,17 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
       repairs={({ interval, latest }) => {
         const slot = review.mapping?.windows.find(window => window.clipId === interval.clipId);
+        const { sceneId } = review.decision.request;
+        const cutLink = latest && `/w/${world.meta.worldId}/p/${productionId}/cut?scene=${sceneId}&syncReview=${latest.requestId}`;
         return <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
           {slot && !review.mapping?.reason && <Button size="sm" variant="outline" disabled={playing || preparing} onClick={() => {
             if (placed?.clipId === slot.clipId) seekPassage(placed.takeStart);
             else compare(preview?.clipId === slot.clipId ? preview : { clipId: slot.clipId, start: slot.plannedIn, origin: "Suggested" });
             slotButtons.current.get(slot.clipId)?.focus();
           }}>Go to slot preview</Button>}
-          {latest && <Link to={`/w/${world.meta.worldId}/p/${productionId}/cut?scene=${review.decision.request.sceneId}&syncReview=${latest.requestId}`}>
-            Open passage on the Cut for a cutaway
-          </Link>}
+          {cutLink && <Link to={cutLink}>Open passage on the Cut for a cutaway</Link>}
+          {cutLink && production && !isRemoteSession() && syncRepairReading(production, sceneId, interval) &&
+            <Link to={cutLink + "&repair=reading"}>Review reading timing on the Cut</Link>}
           {review.picture && !isRemoteSession() && <Button size="sm" variant="outline" disabled={playing || preparing}
             onClick={() => retakeButton.current?.focus()}>Go to retake</Button>}
         </div>;

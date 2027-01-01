@@ -123,6 +123,7 @@ function MediaThumb({ slug, path, fallback }: { slug: string | undefined; path: 
 }
 
 export type LibraryFilter = "all" | "unused" | "needs-take" | "audio";
+export type LibraryRequest = { filter: LibraryFilter; serial: number; worldFiles?: boolean; reading?: TimelineClip };
 /** The kind filter (issue 1033): what a row is, beside where it stands. */
 type LibraryKind = "all" | "shots" | "video" | "image" | "audio";
 
@@ -222,7 +223,7 @@ export function ArtifactPanel({
   onUseAsSong?: ((artifact: ArtifactSidecar) => void) | null;
   initialFilter?: LibraryFilter;
   /** A filter asked for from outside the panel, such as the Cut's Choose the song; each serial once. */
-  filterRequest?: { filter: LibraryFilter; serial: number; worldFiles?: boolean } | null;
+  filterRequest?: LibraryRequest | null;
   open: boolean;
   onClose: () => void;
   panelRef: RefObject<HTMLElement | null>;
@@ -241,6 +242,7 @@ export function ArtifactPanel({
   const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
   const [kindFilter, setKindFilter] = useState<LibraryKind>("all");
   const [picked, setPicked] = useState<string | null>(null);
+  const focusReading = useRef(false);
   const [over, setOver] = useState(false);
   /*
    * Another world's shelf, read-only, while it is chosen (issue 1033). The rows arrive by event
@@ -292,6 +294,12 @@ export function ArtifactPanel({
     setBrowseSlug(null);
     setBrowseProduction(null);
     setWorldShelf(filterRequest.worldFiles === true);
+    if (filterRequest.reading) {
+      setQuery("");
+      setSceneFilter("all");
+      setPicked(clipSourceKey(filterRequest.reading.source));
+      focusReading.current = true;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterRequest?.serial]);
   /*
@@ -877,8 +885,11 @@ export function ArtifactPanel({
           </div>
         ) : (
           items.map((item) => {
-            const selected = picked === item.key;
             const source = item.uses[0]?.source;
+            // Wording checks can finish after arrival. Wait for the exact selected read.
+            const reading = item.line?.placement && item.uses.length === 1 && source?.kind === "performance" &&
+              !source.takeSound && picked === clipSourceKey(source);
+            const selected = picked === item.key || !!reading;
             const overlap = source?.kind === "performance" && source.timing.overflow.mode === "overlap";
             return (
               <div
@@ -927,7 +938,13 @@ export function ArtifactPanel({
                   </button>
                 )}
                 {selected && (
-                  <div className="fy-artrow__actions" role="group" aria-label={`${item.name} actions`}>
+                  <div className="fy-artrow__actions" role="group" aria-label={`${item.name} actions`}
+                    ref={node => {
+                      if (node && reading && focusReading.current) {
+                        focusReading.current = false;
+                        node.querySelector("button")?.focus();
+                      }
+                    }}>
                     {item.line?.placement && production && worldId && <SelectedReadPlacement
                       placed={overlap ? lineItems.flatMap(row => row.line?.placement && row.uses.length === 1
                         ? [{ performance: row.line.placement, clip: row.uses[0]!, name: row.name }] : []) : undefined}

@@ -1271,8 +1271,16 @@ of the passage. **Cancel watch** must keep it paused when the WAV arrives.
 Mark the second shot **Needs repair**. Jump to its own slot preview and
 retake control. Check that neither starts a job or applies an edit. Open
 the passage for a cutaway and verify the selected clip and playhead at
-the same scene frame after moving an earlier scene. Reopen the review
-and retry the old link. It must no longer select that passage.
+the same scene frame after moving an earlier scene.
+
+For a voice continuing over a reaction shot, follow **Review reading
+timing on the Cut**. In both the desktop Library and the narrow drawer,
+check focus on **Review timing** for the original speaker. At 24 fps,
+add 0.125 seconds to the lead-in and check the three-frame change.
+Cancel and check the edit, sync hold and charge are unchanged. Reopen
+the sync review and retry both old links. Neither should select a clip
+or reading. Replace the master or place it twice and check the timing
+link disappears. See `topview-return.test.tsx` and `library.test.tsx`.
 
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
