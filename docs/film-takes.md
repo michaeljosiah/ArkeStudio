@@ -1794,6 +1794,11 @@ mix at the source frames you kept. Review each speaking passage before
 final delivery. The earlier decisions stay in the history. The Sent
 Take Score still shows the original order.
 
+**Watch with master** plays the movie forward at normal speed. If you
+slowed, sped up or reversed a shot under dialogue, you can export a review
+cut. For final delivery, restore forward playback at 1× on the Cut and
+approve the scene again. You can still review the other shots.
+
 Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.

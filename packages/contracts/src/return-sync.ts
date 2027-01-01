@@ -3,6 +3,7 @@ import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { dialogueSlots, performanceClipTiming, soundFrames } from "./dialogue-timing.js";
+import { clipRetimed, pictureSourceSec } from "./editor-clip-speed.js";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { pictureExclusions } from "./return-picture.js";
@@ -74,11 +75,16 @@ export function returnSpeechFrames(
  * the new snapshot owns the trims and scene times. The order stays sealed. */
 export function approvedMovieSlots(record: AnimaticApproval, sourceId: string) {
   const range = JSON.parse(record.snapshot) as AnimaticRange;
+  const { frameRate: fps, effectRender } = range.plan;
   return range.slots.filter(slot => slot.sourceId === sourceId && !slot.still).map(slot => {
-    const takeStart = Math.floor(slot.sourceInSec * range.plan.frameRate + 1e-6);
+    const layer = effectRender?.pictureLayers.find(item => item.clipId === slot.clipId && item.path === slot.path);
+    const sample = (frame: number) => Math.floor((layer ? pictureSourceSec(layer, frame, fps) * fps
+      : slot.sourceInSec * fps + frame - slot.startFrame) + 1e-6);
+    const first = sample(slot.startFrame), last = sample(slot.endFrame - 1);
+    const takeStart = Math.min(first, last), takeEnd = Math.max(first, last) + 1;
     const duration = slot.endFrame - slot.startFrame;
     return { clipId: slot.clipId, shotId: slot.shotId, sceneStart: slot.startFrame - range.startFrame,
-      duration, plannedIn: takeStart, suggestedIn: takeStart, takeStart, takeEnd: takeStart + duration };
+      duration, plannedIn: first, suggestedIn: first, takeStart, takeEnd, ...(layer && clipRetimed(layer) && { retimed: true }) };
   });
 }
 
@@ -97,6 +103,8 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
   if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
   const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
   return windows.flatMap((window, i) => {
+    // The raw movie player can certify only forward, normal-speed playback.
+    if ("retimed" in window && window.retimed) return [];
     const part = review.conform?.slots.find(item => item.clipId === window.clipId);
     if (!part && window.suggestedIn !== window.plannedIn) return [];
     const slot = part ? { ...part, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart } : window;
@@ -127,7 +135,9 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
         ? window.plannedIn + at - window.sceneStart : undefined;
       const originalMaster = speech && part && { first: originalAt(speech.start), last: originalAt(speech.end - 1) };
       const picture = { start: slot.plannedIn, end: slot.plannedIn + slot.duration };
-      return [{ interval, masterPath, master, ...(originalMaster && { originalMaster }), picture, label: line ? line.speaker + " · " + line.text : cue.label,
+      const label = line ? line.speaker + " · " + line.text : revisedSync
+        ? revisedSync.readings?.find(item => item.performanceId === performanceId)?.label ?? "Dialogue" : cue.label;
+      return [{ interval, masterPath, master, ...(originalMaster && { originalMaster }), picture, label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });

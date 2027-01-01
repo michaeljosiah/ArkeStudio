@@ -1528,6 +1528,25 @@ for (const delay of [0, 6]) it(delay ? "places late pictures with local masters 
   assert.equal(warning(), null);
   assert.deepEqual(production().returnSyncReviews?.map(row => row.decision.kind), ["offscreen", "offscreen", "matched", "matched"]);
   assert.match(filmReturnWarning(production(), plan) ?? "", /approved recording/);
+  // Slowing the first shot leaves room for just half its source. Playing
+  // it backwards shows the end first. Neither can use the raw movie player.
+  const clipId = state.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === ids[0])!.id;
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "commands", baseRevision: revised.range.plan.revision,
+    sourceFingerprint: storyTimelineFingerprint(production()), commands: [delay
+      ? { kind: "set-clip-reverse", clipId, reverse: true }
+      : { kind: "set-clip-speed", clipId, speed: .5 }] });
+  const retimed = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  assert.ok(retimed.ok);
+  const changed = animaticDecision(production(), retimed.range);
+  assert.ok(changed.ok);
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", sceneId,
+    previousId: next, expectedDigest: sha256(changed.snapshot), requestId: ulid() });
+  await fixture.reopen();
+  const first = inspect().revisedSync?.windows[0];
+  assert.deepEqual([first?.takeStart, first?.takeEnd, first?.plannedIn], delay ? [6, 78, 77] : [0, 36, 0]);
+  assert.deepEqual(passages().map(item => item.interval.clipId), [ids[1]]);
+  await decide(passages()[0]!.interval);
+  assert.match(filmReturnWarning(production(), retimed.range.plan) ?? "", /forward at normal speed/);
   assert.equal(jobs.length, 1);
 });
 

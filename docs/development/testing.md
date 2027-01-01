@@ -1294,8 +1294,10 @@ diagnostics**, check that **Watch with master** plays the new placement.
 The original decisions stay in history. Each unreviewed passage must
 hold delivery at its first audible frame. Repeat with six frames trimmed
 from the start of the movie. The source frames advance by six and the
-Cut frames stay put. See both local master cases in the coordinator’s
-`topview-dialogue.test.ts`.
+Cut frames stay put. Slow the first shot to half speed or reverse it
+and approve again. Check the actual source range, the delivery hold
+and the second shot’s independent sync decision. See both local master
+cases in the coordinator’s `topview-dialogue.test.ts`.
 
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last

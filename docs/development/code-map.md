@@ -1974,7 +1974,10 @@ When a later animatic approval pins a muted movie, `approvedMovieSlots`
 in `return-sync.ts` reads its source trims and scene positions. Both
 `filmReturnWarning` and the monitor use those slots and the new approval’s
 recordings. `topviewReturnReview` exposes `revisedSync` only for the current
-edit. The original Take Score stays historical. A sync decision gives
+edit. It uses `pictureSourceSec` for the approved layer. The raw movie
+player can verify forward playback at 1×. Other speeds and reverse
+playback hold delivery where the retimed shot overlaps dialogue.
+The original Take Score stays historical. A sync decision gives
 no authority to place the old return again or submit another order.
 
 The export sheet, Production Chat action and

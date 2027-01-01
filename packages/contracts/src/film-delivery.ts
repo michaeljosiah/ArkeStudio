@@ -144,7 +144,7 @@ export function filmReturnSources(production: ProductionBundle, plan: RenderPlan
 const approvedSound = z.object({
   startFrame: z.number().int(),
   slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
-  cues: z.record(z.string(), z.object({ sourceId: z.string().optional(), label: z.string().optional() })),
+  cues: z.record(z.string(), z.object({ sourceId: z.string().optional() })),
   plan: z.object({ audio: z.array(z.object({
     role: z.string(), clipId: z.string().optional(), path: z.string().optional(), startSec: z.number().finite(),
     endSec: z.number().finite(), sourceInSec: z.number().finite(),
@@ -240,7 +240,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       const id = approved.cues[line.clipId]?.sourceId;
       const cue = request.dialogueCues?.find(item => item.performanceId === id);
       if (!revised && !cue?.guide && !cue?.localMaster) continue;
-      const speaker = cue?.speaker ?? approved.cues[line.clipId]?.label ?? "Dialogue";
+      const speaker = cue?.speaker ?? "Dialogue";
       const masterHash = revised ? latest.media.find(file => file.path === line.path)?.hash
         : cue?.localMaster?.digest ?? request.inputAudios.find(item => item.name === cue?.guide?.name)?.digest;
       const read = production.performances.find(item => item.id === id && item.provenance.outputHash === masterHash);
@@ -249,8 +249,14 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       for (const piece of pieces) {
         const start = origin + piece.sceneStart / request.frameRate;
         const from = Math.max(picture.startSec, start, origin + line.startSec);
-        const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
+        const duration = "duration" in piece ? piece.duration : piece.takeEnd - piece.takeStart;
+        const end = Math.min(picture.endSec, start + duration / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
+        if ("retimed" in piece && piece.retimed) {
+          const frame = Math.floor((plan.range.startSec + from) * plan.frameRate + 1e-6);
+          return "Retimed dialogue picture at Cut frame " + frame +
+            ". Play it forward at normal speed and approve the scene again, or choose a review cut.";
+        }
         const voice = checked.get(line.clipId);
         if (voice?.takeId === pass.id) {
           const supplied = plan.audio.filter(item => item.clipId === line.clipId);
@@ -261,7 +267,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {
           const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
-          return "Restore " + speaker + "’s approved recording at Cut frame " + frame +
+          return "Restore " + (cue ? speaker + "’s" : "the") + " approved recording at Cut frame " + frame +
             ". Check the Dialogue track, timing and source trim or choose a review cut.";
         }
         // A range can begin mid-word. Look up the director's decision on the

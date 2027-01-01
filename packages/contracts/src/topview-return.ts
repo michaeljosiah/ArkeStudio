@@ -334,13 +334,14 @@ function revisedMovieSync(production: ProductionBundle, artifacts: readonly Arti
   if (!record.media.some(item => item.path === path && item.hash === source.mediaHash)) return;
   const capture = captureAnimaticRange(production, artifacts, record.sceneId);
   if (!capture.ok || capture.range.plan.frameRate !== fps) return;
-  const edit = approvedTakeRange(production, artifacts, capture.range, record);
+  const decision = animaticDecision(production, capture.range);
+  const edit = approvedTakeRange(production, artifacts, capture.range, record, decision);
   if (!edit) return;
   const windows = approvedMovieSlots(record, source.id).map(slot => ({
     ...slot, takeId: production.selections[slot.shotId]?.acceptedTakeId,
   }));
   if (!windows.length || windows.some(slot => slot.takeStart < 0 || slot.takeEnd > sourceFrames)) return;
-  return { record, sourceId: source.id, windows, speech: edit.speech };
+  return { record, sourceId: source.id, windows, speech: edit.speech, ...(decision.ok && { readings: decision.readings }) };
 }
 
 /** SPEC-069 R-31. A duration probe can bound coverage, never certify motion,
@@ -410,6 +411,9 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
   const revisedSync = !current && latest && artifacts && info?.hasVideo && sourceFrames !== null && !superseded
     ? revisedMovieSync(production, artifacts, latest, source, fps, sourceFrames) : undefined;
+  if (revisedSync?.windows.some(slot => slot.retimed)) {
+    issues.push("To check sync on retimed footage, play it forward at normal speed on the Cut and approve the scene again.");
+  }
   // Keep the original offsets visible even when a measured slip can
   // absorb them. Never infer eligibility by parsing diagnostic text.
   return { fps, sourceFrames, editCutCount, info, wanted, start, end, unresolved, cut, piece, mapping, approved, decision, changedScene,
