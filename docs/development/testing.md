@@ -1440,7 +1440,17 @@ the closing pause at 27 instead of 24. Require a director decision.
 In `topview-return.test.tsx`, check the room stays on the scene clock
 while its dip follows the trimmed reply. With no verified picture
 trim, different voice offsets cannot supply one.
-`return-mapping.test.ts` also checks unequal, fractional and extra cuts.
+
+For the three-shot case, order 210 frames with six spare and both
+readings six frames late. Use the detected cuts at 75 and 144. Check
+the proposal moves only the first cut, from 72 to 69. Both readings
+must stay on cue. Reject automatic placement and a final segment ending
+at 210. Place the complete group, reopen, Undo and Redo. Decode all
+210 frames against movie frames 6–215 and check both audio channels.
+`return-mapping.test.ts` checks both directions of the interior move,
+short coverage, a missing tail frame, fractional cuts and extra cuts.
+In the monitor, compare the approved drawing, proposed shot and saved
+picture at the same frame. Only the guide jump follows the trim.
 
 In `topview-return.test.tsx`, check **Timing before trims** while
 previewing a correction. An uncertain transcript must leave the cut

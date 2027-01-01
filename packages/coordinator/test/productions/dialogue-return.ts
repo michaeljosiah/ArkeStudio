@@ -705,31 +705,33 @@ export function deliveryProbe(store: WorldStore, encode = false) {
 
 /** The three patterns have no visible speakers. Check the full scene on the episode clock. */
 export async function checkThreeShotExport(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  start: number, plan: RenderPlan) {
+  start: number, plan: RenderPlan, trim = 0) {
   const { productionId, coordinator, deliver } = deliveryProbe(store, true);
   for (const { interval } of returnSyncIntervals(review)) {
     await reviewReturnSync(store, { kind: "review-return-sync", worldId: store.worldId, productionId,
       requestId: ulid(), previousId: null, interval, decision: { kind: "offscreen" } });
   }
-  const result = await deliver(start, start + 216);
+  const duration = 216 - trim;
+  const result = await deliver(start, start + duration);
   await coordinator["changeLog"].drain();
-  assert.ok(result?.status === "done" && result.output, result?.error ?? "Expected a nine-second export");
+  assert.ok(result?.status === "done" && result.output, result?.error ?? "Expected a three-shot export");
   const output = join(store.dir, result.output), signal = store.closingSignal;
   const frames = async (path: string) => {
     const video = (await tools.probe(path, signal)).streams.find(stream => stream.kind === "video")!;
     const { frames } = await tools.grayFrames!(path, video, 0, 10, { fps: null, edge: 64 }, signal);
-    assert.equal(frames.length, 216);
     return frames;
   };
   const expected = await frames(join(store.dir, review.sourcePath!)), actual = await frames(output);
+  assert.equal(expected.length, 216);
+  assert.equal(actual.length, duration);
   for (const [i, frame] of actual.entries()) {
-    const difference = frame.reduce((sum, pixel, j) => sum + Math.abs(pixel - expected[i]![j]!), 0);
+    const difference = frame.reduce((sum, pixel, j) => sum + Math.abs(pixel - expected[i + trim]![j]!), 0);
     assert.ok(difference / frame.length < 8, "wrong picture at scene frame " + i);
   }
   const audio = (await tools.probe(output, signal)).streams.find(stream => stream.kind === "audio")!;
-  const decoded = await tools.pcmAudio!(output, audio, 0, 9, { rate: 16000, channels: 2 }, signal);
+  const decoded = await tools.pcmAudio!(output, audio, 0, duration / 24, { rate: 16000, channels: 2 }, signal);
   const mix = await tools.dialoguePcm!(plan, plan.audio.map(item => join(store.dir, item.path)), signal);
-  assert.equal(mix.length, 9 * 16000);
+  assert.equal(mix.length, duration / 24 * 16000);
   assert.equal(decoded.length, mix.length * 2);
   for (const channel of [0, 1]) {
     let noise = 0, signalPower = 0;

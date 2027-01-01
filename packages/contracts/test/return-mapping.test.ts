@@ -25,7 +25,7 @@ it("uses only the ordered, measured tail when all picture cuts agree (#3827)", (
   const request = { pieces, frameRate: 24, durationFrames: 136, tailFrames: 8 };
   const measured = scan(144, 54, 102);
   assert.equal(returnTailFrames(request, measured), 6);
-  for (const other of [null, scan(141, 54, 102), scan(144, 54), scan(144, 54, 102, 143), scan(144, 54, 103),
+  for (const other of [null, scan(141, 54, 102), scan(144, 54), scan(144, 54, 102, 143), scan(144, 54, 105),
     scan(144, 54.1, 102), scan(150, 57, 105), scan(144, 47, 95)]) {
     assert.equal(returnTailFrames(request, other), 0);
   }
@@ -46,6 +46,28 @@ it("uses only the ordered, measured tail when all picture cuts agree (#3827)", (
   assert.equal(returnGroupSlip(windows, 5), null);
   assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sourceEnd: 141 } : w), 6), null);
   assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sceneStart: 109 } : w), 6), null);
+});
+
+it("keeps the last late cut and shows each earlier change within the ordered tail (#3827)", () => {
+  for (const [first, last] of [[54, 103], [55, 102]] as const) {
+    const shift = last - 96;
+    const pieces = [slot("a", 0, 48, 12, 0, first), slot("b", 48, 96, 60, first, last),
+      slot("c", 96, 136, 108, last, 136 + shift)];
+    const request = { pieces, frameRate: 24, durationFrames: 136, tailFrames: 8 };
+    const measured = scan(144, first, last);
+    assert.equal(returnTailFrames(request, measured), shift);
+    for (const invalid of [scan(144, 48, last), scan(144, 47, last), scan(144, 57, last), scan(144, first, 96),
+      scan(144, first, last + .1), scan(135 + shift, first, last)]) assert.equal(returnTailFrames(request, invalid), 0);
+    const preview = () => returnPictureProposals({ slots: pieces, cuts: [first, last], fps: 24, info: null,
+      findings: [{ frame: first, message: "Moved cut" }], dialogue: compareReturnWords([], []),
+      mapping: returnWindows(pieces, measured, 24, 6), tailSlip: shift });
+    const [proposal] = preview();
+    assert.ok(proposal);
+    assert.deepEqual(proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[60, 12 + first - shift]]);
+    assert.deepEqual(proposal.slots.map(s => [s.takeStart, s.takeEnd]), [[shift, first], [first, last], [last, 136 + shift]]);
+    pieces[2]!.filed!.outSec -= 1 / 24;
+    assert.deepEqual(preview(), [], "the final segment must own every displayed frame");
+  }
 });
 
 it("checks a complete line across three pictures once, on the original source clock (#3827)", () => {

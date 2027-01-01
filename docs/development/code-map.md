@@ -1518,15 +1518,17 @@ mix with only those voices restored before committing. Cut history
 holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
 
-For a late exchange, `returnTailFrames` checks every detected cut against
-the order independently of the sound choice. `takes/arrival.ts` keeps
-that much measured tail in a new final segment. The plan, cost shares
-and existing segments stay intact.
-`returnGroupSlip` maps consecutive shots to the same approved Cut frames.
-Only the first picture needs a trim. The other segments already start at
-their detected cuts. `placedReturnConform` verifies the selected frames
-again. To keep the movie's sound, `return-voices.ts` requires both ends
-of every line to agree with the trim. For a muted placement the coordinator
+For a late exchange, `returnTailFrames` requires every detected cut to
+be late by whole frames within the ordered tail. `takes/arrival.ts`
+reserves the last cut's delay in a new final segment. The plan, cost
+shares and existing segments stay intact.
+`returnGroupSlip` trims the first picture and keeps the last cut on
+time. `mapGroup` follows the transitions between them. Any moved cut
+requires comparison and prevents automatic placement. `placedReturnConform`
+checks the actual segments again. `returnGuideCheck` verifies the recorded
+guides for both audition and placement. `return-voices.ts` compares both
+word edges after the trim and requires confirmation for changed pauses.
+For a muted placement the coordinator
 rebuilds the sync intervals under each shot before committing. The monitor
 adds the trim to approved cue positions. The transcript already uses
 source frames. Review decisions apply only to the same source interval.

@@ -25,7 +25,7 @@ function compareLines(lines: Lines, sceneStart: number, plannedIn: number, sourc
 function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
   if (group.length < 2) return null;
   const first = group[0]!, last = group.at(-1)!;
-  const { sceneStart, plannedIn } = first;
+  const { plannedIn } = first;
   const end = last.plannedIn + last.duration;
   const duration = end - plannedIn;
   // Cropping the outer handles must leave at least one complete frame
@@ -55,8 +55,16 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
     }
   }
   if (!short && !(aligned && dialogue && group.some(slot => returnCueSlip(slot, dialogue)?.kind === "short"))) return null;
-  const sourceEnd = sourceIn + duration;
+  const proposal = mapGroup(group, sourceIn, lines && fitsSpeech(sourceIn) ? lines : undefined);
+  return proposal.moves.length ? proposal : null;
+}
 
+/** One continuous source interval. Only its two outer edges can be trimmed. */
+function mapGroup(group: readonly ReturnWindow[], sourceIn: number, lines?: Lines) {
+  const first = group[0]!, last = group.at(-1)!;
+  const { sceneStart, plannedIn } = first;
+  const duration = last.plannedIn + last.duration - plannedIn;
+  const sourceEnd = sourceIn + duration;
   const slots = group.map((slot, i) => {
     const takeStart = i === 0 ? sourceIn : slot.sourceIn;
     const takeEnd = i === group.length - 1 ? sourceEnd : slot.sourceEnd;
@@ -64,39 +72,32 @@ function propose(group: readonly ReturnWindow[], dialogue?: ReturnDialogue) {
       sceneStart: sceneStart + takeStart - sourceIn, approvedStart: slot.sceneStart };
   });
   const moves = slots.filter(slot => slot.sceneStart !== slot.approvedStart);
-  if (!moves.length) return null;
   return { id: first.clipId, sceneStart, duration, plannedIn, sourceIn, sourceEnd, slots, moves,
-    lines: lines && fitsSpeech(sourceIn) ? compareLines(lines, sceneStart, plannedIn, sourceIn) : null };
+    lines: lines ? compareLines(lines, sceneStart, plannedIn, sourceIn) : null };
 }
 
 export type ReturnConform = NonNullable<ReturnType<typeof propose>>;
 
 /** Fit one preview without changing either cut or consuming a neighbour. */
 export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnConform | null {
-  const mapped = previewReturnSlot(slot, sourceIn);
-  if (!mapped) return null;
-  const { clipId, shotId, picture, sceneStart, duration, plannedIn, takeStart, takeEnd } = mapped;
-  return { id: clipId, sceneStart, duration, plannedIn, sourceIn, sourceEnd: takeEnd, moves: [], lines: null,
-    slots: [{ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd }] };
+  return previewReturnSlot(slot, sourceIn) && mapGroup([slot], sourceIn);
 }
 
-/** Play the complete exchange without moving any cut or pause. With or
- * without a slip, each boundary must land on the measured transition. */
+/** Keep the final shot on its approved cut using its measured tail.
+ * Play each earlier transition once and show any remaining movement. */
 export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number): ReturnConform | null {
-  const first = windows[0];
-  if (!first || windows.length < 2 || shift < 0) return null;
-  const slots = [];
+  const first = windows[0], last = windows.at(-1);
+  if (!first || !last || windows.length < 2 || !Number.isSafeInteger(shift) || shift < 0 ||
+    shift < first.sourceIn || shift >= first.sourceEnd || last.sourceIn !== last.plannedIn + shift ||
+    last.sourceIn + last.duration > last.sourceEnd) return null;
   let duration = 0;
-  for (const window of windows) {
-    if (window.plannedIn !== duration || window.sceneStart !== first.sceneStart + duration ||
-      (duration > 0 && window.sourceIn !== duration + shift)) return null;
-    const shot = returnSlotConform(window, duration + shift);
-    if (!shot) return null;
-    slots.push(shot.slots[0]!);
+  for (const [i, window] of windows.entries()) {
+    if (window.sourceEnd <= window.sourceIn || window.plannedIn !== duration || window.sceneStart !== first.sceneStart + duration) return null;
+    if (i && window.sourceIn !== windows[i - 1]!.sourceEnd) return null;
+    if (i && (shift ? window.sourceIn <= duration : window.sourceIn !== duration)) return null;
     duration += window.duration;
   }
-  return { id: first.clipId, sceneStart: first.sceneStart, duration, plannedIn: 0, sourceIn: shift,
-    sourceEnd: shift + duration, slots, moves: [], lines: null };
+  return mapGroup(windows, shift);
 }
 
 /** Input is the verified mapping from returnWindows. Never bridge a

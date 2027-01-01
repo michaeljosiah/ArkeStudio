@@ -26,18 +26,22 @@ export interface ReturnWindow {
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-/** R-32. Reserve just enough of the ordered tail to play all shots at
- * normal speed when every detected cut is late by the same whole frames.
- * This measures picture only. The choice of sound has its own checks. */
+/** R-32. When every cut is late, keep just enough ordered footage for
+ * the last shot to play in full. Earlier cuts may still need review. */
 export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate">, scan: Scan | null) {
   const { pieces, tailFrames, frameRate, durationFrames } = request;
   if (!scan || !tailFrames ||
     pieces.length < 2 || scan.cuts.length !== pieces.length - 1 ||
     pieces.some(piece => piece.sceneStart !== pieces[0]!.sceneStart + piece.takeStart)) return 0;
-  const shift = Math.round(scan.cuts[0]! * frameRate) - pieces[1]!.takeStart;
-  if (!Number.isSafeInteger(shift) || shift <= 0 || shift > tailFrames ||
-    durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
-  return scan.cuts.every((cut, i) => same(cut * frameRate, pieces[i + 1]!.takeStart + shift)) ? shift : 0;
+  let shift = 0;
+  for (const [i, cut] of scan.cuts.entries()) {
+    const frame = Math.round(cut * frameRate);
+    shift = frame - pieces[i + 1]!.takeStart;
+    if (!Number.isSafeInteger(shift) || !same(cut * frameRate, frame) || shift <= 0 || shift > tailFrames ||
+      (i && cut <= scan.cuts[i - 1]!)) return 0;
+  }
+  if (shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  return shift;
 }
 
 // SPEC-069 R-31–R-33. The same camera can be used on either side of a

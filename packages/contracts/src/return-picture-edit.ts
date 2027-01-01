@@ -122,7 +122,7 @@ export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" 
   if (!mapping || mapping.reason) return [];
   // A different delivery of the words cannot move a cut that already
   // fits under the masters. Keeping returned dialogue is checked separately.
-  const moved = returnConforms(mapping.windows, !tailSlip && review.info?.hasAudio ? review.dialogue : undefined);
+  const moved = tailSlip ? [] : returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined);
   if (moved.length || (!tailSlip && review.findings.length) || cuts?.length !== slots.length - 1 ||
     mapping.windows.length !== slots.length) return moved;
   const group = returnGroupSlip(mapping.windows, tailSlip);
