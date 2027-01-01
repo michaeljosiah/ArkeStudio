@@ -1640,6 +1640,12 @@ Studio keeps the picture timing and any first-word cues in place. The line
 must still fit inside its Dialogue clip. A changed ending needs your
 confirmation even when the words match.
 
+If the reply starts six frames early and finishes eight frames early,
+check both ends. The closing pause grows from 30 to 38 frames.
+A sound cue linked to the first
+word moves six frames earlier. After confirmation, use **Go to Cut frame**
+in the animatic review to check the first and last spoken frames.
+
 To keep the masters, select the picture clip named in the Take Score. In **Takes**,
 choose **Use muted**. On a phone, open **Trim** and the take picker first.
 The picture changes and the master keeps playing. **Undo** restores the
@@ -1744,9 +1750,10 @@ background at 2.92 seconds. Listen across the pause in the exported
 movie. The sound should already be down as the reply starts, even
 when the room recording fades in during that pause.
 
-This choice needs the whole line to fit inside its Dialogue clip. If the
-first word moved, both ends must move by the same number of frames. Keep the
-master if the change would cut off speech, overlap another voice, affect
+The whole line must fit inside its Dialogue clip. For a complete take
+with too little spare footage to align the first word, compare each
+pause even if the speaker also changed pace. Keep the master if the
+change would cut off speech, overlap another voice, affect
 a short sound cue, manual level change, effect or subtitle, or change a
 second take’s timing in the same scene. If the measurements change,
 review the line again.

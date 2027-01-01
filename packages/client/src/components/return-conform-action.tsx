@@ -48,12 +48,14 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }:
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   return <>
     {pauses.map(({ speaker, shift, approvedFrame, workingFrame, lastWord, dip, changes, cues }) => <div key={approvedFrame}>
-      {lastWord ? <p>{speaker} starts on time at Cut frame {approvedFrame}.
-        {" "}The end of the last word moves from Cut frame {lastWord.approved} to {lastWord.working}.</p>
+      {shift === 0 ? <p>{speaker} starts on time at Cut frame {approvedFrame}.</p>
         : <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
           {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>}
+      {lastWord && <p>The end of the last word {lastWord.approved === lastWord.working
+        ? <>stays at Cut frame {lastWord.working}.</>
+        : <>moves from Cut frame {lastWord.approved} to {lastWord.working}.</>}</p>}
       {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
-      {cues?.map((text, index) => <p key={index}>Sound cue · {text} {lastWord ? "stays at" : "follows the first word to"} Cut frame {workingFrame}.</p>)}
+      {cues?.map((text, index) => <p key={index}>Sound cue · {text} {shift === 0 ? "stays at" : "follows the first word to"} Cut frame {workingFrame}.</p>)}
       {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
         The background clips stay in place.</p>}
     </div>)}
