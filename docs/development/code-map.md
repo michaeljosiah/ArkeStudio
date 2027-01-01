@@ -1618,6 +1618,11 @@ After `takes/checks.ts` and `productions/take-looks.ts` finish their
 respective writes, contracts `working-return.ts` checks every original
 slot, its measurements, visual answers, strip and sound. The last check
 can place a matching group through `productions/return-conform.ts`.
+For checked dialogue, `topview-return.ts` distinguishes boundary offsets
+from other findings while retaining both in the comparison. The working
+edit reuses `returnPictureAndVoices` for the source start. All cuts and
+measured lines must agree within the ordered tail. A single shot uses
+its speech offset. Slot changes and pause decisions stay manual.
 The timeline write gate rebuilds the Take Score, rechecks the order and
 keeps edit protections. One history entry restores both picture and sound.
 Working placement writes no human acceptance or final review.

@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath, finalSceneForReview,
-  checkedWorkingReturn, TAKE_CHECKS, takeLookKey, type TakeLookInput, type ReturnPicture,
+  checkedWorkingReturn, TAKE_CHECKS, takeLookKey, type ProductionBundle, type TakeLookInput, type ReturnPicture,
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
@@ -1505,9 +1505,24 @@ async function measureMasters({ store, base, recordings, blocks }: Awaited<Retur
   return lines;
 }
 
-for (const order of ["picture first", "words first", "local masters", "superseded", "reopened", "opted out", "failed look"] as const) {
+function fileCheckedMovie(store: WorldStore, job: Job, sampledFrames: number) {
+  return fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" }, {
+    analyzer: { analyze: async () => ({ ok: true, qc: { method: "adjacent-framemd5-v1", scope: "source-media",
+      nominalFps: 24, effectiveFps: 24, status: "clean", duplicateFrames: 0, duplicateRatio: 0, sampledFrames, thresholdRatio: .8 } }) },
+    countPeople: async (_w, _h, frames) => frames.map(() => ({ faces: 1, bodies: 1 })),
+  });
+}
+
+function matchingLook(film: ProductionBundle, take: Take): TakeLookInput {
+  return { key: takeLookKey(film, take)!, performance: { answer: "plays" }, presence: { answer: "throughout" },
+    places: { answer: "as-placed" }, likeness: { answer: "matches" }, set: { answer: "holds" },
+    light: { answer: "holds" }, camera: { answer: "as-written" } };
+}
+
+for (const order of ["picture first", "words first", "ordered tail", "local masters", "superseded", "reopened", "opted out", "failed look"] as const) {
   it("places only a fully checked live return once · " + order + " (#3827)", { skip: !hasMediaTools }, async t => {
-    const fixture = await dialogue(t, { series: true });
+    const delay = order === "ordered tail" ? 6 : 0;
+    const fixture = await dialogue(t, { series: true, replySec: 3 - delay / 24 });
     const { production, base, cut, recordings, dir, productionId } = fixture;
     const { service, jobs, quote } = await quotedDialogue(fixture);
     const ids = cut.range.slots.map(item => item.clipId);
@@ -1521,23 +1536,17 @@ for (const order of ["picture first", "words first", "local masters", "supersede
     await permit.revalidate();
     if (order === "superseded") assert.equal((await service.run((await quote(ids)).approval)).kind, "queued");
     await mkdir(join(dir, incoming), { recursive: true });
-    await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24));
-    const [pass, ...segments] = await fileDialogue(fixture.store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" }, {
-      analyzer: { analyze: async () => ({ ok: true, qc: { method: "adjacent-framemd5-v1", scope: "source-media",
-        nominalFps: 24, effectiveFps: 24, status: "clean", duplicateFrames: 0, duplicateRatio: 0, sampledFrames: 144, thresholdRatio: .8 } }) },
-      countPeople: async (_w, _h, frames) => frames.map(() => ({ faces: 1, bodies: 1 })),
-    });
+    await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 3 + delay / 24, delay ? [750, 3750] : undefined));
+    const [pass, ...segments] = await fileCheckedMovie(fixture.store, job, 144);
     assert.ok(pass && segments.length === 2);
     const lines = await measureMasters(fixture);
     if (order === "reopened") await fixture.reopen();
     const { store } = fixture;
-    const looks: TakeLookInput[] = segments.map(take => ({ key: takeLookKey(production(), take)!,
-      performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
-      likeness: { answer: "matches" }, set: { answer: "holds" }, light: { answer: "holds" }, camera: { answer: "as-written" } }));
+    const looks = segments.map(take => matchingLook(production(), take));
     const assess = () => fileTakeLooks(store, productionId, looks, { by: "test", requestId: ulid() });
     const check = async () => {
-      if (order === "words first") {
-        await checkSegmentWords(store, segments, lines, 18, 90);
+      if (order === "words first" || delay) {
+        await checkSegmentWords(store, segments, lines, 18 + delay, 90 + delay);
         for (const shot of segments) {
           const items = production().takeChecks![shot.id]!.items;
           assert.equal(items.find(item => item.id === "words")?.result, "pass");
@@ -1583,7 +1592,7 @@ for (const order of ["picture first", "words first", "local masters", "supersede
       looks[1]!.presence = { answer: "throughout" };
       await assess();
     }
-    if (order !== "picture first" && order !== "words first" && order !== "local masters") {
+    if (order !== "picture first" && order !== "words first" && order !== "local masters" && !delay) {
       assert.deepEqual(production().selections, initial.selections);
       assert.deepEqual(production().timeline, initial.timeline);
       return;
@@ -1591,6 +1600,12 @@ for (const order of ["picture first", "words first", "local masters", "supersede
     assert.deepEqual(segments.map(take => production().selections[take.coversShots[0]!]!.acceptedTakeId), segments.map(take => take.id));
     const placed = captureAnimaticRange(production(), store.getBundle().artifacts, fixture.sceneId);
     assert.ok(placed.ok);
+    if (delay) {
+      assert.deepEqual(placed.range.slots.map(s => s.sourceInSec * 24), [6, 78]);
+      assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
+      assert.deepEqual(placed.range.slots.map(s => [s.startFrame, s.endFrame]), cut.range.slots.map(s => [s.startFrame, s.endFrame]));
+      assert.equal(filmReturnWarning(production(), placed.range.plan, store.getBundle().artifacts), null);
+    }
     if (order === "local masters") {
       assert.deepEqual(placed.range.plan.audio, cut.range.plan.audio);
       assert.match(filmReturnWarning(production(), placed.range.plan, store.getBundle().artifacts)!, /needs review/);
@@ -1604,12 +1619,71 @@ for (const order of ["picture first", "words first", "local masters", "supersede
     await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: restore.baseRevision });
     await assess();
     assert.deepEqual(production().selections, initial.selections, "checking a second time cannot undo a rejection");
+    if (delay) {
+      const world = store.getBundle();
+      const ready = checkedWorkingReturn(production(), pass, world);
+      assert.ok(ready && ready !== "waiting", "the measured edit fits but the order has been consumed");
+      for (const fault of ["uncertain", "different delay", "changed ending", "short segment"]) {
+        const copy = structuredClone(production());
+        const reply = segments[1]!;
+        const speech = copy.takeChecks![reply.id]!.returnSpeech!;
+        if (fault === "uncertain") speech.words[0]!.probability = .49;
+        if (fault === "different delay") {
+          for (const word of speech.words) { word.startSec -= 1 / 24; word.endSec -= 1 / 24; }
+        }
+        if (fault === "changed ending") speech.words.at(-1)!.endSec -= 1 / 24;
+        if (fault === "short segment") copy.takes.find(item => item.id === reply.id)!.segment!.outSec -= 1 / 24;
+        assert.equal(checkedWorkingReturn(copy, pass, world), null, fault);
+      }
+    }
     await fixture.reopen();
     assert.deepEqual(production().selections, initial.selections);
     assert.equal(jobs.length, 1);
     assert.equal(base.worldId, fixture.store.worldId);
   });
 }
+
+for (const tail of [0, 6]) it(tail ? "uses the ordered tail for a checked reply without changing the preceding drawing (#3827)"
+  : "keeps spare frames outside the ordered tail for manual review (#3827)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true, replySec: 3 - tail / 24 });
+  const { store, production, productionId, sceneId, cut, recordings, dir } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const slot = cut.range.slots[1]!;
+  const { approval, request } = await quote([slot.clipId]);
+  assert.equal(request.tailFrames, tail);
+  assert.equal((await service.run({ ...approval, useCheckedReturn: true })).kind, "queued");
+  const input = jobs[0]!, incoming = input.landing!.dir, movie = incoming + "/take.mp4";
+  const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+  await (await service.prepare(job)).revalidate();
+  await mkdir(join(dir, incoming), { recursive: true });
+  const frames = request.durationFrames + 6;
+  await writeFile(join(dir, movie), await lateReply(dir, recordings[1]!, frames / 24));
+  const [take] = await fileCheckedMovie(store, job, frames);
+  assert.ok(take);
+  const lines = await measureMasters(fixture);
+  const initial = production();
+  await fileTakeLooks(store, productionId, [matchingLook(initial, take)], { by: "test", requestId: ulid() });
+  await checkSegmentWords(store, [take], [lines[1]!], 24, 0);
+  if (!tail) {
+    assert.deepEqual(production().selections, initial.selections);
+    assert.deepEqual(production().timeline, initial.timeline);
+    assert.equal(returnPictureAndVoices(production(), store.getBundle().artifacts, take.id)?.shift, 6);
+    assert.equal(checkedWorkingReturn(production(), take, store.getBundle()), null);
+    return;
+  }
+  const placed = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+  assert.ok(placed.ok);
+  assert.deepEqual(placed.range.slots[0], cut.range.slots[0]);
+  assert.equal(placed.range.slots[1]!.sourceInSec * 24, 6);
+  assert.equal(placed.range.slots[1]!.startFrame, slot.startFrame);
+  assert.equal(placed.range.slots[1]!.endFrame, slot.endFrame);
+  assert.deepEqual(production().reviews, initial.reviews);
+  assert.equal(filmReturnWarning(production(), placed.range.plan, store.getBundle().artifacts), null);
+  assert.ok(placed.range.plan.revision !== null);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: placed.range.plan.revision });
+  assert.deepEqual(production().selections, initial.selections);
+  assert.equal(jobs.length, 1);
+});
 
 it("fits one late reply under its master and requires a new review on the trimmed frames (#3828)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, replySec: 2.75 });

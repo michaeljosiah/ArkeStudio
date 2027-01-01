@@ -69,6 +69,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   const current = currentPassSegments(production.takes, source.id);
   const scan = topviewCutScan(source);
   const findings: { frame: number; message: string }[] = [];
+  const movedCuts: typeof findings = [];
   const detected = new Set<number>();
   const slots = pieces.map((piece, i) => {
     const { shotId, takeStart } = piece;
@@ -95,7 +96,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
         const index = scan?.cuts.findIndex(at => Math.abs(at - filed.inSec) < 1e-6) ?? -1;
         if (index >= 0) detected.add(index);
         else if (scan) findings.push({ frame, message: "Filed boundary differs from the original scan" });
-        if (frame !== takeStart) findings.push({ frame, message: "Cut moved from frame " + takeStart });
+        if (frame !== takeStart) movedCuts.push({ frame, message: "Cut moved from frame " + takeStart });
       }
     }
     return { ...piece, picture: composition(request, approved, shotId), segmentId: segment?.id,
@@ -106,7 +107,8 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   cuts?.forEach((frame, i) => {
     if (!detected.has(i)) findings.push({ frame, message: frame >= request.durationFrames ? "Cut in the tail" : "Unmatched cut" });
   });
-  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan, tailSlip: returnTailFrames(request, scan) };
+  return { slots, cuts, onlyMovedCuts: !findings.length, findings: [...findings, ...movedCuts].sort((a, b) => a.frame - b.frame),
+    scan, tailSlip: returnTailFrames(request, scan) };
 }
 
 /** R-32, R-35. A mix edit can reopen the approval without changing which
@@ -338,7 +340,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const measurement = production.takeMediaInfo[source.id];
   const info = measurement && source.mediaHash && source.mediaHash === measurement.sourceHash ? measurement.mediaInfo : null;
   const sourceFrames = info ? Math.floor(info.durationSec * fps + 1e-6) : null;
-  const { scan, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
+  const { scan, onlyMovedCuts, ...comparison } = comparePass(production, source, request, approved, info?.hasVideo ? info.durationSec : null);
   // Match the original scan to the probe. A cut in an unused handle does not split the edit.
   const editCutCount = scan && comparison.cuts && info?.hasVideo && Math.abs(scan.durationSec - info.durationSec) <= .025
     ? comparison.cuts.filter(frame => frame < request.durationFrames).length : null;
@@ -377,9 +379,10 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   if (unresolved) issues.push("Select the shot segment to check its boundaries.");
   if (take.segment && !cut) issues.push("Boundary evidence unavailable.");
   if (cut?.in === "plan" || cut?.out === "plan") issues.push("At least one boundary follows the plan without a detected cut.");
+  const moved: string[] = [];
   if (!unresolved && end !== null) {
-    if (start !== piece.takeStart) issues.push(`Start moved ${frames(start - piece.takeStart)} ${start < piece.takeStart ? "earlier" : "later"}.`);
-    if (take.segment && end !== piece.takeEnd) issues.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
+    if (start !== piece.takeStart) moved.push(`Start moved ${frames(start - piece.takeStart)} ${start < piece.takeStart ? "earlier" : "later"}.`);
+    if (take.segment && end !== piece.takeEnd) moved.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
     if (info?.hasVideo) {
       const available = coverageFrames(take.segment, fps, info.durationSec);
       if (available < wanted) issues.push(`Short by ${frames(wanted - available)} at the planned speed.`);
@@ -387,7 +390,10 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   }
   const mapping = matches && !superseded && info?.hasVideo
     ? returnWindows(comparison.slots, scan, fps, info.durationSec) : null;
-  return { fps, sourceFrames, editCutCount, info, wanted, start, end, unresolved, cut, piece, issues, mapping, approved, decision, changedScene,
+  // Keep the original offsets visible even when a measured slip can
+  // absorb them. Never infer eligibility by parsing diagnostic text.
+  return { fps, sourceFrames, editCutCount, info, wanted, start, end, unresolved, cut, piece, mapping, approved, decision, changedScene,
+    issues: [...issues, ...moved], onlyOffsets: onlyMovedCuts && !issues.length,
     conform: matches && !superseded ? matches.conforms.get(source.id) : undefined,
     dialogue: returnDialogue(production, source, request, comparison.slots),
     sceneSpeech: matches && !superseded && info?.hasAudio && sourceFrames !== null && sourceFrames >= request.durationFrames
