@@ -147,8 +147,8 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
       <p>Preview only. Moving picture under dialogue needs a new sync review. Try the planned start.</p> :
       !change || isRemoteSession() ?
       <p>Preview only. Check the filed segments, picture findings and current edit in Studio.</p> : <>
-      <p>{sourceInFrame === undefined ? "Replace the picture in" :
-        <>Use source frames {sourceInFrame}–{change.proposal.sourceEnd - 1} for</>}{" "}
+      <p>{sourceInFrame === undefined && !change.proposal.sourceIn ? "Replace the picture in" :
+        <>Use source frames {change.proposal.sourceIn}–{change.proposal.sourceEnd - 1} for</>}{" "}
         scene frames {change.proposal.sceneStart}–{change.proposal.sceneStart + change.proposal.duration - 1}.
         Keep the approved sound. The return stays muted. Undo restores picture and timing together.</p>
       <Button size="sm" disabled={disabled || !connected} onClick={() => apply(change.sourceId, change.expectedDigest, change.groupId)}>

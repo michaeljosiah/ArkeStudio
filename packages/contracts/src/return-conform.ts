@@ -80,11 +80,11 @@ export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnC
     slots: [{ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd }] };
 }
 
-/** Slip the complete exchange without moving any cut or pause. Each
- * internal boundary has to land on the measured transition. */
+/** Play the complete exchange without moving any cut or pause. With or
+ * without a slip, each boundary must land on the measured transition. */
 export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number): ReturnConform | null {
   const first = windows[0];
-  if (!first || windows.length < 2 || shift <= 0) return null;
+  if (!first || windows.length < 2 || shift < 0) return null;
   const slots = [];
   let duration = 0;
   for (const window of windows) {

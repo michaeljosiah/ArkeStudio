@@ -115,27 +115,25 @@ export function beforePictureConform(production: ProductionBundle, range: Animat
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
-/** R-32–33. A pass which cut exactly on the approved frames still belongs
- * in one edit. Only join a complete run. Never play across an omitted shot
- * or use the extra tail of a file to stand in for a short filed segment. */
-export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" | "cuts" | "findings" | "fps" | "info" | "dialogue">): ReturnConform[] {
-  const { slots, cuts, mapping, fps } = review;
+/** R-32–35. Check the same complete run for either sound choice. A
+ * measured tail only counts if the last filed segment actually owns it. */
+export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" | "cuts" | "findings" | "fps" | "info" | "dialogue" | "tailSlip">): ReturnConform[] {
+  const { slots, cuts, mapping, fps, tailSlip } = review;
   if (!mapping || mapping.reason) return [];
-  const moved = returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined);
-  const first = slots[0];
-  if (moved.length || !first || slots.length < 2 || review.findings.length || cuts?.length !== slots.length - 1 ||
+  // A different delivery of the words cannot move a cut that already
+  // fits under the masters. Keeping returned dialogue is checked separately.
+  const moved = returnConforms(mapping.windows, !tailSlip && review.info?.hasAudio ? review.dialogue : undefined);
+  if (moved.length || (!tailSlip && review.findings.length) || cuts?.length !== slots.length - 1 ||
     mapping.windows.length !== slots.length) return moved;
-  const parts = [];
-  for (const [i, slot] of slots.entries()) {
-    const { clipId, shotId, picture, sceneStart, takeStart, takeEnd, filed } = slot;
-    const window = mapping.windows[i]!;
-    if (sceneStart !== first.sceneStart + takeStart || window.suggestedIn !== takeStart || !filed ||
-      Math.abs(filed.inSec * fps - takeStart) > 1e-6 || Math.abs(filed.outSec * fps - takeEnd) > 1e-6) return [];
-    parts.push({ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd });
+  const group = returnGroupSlip(mapping.windows, tailSlip);
+  if (!group) return [];
+  for (const [i, part] of group.slots.entries()) {
+    const { filed } = slots[i]!;
+    const skip = i === 0 ? tailSlip : 0;
+    if (!filed || Math.abs(filed.inSec * fps + skip - part.takeStart) > 1e-6 ||
+      Math.abs(filed.outSec * fps - part.takeEnd) > 1e-6) return [];
   }
-  const duration = slots.at(-1)!.takeEnd;
-  return [{ id: first.clipId, sceneStart: first.sceneStart, duration, plannedIn: 0, sourceIn: 0, sourceEnd: duration,
-    slots: parts, moves: [], lines: null }];
+  return [group];
 }
 
 /** Sync reviews cover the original source frames under each voice. */
@@ -169,7 +167,6 @@ export function returnPictureChange(production: ProductionBundle, review: Review
       slots.some(item => item.segmentId && production.selections[item.shotId]?.acceptedTakeId === item.segmentId)) return null;
   }
   const proposal = sourceInFrame !== undefined ? returnSlotConform(slot, sourceInFrame)
-    : withDialogue && review.tailSlip ? returnGroupSlip(mapping.windows, review.tailSlip)
     : returnPictureProposals(review).find(item => item.id === groupId);
   if (!proposal || proposal.id !== groupId) return null;
   // A single-shot file has no segment. Only its measured video bounds apply.

@@ -1731,6 +1731,14 @@ together**. Check the join between shots. Pause and choose **Use all
 shots muted** to replace the pictures in one edit. The approved mix
 continues across the cuts. **Undo** restores all the pictures together.
 
+If every cut is six frames late, look for **Keep the approved cuts**.
+Studio can skip the first six frames when the final shot has six spare.
+This also works when the words are uncertain or you kept the recordings
+local. Choose **Play shots together** and pause to check the source
+frames. Choose **Use all shots muted** to keep the original voices.
+Then use **Watch with master** for each passage. An earlier sync review
+covers only the frames you watched.
+
 An exact match keeps the shot’s picture fades. If the return needs
 a different starting frame, length or position for a shot with a fade,
 the Cut keeps the current picture. Review that edit before replacing it.

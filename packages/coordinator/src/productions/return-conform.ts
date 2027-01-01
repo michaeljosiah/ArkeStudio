@@ -103,17 +103,21 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     const placed = { ...production, selections, timeline: { ...state, timeline } };
     const after = captureAnimaticRange(placed, artifacts, record.sceneId);
     if (!after.ok) throw new Error(after.reason);
-    if (shiftedMaster) {
+    const slippedGroup = !checked && proposal.slots.length > 1 && !proposal.moves.length && proposal.sourceIn > proposal.plannedIn;
+    if (shiftedMaster || slippedGroup) {
       // The sync panel and delivery must be able to recover every master
       // under the new source frames before we commit the switch.
       const pass = placed.takes.find(take => take.id === sourceId);
-      const part = proposal.slots[0]!;
-      const review = pass && topviewReturnReview(placed, pass, part.shotId, artifacts);
-      const voices = after.range.plan.audio.filter(item => item.role === "dialogue" &&
-        returnSpeechFrames(proposal, item, timeline.frameRate));
-      const intervals = review && returnSyncIntervals(review).filter(row => row.interval.clipId === part.clipId);
-      if (review?.conform?.sourceIn !== part.takeStart || !intervals?.length || intervals.length !== voices.length) {
-        throw new Error("Review the master against the new picture frames before placing this shot.");
+      const review = pass && topviewReturnReview(placed, pass, proposal.slots[0]!.shotId, artifacts);
+      if (review?.conform?.sourceIn !== proposal.sourceIn) throw new Error("Compare the new picture frames again.");
+      const intervals = returnSyncIntervals(review);
+      for (const part of proposal.slots) {
+        const slot = { sceneStart: part.sceneStart, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart };
+        const voices = after.range.plan.audio.filter(item => item.role === "dialogue" && returnSpeechFrames(slot, item, timeline.frameRate));
+        const passages = intervals.filter(row => row.interval.clipId === part.clipId);
+        if ((shiftedMaster && !passages.length) || passages.length !== voices.length) {
+          throw new Error("Review the master against the new picture frames before placing this shot.");
+        }
       }
     }
     let comparison = after.range;

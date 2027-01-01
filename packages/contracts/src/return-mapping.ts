@@ -28,10 +28,10 @@ const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /** R-32. Reserve just enough of the ordered tail to play all shots at
  * normal speed when every detected cut is late by the same whole frames.
- * The director still has to compare the words and choose the edit. */
-export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate" | "sound">, scan: Scan | null) {
+ * This measures picture only. The choice of sound has its own checks. */
+export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate">, scan: Scan | null) {
   const { pieces, tailFrames, frameRate, durationFrames } = request;
-  if (!scan || request.sound !== "checked-return-or-master" || !tailFrames ||
+  if (!scan || !tailFrames ||
     pieces.length < 2 || scan.cuts.length !== pieces.length - 1 ||
     pieces.some(piece => piece.sceneStart !== pieces[0]!.sceneStart + piece.takeStart)) return 0;
   const shift = Math.round(scan.cuts[0]! * frameRate) - pieces[1]!.takeStart;
