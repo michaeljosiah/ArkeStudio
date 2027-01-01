@@ -106,6 +106,8 @@ describe("the two passes' arguments", () => {
     assert.equal(after(first, "-pass"), "1");
     assert.equal(after(first, "-c:a"), "pcm_s16le", "the mix is still taken, and thrown away as cheaply as it can be");
     assert.deepEqual(first.slice(-3), ["-f", "null", "-"]);
+    assert.equal(first.includes("-movie_timescale"), false);
+    assert.equal(after(second, "-movie_timescale"), "48000");
     assert.equal(first.includes("/world/out.mp4"), false);
     assert.equal(after(second, "-pass"), "2");
     assert.deepEqual([after(second, "-c:a"), after(second, "-b:a")], ["aac", "96k"]);
@@ -117,6 +119,7 @@ describe("the two passes' arguments", () => {
     assert.equal(graphOf(review).includes("scale=1280:720,setsar=1[copy]"), false);
     assert.equal(after(review, "-map"), "[out]");
     assert.equal(review.includes("-c:a"), false);
+    assert.equal(review.includes("-movie_timescale"), false);
     assert.equal(review.includes("[aout]"), false);
     assert.equal(graphOf(review).includes("[delivered]"), false);
   });
@@ -124,6 +127,7 @@ describe("the two passes' arguments", () => {
   it("encodes a master as H.264 4:2:0 at its preset's quality, its index at the front, when no copy is asked for", () => {
     const args = buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font);
     assert.deepEqual(args.slice(args.indexOf("-map")), ["-map", "[out]", "-map", "[delivered]", "-c:a", "aac", "-b:a", "192k",
+      "-movie_timescale", "48000",
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "/world/out.mp4"]);
     assert.equal(args.includes("-pass"), false);
     // The compositor's output asks for 4:2:0 itself, so a composited master asks once.

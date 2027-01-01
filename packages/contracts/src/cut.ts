@@ -1385,6 +1385,9 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   if (audioGraph.hasAudio) filters.push("[aout]asetpts=N/SR/TB[delivered]");
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
   if (audioGraph.hasAudio) args.push("-map", "[delivered]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
+  // MP4's default millisecond clock can hide the last 32 samples of a 24 fps Cut.
+  // Only the finished movie needs the mix clock. Pass one writes to the null muxer.
+  if (audioGraph.hasAudio && copy?.pass !== 1) args.push("-movie_timescale", "48000");
   if (plan.effectRender) args.push("-pix_fmt", "yuv420p");
   // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
   if (copy === undefined) args.push(...masterOutput(PRESETS[plan.preset].crf, plan.effectRender === undefined), outFile);
