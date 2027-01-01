@@ -134,7 +134,7 @@ export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEn
 /** R-31. Follow the ordered words across cuts, even for a speaker off
  * screen. Never infer a speaker from the cast or pick between two lines. */
 export function returnSpeakerCue(dialogue: ReturnDialogue, frame: number) {
-  const timing = timedLines(dialogue, 0, Infinity);
+  const timing = returnWordTimings(dialogue);
   const measured = timing?.length === dialogue.cues.length;
   const lines = dialogue.cues.filter((cue, i) => {
     const words = measured && timing?.[i];
@@ -146,8 +146,9 @@ export function returnSpeakerCue(dialogue: ReturnDialogue, frame: number) {
   return { speaker, text, measured };
 }
 
-// Returned words can be timed even when a guide has no measured onset.
-function timedLines(dialogue: ReturnDialogue | undefined, from: number, end: number) {
+/** R-2. A return can have reliable word times even when only some of the
+ * guides have measured speech. Only those lines can give a master offset. */
+export function returnWordTimings(dialogue: ReturnDialogue | undefined, from = 0, end = Infinity) {
   if (!dialogue || dialogue.unavailable || dialogue.differences.length ||
     dialogue.heard.some(word => word.probability < .5)) return null;
   const lines = [];
@@ -166,7 +167,7 @@ function timedLines(dialogue: ReturnDialogue | undefined, from: number, end: num
 /** R-32. A file edge and a measured onset are different clocks. Compare
  * all the lines to the same reference, both for one shot and across cuts. */
 export function returnTiming(dialogue: ReturnDialogue | undefined, from: number, end: number) {
-  const lines = timedLines(dialogue, from, end);
+  const lines = returnWordTimings(dialogue, from, end);
   if (!lines) return null;
   const measured = lines.some(line => line.master);
   if (measured && lines.some(line => !line.master)) return null;

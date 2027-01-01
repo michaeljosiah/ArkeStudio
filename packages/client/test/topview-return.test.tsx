@@ -82,6 +82,37 @@ function returnedPass(hasAudio = true) {
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
 
+it("compares original cuts and spoken frames independently of missing or uncertain evidence (#3816)", () => {
+  const { world, review, first, segment, scan } = returnedPass();
+  first.segment!.outSec = segment.segment!.inSec = scan.cuts[0] = 56 / 24;
+  const current = review();
+  current.mapping = returnWindows(current.slots, scan, 24, scan.durationSec);
+  current.dialogue = compareReturnWords([
+    { performanceId: "a", speaker: "Ife", text: "Wait", startFrame: 0, endFrame: 36, wholeReading: true },
+    { performanceId: "b", speaker: "Ade", text: "Why", startFrame: 64, endFrame: 90, wholeReading: true },
+  ], [{ text: "Wait", frame: 18, endFrame: 31, probability: .9 }, { text: "Why", frame: 70, endFrame: 88, probability: .9 }]);
+  current.dialogue.cues[0]!.master = { firstWordFrame: 12, lastWordEnd: 32 };
+  const read = () => {
+    const { document } = parseHTML(renderToStaticMarkup(<ReturnMonitor world={world} review={current} />));
+    return Array.from(document.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "Timing before trims")!.textContent!;
+  };
+  assert.match(read(), /Cut to sh_13 · 50 → 56 · 6 frames late/);
+  assert.match(read(), /Ife · First spoken frame 12 → 18 · 6 frames late · Last spoken frame 31 → 30 · 1 frame early/);
+  assert.match(read(), /Ade · Word comparison unavailable/, "no fallback to the cue edge");
+  current.dialogue.heard[1]!.probability = .3;
+  assert.doesNotMatch(read(), /First spoken frame/);
+  assert.match(read(), /50 → 56/);
+  current.dialogue.heard[1]!.probability = .9;
+  current.cuts!.unshift(30);
+  assert.match(read(), /Cut to sh_13 · 50 · No confirmed match/);
+  assert.match(read(), /12 → 18/);
+  current.cuts!.shift();
+  current.mapping = null;
+  assert.match(read(), /No confirmed match/);
+  current.dialogue.differences.push({ kind: "extra", frame: 91, text: "Again" });
+  assert.doesNotMatch(read(), /First spoken frame/);
+});
+
 it("shows the arrival comparison on either shot without revising the sent order (#3827)", () => {
   const { production, take, first, segment, decision } = returnedPass();
   const order = structuredClone(decision);
@@ -1291,6 +1322,8 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     assert.equal(video.muted, true);
     assert.match(container.textContent!, /Source frame 4 · sh_12 · Scene frame 24/);
     assert.match(container.textContent!, /Picture and voice start at source frame 4/);
+    assert.match(container.textContent!, /Cut to sh_13 · 50 → 54 · 4 frames late/);
+    assert.match(container.textContent!, /First spoken frame 12 → 16 · 4 frames late · Last spoken frame 53 → 57 · 4 frames late/);
     await act(async () => button("Pause return")!.click());
     assert.match(container.textContent!, /Source frame 4 · sh_12 · Scene frame 28/);
     assert.deepEqual(sent, []);
@@ -1416,12 +1449,17 @@ it("hears a reply one second early on its approved frame without playing the ski
     const placed = structuredClone(current);
     placed.retake = { record, sourceId: take.id, resolution: 720 };
     placed.conform = returnSlotConform(current.mapping.windows[1]!, preview.start)!;
+    placed.remake!.speech = [{ performanceId: "reply", start: 138, end: 175 }];
     await act(async () => root.render(<ReturnMonitor world={world} review={placed} />));
     assert.match(container.textContent!, /The Cut uses sh_13 from source frames 26–108/);
     assert.deepEqual(returnSyncIntervals(placed).map(({ interval }) =>
       [interval.takeId, interval.sourceIn, interval.sourceEnd]), [[segment.id, 38, 86]]);
     await click("Go to frame 38");
     assert.match(container.textContent!, /Source frame 38 · sh_13 · Scene frame 132/);
+    for (let i = 0; i < 6; i++) await click("Next frame");
+    await click("Mark first");
+    assert.match(container.textContent!, /First visible frame 44Master 44 · same frameBefore trim · Master 68 · 24 frames early/);
+    assert.match(container.textContent!, /First spoken frame 68 → 44 · 24 frames early/);
     assert.deepEqual(sent, []);
     assert.deepEqual(production, before);
   } finally {
@@ -1613,6 +1651,8 @@ for (const cut of [40, 50, 56]) it(cut === 56
     assert.equal(sent.length, 0);
     if (skip) {
       assert.match(container.textContent!, /Use source frames 6–138 for scene frames 0–132/);
+      assert.match(container.textContent!, /Cut to sh_13 · 50 → 56 · 6 frames late/);
+      assert.match(container.textContent!, /Ife · Word comparison unavailable/);
       await act(async () => button("sh_13 · 56")!.click());
       expectPictureFrame(video, 56);
       assert.match(container.textContent!, /Source frame 56 · sh_13 · Scene frame 50/);
