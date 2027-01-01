@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
-  applyTimelineCommands, redoTimelineHistory, returnPictureEdits, returnPictureProposals, returnSlotConform, seedEmptyPictureTimeline, undoTimelineHistory,
+  applyTimelineCommands, redoTimelineHistory, returnGroupSlip, returnPictureEdits, returnPictureProposals, returnSlotConform, returnTailFrames, seedEmptyPictureTimeline, undoTimelineHistory,
   DialogueTimingIntentSchema, returnDialogue, returnSpeechWindow, ReturnSyncReviewSchema, type ProductionBundle, type Take, type TakeRequest, type TimelineClip,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
@@ -19,6 +19,26 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("uses only the ordered, measured tail when all picture cuts agree (#3827)", () => {
+  const pieces = [slot("a", 0, 48, 12, 0, 54), slot("b", 48, 96, 60, 54, 102), slot("c", 96, 136, 108, 102, 142)];
+  const request = { pieces, frameRate: 24, durationFrames: 136, tailFrames: 8, sound: "checked-return-or-master" } as const;
+  const measured = scan(144, 54, 102);
+  assert.equal(returnTailFrames(request, measured), 6);
+  for (const other of [null, scan(141, 54, 102), scan(144, 54), scan(144, 54, 102, 143), scan(144, 54, 103),
+    scan(144, 54.1, 102), scan(150, 57, 105), scan(144, 47, 95)]) {
+    assert.equal(returnTailFrames(request, other), 0);
+  }
+  assert.equal(returnTailFrames({ ...request, sound: "mute-return-keep-master" }, measured), 0);
+  const gap = pieces.map((piece, i) => i === 2 ? { ...piece, sceneStart: 109 } : piece);
+  assert.equal(returnTailFrames({ ...request, pieces: gap }, measured), 0);
+  const { windows } = returnWindows(pieces, measured, 24, 6);
+  assert.deepEqual(returnGroupSlip(windows, 6)?.slots.map(s => [s.sceneStart, s.takeStart, s.takeEnd]),
+    [[12, 6, 54], [60, 54, 102], [108, 102, 142]]);
+  assert.equal(returnGroupSlip(windows, 5), null);
+  assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sourceEnd: 141 } : w), 6), null);
+  assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sceneStart: 109 } : w), 6), null);
+});
 
 it("checks a complete line across three pictures once, on the original source clock (#3827)", () => {
   const shots = ["sh_before", "sh_start", "sh_insert", "sh_end", "sh_after"];

@@ -1475,6 +1475,16 @@ The host rechecks the resulting voice clips and compares the original
 mix with only those voices restored before committing. Cut history
 holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
+
+For a late exchange, `returnTailFrames` checks every detected cut against
+the order. `takes/arrival.ts` keeps that much measured tail in a new final
+segment. The plan, cost shares and existing segments stay intact.
+`returnGroupSlip` maps consecutive shots to the same approved Cut frames.
+Only the first picture needs a trim. The other segments already start at
+their detected cuts. `placedReturnConform` verifies the selected frames
+again. `return-voices.ts` requires both ends of every line to agree with
+the trim, so restoring the masters can leave the pictures alone.
+
 For a single measured shot within a longer order, the request names the
 clip and source frame. `placedReturnConform` rechecks the segment, words
 and trim for a slip. An on-time shot has no trim to recover. When just

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import {
   ProvenanceSchema,
   RETURN_STRIP_FILE,
+  returnTailFrames,
   TopviewDecisionSchema,
   topviewCutScan,
   TakeIdSchema,
@@ -367,6 +368,7 @@ export async function recordTakesFromJob(
     const picture = existingPrimary || mediaName.toLowerCase() === RETURN_STRIP_FILE ? null : ready ? ready.picture
       : await pictureAtArrival(finalMedia, job, mediaHash, options, store.closingSignal);
     if (picture) await atomicWriteFile(join(takeDir, RETURN_STRIP_FILE), picture.png).catch(() => {});
+    const request = job.provider === "topview" ? TopviewDecisionSchema.parse(job.params.topviewDecision).request : null;
     const base = {
       jobId: job.id,
       provider: job.provider,
@@ -384,8 +386,8 @@ export async function recordTakesFromJob(
           : typeof job.params["text"] === "string"
           ? { prompt: job.params["text"] as string }
           : {}),
-      references: job.provider === "topview"
-        ? TopviewDecisionSchema.parse(job.params.topviewDecision).request.inputImages.map(image => image.bindings[0]!.path)
+      references: request
+        ? request.inputImages.map(image => image.bindings[0]!.path)
         : (job.params["references"] as string[] | undefined) ?? [],
       // The seeding frame this clip opened on (§10.4, issue 154), when the dispatch carried one.
       // The schema declared this field long before anything wrote it; the strict frame dispatch
@@ -476,6 +478,11 @@ export async function recordTakesFromJob(
       // A shot the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
       const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec, playsOn: entry.playsOn === true })), cuts, undefined, fixed);
       const { topviewCuts: _scan, topviewPicture: _picture, topviewScoreChanges: _changes, ...segmentParams } = primary.params;
+      // Keep the plan and its cost shares unchanged. Only a new final
+      // segment can own the measured frames after the planned end.
+      const tail = request && scan && bounds.length === request.pieces.length &&
+        bounds.every((bound, i) => !i || (bound.cut.in === "cut" && bound.inSec === scan.cuts[i - 1]))
+        ? returnTailFrames(request, scan) / request.frameRate : 0;
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;
@@ -507,7 +514,7 @@ export async function recordTakesFromJob(
             ...(unconfirmed ? {} : { actualSource: primary.cost.actualSource ?? actualSource }),
             allocated: true,
           },
-          segment: { passTakeId: primaryId, inSec: bound.inSec, outSec: bound.outSec },
+          segment: { passTakeId: primaryId, inSec: bound.inSec, outSec: bound.outSec + (isLast ? tail : 0) },
           // The same source-media measurement, not a per-segment one: the pass media was
           // analyzed once, and decoding each range separately would report numbers nobody took.
           ...(primary.qc ? { qc: primary.qc } : {}),

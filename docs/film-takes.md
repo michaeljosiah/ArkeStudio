@@ -1557,6 +1557,14 @@ Choose **Use picture and checked dialogue** to place the whole take
 and its voices in one edit. One **Undo** restores the previous pictures,
 timing and master recordings. **Redo** brings back picture and voices together.
 
+Suppose both actors speak six frames late and the camera cuts at frame
+78 instead of 72. If every cut and the first and last words of each line
+agree, Studio can start picture and dialogue at source frame 6. Listen
+across the cut. The reply should land on its original beat. This needs
+six spare frames in the final shot, within the tail on the order.
+**Restore master dialogue** keeps those picture frames. Watch the masters
+against them before delivery.
+
 If a pause would change, choose **Review pause change** first. Compare
 the first words and the length of the pause. **Cancel** keeps the
 drawings and recordings. **Confirm timing and use picture and dialogue**
