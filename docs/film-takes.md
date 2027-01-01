@@ -1030,18 +1030,24 @@ spoken cue and the samples to play from the recording can be shorter.
 ### Before checking a live price
 
 Studio’s HappyWan preview keeps your film’s aspect ratio. It supports
-9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Use PNG, JPEG or WebP pictures and
-WAV or MP3 voice guides. A camera clip cannot fill a picture or voice slot.
+9:16, 3:4, 1:1, 4:3, 16:9 and 21:9. Each order covers 2–45 seconds.
+Keep the prompt within 20,000 characters. Use up to 50 PNG, JPEG or WebP
+pictures and 10 WAV or MP3 voice guides. Each guide must last at least
+2 seconds and all guides together can last up to 45 seconds.
 
 If you approved a Stage blockout, select **Use the Stage camera clip** for
 that shot before building the Take Score. The choice starts off, including
 for a retake or **Make final**. For two moves, split the take or choose a
 drawing for one shot and approve the scene again.
 
-Play **Video1** in the ordered references. Check its length, framing and
-placement. It replaces that shot’s composition image. The people’s own
-references and the prompt guide the acting. A camera clip has a higher
-published rate. Review the price and balance before approving generation.
+Play **Video1** in the ordered references. Check its framing and placement.
+Use one silent MP4 lasting 2–45 seconds, up to 200 MiB. It replaces that
+shot’s composition image and guides the camera. Studio asks for a new take.
+The people’s own references and the prompt guide the acting.
+
+At the [published rates](development/film-route-qualification.md#happywan-contract-check),
+a six-second 720p take costs 3 credits with pictures alone or 6 with a
+camera clip. Check the current price and balance before approving generation.
 Watching the movie or building the Take Score leaves it on this computer.
 Camera following and voice matching remain unverified with the live service.
 

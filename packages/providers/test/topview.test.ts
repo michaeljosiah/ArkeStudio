@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createHash } from "node:crypto";
-import { happyWanBody, happyWanEstimate, happyWanReference, takeInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
+import { happyWanBody, happyWanEstimate, happyWanReference, takeInputs, takeMediaInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
   topviewBudget, topviewRefusal, ulid, type TopviewSubmission } from "@arke-studio/contracts";
 import { createProviderClients } from "../src/registry.js";
 import type { SubmitRequest } from "../src/types.js";
@@ -21,6 +21,7 @@ const request = TakeRequestSchema.parse({
 });
 function setup(onRequest?: (path: string) => void, score = request) {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
+  const api: string[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
     billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
     filePath: "https://cdn.topview.ai/take.mp4?signature=secret", errorCode: undefined as unknown, httpStatus: 200,
@@ -45,12 +46,13 @@ function setup(onRequest?: (path: string) => void, score = request) {
         if (mock.downloadFault === "limit") return new Response("video", { headers: { "content-length": "999999999999" } });
         return new Response("video");
       }
+      api.push(init?.method + " " + path + parsed.search);
       const headers = new Headers(init?.headers);
       assert.equal(headers.get("Authorization"), "Bearer private-token");
       assert.equal(headers.get("Topview-Uid"), "account");
       if (path.endsWith("/estimate")) {
-        assert.deepEqual(JSON.parse(String(init?.body)), { model: "HappyWan", taskType: "omni_reference", resolution: 720,
-          duration: 4, aspectRatio: "16:9", count: 1, hasReferenceVideo: !!score.inputVideos?.length });
+        assert.deepEqual(JSON.parse(String(init?.body)), { model: "HappyWan", taskType: "omni_reference", resolution: score.resolution,
+          duration: score.duration, aspectRatio: score.aspectRatio, count: 1, hasReferenceVideo: !!score.inputVideos?.length });
         return reply({ estimatedCredits: mock.price, estimatedPayableCredits: mock.benefit ? 0 : mock.price, billingMode: mock.billingMode });
       }
       if (path === "/user/credit/detail") return reply({ uid: "account", remainCredit: mock.balance, apiKeyMap: { secret: "other-token" } });
@@ -83,7 +85,7 @@ function setup(onRequest?: (path: string) => void, score = request) {
     bytes: new Map(["frame", "read", "stage"].map(item => [sha(item), Buffer.from(item)])), revalidate: async () => {},
   };
   const input: SubmitRequest = { model: "topview-happywan", capability: "video", params: {}, topview };
-  return { mock, captured, calls, uploads, bodies, client, input, topview, submit: () => client.submit(key, input) };
+  return { mock, captured, calls, api, uploads, bodies, client, input, topview, submit: () => client.submit(key, input) };
 }
 
 it("checks live terms without media, then uploads in order and submits only file IDs, polls and retrieves once", async () => {
@@ -122,8 +124,6 @@ it("prices one camera reference before upload and submits it in auto mode with t
   const score = cameraScore();
   const { client, topview, submit, uploads, bodies, mock, calls } = setup(undefined, score);
   assert.equal(score.estimate.totalHundredths, 400);
-  assert.equal(happyWanEstimate(96, 24, 480, true).estimate.totalHundredths, 240);
-  assert.equal(happyWanEstimate(96, 24, 1080, true).estimate.totalHundredths, 800);
   assert.ok(!Object.hasOwn(request, "inputVideos"));
   const terms = await client.topviewPricing!(key, score);
   assert.equal(terms.payableMicros, 2_000_000);
@@ -142,9 +142,66 @@ it("prices one camera reference before upload and submits it in auto mode with t
     inputVideos: [{ name: "Video1", fileId: "file1" }], inputAudios: [{ name: "Audio1", fileId: "file2" }] }]);
 });
 
+it("keeps the published HappyWan rates separate for pictures and a camera reference (#3825)", () => {
+  for (const [resolution, still, camera] of [[480, 30, 60], [720, 50, 100], [1080, 100, 200]] as const) {
+    for (const video of [false, true]) {
+      const rate = video ? camera : still;
+      const score = { ...(video ? cameraScore() : request), resolution, ...happyWanEstimate(96, 24, resolution, video) };
+      assert.equal(score.estimate.totalHundredths, 4 * rate);
+      assert.equal(topviewBudget(score, { payableMicros: 0 }), 4 * rate * 10_000);
+    }
+  }
+});
+
+it("orders 50 images, one camera and 45 seconds of guides through the reviewed endpoints (#3825)", async () => {
+  // Distinct stand-ins for approved bytes. Only the HTTP double sees these handles.
+  const images = Array.from({ length: 50 }, (_, i) => `room-${i}.${["png", "jpg", "jpeg", "webp"][i % 4]}`);
+  const guides = Array.from({ length: 10 }, (_, i) => `line-${i}.${i % 2 ? "wav" : "mp3"}`);
+  const files = [...images, "stage.mp4", ...guides];
+  const refs = takeInputs([
+    ...images.map(path => ({ binding: { ...binding, role: "room" as const, path }, digest: sha(path) })),
+    { binding: { ...binding, role: "camera", path: "stage.mp4" }, digest: sha("stage.mp4"), durationSec: 45 },
+    ...guides.map((path, i) => ({ binding: { ...binding, role: "guide" as const, path }, digest: sha(path), durationSec: i ? 2 : 27 })),
+  ]);
+  const score = TakeRequestSchema.parse({ ...request, ...refs, durationFrames: 1080, ...happyWanEstimate(1080, 24, 720, true),
+    pieces: [{ ...request.pieces[0], endFrame: 1080, takeEnd: 1080 }],
+    prompt: takeMediaInputs(refs).map(happyWanReference).join(" ").padEnd(20_000, "a") });
+  assert.equal(TakeRequestSchema.safeParse({ ...score, prompt: score.prompt + "a" }).success, false);
+  const { client, mock, topview, submit, api, uploads, bodies } = setup(undefined, score);
+  topview.bytes = new Map(files.map(path => [sha(path), Buffer.from(path)]));
+  mock.balance = "50";
+  topview.decision.quote.balanceMicros = 50_000_000;
+  assert.equal(topview.decision.approval.budgetMicros, 45_000_000);
+  const { remoteId } = await submit();
+  await client.poll(key, remoteId);
+  const terms = ["GET /user/credit/detail", "POST /v1/agent/topview/generation/credit/estimate"];
+  const transfers = files.flatMap((path, i) =>
+    ["GET /v1/upload/credential?format=" + path.split(".").at(-1), "GET /v1/upload/check?fileId=file" + i]);
+  assert.deepEqual(api, [...terms, ...transfers, ...terms,
+    "POST /v1/common_task/omni_reference/task/submit", "GET /v1/common_task/omni_reference/task/query?taskId=task"]);
+  assert.deepEqual(uploads, files);
+  const handles = (name: string, count: number, start: number) => Array.from({ length: count }, (_, i) =>
+    ({ name: name + (i + 1), fileId: "file" + (start + i) }));
+  assert.deepEqual(bodies, [{ model: "HappyWan", prompt: score.prompt, omniReferenceTaskType: "auto",
+    generatingCount: 1, duration: 45, resolution: 720, aspectRatio: "16:9",
+    inputImages: handles("Image", 50, 0), inputVideos: handles("Video", 1, 50), inputAudios: handles("Audio", 10, 51) }]);
+  for (const limit of ["images", "guides", "seconds"]) {
+    const invalid = structuredClone(score);
+    if (limit === "images") invalid.inputImages.push({ ...invalid.inputImages[0]!, name: "Image51", digest: sha("extra") });
+    if (limit === "guides") {
+      invalid.inputAudios[0]!.durationSec = 2;
+      invalid.inputAudios.push({ ...invalid.inputAudios[0]!, name: "Audio11", digest: sha("extra") });
+    }
+    if (limit === "seconds") invalid.inputAudios[0]!.durationSec = 27.001;
+    const before = api.length;
+    await assert.rejects(client.topviewPricing!(key, invalid), /50 pictures|10 guides/);
+    assert.equal(api.length, before, limit);
+  }
+});
+
 it("refuses a camera clip used twice, out of scope, unsupported or changed after review (#3825)", async () => {
   const original = cameraScore();
-  for (const edit of ["also drawing", "not ordered", "same bytes", "too short", "too long", "wrong format", "missing marker", "second clip", "edit"]) {
+  for (const edit of ["also drawing", "not ordered", "same bytes", "too short", "too long", "wrong format", "missing marker", "second clip", "edit", "extend"]) {
     const score = structuredClone(original);
     const camera = score.inputVideos![0]!;
     const shot = camera.bindings[0]!;
@@ -156,7 +213,7 @@ it("refuses a camera clip used twice, out of scope, unsupported or changed after
     if (edit === "wrong format") shot.path = "frame.jpg";
     if (edit === "missing marker") score.prompt = "<<<Image1>>>";
     if (edit === "second clip") score.inputVideos!.push(camera);
-    if (edit === "edit") Object.assign(score, { omniReferenceTaskType: "edit" });
+    if (edit === "edit" || edit === "extend") Object.assign(score, { omniReferenceTaskType: edit });
     const { client, calls } = setup();
     await assert.rejects(client.topviewPricing!(key, score), /camera|reference|upload/i, edit);
     assert.deepEqual(calls, []);

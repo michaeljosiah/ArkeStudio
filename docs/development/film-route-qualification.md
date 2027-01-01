@@ -19,6 +19,45 @@ No row qualifies visible speech. An upload, similar timbre, correct transcript
 or good composition alone cannot establish alignment. Recheck after changing
 the model revision, audio mode, reference handling or timing behavior.
 
+## HappyWan contract check
+
+Checked on 1 January 2027 against Topview’s [Omni Reference guide and rates](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
+and [upload formats](https://docs.topview.ai/reference/get_upload_credential).
+The [route catalogue](../../packages/providers/src/manifest-data.ts) offers
+standard HappyWan as a separate preview. The [Take Score](../../packages/contracts/src/take-request.ts)
+uses the following subset for #3825 (SPEC-069 R-25–R-27, R-67 and R-70).
+
+| Setting | Topview | Studio preview |
+|---|---|---|
+| Output | 2–45 whole seconds, 480p, 720p or 1080p | One result at the film’s fixed ratio. No adaptive framing. |
+| Prompt and images | 20,000 characters and up to 50 images | Same limits. PNG, JPEG or WebP. |
+| Video | Up to 10 clips, each 2–45 seconds and at most 200 MiB, 45 seconds total | One silent Stage MP4 within those limits. Use `auto` for camera direction. Never edit or extend the blockout. |
+| Audio | Up to 10 clips, each 2–45 seconds, 45 seconds total | WAV or MP3 guides in `inputAudios`, or keep the recordings local. Studio sends no sound switch. Check the return separately. |
+| Combined inputs | Up to 70 | Up to 61 after limiting the order to one camera clip. |
+
+Published credits per second of output depend on whether the input includes
+video, even in `auto` mode. Sound adds no separate charge.
+
+| Input | 480p | 720p | 1080p |
+|---|---:|---:|---:|
+| Without a camera clip | 0.30 | 0.50 | 1.00 |
+| With a camera clip | 0.60 | 1.00 | 2.00 |
+
+Follow one approved order through the [Topview client](../../packages/providers/src/clients/topview.ts).
+
+1. Read the [API balance](https://docs.topview.ai/reference/query_user_credit)
+   and [estimate](https://docs.topview.ai/reference/estimate-task-credits).
+   Send settings only, including `hasReferenceVideo`. Budget the higher of
+   the payable estimate and the published amount. Require a readable balance
+   above that budget. The price can still change.
+2. After approval, repeat those checks. For each [upload](https://docs.topview.ai/reference/upload-api-usage),
+   request a credential, check permission again, PUT the approved bytes to
+   the signed URL without API headers and verify the file ID.
+3. Recheck terms before [submission](https://docs.topview.ai/reference/omni_reference_submit_task).
+   Send the prompt and ordered file IDs. [Poll the original task](https://docs.topview.ai/reference/omni_reference_query_task)
+   for the result and charge. Hold an uncertain submission without an ID
+   for review. Studio cannot cancel a remote task.
+
 ## Reproduce the offline checks
 
 Run from the repository root with the locked dependencies installed.
@@ -29,25 +68,17 @@ node --import tsx --test packages/contracts/test/delivery-scopes.test.ts
 node --import tsx --test packages/coordinator/test/productions/topview-dialogue.test.ts packages/coordinator/test/productions/animatic-approval.test.ts
 ```
 
-The [Take Score compiler](../../packages/contracts/src/take-request.ts) and
-[route catalogue](../../packages/providers/src/manifest-data.ts) describe the
-Studio preview. It requests one 480p, 720p or 1080p output lasting 2–45 whole
-seconds. It accepts up to 50 images and 10 guides of 2–45 seconds each, at
-most 45 seconds of guide audio in total.
+The [provider double](../../packages/providers/test/topview.test.ts) checks
+all six rates and the exact API calls for a 45-second order with 61 files.
+Try one extra picture, one extra guide or one extra millisecond of audio.
+Each should stop before the balance check.
 
 Check the [camera choice](../film-takes.md#before-checking-a-live-price)
 separately. It starts off, including on a retake. A route that supports
-camera references can use one approved silent Stage MP4 in `auto` mode.
-Choose a clip lasting 2–45 seconds and no larger than 200 MiB. Check
-that **Video1** replaces only its shot’s composition image. Keep the cast
-references and voice guides in their own roles.
-
-The [Topview client](../../packages/providers/src/clients/topview.ts)
-sets `hasReferenceVideo` to `true` on the [estimate](https://docs.topview.ai/reference/estimate-task-credits)
-when the request includes the clip and `false` otherwise. Check both in
-the [provider double](../../packages/providers/test/topview.test.ts).
-The estimate sends settings only. Check the separate price and permissions
-before any upload. A still-only run cannot qualify this mode.
+camera references must show **Video1** in place of just its shot’s
+composition image. Keep cast references and voice guides in their own
+roles. An unsupported route must stop and offer a drawing or another route.
+A still-only run cannot qualify the camera mode.
 
 Test all six explicit [film ratios](../film-takes.md#before-checking-a-live-price).
 Verify that a saved 5:4 request, a video in a voice slot, a mismatched role
