@@ -478,6 +478,11 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       {review.cuts?.map((at, i) => <Button key={i} size="sm" variant="outline" disabled={at >= length}
         onClick={() => jump(at)}>Detected · {at}</Button>)}
     </div>
+    {!failed && !group && !mapped && dialogueMix?.shortBackgroundFrames.map(at => <p key={at}>
+      <Button size="sm" variant="outline" onClick={() => seek(at)}>First word · frame {at}</Button>{" "}
+      A background clip is too short for the full dip. The dialogue preview keeps the original dip for this line.
+      Compare with the approved sound.
+    </p>)}
     <OriginalTiming review={review} />
     {placed && <p>The Cut uses {placed.shotId} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
       {" "}Both cuts stay in place.</p>}

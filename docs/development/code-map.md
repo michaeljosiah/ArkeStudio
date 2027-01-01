@@ -1593,7 +1593,10 @@ clip from the approved Dialogue start minus look ahead to its end plus
 release. That interval covers both mixes because the returned words must
 fit the same clip. Bed edges outside it stay fixed. A gap inside it, a
 fade, a gate, a ride or an overlapping spot still blocks the change.
-`returnDialogueAudition` previews the measured speech regions.
+`returnDialogueAudition` previews the measured speech regions. If a steady
+background clip misses an edge of the dip, `shortBackgroundFrames` gives
+`ReturnMonitor` the returned first word of each affected line. Seeking
+to that source frame leaves the Cut and the review unchanged.
 After confirmation `takeSound.dip` holds
 the same source frame bounds. `audioFromTimeline` resolves those frames
 into the shared preview and export speech regions. The editor keeps

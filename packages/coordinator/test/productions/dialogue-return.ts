@@ -912,6 +912,7 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     const audition = returnDialogueAudition(copy);
     assert.ok(audition);
     assert.equal(!!audition.dips[0], follows, `spot from ${startSec} to ${endSec}`);
+    assert.deepEqual(audition.shortBackgroundFrames, follows ? [] : [24]);
   }
   for (const edit of ["music", "held level", "short spot", "joined speech", "no ducking", "early dip", "long release"]) {
     const copy = structuredClone(mixReview);
@@ -925,7 +926,9 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
     if (edit === "early dip") snapshot.plan.mix.lookAheadMs = 600;
     if (edit === "long release") snapshot.plan.mix.releaseMs = 600;
     copy.remake!.record.snapshot = JSON.stringify(snapshot);
-    assert.equal(returnDialogueAudition(copy)?.dips[0]?.startFrame, edit === "music" ? 24 : undefined, edit);
+    const audition = returnDialogueAudition(copy);
+    assert.equal(audition?.dips[0]?.startFrame, edit === "music" ? 24 : undefined, edit);
+    assert.deepEqual(audition?.shortBackgroundFrames, edit === "short spot" ? [24] : [], edit);
   }
   const use = returnVoiceChange(production, media, source.id);
   assert.ok(use?.checked?.pauses[0]);

@@ -1376,6 +1376,12 @@ from frames 10–74 at 24 fps. Check silence outside it, full level at
 0.65 seconds, the dip at 1.25 and recovery at 3. Undo and restore the
 master separately. Both should keep the original room clip.
 
+In `topview-return.test.tsx`, end the room recording during the second
+line’s release. The first dip follows the question. The reply keeps the
+original dip. Choose **First word** to see source frame 88 without
+sending an edit or a review. Restore the full clip and check that the
+warning and the jump disappear.
+
 Check the two filed segments, original room track, unchanged scene length
 and one Undo after reopening. Changing either the returned MP4 or the retained
 room track must leave the Cut alone. In the client test above, compare first,
