@@ -2007,6 +2007,21 @@ it("saves only the reviewed voice and frames and requires another watch after re
     production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: ulid(),
       decision: { kind: "reopen" }, previousId: repairId });
     assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, clip), null);
+    // The newly approved movie starts six frames into the source. Only
+    // the current master can be reviewed here, never a new paid order.
+    const revised = { ...current, mapping: null, remake: null, retake: null, revisedSync: {
+      record: { ...record, requestId: ulid() }, sourceId: take.id, speech: current.remake.speech ?? null,
+      windows: [{ clipId: clip.id, shotId: "sh_13", takeId: current.slots[1]!.segmentId,
+        plannedIn: 56, suggestedIn: 56, sceneStart: 120, takeStart: 56, takeEnd: 139, duration: 83 }],
+    } };
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor review={revised} world={world} /></MemoryRouter>));
+    assert.match(container.textContent!, /source frames 56–79 · Needs review/);
+    assert.ok(button("Watch with master"));
+    assert.equal(button("Go to retake"), undefined);
+    assert.equal(button("Preview slot"), undefined);
+    await click("Go to frame 56");
+    assert.match(container.textContent!, /Revised scene frame 120/);
+    assert.equal(syncRepairFrame(revised, production.returnSyncReviews, repairId, clip), null);
     assert.equal(sent.length, 2);
   } finally { await act(async () => root.unmount()); }
 });

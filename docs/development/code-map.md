@@ -1969,6 +1969,14 @@ reviewed at that scene position. A slip, reverse or speed change can
 break that pairing inside a one-frame export. Use the surviving scene
 anchor and the export offset. A cutaway outside the passage keeps its
 own timing. No review records change.
+
+When a later animatic approval pins a muted movie, `approvedMovieSlots`
+in `return-sync.ts` reads its source trims and scene positions. Both
+`filmReturnWarning` and the monitor use those slots and the new approval’s
+recordings. `topviewReturnReview` exposes `revisedSync` only for the current
+edit. The original Take Score stays historical. A sync decision gives
+no authority to place the old return again or submit another order.
+
 The export sheet, Production Chat action and
 coordinator `export-cut` check other presets before encoding. The Cut's
 mute and track controls stay in charge. See client `test/exports.test.tsx`

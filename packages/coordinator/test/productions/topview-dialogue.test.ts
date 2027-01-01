@@ -1490,6 +1490,45 @@ for (const delay of [0, 6]) it(delay ? "places late pictures with local masters 
   assert.match(filmReturnWarning(production(), { ...plan, audio: plan.audio.slice(1) })!, /approved recording/);
   const doubled = [...plan.audio, { ...plan.audio[0]!, path: review.sourcePath! }];
   assert.match(filmReturnWarning(production(), { ...plan, audio: doubled })!, /overlap/);
+
+  // A revised animatic now contains the movie itself. The original order
+  // still names the drawing and cannot vouch for the new mix.
+  const state = production().timeline;
+  assert.ok(state?.status === "ready");
+  await placeSelectedPerformance(fixture.store, { ...base, kind: "place-selected-performance",
+    requestId: ulid(), performanceId: recordings[0]!.id, expectedTimelineRevision: state.timeline.revision,
+    expectedTimelineHash: state.hash!, expectedSelectionHash: production().performanceReview.selectionHash,
+    leadInSec: .625, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+  const revised = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  assert.ok(revised.ok);
+  const decision = animaticDecision(production(), revised.range);
+  assert.ok(decision.ok);
+  const next = ulid();
+  await approveAnimatic(fixture.store, { ...base, kind: "approve-animatic", sceneId,
+    previousId: request.approvalId, expectedDigest: sha256(decision.snapshot), requestId: next });
+  await fixture.reopen();
+  const warning = () => filmReturnWarning(production(), revised.range.plan);
+  assert.match(warning() ?? "", new RegExp("Sync needs review at Cut frame " + (revised.range.startFrame + 15)));
+  const inspect = () => topviewReturnReview(production(), pass, "sh_12", fixture.store.getBundle().artifacts)!;
+  const revisedReview = inspect();
+  assert.equal(revisedReview.remake, null);
+  assert.equal(revisedReview.retake, null);
+  assert.equal(revisedReview.mapping, null);
+  assert.deepEqual(revisedReview.decision.request, request);
+  const passages = () => returnSyncIntervals(inspect(), production().returnSyncReviews);
+  assert.deepEqual(passages().map(({ interval: i, latest }) => [i.approvalId, i.sceneStart, i.sourceIn, i.sourceEnd, latest]),
+    [[next, 15, 15 + delay, 63 + delay, undefined], [next, 84, 84 + delay, 132 + delay, undefined]]);
+  const decide = (interval: typeof original) => reviewReturnSync(fixture.store, { ...base, kind: "review-return-sync",
+    requestId: ulid(), previousId: null, interval, decision: { kind: "matched" } });
+  await assert.rejects(decide(intervals[0]!.interval), /changed/);
+  await decide(passages()[0]!.interval);
+  assert.match(warning() ?? "", new RegExp("Sync needs review at Cut frame " + (revised.range.startFrame + 84)));
+  await decide(passages()[1]!.interval);
+  await fixture.reopen();
+  assert.equal(warning(), null);
+  assert.deepEqual(production().returnSyncReviews?.map(row => row.decision.kind), ["offscreen", "offscreen", "matched", "matched"]);
+  assert.match(filmReturnWarning(production(), plan) ?? "", /approved recording/);
+  assert.equal(jobs.length, 1);
 });
 
 async function measureMasters({ store, base, recordings, blocks }: Awaited<ReturnType<typeof dialogue>>) {

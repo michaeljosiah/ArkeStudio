@@ -1788,6 +1788,12 @@ reading shortcut needs one use of the selected master on the host.
 If you used it twice or chose another recording, check the Dialogue
 lane on the Cut. Reopening the decision retires its shortcuts.
 
+If you keep the muted movie and approve a revised animatic, open
+**Take diagnostics** again. **Watch with master** plays the revised
+mix at the source frames you kept. Review each speaking passage before
+final delivery. The earlier decisions stay in the history. The Sent
+Take Score still shows the original order.
+
 Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.
 This review leaves your edit, original voice and delivery approval alone.
