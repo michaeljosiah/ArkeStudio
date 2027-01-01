@@ -1619,6 +1619,78 @@ async function measureMasters({ store, base, recordings, blocks }: Awaited<Retur
   return lines;
 }
 
+it("rejects an earlier independent return without undoing the other picture or voice (#3827, #3828)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { store, production, productionId, sceneId, cut, recordings, dir, base } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const lines = await measureMasters(fixture);
+  const capture = () => {
+    const result = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+    assert.ok(result.ok);
+    return result.range;
+  };
+  for (const slot of cut.range.slots) {
+    const { approval } = await quote([slot.clipId]);
+    assert.equal((await service.run(approval)).kind, "queued");
+  }
+  for (const [i, input] of jobs.entries()) {
+    const incoming = input.landing!.dir, movie = incoming + "/take.mp4";
+    await mkdir(join(dir, incoming), { recursive: true });
+    await writeFile(join(dir, movie), await lateReply(dir, recordings[i]!));
+    const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+    const [take] = await fileCheckedMovie(store, job, 72);
+    assert.ok(take);
+    await checkSegmentWords(store, [take], [lines[i]!], 18, 0);
+    const pair = returnPictureAndVoices(production(), store.getBundle().artifacts, take.id);
+    assert.ok(pair);
+    await applyReturnConform(store, { ...base, kind: "apply-return-conform", requestId: ulid(), sourceId: take.id,
+      sound: "picture-and-take", groupId: pair.groupId, expectedDigest: pair.expectedDigest });
+  }
+  await fixture.reopen();
+  const original = production(), placed = capture();
+  const shotId = "sh_12", takeId = original.selections[shotId]!.acceptedTakeId!;
+  const plan = returnRestoration(original, takeId, shotId);
+  assert.ok(plan?.combined, "review the question without undoing the reply");
+  assert.equal(plan.laterPlacements, 1);
+  assert.equal(plan.laterMixEdits, 0);
+  assert.deepEqual(plan.selections.map(item => item.shotId), [shotId]);
+  assert.equal(plan.dialogue.length, 1);
+  const replyId = original.selections.sh_13!.acceptedTakeId!;
+  for (const fault of ["wrong clip", "changed trim", "missing order", "unrelated edit"]) {
+    const film = structuredClone(original);
+    assert.ok(film.timeline?.status === "ready");
+    const reply = film.takes.find(item => item.id === replyId)!;
+    const entry = film.timeline.timeline.history.undo.at(-1)!;
+    assert.ok(entry.kind === "change");
+    if (fault === "wrong clip") {
+      const decision = TopviewDecisionSchema.parse(reply.params.topviewDecision);
+      decision.request.pieces[0]!.clipId = cut.range.slots[0]!.clipId;
+      reply.params.topviewDecision = decision;
+    }
+    if (fault === "changed trim") film.selections.sh_13!.trimInSec = 1;
+    if (fault === "missing order") delete reply.params.topviewDecision;
+    if (fault === "unrelated edit") entry.letterbox = { before: null, after: null };
+    assert.equal(returnRestoration(film, replyId, "sh_13"), null, fault);
+    assert.equal(returnRestoration(film, takeId, shotId), null, fault);
+  }
+  const citation = { sheet: "maren-kest", field: "appearance" as const, note: "The coat changed." };
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "undo", baseRevision: plan.baseRevision,
+    restoreReturn: { takeId, shotId, timelineHash: plan.timelineHash, citation } });
+  await fixture.reopen();
+  const restored = capture();
+  assert.deepEqual(restored.slots, [cut.range.slots[0], placed.slots[1]]);
+  assert.deepEqual(restored.plan.audio, [cut.range.plan.audio[0], placed.plan.audio[1]]);
+  assert.deepEqual(production().takes, original.takes);
+  assert.equal(production().reviews.at(-1)?.decision, "reject");
+  assert.ok(returnRestoration(production(), replyId, "sh_13")?.combined);
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "redo", baseRevision: plan.baseRevision + 1 });
+  await fixture.reopen();
+  assert.deepEqual(capture().slots, placed.slots);
+  assert.deepEqual(capture().plan.audio, placed.plan.audio);
+  assert.equal(production().reviews.length, original.reviews.length + 1);
+  assert.equal(jobs.length, 2);
+});
+
 function fileCheckedMovie(store: WorldStore, job: Job, sampledFrames: number) {
   return fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" }, {
     analyzer: { analyze: async () => ({ ok: true, qc: { method: "adjacent-framemd5-v1", scope: "source-media",

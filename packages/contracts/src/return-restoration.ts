@@ -3,7 +3,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { linearizeSceneFlow } from "./scene-flow.js";
 import { clipTakeClock } from "./score-sound.js";
 import { masterTracks } from "./return-voices.js";
-import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type ProductionTimeline, type TimelineChangeHistoryEntry, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, holdDialogueStart, undoTimelineHistory, type ProductionTimeline, type TimelineChangeHistoryEntry, type TimelineClip, type TimelineHistoryEntry } from "./timeline.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -30,14 +30,29 @@ function changesOtherSettings(entry: TimelineChangeHistoryEntry) {
     entry.transitions || entry.pictureLook || entry.letterbox || entry.library;
 }
 
-/** SPEC-069 R-33, SPEC-037 R-16–17. Skip later edits only when confined
- * to mix settings, independent of picture and timing. Never infer a prior
- * drawing from the current story, or decide scope from an edit label. */
+/** SPEC-069 R-33, R-48. A later return can stay on the Cut if it is
+ * independently reversible and neither order uses the other's shots,
+ * continuity selections, clips or readings. Never trust an edit label. */
 export function returnRestoration(production: ProductionBundle, takeId: string, shotId: string) {
+  if (production.timeline?.status !== "ready") return null;
+  const result = placement(production, takeId, shotId, production.timeline.timeline.history.undo);
+  if (!result) return null;
+  const { plan, later, scope } = result;
+  for (const entry of later) {
+    const change = entry.selections.find(item => item.after?.acceptedTakeId !== item.before?.acceptedTakeId);
+    if (!change?.after?.acceptedTakeId) return null;
+    const other = placement(production, change.after.acceptedTakeId, change.shotId, [entry]);
+    if (!other || other.scope.some(id => scope.includes(id))) return null;
+  }
+  return { ...plan, laterPlacements: later.length };
+}
+
+// SPEC-037 R-16–17. Rebuild one exact inverse from the journal. Retain
+// independent edits in their original order on Undo.
+function placement(production: ProductionBundle, takeId: string, shotId: string, undo: TimelineHistoryEntry[]) {
   const state = production.timeline;
   if (state?.status !== "ready" || !state.hash || production.selections[shotId]?.acceptedTakeId !== takeId) return null;
-  const { undo } = state.timeline.history;
-  const index = undo.findLastIndex(item => item.kind === "change" && item.selections.length > 0);
+  const index = undo.findLastIndex(item => item.kind === "change" && item.selections.some(change => change.shotId === shotId));
   const entry = undo[index];
   if (entry?.kind !== "change" || !entry.selections.length || changesOtherSettings(entry) || entry.mix) return null;
 
@@ -48,11 +63,11 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   const parsed = TopviewDecisionSchema.safeParse(source.params.topviewDecision);
   if (!parsed.success || parsed.data.request.productionId !== production.meta.id) return null;
   const { request } = parsed.data;
-  const mixes: TimelineChangeHistoryEntry[] = [];
+  const kept: TimelineChangeHistoryEntry[] = [];
   const soundEdits: TimelineChangeHistoryEntry[] = [];
   for (const later of undo.slice(index + 1)) {
     if (later.kind !== "change" || changesOtherSettings(later)) return null;
-    if (later.mix && !later.clips.length) mixes.push(later);
+    if (later.selections.length || (later.mix && !later.clips.length)) kept.push(later);
     else if (!later.mix && later.clips.length) soundEdits.push(later);
     else return null;
   }
@@ -82,7 +97,7 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     return [{ clipId: clip.id, startFrame: clip.startFrame, source: read, speaker: cue?.speaker }];
   })).sort((a, b) => a.startFrame - b.startFrame);
   const dialogue = voices(state.timeline);
-  const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...mixes, entry, ...soundEdits] };
+  const history = { ...state.timeline.history, undo: [...undo.slice(0, index), ...kept, entry, ...soundEdits] };
   let timeline = { ...state.timeline, history };
   let playing = dialogue;
   for (let i = soundEdits.length; i > 0; i--) {
@@ -209,8 +224,12 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
     changes.push({ shotId, from: preview(actual, production.selections), to: preview(original, priorSelections) });
   }
   if (replaced.size || !same(edges(changes.map(change => change.from)), edges(changes.map(change => change.to)))) return null;
-  return { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: mixes.length, changes,
+  const later = kept.filter(item => item.selections.length);
+  const scope = [source.id, ...seen, ...request.pieces.flatMap(piece => [piece.shotId, piece.clipId]),
+    ...entry.clips.map(item => item.after!.id), ...cues.keys()];
+  const plan = { baseRevision: timeline.revision, timelineHash: state.hash, laterMixEdits: kept.length - later.length, changes,
     dialogue, combined, pictureUndo: timeline, soundUndos: soundEdits.reverse(),
     selections: entry.selections.map(change => ({ shotId: change.shotId, previous: change.before,
       picture: switched.has(change.shotId), continuity: continuity.has(change.shotId) })) };
+  return { plan, later, scope };
 }

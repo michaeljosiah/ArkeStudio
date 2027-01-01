@@ -1443,6 +1443,16 @@ must leave the note available. Also try **Reject and keep picture**.
 Use Enter at compact and desktop widths with unavailable portraits and
 check that every cited sheet and frame range remains readable.
 
+For the earlier independent return in `topview-dialogue.test.ts`, place
+the question and reply from separate orders with their checked voices.
+Reopen and reject the question. Check the original drawing and master,
+the unchanged reply, both charges and one rejection after Redo. Repeat
+with a mismatched clip, a changed trim and a missing order. Each must
+stop the shortcut. In `topview-return.test.tsx`, check that a shared
+picture prevents restoration even when neither selection needs a trim.
+For separate orders, check that the review lists only the shots to
+restore and explains which takes stay on the Cut.
+
 In `topview-dialogue.test.ts`, place a complete return with its checked
 dialogue in one revision. Compare its slots and audio with the verified
 two-step edit. Reopen, undo and redo. Try the measured reaction with a
