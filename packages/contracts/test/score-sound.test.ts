@@ -44,7 +44,8 @@ describe("the Score's sound board", () => {
     three!.audio = { kind: "vo", speaker: "ife", line: "Later." };
     const choices = () => dialogueLinkChoices(made, current, reply.id);
     assert.deepEqual(choices().map(item => item.shot.id), [one!.id, two!.id]);
-    assert.deepEqual(dialogueLinkChoices(made, current, first.id), [], "one existing link is unambiguous");
+    assert.deepEqual(dialogueLinkChoices(made, current, first.id).map(item => item.shot.id), [two!.id],
+      "the listener can cover the question without displacing the voiceover");
     const target = { productionId: made.meta.id, sceneId: current.id, shotId: two!.id, sceneVersion: 1,
       blockId: reply.id, speakerSheetId: reply.speaker, authoredTextHash: textDigest };
     made.performanceReview.selections[performanceLineKey(target)] = {
@@ -58,6 +59,16 @@ describe("the Score's sound board", () => {
     assert.deepEqual(resolvePerformanceLine(current, two!.id), { ok: true, text, speakerSheetId: "ade", blockId: reply.id });
     assert.deepEqual(resolvePerformanceLine(current, one!.id), { ok: true, text, speakerSheetId: "ife", blockId: first.id });
     assert.deepEqual(resolvePerformanceLine(current, three!.id), { ok: true, text: "Later.", speakerSheetId: "ife" });
+    assert.deepEqual(choices(), [], "never move the reply onto an earlier shot or hide the voiceover");
+    delete three!.audio;
+    assert.deepEqual(choices().map(item => item.shot.id), [three!.id]);
+    reply.text = "Wait here.";
+    assert.deepEqual(choices(), [], "confirm the changed wording first");
+    reply.text = text;
+    Object.assign(three!, choices()[0]!.confirm());
+    assert.deepEqual(three!.covers, change.covers);
+    assert.deepEqual(choices(), [], "no duplicate links");
+    assert.deepEqual(made.performanceReview, before.performanceReview);
     two!.covers = [...change.covers, ...change.covers];
     assert.deepEqual(choices().map(item => item.duplicates), [2]);
     current.script.blocks.push({ ...reply });

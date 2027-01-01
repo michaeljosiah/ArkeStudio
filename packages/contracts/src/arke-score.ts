@@ -226,20 +226,25 @@ export function actionLinkChoices(scene: SceneRecord, blockId: string) {
   return linkChoices(orderedShots(scene), blocks[0]!);
 }
 
-/** Repair a spoken occurrence in place. A missing link can return to the
- * shot holding its reading, but must never displace a shot's own speech. */
+/** Read assigns each line to its first view. Only add angles after it so
+ * the new link cannot move the line or replace a shot's own speech. */
 export function dialogueLinkChoices(production: ProductionBundle, scene: SceneRecord, blockId: string) {
   const block = scene.script?.blocks.find(item => item.id === blockId);
   if (block?.kind !== "dialogue") return [];
   const shots = screenplayEntryShots(production, scene);
-  const linked = shots.some(shot => shot.covers?.some(cover => cover.blockId === blockId));
+  const linked = shots.filter(shot => shot.covers?.some(cover => cover.blockId === blockId));
   const readings = Object.values(production.performanceReview.selections).filter(({ target, performanceId }) =>
     performanceId && target.sceneId === scene.id && target.blockId === blockId);
-  return linkChoices(shots, block).filter(({ shot, duplicates }) => {
-    if (linked) return duplicates > 1;
-    if (!shot.covers?.length && spokenLine(shot)) return false;
-    return readings.every(({ target }) => target.shotId === shot.id);
-  });
+  const choices = linkChoices(shots, block).filter(({ shot }) => shot.covers?.length || !spokenLine(shot));
+  const first = linked[0];
+  if (!first) return choices.filter(({ shot }) => readings.every(({ target }) => target.shotId === shot.id));
+  const repeated = choices.filter(item => item.duplicates > 1);
+  if (repeated.length || !block.speaker) return repeated;
+  const digest = new Map([[blockId, sha256Hex(block.text)]]);
+  if (linked.some(shot => shotCoverage({ covers: shot.covers!.filter(link => link.blockId === blockId) }, digest) !== "fresh") ||
+    readings.some(({ target }) => !linked.some(shot => shot.id === target.shotId))) return [];
+  const later = new Set(shots.slice(shots.indexOf(first) + 1));
+  return choices.filter(({ shot }) => later.has(shot));
 }
 
 function linkChoices(shots: readonly Shot[], { id: blockId, text }: ScriptBlock) {

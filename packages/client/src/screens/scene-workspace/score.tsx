@@ -205,10 +205,10 @@ export function SceneScoreRead({
                   write={write} refusalVersion={refusalVersion} />
               </Suspense>
             ) : null}
-            {entry.blockId && (entry.kind === "action" || !block) ? (
+            {entry.blockId ? (
               <Suspense fallback={null}>
                 <LinkShot key={`${scene.id}:${scene.version}`} production={production} scene={scene}
-                  blockId={entry.blockId} kind={entry.kind} write={write} />
+                  blockId={entry.blockId} kind={entry.kind} another={block?.kind === "dialogue"} write={write} />
               </Suspense>
             ) : null}
           </div>
