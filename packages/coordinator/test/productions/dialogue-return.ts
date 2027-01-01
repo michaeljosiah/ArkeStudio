@@ -188,7 +188,52 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(review().dialogue.differences.map(word => word.frame), [114, 120, 126, 132]);
   assert.equal(returnDialogueAudition(review()), null);
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null);
+  // Both first words match. Only the end of the reply changes the closing pause.
+  await checkWords(18, 90, segments, true);
+  const ending = returnPictureAndVoices(production(), artifacts, pass.id);
+  assert.ok(ending, "review an on-time reply ending two frames early");
+  assert.equal(ending.groupId, "dialogue-pause");
+  assert.equal(ending.checked.pauses.length, 1);
+  const [reply] = ending.checked.pauses;
+  assert.equal(reply!.shift, 0);
+  assert.deepEqual(reply!.lastWord, { approved: 113, working: 111 });
+  assert.deepEqual(reply!.changes, [{ side: "after", sceneEdge: true, master: 30, words: 32 }]);
+  // Lengthen the question over the reaction. The review belongs on the shot
+  // playing its last frame. Moving that edge past the recording must fail.
+  const longer = structuredClone(production());
+  const questionEnd = (frame: number) => {
+    for (const take of segments) longer.takeChecks![take.id]!.returnSpeech!.words.at(-5)!.endSec = frame / 24;
+    return returnPictureAndVoices(longer, artifacts, pass.id);
+  };
+  const overCut = questionEnd(56);
+  assert.ok(overCut && overCut.expectedDigest !== ending.expectedDigest);
+  assert.equal(overCut.checked.pauses[0]?.clipId, original.slots[1]!.clipId);
+  assert.deepEqual(overCut.checked.pauses[0]?.lastWord, { approved: 53, working: 55 });
+  assert.deepEqual(overCut.checked.pauses[0]?.changes.at(-1), { side: "after", master: 36, words: 34 });
+  assert.equal(questionEnd(61), null);
+  const useEnding = { ...base, requestId: ulid(), groupId: ending.groupId,
+    sound: "picture-and-take", expectedDigest: ending.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...useEnding, groupId: "dialogue" }), /changed/);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  await applyReturnConform(store, useEnding);
+  await store.reload();
+  assert.equal(timeline().revision, ending.baseRevision + 1);
+  assert.deepEqual(capture().slots.map(slot => slot.startFrame), [0, 54]);
+  assert.deepEqual(capture().plan.audio.map(item => [item.path, item.sourceInSec]), [[ending.sourcePath, .5], [ending.sourcePath, 3.5]]);
+  const checkedEnding = finalSceneForReview(production(), artifacts, capture());
+  assert.ok(checkedEnding.ok && !checkedEnding.reviewed);
+  assert.deepEqual(animaticRows(store.getBundle(), productionId, sceneId).find(row => row.key.startsWith("pause:"))?.value,
+    { kind: "pause-revision", clipId: original.slots[1]!.clipId, approvedFrame: 90, workingFrame: 90,
+      lastWord: { approved: 113, working: 111 }, changes: reply!.changes });
+  const restoreEnding = returnRestoration(production(), segments[1]!.id, "sh_13");
+  assert.ok(restoreEnding?.combined);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision,
+    restoreReturn: { takeId: segments[1]!.id, shotId: "sh_13", timelineHash: restoreEnding.timelineHash } });
+  assert.deepEqual(capture().slots, original.slots);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(production().selections, originalSelections);
   await checkWords(24, 84);
+  await assert.rejects(applyReturnConform(store, { ...useEnding, requestId: ulid() }), /changed/);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
   assert.equal(pair.groupId, "dialogue-pause");

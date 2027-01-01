@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type ProductionBundle, type ReturnScenePause, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
+import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type PauseRevision, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -39,24 +39,26 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 
 /** Keep the decision local until the director confirms this exact comparison. */
 export function ReturnPauseDecision({ pauses, confirm, connected, withPicture }: {
-  pauses: { speaker: string; shift: number; approvedFrame: number; workingFrame: number;
+  pauses: (Omit<PauseRevision, "clipId"> & { speaker: string; shift: number;
     cues?: string[];
-    changes: ReturnScenePause[];
-    dip?: { startFrame: number; endFrame: number } | undefined }[];
+    dip?: { startFrame: number; endFrame: number } | undefined })[];
   confirm: () => void; connected: boolean; withPicture?: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   return <>
-    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, dip, changes, cues }) => <div key={approvedFrame}>
-      <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
-        {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>
+    {pauses.map(({ speaker, shift, approvedFrame, workingFrame, lastWord, dip, changes, cues }) => <div key={approvedFrame}>
+      {lastWord ? <p>{speaker} starts on time at Cut frame {approvedFrame}.
+        {" "}The end of the last word moves from Cut frame {lastWord.approved} to {lastWord.working}.</p>
+        : <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
+          {" "}The first word moves from Cut frame {approvedFrame} to {workingFrame}.</p>}
       {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
-      {cues?.map((text, index) => <p key={index}>Sound cue · {text} follows the first word to Cut frame {workingFrame}.</p>)}
+      {cues?.map((text, index) => <p key={index}>Sound cue · {text} {lastWord ? "stays at" : "follows the first word to"} Cut frame {workingFrame}.</p>)}
       {dip && <p>Speech first lowers the background under the returned words at source frames {dip.startFrame}–{dip.endFrame - 1}.
         The background clips stay in place.</p>}
     </div>)}
-    <p>There isn’t enough spare footage to align the dialogue. Try return dialogue in mix and listen to the whole exchange.
+    <p>{pauses.some(pause => pause.shift !== 0) && "There isn’t enough spare footage to align the dialogue. "}
+      Try return dialogue in mix and listen to the whole exchange.
       Confirmation uses the take’s dialogue for every line in this pass. {withPicture
         ? "The picture and voices will change together." : "The picture stays on its approved frames."}</p>
     <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}

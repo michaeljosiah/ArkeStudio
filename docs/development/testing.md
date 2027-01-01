@@ -1495,6 +1495,14 @@ pause must leave the pictures and masters alone. In Take diagnostics,
 listen with **Try return dialogue in mix**, cancel a pause review and
 check that neither the timeline nor the selections changed.
 
+Keep both first words on time. In the same reaction test, the reply’s
+last spoken frame moves from 113 to 111. Confirm the 32-frame closing
+pause and compare Take Score timing with Production Chat after reopen.
+One Undo must restore both drawings and master readings. When the
+question ends on frame 55 instead of 53, **Go to Cut frame** should
+seek to 55 on the reaction that started at 54. Hold an ending outside
+the recording.
+
 In the measured reaction case in `topview-dialogue.test.ts`, switch
 to the returned voices, back to the masters and again to the return.
 After each change, check that the restoration preview lists only the

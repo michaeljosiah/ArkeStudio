@@ -88,7 +88,8 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
   index: number, clipId: string, passStart: number, dip: Choice["dip"], changes: PauseRevision["changes"]) {
   const { dialogue, slots, sceneSpeech } = review;
   const cue = dialogue.cues[index];
-  if (!cue?.master || cue.firstWordFrame === undefined || !sceneSpeech || changes.some(item => item.words < 0)) return null;
+  if (!cue?.master || cue.firstWordFrame === undefined || cue.lastWordEnd === undefined ||
+    !sceneSpeech || changes.some(item => item.words < 0)) return null;
   const shift = cue.firstWordFrame - cue.master.firstWordFrame;
   // The saved mix is scene-local. Check subtitles and effects on today's
   // Cut clock, even after a different episode moves the entire scene.
@@ -108,7 +109,9 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
   const savedChanges = sceneSpeech.length === 1 ? changes : changes.filter(pause => !pause.sceneEdge);
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes: savedChanges }));
-  return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId,
+  // Word ends are exclusive. Seek to the last spoken frame when the entrance is unchanged.
+  const lastWord = shift ? undefined : { approved: passStart + cue.master.lastWordEnd - 1, working: passStart + cue.lastWordEnd - 1 };
+  return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId, lastWord,
     approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
 }
 
@@ -118,7 +121,9 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
 function pausePicture(timeline: ProductionTimeline, review: Review,
   line: NonNullable<ReturnType<typeof returnTiming>>["lines"][number]) {
   let passStart: number | undefined, clipId: string | undefined;
-  let canSlip = true;
+  // Slipping an on-time entrance cannot fix a change in the length of the line.
+  let canSlip = line.offset !== 0;
+  const at = line.offset ? line.firstWordFrame : line.lastWordEnd - 1;
   for (const part of review.conform?.slots ?? review.slots) {
     if (part.takeEnd <= line.startFrame || part.takeStart >= line.endFrame) continue;
     const duration = part.takeEnd - part.takeStart;
@@ -131,7 +136,7 @@ function pausePicture(timeline: ProductionTimeline, review: Review,
     const placed = { ...window, duration };
     if (!previewReturnSlot(placed, part.takeStart)) return null;
     if (!previewReturnSlot(placed, part.takeStart + line.offset)) canSlip = false;
-    if (part.takeStart <= line.firstWordFrame && line.firstWordFrame < part.takeEnd) clipId = clip.id;
+    if (part.takeStart <= at && at < part.takeEnd) clipId = clip.id;
   }
   return !canSlip && clipId && passStart !== undefined ? { clipId, passStart } : null;
 }
@@ -187,7 +192,8 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   const cues = part ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
   const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
   if (!timing?.measured || timing.lines.length !== cues.length ||
-    timing.lines.some(line => !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset)) return null;
+    timing.lines.some(line => !line.master || (line.offset !== 0 && line.lastWordEnd !== line.master.lastWordEnd + line.offset))) return null;
+  const changed = (line: typeof timing.lines[number]) => line.offset !== 0 || line.lastWordEnd !== line.master?.lastWordEnd;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
   const pauses = [];
@@ -200,7 +206,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     // when switching back to the masters, and never slip a second time.
     if (timing.shift !== review.conform.sourceIn ||
       returnDialogueAudition(review)?.sourceIn !== timing.shift) return null;
-  } else if (timing.lines.some(line => line.offset !== 0)) {
+  } else if (timing.lines.some(changed)) {
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
@@ -214,7 +220,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
       const changes = pausesByLine(review);
       if (!changes) return null;
       for (const [i, line] of timing.lines.entries()) {
-        if (!line.offset) continue;
+        if (!changed(line)) continue;
         const picture = pausePicture(original.timeline.timeline, review, line);
         if (!picture) return null;
         const pause = changedPause(state.timeline, review, approved, takeId, i, picture.clipId,
@@ -256,6 +262,7 @@ export interface PauseRevision {
   clipId: string;
   approvedFrame: number;
   workingFrame: number;
+  lastWord?: { approved: number; working: number };
   changes: ReturnScenePause[];
 }
 
@@ -310,8 +317,8 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
       const pause = pass.pauses.find(item => item.digest === choice.pauseDigest);
       if (!pause) return null;
       cueFrames.set(clip.id, pause.workingFrame);
-      const { clipId, approvedFrame, workingFrame, changes } = pause;
-      pauses.push({ clipId, approvedFrame, workingFrame, changes });
+      const { clipId, approvedFrame, workingFrame, lastWord, changes } = pause;
+      pauses.push({ clipId, approvedFrame, workingFrame, ...(lastWord && { lastWord }), changes });
     }
   }
   // A shared pause no longer describes the mix if one of the two
