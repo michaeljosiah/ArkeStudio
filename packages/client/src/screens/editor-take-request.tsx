@@ -199,9 +199,12 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
   </details>;
 }
 
-/** Changing a group, approval or resolution discards its inspection and quote. */
-export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut, hasDialogue }: {
+export type TakeDraft = Pick<TakeRequest, "resolution" | "sound"> & { request: TakeRequest | undefined; marked: string[] };
+
+/** A previous inspection can restore settings and warnings, never consent. */
+export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut, hasDialogue }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
+  drafts?: Map<string, TakeDraft>;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
   remake?: TakeRequest;
   previousLikenesses?: string[] | undefined;
@@ -223,15 +226,21 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
   const [chosen, choose] = useState<string>();
   const cameraClipId = route?.maxVideo === 1 && cameras.length === 1 && camera?.clipId === chosen ? chosen : undefined;
   const needsCamera = !!camera && !cameraClipId;
-  const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? 720;
+  const group = JSON.stringify(clipIds);
+  const [draft] = useState(() => drafts?.get(group));
+  const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? draft?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
-  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? "mute-return-keep-master");
+  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? draft?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
   const sent = retake?.sent && matchesSentTake(retake.sent) ? retake.sent : undefined;
   // Rebuilding the score clears authorization. Keep warnings on unchanged picture bytes.
-  const [marked, setMarked] = useState(sent?.approval.compositionLikenesses ?? previousLikenesses ?? []);
-  const [inspected, remember] = useState<TakeRequest>();
+  const [marked, setMarked] = useState(sent?.approval.compositionLikenesses ?? previousLikenesses ?? draft?.marked ?? []);
+  const [inspected, remember] = useState<TakeRequest | undefined>(draft?.request);
+  useEffect(() => {
+    // A director can choose to keep a voice local before rebuilding.
+    drafts?.set(group, { request: result?.ok ? result.request : inspected, resolution, sound, marked });
+  }, [drafts, group, result, inspected, resolution, sound, marked]);
   const previous = inspected ?? sent?.request;
   const lastQuote = useRef<TopviewQuote | null>(null);
   const discard = () => {
@@ -308,6 +317,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled, r
     {!remake && route && sizes.length > 1 &&
       <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(sizes[0]!)}>Draft · {sizes[0]}p</Button>}
     <Button size="sm" disabled={inspectionBlocked} onClick={() => inspect(resolution)}>{busy ? "Checking media…" : result ? "Refresh Take Score" : "Build Take Score"}</Button>
+    {draft?.request && !result && !busy && <p>Build the Take Score to compare with this group’s previous draft.</p>}
     {result && !result.ok && <p role="status">{result.reason}</p>}
     {!remake && sound === "checked-return-or-master" &&
       <Button size="sm" variant="outline" disabled={inspectionBlocked} onClick={() => inspect(resolution, "mute-return-keep-master")}>Rebuild with master only</Button>}

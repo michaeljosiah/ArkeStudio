@@ -1199,11 +1199,21 @@ pictures and sound. Checking again cannot put the take back after Undo.
 
 ### Review a change
 
-Keep the same group open and choose **Refresh Take Score** to compare it
-with your last successful inspection. Check any changed image or recording
-by its number. If the prompt changed, open **Previous generation prompt**
-to compare the two versions. Rebuilding the score clears permission and
-the live price. It costs nothing.
+Choose **Refresh Take Score** to compare a group with its last successful
+inspection. Check any changed image or recording by its number. Open
+**Previous generation prompt** to compare the wording.
+
+While you stay in the scene’s Animatic inspector, you can switch groups
+or approve a revised scene. Select the same shots and choose **Build
+Take Score**. Studio remembers that group’s resolution, sound choice
+and likeness warnings. Check the camera reference again if you used one.
+Rebuilding is free. Review the files and permissions and check the live
+price again before generating.
+
+For example, move a question three frames later and approve the scene.
+Build the question and reply separately. If only the question changed,
+the reply shows **Scene approved again. Take inputs unchanged.** If
+the question now runs into the reply shot, check both Take Scores.
 
 **Refresh price and balance** compares the new check with the last one
 in this panel. Watch for a change in account, available credits or the
@@ -1320,12 +1330,14 @@ Check Activity for the recorded cost.
 
 If you change a prompt or pick another reference while the job runs,
 the animatic can stay approved. In **Take diagnostics**, look for
-**The Take Score differed when this take arrived**. Check the listed
+**Take Score when this take arrived**. Check the listed
 changes against **Sent Take Score** before choosing any part of the take.
 For example, **Image2 media changed** means the second image had different
 contents. Every shot in the pass shows the same warning.
 
-This comparison describes the moment the file arrived. If Studio couldn't
+Studio compares the ordered shots against the scene approved when the
+file arrived. Even if the take inputs match, a return from an earlier
+approval cannot replace the new plan automatically. If Studio couldn't
 rebuild the order, it says so and keeps the take. Older takes have no
 arrival comparison. To check today's choices, build the Take Score again
 for the same shots. Neither check orders another take.

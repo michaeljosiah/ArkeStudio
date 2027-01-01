@@ -350,7 +350,15 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
     const credits = (score: TakeRequest) => (score.estimate.totalHundredths / 100).toFixed(2);
     changes.push(`Local estimate · ${credits(before)} → ${credits(after)} credits`);
   }
-  if (!changes.length && takeRequestMaterial(before) !== takeRequestMaterial(after)) changes.push("Approved edit or settings changed");
+  if (!changes.length) {
+    const current = takeRequestMaterial(after);
+    if (takeRequestMaterial(before) !== current) {
+      // Keep this difference nonempty. The same inputs under another
+      // approval cannot authorize automatic placement of an old order.
+      const sameInputs = takeRequestMaterial({ ...before, approvalId: after.approvalId, approvalDigest: after.approvalDigest }) === current;
+      changes.push(sameInputs ? "Scene approved again. Take inputs unchanged." : "Approved edit or settings changed");
+    }
+  }
   return changes;
 }
 

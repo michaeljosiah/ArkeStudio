@@ -1085,15 +1085,21 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.match(find('[aria-label="Take Score request"]').textContent!, /complete recordings as guides/);
   await act(async () => (props(local) as { onChange(e: unknown): void }).onChange({ target: { checked: true } }));
   assert.equal(button("Check live price and balance"), undefined);
+  const leaveAndReturn = async () => {
+    for (let i = 0; i < 2; i++) await act(async () => { all('[aria-label="Shots in this take"] input')[1]!.click(); });
+  };
+  await leaveAndReturn();
+  assert.ok((find('input[name="localMaster"]') as HTMLInputElement).checked, "keep the privacy choice even before rebuilding");
   await click(button("Build Take Score"));
   const silent = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(silent.kind === "inspect-take-score" && silent.sound === "local-master");
   const { guide, ...line } = full.dialogueCues[0]!;
   const localMaster = { digest: request.inputAudios[0]!.digest, sourceInSec: 0, sourceOutSec: 2,
     startSample: guide.startSample, endSample: guide.endSample };
+  const localScore = { ...full, sound: "local-master" as const, inputAudios: [], inputImages: [drawing],
+    dialogueCues: [{ ...line, localMaster }], prompt: "Time the visible mouth movements." };
   await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: silent.requestId,
-    result: { ok: true, request: { ...full, sound: "local-master", inputAudios: [], inputImages: [drawing],
-      dialogueCues: [{ ...line, localMaster }], prompt: "Time the visible mouth movements." }, digest: account } }));
+    result: { ok: true, request: localScore, digest: account } }));
   assert.match(find('[aria-label="Take Score request"]').textContent!, /Local master · 0.000–2.000 s · Samples 0–95999/);
   assert.equal(button("Rebuild with spoken dialogue"), undefined);
   assert.equal(find('[aria-label="Topview approval"] select'), null);
@@ -1105,6 +1111,23 @@ it("approves only a watched scene revision and inspects an approved group withou
   const localQuote = ClientMessageSchema.parse(sent.at(-1));
   assert.ok(localQuote.kind === "quote-topview" && localQuote.sound === "local-master");
   assert.equal(localQuote.guideBasis, undefined);
+  await act(async () => emitEvent({ ...base, type: "topview.result", requestId: localQuote.requestId,
+    result: { kind: "quote", quote: { id: ulid(), account, digest: account, listMicros: 1700000, payableMicros: 1700000,
+      balanceMicros: 4000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+  assert.ok(button("Refresh price and balance"));
+  await leaveAndReturn();
+  assert.equal(button("Refresh price and balance"), undefined);
+  assert.ok((find('input[name="localMaster"]') as HTMLInputElement).checked);
+  await click(button("Build Take Score"));
+  const back = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(back.kind === "inspect-take-score" && back.sound === "local-master");
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: back.requestId,
+    result: { ok: true, request: localScore, digest: account } }));
+  await previewLoaded(dom.document, "img");
+  assert.ok((find('input[name="compositionLikeness"]') as HTMLInputElement).checked);
+  assert.equal((find('input[name="castComposition"]') as HTMLInputElement).checked, false);
+  assert.equal((find('input[name="referenceRights"]') as HTMLInputElement).checked, false);
+  assert.ok(button("Check live price and balance").hasAttribute("disabled"));
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
 
@@ -2313,6 +2336,74 @@ it("jumps to new sound on the film clock and shows only the changed mix settings
   await click(list.querySelector("button")!);
   assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:06");
   assert.deepEqual(sent, []);
+});
+
+it("compares two drafts separately after scene reapproval without carrying over consent (#3824)", async () => {
+  const { next, production, capture } = await mountApprovedScene(state => {
+    const board = rehearsalDrawing(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: board.id };
+  });
+  const prior = production.animaticApprovals![0]!;
+  await act(async () => __setStateForTest(next));
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const toggle = (i: number) => act(async () => { all('[aria-label="Shots in this take"] input')[i]!.click(); });
+  const build = async (i: number, prompt: string, approval = prior) => {
+    await click(all(".fy-taketiming button").find(item => item.textContent === "Build Take Score")!);
+    const cmd = ClientMessageSchema.parse(sent.at(-1));
+    const slot = capture.range.slots[i]!;
+    assert.ok(cmd.kind === "inspect-take-score");
+    assert.deepEqual(cmd.clipIds, [slot.clipId]);
+    assert.equal(cmd.approvalId, approval.requestId);
+    const { worldId, productionId, sceneId, requestId, resolution, sound } = cmd;
+    const { clipId, shotId, startFrame, endFrame } = slot;
+    const durationFrames = endFrame - startFrame;
+    const request = TakeRequestSchema.parse({ productionId, sceneId, approvalId: approval.requestId, approvalDigest: approval.digest,
+      provider: "Topview", endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan",
+      omniReferenceTaskType: "auto", generatingCount: 1, resolution, aspectRatio: "16:9", frameRate: 24,
+      durationFrames, ...happyWanEstimate(durationFrames, 24, resolution), prompt, sound,
+      inputImages: [], inputAudios: [], pieces: [{ clipId, shotId, startFrame, endFrame,
+        takeStart: 0, takeEnd: durationFrames, sceneStart: startFrame - capture.range.startFrame }] });
+    const digest = "sha256:" + sha256Hex(takeRequestMaterial(request));
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId, productionId,
+      requestId, result: { ok: true, request, digest } }));
+    return request;
+  };
+  sent = [];
+  await toggle(1);
+  await build(0, "First question.");
+  await toggle(1);
+  await toggle(0);
+  const size = find('[aria-label="Take Score request"] select');
+  await act(async () => (props(size) as { onChange(e: unknown): void }).onChange({ target: { value: "480" } }));
+  const reply = await build(1, "A reply.");
+  const changed = structuredClone(next);
+  const revised = changed.world!.productions[0]!;
+  const page = revised.scenes.find(item => item.id === prior.sceneId)!;
+  if (!("shots" in page)) throw new Error("Expected a shot fixture.");
+  page.shots[0]!.description = "A different question.";
+  await act(async () => __setStateForTest(changed));
+  assert.equal(find('[aria-label="Take Score request"]'), null);
+  const range = captureAnimaticRange(revised, changed.world!.artifacts, prior.sceneId);
+  assert.ok(range.ok);
+  const decision = animaticDecision(revised, range.range);
+  assert.ok(decision.ok);
+  const latest = { ...prior, requestId: ulid(), snapshot: decision.snapshot, digest: await animaticDigest(decision.snapshot) };
+  const updated = structuredClone(changed);
+  updated.world!.productions[0]!.animaticApprovals!.push(latest);
+  await act(async () => __setStateForTest(updated));
+  assert.equal(find('[aria-label="Topview approval"]'), null);
+  const same = await build(1, "A reply.", latest);
+  assert.equal(same.resolution, reply.resolution);
+  const text = () => find('[aria-label="Take Score request"]').textContent!;
+  assert.match(text(), /Scene approved again. Take inputs unchanged/);
+  assert.doesNotMatch(text(), /First question/);
+  await toggle(0);
+  await toggle(1);
+  await build(0, "Second question.", latest);
+  assert.match(text(), /Generation prompt changed.*First question/);
+  assert.doesNotMatch(text(), /Take inputs unchanged|A reply/);
+  assert.deepEqual(sent.map(msg => msg.kind), Array(4).fill("inspect-take-score"));
 });
 
 it("shows outstanding orders and their current Cut frames before reapproval without sending another request (#3823)", async () => {

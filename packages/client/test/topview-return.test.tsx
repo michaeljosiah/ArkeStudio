@@ -2185,6 +2185,12 @@ it("compares ordered bytes, bindings, voice guides and quote expiry without chan
   const original = structuredClone(request);
   const next = structuredClone(request);
   assert.deepEqual(takeRequestChanges(request, next), []);
+  next.approvalId = ulid();
+  next.approvalDigest = other;
+  assert.deepEqual(takeRequestChanges(request, next), ["Scene approved again. Take inputs unchanged."]);
+  // A field without its own display message must still count, even at the same total.
+  const estimate = { ...next.estimate, hundredthsPerSecond: next.estimate.hundredthsPerSecond + 1 };
+  assert.deepEqual(takeRequestChanges(request, { ...next, estimate }), ["Approved edit or settings changed"]);
   next.inputImages[0]!.digest = other;
   next.inputImages[1]!.digest = image.digest;
   next.inputAudios[0]!.digest = image.digest;

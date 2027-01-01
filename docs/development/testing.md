@@ -160,6 +160,15 @@ Diagnostics link, then distinguish a submission advisory from a finished
 result waiting to save. A different job’s hold must stay off the score.
 Clear the hold and verify the same job ID and one approval.
 
+In the same Cut inspector, build the question and reply separately.
+Move just the question three frames and approve the scene again. Return
+to the reply and rebuild. Check that its resolution, local sound choice
+and likeness warnings survive. The quote, permission and placement
+choice must reset. Check the changed prompt and timing on the question.
+In `topview-dialogue.test.ts`, file both old orders and reopen. The
+arrival comparison distinguishes the unchanged reply from the changed
+question. Neither order may place footage or reuse a price or permit.
+
 In `delivery-scopes.test.ts`, carry a line across a cut and write a
 manual prompt for the reaction. Only the automatic shot should keep
 the line’s acting notes. Run `topview-return.test.tsx` for both the
