@@ -603,6 +603,16 @@ the reply over that picture. The preview warns you before saving this
 pre-lap. The reply stays at the same time even if it begins between
 frames. To change when the voice enters, edit the reading separately.
 
+You can split a shot on Picture while someone is speaking. Leave the
+pieces touching, in order, at the same speed and direction. As long as
+the source plays straight through the split, the line plays once. You
+can still start the reply over the first piece.
+
+If Studio asks you to place the shot once, check for a gap, a repeated
+frame or a copy of the shot. Undo the edit or restore the continuous
+picture. To order separate footage for each piece, give each its own
+shot in the scene and review the animatic again.
+
 ## Check the dialogue
 
 In a film or series, open a speaking character in the scene and choose

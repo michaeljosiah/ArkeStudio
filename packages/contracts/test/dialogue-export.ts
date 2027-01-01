@@ -7,7 +7,7 @@ import { buildFfmpegArgs, type RenderPlan } from "../src/index.js";
 
 // SPEC-069 §3.1, #3853. Four grey cards and three distinct tones stand in for the supper scene.
 export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: number,
-  cues: readonly (readonly [string, number, number])[]) {
+  cues: readonly (readonly [string, number, number])[], sources = plan.items) {
   const world = mkdtempSync(join(tmpdir(), "arke-supper-"));
   const run = (...args: string[]) => execFileSync(ffmpeg, ["-v", "error", ...args], {
     cwd: world, windowsHide: true, maxBuffer: 2_000_000, timeout: 60_000,
@@ -18,15 +18,16 @@ export function checkDialogueExport(ffmpeg: string, plan: RenderPlan, cut: numbe
   // A steady tone alone would hide a restart at either picture boundary.
   const breath = { start: 70, end: 74 };
   try {
-    assert.equal(plan.items.length, grey.length);
-    for (const [i, item] of plan.items.entries()) {
+    // A split can use the same four source movies in more than four clips.
+    assert.equal(sources.length, grey.length);
+    for (const [i, item] of sources.entries()) {
       assert.ok(item.type === "clip");
       const color = grey[i]!.toString(16).repeat(3);
       assert.match(item.path, /^productions\/bell-watch\/takes\/tk_\w+\/clip\.mp4$/);
       // A conformed pass uses two filed segments of one movie. Its loud
       // soundtrack must stay muted under the original three cues.
-      const second = plan.items[1]!;
-      if (i < 2 && plan.items[0]!.type === "clip" && second.type === "clip" && plan.items[0]!.path === second.path) {
+      const second = sources[1]!;
+      if (i < 2 && sources[0]!.type === "clip" && second.type === "clip" && sources[0]!.path === second.path) {
         if (i === 1) continue;
         mkdirSync(join(world, dirname(item.path)), { recursive: true });
         run("-f", "lavfi", "-i", `color=0x${color}:s=64x36:r=24:d=${cut / 24}`,
