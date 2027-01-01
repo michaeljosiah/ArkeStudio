@@ -53,7 +53,7 @@ export interface AnimaticIssue {
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
-interface SpokenInterval {
+export interface SpokenInterval {
   startFrame: number;
   endFrame: number;
   clipped: boolean;
