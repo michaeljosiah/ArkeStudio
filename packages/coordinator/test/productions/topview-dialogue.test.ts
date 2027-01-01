@@ -2151,6 +2151,62 @@ for (const replyTiming of ["aligned", "short", "early"]) it(replyTiming === "ear
   }
 });
 
+it("keeps both readings on cue across uneven late cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true, insert: true, replySec: 2.75 });
+  const { store, production, base, sceneId, cut, recordings, dir } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const { approval, request } = await quote(cut.range.slots.map(item => item.clipId));
+  assert.deepEqual([request.durationFrames, request.tailFrames], [210, 6]);
+  assert.equal((await service.run(approval)).kind, "queued");
+  const input = jobs[0]!, incoming = input.landing!.dir;
+  await mkdir(join(dir, incoming), { recursive: true });
+  const movie = incoming + "/take.mp4";
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 3.125, [750, 3750], 6));
+  const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+  const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
+  assert.ok(pass && segments.length === 3);
+  const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
+  assert.deepEqual(review().cuts, [75, 144]);
+  assert.equal(segments[2]!.segment!.outSec * 24, 216);
+  await checkSegmentWords(store, segments, await measureMasters(fixture), 24, 96);
+  const before = structuredClone(production());
+  const { artifacts } = store.getBundle();
+  assert.equal(returnDialogueAudition(review())?.sourceIn, 6);
+  const pair = returnPictureAndVoices(production(), artifacts, pass.id);
+  assert.ok(pair);
+  assert.deepEqual(pair.checked.pauses, []);
+  assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[72, 69]]);
+  assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), null);
+  assert.deepEqual(returnPictureChange(production(), review(), pair.proposal.id)?.proposal, pair.proposal);
+  const prior = structuredClone(before);
+  prior.takes.find(take => take.id === segments[2]!.id)!.segment!.outSec = 210 / 24;
+  assert.equal(returnPictureAndVoices(prior, artifacts, pass.id), null, "never borrow unfiled tail frames");
+  await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
+    groupId: pair.groupId, sound: "picture-and-take", expectedDigest: pair.expectedDigest });
+  await fixture.reopen();
+  const placed = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!placed.ok) throw new Error(placed.reason);
+  const start = cut.range.startFrame;
+  assert.deepEqual(placed.range.slots.map(s => [s.startFrame - start, s.endFrame - start, s.sourceInSec * 24]),
+    [[0, 69, 6], [69, 138, 75], [138, 210, 144]]);
+  assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
+  assert.equal(filmReturnWarning(production(), placed.range.plan, artifacts), null);
+  assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
+  const reply = segments[1]!;
+  const undo = returnRestoration(production(), reply.id, "sh_13");
+  assert.ok(undo?.combined);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "undo", baseRevision: undo.baseRevision,
+    restoreReturn: { takeId: reply.id, shotId: "sh_13", timelineHash: undo.timelineHash } });
+  const restored = captureAnimaticRange(production(), artifacts, sceneId);
+  assert.ok(restored.ok);
+  assert.deepEqual(restored.range.plan, { ...cut.range.plan, revision: pair.baseRevision + 2 });
+  assert.deepEqual(production().selections, before.selections);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "redo", baseRevision: restored.range.plan.revision });
+  assert.equal(production().takes.find(item => item.id === pass.id)?.cost.actualMicroUsd, 200000);
+  assert.equal(jobs.length, 1);
+  await checkThreeShotExport(fixture.store, review(), start, placed.range.plan, 6);
+});
+
 it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;

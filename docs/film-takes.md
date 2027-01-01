@@ -1564,10 +1564,10 @@ that compete with the room tone, music or effects in your edit.
 
 If the button says **Start at source frame 4**, the preview skips four
 frames of the movie. Its picture and sound move together. Room tone,
-music and effects keep their place in the scene. Studio offers this
-start only if every line begins and ends the same number of frames late
-against the measured master and all the shots still fit their slots.
-Pause to return to the original comparison.
+music and effects keep their place in the scene. Check each cut and
+listen for changes to the pauses after the trim. The first word of a
+line can land on time even when its last word finishes early. Pause
+to return to the original comparison.
 
 This comparison needs a current Take Score, matching guide files and
 all the expected words inside their dialogue intervals. If the button
@@ -1657,6 +1657,16 @@ six spare frames in the final shot, within the tail on the order.
 If the reply finishes two frames early after that adjustment, check
 the two extra frames of silence at the end. Studio waits for you to
 confirm the longer pause before placing either shot.
+
+For three shots, suppose the approved cuts are at 72 and 138. The movie
+cuts at 75 and 144. Both lines arrive six frames late. With six spare
+frames on the order, Studio can start at source frame 6. The last cut
+lands at 138 and the reaction now starts at 69. Both lines stay on cue.
+Under **Compare neighbouring cuts**, switch between **Approved cut**
+and **Proposed cut**. Watch the three frames where the pictures differ.
+The take waits for your choice. After placement, **On Cut** identifies
+the shot playing alongside the approved drawing. Earlier filings keep
+their original limits.
 
 If the camera and question are six frames late but the reply is only
 three frames late, listen from source frame 6. The picture cut and

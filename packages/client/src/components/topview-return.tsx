@@ -211,11 +211,11 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   // Both sides must show the same scene time, even when a different
   // source in point was chosen to cover a neighbouring shot.
   const sequence = mapped ? null : group ?? placedGroup;
-  const pictureOffset = sequence && !sequence.moves.length ? sequence.sourceIn - sequence.plannedIn : 0;
+  const pictureOffset = sequence ? sequence.sourceIn - sequence.plannedIn : 0;
   const approvedFrame = sequence ? sequence.plannedIn + frame - sequence.sourceIn
     : mapped ? mapped.plannedIn + frame - mapped.takeStart : sound?.returnPath ? frame - sound.sourceIn : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
-  const proposed = group?.moves.length ? topviewFrame(group.slots, frame) : null;
+  const comparedShot = sequence?.moves.length ? topviewFrame(sequence.slots, frame) : null;
   const slots = review.revisedSync?.windows ?? (mapped ? [mapped] : sequence?.slots ?? review.slots);
   const interval = returnSoundRange(slots, frame, review.sourceFrames ?? 0);
   const { sourceIn, sourceEnd, sceneStart } = interval ?? {};
@@ -454,9 +454,9 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       setSound(null);
       setMixFailed(true);
     }} />}
-    <label>Source frame {frame}{planned && <> · {proposed && "Approved "}{planned.shotId} · {review.revisedSync ? "Original scene" : "Scene"} frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+    <label>Source frame {frame}{planned && <> · {comparedShot && "Approved "}{planned.shotId} · {review.revisedSync ? "Original scene" : "Scene"} frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
       {review.revisedSync && interval && <> · Revised scene frame {interval.sceneStart + frame - interval.sourceIn}</>}
-      {proposed && <> · Proposed {proposed.shotId}</>}
+      {comparedShot && <> · {group ? "Proposed" : "On Cut"} {comparedShot.shotId}</>}
       <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%", margin: 0 }}
         aria-label="Return frame at Cut speed" onChange={event => step(event.currentTarget.valueAsNumber)} />
     </label>
@@ -487,7 +487,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {placed && <p>The Cut uses {placed.shotId} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
       {" "}Both cuts stay in place.</p>}
     {placedGroup && <p>The Cut uses source frames {placedGroup.sourceIn}–{placedGroup.sourceEnd - 1}.
-      {" "}The approved cuts stay in place.</p>}
+      {!placedGroup.moves.length && " The approved cuts stay in place."}</p>}
     {review.conform?.moves.map(move => <p key={move.clipId}>The Cut uses the measured transition at scene frame {move.sceneStart}.
       {" "}The approved Take Score keeps frame {move.approvedStart}.</p>)}
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>

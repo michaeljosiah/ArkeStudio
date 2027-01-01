@@ -1,10 +1,10 @@
 import type { ArtifactSidecar } from "./artifact.js";
-import { latestAnimatic, retainedMediaPath } from "./animatic-approval.js";
+import { latestAnimatic } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
 import { previewReturnSlot, returnLineGaps, returnScenePauses, returnSoundRange, returnTiming, type ReturnScenePause } from "./return-mapping.js";
-import { matchesReturnVoiceWindow, returnDialogueAudition } from "./return-sound.js";
+import { returnDialogueAudition, returnGuideCheck } from "./return-sound.js";
 import { returnSlotConform } from "./return-conform.js";
 import { returnPictureChange, returnSlotClip, singleShotClip } from "./return-picture-edit.js";
 import { legacySceneView } from "./scene-flow.js";
@@ -253,21 +253,16 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
       }
     }
   }
-  const guides = new Set(request.inputAudios.map(item => item.digest));
-  if (approved.plan.audio.some(item => item.role !== "dialogue" &&
-    record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
   const voices = new Map<string, Choice>();
   const origin = range.sceneStart - range.sourceIn;
   const shift = part ? part.sourceIn - part.plannedIn : slip?.frames ?? review.conform?.sourceIn ?? 0;
+  const check = returnGuideCheck(record, request, approved.plan, origin, shift);
+  if (!check || approved.plan.frameRate !== fps) return null;
   for (const cue of cues) {
-    const guide = request.inputAudios.find(item => item.name === cue.guide?.name);
     const voice = approved.plan.audio.find(item => item.role === "dialogue" && item.clipId &&
       approved.cues[item.clipId]?.sourceId === cue.performanceId);
-    if (!voice?.clipId || !guide || voices.has(voice.clipId) || voice.loopSec || voice.sourceInSec ||
-      !record.media.some(item => item.path === voice.path && item.hash === guide.digest) ||
-      !guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
-      Math.abs(voice.startSec * fps - origin - cue.startFrame) > 1e-6 ||
-      !matchesReturnVoiceWindow(voice, cue, fps, origin, shift)) return null;
+    if (!voice?.clipId || voices.has(voice.clipId) || Math.abs(voice.startSec * fps - origin - cue.startFrame) > 1e-6 ||
+      !check(voice, cue)) return null;
     const change = pauses.find(item => item.performanceId === cue.performanceId);
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + shift) / fps,
       ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });

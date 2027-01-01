@@ -1,7 +1,9 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { isDuckable, windowPlan, type RenderAudioItem, type RenderPlan } from "./render-plan.js";
 import type { ReturnDialogue } from "./return-dialogue.js";
+import { returnGroupSlip } from "./return-conform.js";
 import { previewReturnSlot, returnCueSlip, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
+import type { TakeRequest } from "./take-request.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -24,6 +26,21 @@ export function matchesReturnVoiceWindow(voice: Pick<RenderAudioItem, "startSec"
     Math.round(start) === cue.startFrame && Math.round(end) === cue.endFrame &&
     cue.firstWordFrame !== undefined && cue.firstWordFrame - shift >= start - 1e-6 &&
     cue.lastWordEnd !== undefined && cue.lastWordEnd - shift <= end + 1e-6;
+}
+
+/** Audition and placement must identify the same retained recording.
+ * A guide playing on another track would double the returned voice. */
+export function returnGuideCheck(record: AnimaticApproval, request: TakeRequest, mix: RenderPlan, origin: number, shift: number) {
+  const guides = new Set(request.inputAudios.map(item => item.digest));
+  if (mix.audio.some(item => item.role !== "dialogue" &&
+    record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
+  return (voice: RenderAudioItem, cue: ReturnDialogue["cues"][number]) => {
+    const guide = request.inputAudios.find(item => item.name === cue.guide?.name);
+    return guide && !voice.loopSec && !voice.sourceInSec &&
+      record.media.some(item => item.path === voice.path && item.hash === guide.digest) &&
+      guide.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) &&
+      matchesReturnVoiceWindow(voice, cue, mix.frameRate, origin, shift);
+  };
 }
 
 // R-32. The bed must cover the full dip, including look ahead and release.
@@ -99,26 +116,21 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     slip = cue.shift;
   } else if (shift > 0 && (aligned || (timing.measured && (slots.length === 1 || review.tailSlip === shift))) &&
     range.sourceEnd + shift <= sourceFrames &&
-    windows?.length === slots.length && windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {
+    windows?.length === slots.length && (slots.length > 1 && review.tailSlip === shift ? returnGroupSlip(windows, shift)
+      : windows.every(item => previewReturnSlot(item, item.plannedIn + shift)))) {
     slip = shift;
   }
   const sourceIn = range.sourceIn + slip;
   const sound = approvedReturnSound(record, fps, range);
   if (!sound) return null;
   const { cues } = JSON.parse(record.snapshot) as AnimaticRange;
-  const guides = new Set(request.inputAudios.map(item => item.digest));
-  if (sound.mix.audio.some(item => item.role !== "dialogue" &&
-    record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
+  const check = returnGuideCheck(record, request, sound.mix, -range.sourceIn, slip);
   const voices = sound.mix.audio.filter(item => item.role === "dialogue").sort((a, b) => a.startSec - b.startSec);
-  if (voices.length !== lines.length) return null;
+  if (!check || voices.length !== lines.length) return null;
   for (const [i, voice] of voices.entries()) {
     const cue = lines[i]!;
-    const input = request.inputAudios.find(item => item.name === cue.guide?.name);
-    if (!voice.clipId || cues?.[voice.clipId]?.sourceId !== cue.performanceId || !input ||
-      !input.bindings.some(item => item.role === "guide" && item.path === retainedMediaPath(record, voice.path)) ||
-      !record.media.some(item => item.path === voice.path && item.hash === input.digest) ||
-      voice.loopSec || voice.sourceInSec || voice.startSec < (voices[i - 1]?.endSec ?? 0) ||
-      !matchesReturnVoiceWindow(voice, cue, fps, -range.sourceIn, slip)) return null;
+    if (!voice.clipId || cues?.[voice.clipId]?.sourceId !== cue.performanceId ||
+      voice.startSec < (voices[i - 1]?.endSec ?? 0) || !check(voice, cue)) return null;
   }
   const audio = sound.mix.audio.map(item => item.role === "dialogue"
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + sourceIn / fps } : item);

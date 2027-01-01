@@ -108,8 +108,14 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   cuts?.forEach((frame, i) => {
     if (!detected.has(i)) findings.push({ frame, message: frame >= request.durationFrames ? "Cut in the tail" : "Unmatched cut" });
   });
+  const tail = returnTailFrames(request, scan);
+  // Existing filings can end at the planned frame. Keep their original
+  // mapping even when a new pass would reserve more of the ordered tail.
+  const end = slots.at(-1)?.filed?.outSec;
+  const uniform = tail && cuts?.every((frame, i) => frame === pieces[i + 1]!.takeStart + tail);
+  const tailSlip = uniform || (end && Math.abs(end * fps - request.durationFrames - tail) < 1e-6) ? tail : 0;
   return { slots, cuts, onlyMovedCuts: !findings.length, findings: [...findings, ...movedCuts].sort((a, b) => a.frame - b.frame),
-    scan, tailSlip: returnTailFrames(request, scan) };
+    scan, tailSlip };
 }
 
 /** R-32, R-35. A mix edit can reopen the approval without changing which
