@@ -1425,8 +1425,9 @@ async function quotedDialogue(fixture: Awaited<ReturnType<typeof dialogue>>) {
   return { service, quote, jobs, approvalId, get prices() { return prices; } };
 }
 
-it("keeps both recordings local through dispatch and checks the muted return in Episode 2 scene 5 (#3824, #3828)", { skip: !hasMediaTools }, async t => {
-  const fixture = await dialogue(t, { series: true });
+for (const delay of [0, 6]) it(delay ? "places late pictures with local masters and reviews the new source frames (#3828)"
+  : "keeps both recordings local through dispatch and checks the muted return in Episode 2 scene 5 (#3824, #3828)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true, replySec: 3 - delay / 24 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
   const { jobs, service, quote } = await quotedDialogue(fixture);
   const ids = cut.range.slots.map(item => item.clipId);
@@ -1451,7 +1452,7 @@ it("keeps both recordings local through dispatch and checks the muted return in 
   assert.deepEqual(await readAudioRights(store), before);
   // Even a movie with perfectly matching audio must use the original masters.
   await mkdir(join(dir, incoming), { recursive: true });
-  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24));
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 3 + delay / 24));
   const [pass] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
   assert.ok(pass);
   const review = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!;
@@ -1459,14 +1460,23 @@ it("keeps both recordings local through dispatch and checks the muted return in 
   assert.equal(returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id), null);
   const change = returnPictureChange(production(), review, ids[0]!);
   assert.ok(change, JSON.stringify(review.findings));
+  assert.equal(change.proposal.sourceIn, delay);
+  const original = returnSyncIntervals(review)[0]!.interval;
   await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
     groupId: change.groupId, expectedDigest: change.expectedDigest });
   const placed = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
   assert.ok(placed.ok);
   const { plan } = placed.range;
   assert.deepEqual(plan.audio, cut.range.plan.audio);
-  const intervals = returnSyncIntervals(review);
-  assert.equal(intervals.length, 2);
+  assert.deepEqual(placed.range.slots.map(slot => slot.sourceInSec * 24), [delay, 72 + delay]);
+  const current = topviewReturnReview(production(), pass, "sh_12", store.getBundle().artifacts)!;
+  const intervals = returnSyncIntervals(current);
+  assert.deepEqual(intervals.map(({ interval: i }) => [i.sceneStart, i.sourceIn, i.sourceEnd]),
+    [[12, 12 + delay, 60 + delay], [84, 84 + delay, 132 + delay]]);
+  if (delay) {
+    await assert.rejects(reviewReturnSync(store, { ...base, kind: "review-return-sync", requestId: ulid(), previousId: null,
+      interval: original, decision: { kind: "offscreen" } }), /changed/);
+  }
   for (const { interval } of intervals) {
     assert.match(filmReturnWarning(production(), plan)!, /Sync needs review/);
     await reviewReturnSync(store, { ...base, kind: "review-return-sync", requestId: ulid(), previousId: null,
@@ -1512,16 +1522,20 @@ it("aligns two late readings and their cut inside the measured tail (#3827)", { 
   const lines = await measureMasters(fixture);
   await checkSegmentWords(store, segments, lines, 24, 96);
   assert.equal(returnDialogueAudition(review())?.sourceIn, 6);
-  assert.equal(returnPictureChange(production(), review(), request.pieces[0]!.clipId), null);
+  const muted = (film: ReturnType<typeof production>) => returnPictureChange(film,
+    topviewReturnReview(film, pass, "sh_13", store.getBundle().artifacts)!, request.pieces[0]!.clipId);
+  assert.equal(muted(production())?.proposal.sourceIn, 6);
   const old = structuredClone(production());
   old.takes.find(take => take.id === reply.id)!.segment!.outSec = 138 / 24;
   assert.equal(returnPictureAndVoices(old, store.getBundle().artifacts, pass.id), null, "respect earlier filed ends");
+  assert.equal(muted(old), null, "do not extend earlier filings for the fallback");
   for (const change of ["uncertain", "short"] as const) {
     const changed = structuredClone(production());
     const last = changed.takeChecks![reply.id]!.returnSpeech!.words.at(-1)!;
     if (change === "uncertain") last.probability = .49;
     else last.endSec -= 1 / 24;
     assert.equal(returnPictureAndVoices(changed, store.getBundle().artifacts, pass.id), null, change);
+    assert.equal(muted(changed)?.proposal.sourceIn, 6, "the muted picture can still use the masters");
   }
   const pair = returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id);
   assert.ok(pair);

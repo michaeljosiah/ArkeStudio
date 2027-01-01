@@ -37,14 +37,16 @@ export const ReturnConformPreview = memo(function ReturnConformPreview({ proposa
 }) {
   if (!proposals.length) return null;
   const matched = proposals.every(proposal => !proposal.moves.length);
+  const shifted = matched && proposals[0]!.sourceIn > 0;
   return <section aria-label="Neighbouring cuts">
-    <strong>{matched ? "Picture cuts match the plan" : "Compare neighbouring cuts"}</strong>
+    <strong>{shifted ? "Keep the approved cuts" : matched ? "Picture cuts match the plan" : "Compare neighbouring cuts"}</strong>
     <p>{matched ? "Check the shots together at the approved timing." : "Try a different cut at normal speed. The outside frames stay fixed."}
       {" "}Playback is muted and leaves the edit unchanged.</p>
     {proposals.map(proposal => {
       const { id, slots, sceneStart, duration, moves, lines } = proposal;
       return <div key={id} style={{ marginBlock: 8 }}>
         <strong>{slots.map(slot => slot.shotId).join(" · ")} · scene frames {sceneStart}–{sceneStart + duration - 1}</strong>
+        {shifted && <p>Start at source frame {proposal.sourceIn} to line up the cuts. Check sync with the masters before delivery.</p>}
         {moves.map(slot => <div key={slot.clipId} style={{ marginBlock: 6 }}>
           <p>{slot.shotId} would start {change(slot.sceneStart - slot.approvedStart)}.</p>
           <Button size="sm" variant="outline" onClick={() => compare(proposal, slot.approvedStart)}>Approved cut · {slot.approvedStart}</Button>{" "}

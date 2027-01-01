@@ -1314,6 +1314,13 @@ Reopen, Undo, Redo and switch between both voice choices. An older
 segment ending at frame 138 cannot supply the final six frames.
 `return-mapping.test.ts` also checks unequal, fractional and extra cuts.
 
+Repeat with **Keep voice recordings local** or an uncertain returned
+word. **Play shots together** must start on source frame 6. Pause and
+choose **Use all shots muted**. The two original masters still start at
+scene frames 12 and 84. Reject a review for the old source frames.
+Check that delivery waits for both new passages, 18–65 and 90–137,
+and that missing or doubled dialogue still blocks it after reopen.
+
 In the native `topview-dialogue.test.ts` reaction test, the movie cuts
 at frame 48 instead of 72. Its reply starts 24 frames early. The
 first shot keeps its drawing and master. Check that **Compare first word

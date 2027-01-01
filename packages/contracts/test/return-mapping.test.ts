@@ -22,14 +22,22 @@ const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, te
 
 it("uses only the ordered, measured tail when all picture cuts agree (#3827)", () => {
   const pieces = [slot("a", 0, 48, 12, 0, 54), slot("b", 48, 96, 60, 54, 102), slot("c", 96, 136, 108, 102, 142)];
-  const request = { pieces, frameRate: 24, durationFrames: 136, tailFrames: 8, sound: "checked-return-or-master" } as const;
+  const request = { pieces, frameRate: 24, durationFrames: 136, tailFrames: 8 };
   const measured = scan(144, 54, 102);
   assert.equal(returnTailFrames(request, measured), 6);
   for (const other of [null, scan(141, 54, 102), scan(144, 54), scan(144, 54, 102, 143), scan(144, 54, 103),
     scan(144, 54.1, 102), scan(150, 57, 105), scan(144, 47, 95)]) {
     assert.equal(returnTailFrames(request, other), 0);
   }
-  assert.equal(returnTailFrames({ ...request, sound: "mute-return-keep-master" }, measured), 0);
+  const dialogue = compareReturnWords([guide(60)], [word(62)]);
+  const preview = (slots: ReturnSlot[]) => returnPictureProposals({
+    slots, cuts: [54, 102], fps: 24, info: { hasAudio: true, hasVideo: true, durationSec: 6 },
+    findings: [{ frame: 54, message: "Cut moved from frame 48" }],
+    dialogue, mapping: returnWindows(slots, measured, 24, 6), tailSlip: returnTailFrames(request, measured),
+  });
+  assert.equal(preview(pieces)[0]?.sourceIn, 6, "do not follow a two-frame speech offset under the masters");
+  assert.deepEqual(preview(pieces)[0]?.moves, []);
+  assert.deepEqual(preview([...pieces.slice(0, 2), slot("c", 96, 136, 108, 102, 136)]), []);
   const gap = pieces.map((piece, i) => i === 2 ? { ...piece, sceneStart: 109 } : piece);
   assert.equal(returnTailFrames({ ...request, pieces: gap }, measured), 0);
   const { windows } = returnWindows(pieces, measured, 24, 6);
@@ -152,7 +160,7 @@ it("groups only a continuous, fully filed match and leaves unused tail frames ou
   const pair = [slot("1", 0, 48, 10), slot("2", 48, 96, 58)];
   const timeline = savedPicture(pair);
   const preview = (slots: ReturnSlot[], cuts = [48], frames = 120) => returnPictureProposals({
-    slots, cuts, fps: 24, info: null, findings: [], dialogue: compareReturnWords([], []),
+    slots, cuts, fps: 24, info: null, findings: [], dialogue: compareReturnWords([], []), tailSlip: 0,
     mapping: returnWindows(slots, scan(frames, ...cuts), 24, frames / 24),
   });
   const [group] = preview(pair);
@@ -173,7 +181,7 @@ it("keeps a picture fade on an exact return and refuses to move or shorten it (#
   const clips = timeline.tracks[0]!.clips;
   clips[0]!.fade = { inFrames: 12 };
   clips[1]!.fade = { outFrames: 8 };
-  const [match] = returnPictureProposals({ slots: pair, cuts: [48], fps: 24, info: null, findings: [],
+  const [match] = returnPictureProposals({ slots: pair, cuts: [48], fps: 24, info: null, findings: [], tailSlip: 0,
     dialogue: compareReturnWords([], []), mapping: returnWindows(pair, scan(96, 48), 24, 4) });
   assert.ok(match);
   const edits = returnPictureEdits(timeline, pair, match);

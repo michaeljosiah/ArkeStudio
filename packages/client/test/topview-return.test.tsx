@@ -1546,7 +1546,9 @@ it("previews a manual source interval at the approved scene slot and restores th
   }
 });
 
-for (const cut of [40, 50]) it(cut === 50
+for (const cut of [40, 50, 56]) it(cut === 56
+  ? "previews the late group from the measured frame and keeps the master on its original cue (#3828)"
+  : cut === 50
   ? "plays and places matching shots together, leaving the charge and sound alone (#3827)"
   : "applies only the compared cut, with a single fenced request and no automatic retry", async () => {
   const { world, production, review, first, segment, decision, scan, probe, take, path } = returnedPass(false);
@@ -1561,8 +1563,12 @@ for (const cut of [40, 50]) it(cut === 50
     production.selections[piece.shotId] = { trimInSec: 0, startFrameArtifactId: "ar_" + ulid() };
   }
   first.segment!.outSec = segment.segment!.inSec = cut / 24;
+  const skip = Math.max(0, cut - 50);
+  segment.segment!.outSec = (133 + skip) / 24;
   scan.cuts = [cut / 24];
   const current = review();
+  if (skip) current.dialogue = compareReturnWords([{ performanceId: "reading", speaker: "Ife", text: "Wait",
+    startFrame: 60, endFrame: 90, wholeReading: true }], [{ text: "No", frame: 70, endFrame: 74, probability: .9 }]);
   current.retake = { record: production.animaticApprovals![0]!, sourceId: take.id, resolution: 720 };
   current.slots[0]!.picture = path;
   current.picture!.samples.forEach(sample => { sample.excepted = true; });
@@ -1579,23 +1585,23 @@ for (const cut of [40, 50]) it(cut === 50
     sent.push(ClientMessageSchema.parse(JSON.parse(raw)));
   } });
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
-  const use = () => button(cut === 50 ? "Use all shots muted" : "Use proposed cuts muted");
+  const use = () => button(cut >= 50 ? "Use all shots muted" : "Use proposed cuts muted");
   try {
     await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
     const video = container.querySelector("video")!;
     Object.defineProperties(video, { readyState: { value: 1 }, paused: { value: true } });
     video.pause = () => {};
     assert.equal(use(), undefined);
-    if (cut === 50) {
-      assert.match(container.textContent!, /Picture cuts match the plan/);
+    if (cut >= 50) {
+      assert.match(container.textContent!, skip ? /Start at source frame 6/ : /Picture cuts match the plan/);
       assert.equal(button("Play proposed cuts"), undefined);
       video.play = async () => { video.dispatchEvent(new window.Event("play")); };
       await act(async () => button("Play shots together")!.click());
-      expectPictureFrame(video, 0);
+      expectPictureFrame(video, skip);
       assert.ok(video.muted);
       assert.equal(use()!.disabled, true);
-      await act(async () => { video.currentTime = 133 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
-      expectPictureFrame(video, 132);
+      await act(async () => { video.currentTime = (133 + skip) / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+      expectPictureFrame(video, 132 + skip);
     } else {
       await act(async () => button("Proposed cut · 40")!.click());
       expectPictureFrame(video, 40);
@@ -1605,6 +1611,20 @@ for (const cut of [40, 50]) it(cut === 50
     assert.equal(use()!.disabled, true);
     await act(async () => { video.dispatchEvent(new window.Event("pause")); });
     assert.equal(sent.length, 0);
+    if (skip) {
+      assert.match(container.textContent!, /Use source frames 6–138 for scene frames 0–132/);
+      await act(async () => button("sh_13 · 56")!.click());
+      expectPictureFrame(video, 56);
+      assert.match(container.textContent!, /Source frame 56 · sh_13 · Scene frame 50/);
+      await act(async () => button("Cue · 66")!.click());
+      expectPictureFrame(video, 66);
+      assert.match(container.textContent!, /Scene frame 60/);
+      assert.match(container.textContent!, /In cue/);
+      await act(async () => button("Extra word · 70")!.click());
+      expectPictureFrame(video, 70);
+      assert.match(container.textContent!, /Scene frame 64/);
+      assert.ok(button("Missing from cue · 66"));
+    }
     await act(async () => { use()!.click(); use()!.click(); });
     assert.equal(sent.length, 1);
     const msg = sent[0]!;
@@ -1618,7 +1638,7 @@ for (const cut of [40, 50]) it(cut === 50
     assert.deepEqual(production, before);
     assert.equal(sent.length, 1);
     assert.equal(button("Use slot muted"), undefined);
-    if (cut === 50) {
+    if (cut >= 50) {
       await act(async () => button("Return to approved plan")!.click());
       assert.equal(use(), undefined);
       await act(async () => button("Play shots together")!.click());
@@ -1628,6 +1648,15 @@ for (const cut of [40, 50]) it(cut === 50
       await act(async () => root.render(<ReturnMonitor world={world} review={held} />));
       assert.equal(use(), undefined, "an open picture finding holds the group");
       assert.equal(sent.length, 1);
+      if (skip) {
+        const proposal = returnPictureChange(production, current, msg.groupId)!.proposal;
+        await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, conform: proposal }} />));
+        assert.match(container.textContent!, /The Cut uses source frames 6–138/);
+        await act(async () => button("Detected · 56")!.click());
+        expectPictureFrame(video, 56);
+        assert.match(container.textContent!, /Source frame 56 · sh_13 · Scene frame 50/);
+        assert.equal(use(), undefined);
+      }
       return;
     }
     await act(async () => button("Preview slot")!.click());
