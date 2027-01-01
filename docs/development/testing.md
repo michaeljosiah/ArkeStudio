@@ -1288,6 +1288,17 @@ At 390 px in Electron, let the Cut update, then press Enter without
 refocusing. The lead-in must open for the same line. See
 `library-closed.test.tsx` for the phone drawer regression.
 
+Keep a muted two-shot return on Picture and move the first reading three
+frames later. Approve the revised animatic and reopen it. In **Take
+diagnostics**, check that **Watch with master** plays the new placement.
+The original decisions stay in history. Each unreviewed passage must
+hold delivery at its first audible frame. Repeat with six frames trimmed
+from the start of the movie. The source frames advance by six and the
+Cut frames stay put. Slow the first shot to half speed or reverse it
+and approve again. Check the actual source range, the delivery hold
+and the second shot’s independent sync decision. See both local master
+cases in the coordinator’s `topview-dialogue.test.ts`.
+
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last
 included source frame. On a return with sound, pause and listen to the file

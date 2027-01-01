@@ -8,7 +8,7 @@ import { temporaryAudio } from "./take-timing.js";
 import { UlidSchema } from "./ids.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { measuredReturnPicture } from "./return-picture.js";
-import { returnSpeechFrames } from "./return-sync.js";
+import { approvedMovieSlots, returnSpeechFrames } from "./return-sync.js";
 import { placedReturnConform } from "./topview-return.js";
 import { TopviewDecisionSchema } from "./topview.js";
 import { FitsInMbSchema } from "./send-copy.js";
@@ -146,7 +146,7 @@ const approvedSound = z.object({
   slots: z.array(z.object({ clipId: z.string(), startFrame: z.number().int() })),
   cues: z.record(z.string(), z.object({ sourceId: z.string().optional() })),
   plan: z.object({ audio: z.array(z.object({
-    role: z.string(), clipId: z.string().optional(), startSec: z.number().finite(),
+    role: z.string(), clipId: z.string().optional(), path: z.string().optional(), startSec: z.number().finite(),
     endSec: z.number().finite(), sourceInSec: z.number().finite(),
   })) }),
 });
@@ -206,7 +206,8 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     if (request.productionId !== production.meta.id) continue;
     // Do not reinstate an older reading over a later director decision.
     const latest = production.animaticApprovals?.findLast(item => item.sceneId === request.sceneId);
-    if (!latest || latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest) continue;
+    if (!latest) continue;
+    const revised = latest.requestId !== request.approvalId || latest.digest !== request.approvalDigest;
     let approved;
     try { approved = approvedSound.parse(JSON.parse(latest.snapshot)); }
     catch { continue; }
@@ -223,25 +224,39 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     // carry a decision across a different division of the same line.
     const startFrame = Math.round(sceneStart * plan.frameRate);
     // A single reply may have slipped inside its segment without a moved cut.
-    const conform = placedReturnConform(production, pass, request, startFrame);
-    const pieces = conform ? request.pieces.map(piece => conform.slots.find(part => part.clipId === piece.clipId) ?? piece)
+    const conform = !revised && placedReturnConform(production, pass, request, startFrame);
+    const pieces = revised ? approvedMovieSlots(latest, pass.id)
+      : conform ? request.pieces.map(piece => conform.slots.find(part => part.clipId === piece.clipId) ?? piece)
       : request.pieces;
+    if (!pieces.length) continue;
+    if (revised && (request.frameRate !== plan.frameRate ||
+      !latest.media.some(file => file.path === picture.path && file.hash === pass.mediaHash))) {
+      return "Check the approved movie and its frame rate before delivery.";
+    }
     // Take cues round to picture frames. The approved mix retains the
     // exact voice start and source trim, including a subframe lead-in.
     for (const line of approved.plan.audio) {
       if (!line.clipId || line.role !== "dialogue") continue;
       const id = approved.cues[line.clipId]?.sourceId;
       const cue = request.dialogueCues?.find(item => item.performanceId === id);
-      if (!cue || (!cue.guide && !cue.localMaster)) continue;
-      const masterHash = cue.localMaster?.digest ?? request.inputAudios.find(item => item.name === cue.guide?.name)?.digest;
+      if (!revised && !cue?.guide && !cue?.localMaster) continue;
+      const speaker = cue?.speaker ?? "Dialogue";
+      const masterHash = revised ? latest.media.find(file => file.path === line.path)?.hash
+        : cue?.localMaster?.digest ?? request.inputAudios.find(item => item.name === cue?.guide?.name)?.digest;
       const read = production.performances.find(item => item.id === id && item.provenance.outputHash === masterHash);
       const path = read && root + "/performances/" + read.id + "/" + read.file;
       // A take may skip intervening shots. A picture slip never moves the master.
       for (const piece of pieces) {
         const start = origin + piece.sceneStart / request.frameRate;
         const from = Math.max(picture.startSec, start, origin + line.startSec);
-        const end = Math.min(picture.endSec, start + (piece.takeEnd - piece.takeStart) / request.frameRate, origin + line.endSec);
+        const duration = "duration" in piece ? piece.duration : piece.takeEnd - piece.takeStart;
+        const end = Math.min(picture.endSec, start + duration / request.frameRate, origin + line.endSec);
         if (from >= end - 1e-9) continue;
+        if ("retimed" in piece && piece.retimed) {
+          const frame = Math.floor((plan.range.startSec + from) * plan.frameRate + 1e-6);
+          return "Retimed dialogue picture at Cut frame " + frame +
+            ". Play it forward at normal speed and approve the scene again, or choose a review cut.";
+        }
         const voice = checked.get(line.clipId);
         if (voice?.takeId === pass.id) {
           const supplied = plan.audio.filter(item => item.clipId === line.clipId);
@@ -252,7 +267,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);
         if (at !== null) {
           const frame = Math.floor((plan.range.startSec + at) * plan.frameRate + 1e-6);
-          return "Restore " + cue.speaker + "’s approved recording at Cut frame " + frame +
+          return "Restore " + (cue ? speaker + "’s" : "the") + " approved recording at Cut frame " + frame +
             ". Check the Dialogue track, timing and source trim or choose a review cut.";
         }
         // A range can begin mid-word. Look up the director's decision on the
@@ -269,7 +284,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         )?.decision.kind;
         // Older approvals without the retained guide cannot offer this
         // comparison. Keep their recording and overlap checks above.
-        if (!decision && !cue.localMaster && !latest.media.some(file => file.path === path && file.hash === masterHash)) continue;
+        if (!decision && !revised && !cue?.localMaster && !latest.media.some(file => file.path === path && file.hash === masterHash)) continue;
         // The same pass can supply a cutaway, even in reverse. Within the
         // watched passage, match each source frame to its place in the line.
         const limit = Math.ceil(end * plan.frameRate - 1e-6);
@@ -279,12 +294,12 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
           const frame = Math.round(plan.range.startSec * plan.frameRate) + i;
           if (!decision || decision === "repair" || decision === "reopen") {
             const reason = decision === "repair" ? "needs repair" : decision === "reopen" ? "review reopened" : "needs review";
-            return cue.speaker + " · Sync " + reason + " at Cut frame " + frame +
+            return speaker + " · Sync " + reason + " at Cut frame " + frame +
               ". Check the return with the master or choose a review cut.";
           }
           const sceneFrame = Math.floor((frame - startFrame) * request.frameRate / plan.frameRate + 1e-6);
           const expected = frames.sourceIn + sceneFrame - frames.sceneStart;
-          if (sample !== expected) return cue.speaker + " · Picture timing changed at Cut frame " + frame +
+          if (sample !== expected) return speaker + " · Picture timing changed at Cut frame " + frame +
             ". Restore source frame " + expected + " instead of " + sample + ", use a cutaway or choose a review cut.";
         }
       }

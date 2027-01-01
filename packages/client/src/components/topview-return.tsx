@@ -165,7 +165,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const [running, setRunning] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [mixFailed, setMixFailed] = useState(false);
-  const productionId = review.remake?.record.productionId;
+  const syncRecord = review.revisedSync?.record ?? review.remake?.record;
+  const productionId = syncRecord?.productionId;
   const production = world?.productions?.find(item => item.meta.id === productionId);
   const reviews = production?.returnSyncReviews;
   const cut = production?.timeline;
@@ -215,12 +216,13 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     : mapped ? mapped.plannedIn + frame - mapped.takeStart : sound?.returnPath ? frame - sound.sourceIn : frame;
   const planned = topviewFrame(review.slots, approvedFrame);
   const proposed = group?.moves.length ? topviewFrame(group.slots, frame) : null;
-  const slots = mapped ? [mapped] : sequence?.slots ?? review.slots;
+  const slots = review.revisedSync?.windows ?? (mapped ? [mapped] : sequence?.slots ?? review.slots);
   const interval = returnSoundRange(slots, frame, review.sourceFrames ?? 0);
   const { sourceIn, sourceEnd, sceneStart } = interval ?? {};
-  const approvedSound = useMemo(() => approvedReturnSound(review.approved, review.fps,
+  const soundRecord = review.revisedSync?.record ?? review.approved;
+  const approvedSound = useMemo(() => approvedReturnSound(soundRecord, review.fps,
     sourceIn === undefined || sourceEnd === undefined || sceneStart === undefined ? null : { sourceIn, sourceEnd, sceneStart }),
-  [review.approved, review.fps, sourceIn, sourceEnd, sceneStart]);
+  [soundRecord, review.fps, sourceIn, sourceEnd, sceneStart]);
   const dialogueMix = useMemo(() => {
     if (!mapped) return returnDialogueAudition(review);
     return preview?.origin === "First word" ? returnDialogueAudition(review, preview) : null;
@@ -314,7 +316,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   };
   const playPassage = (item: Passage) => {
     if (!video.current?.paused || watching.current || previewEnd.current !== null) return;
-    const mix = approvedReturnSound(review.remake?.record, review.fps, item.interval);
+    const mix = approvedReturnSound(syncRecord, review.fps, item.interval);
     seekPassage(item.interval.sourceIn);
     sync.current = mix && watchSync(item, mix);
     if (!mix || !sync.current) { setMixFailed(true); return; }
@@ -397,7 +399,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   }
   return <section aria-label="Compare approved picture and return">
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-      <div>Approved picture
+      <div>{review.revisedSync ? "Original approved picture" : "Approved picture"}
         {planned?.picture ? <ApprovedPicture key={planned.picture} src={mediaUrl(slug, planned.picture)} running={running}
           seconds={planned.cameraFrame === undefined ? undefined : planned.cameraFrame / review.fps} />
           : <p>{planned ? "Approved picture unavailable." : "Outside the planned edit."}</p>}</div>
@@ -452,7 +454,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       setSound(null);
       setMixFailed(true);
     }} />}
-    <label>Source frame {frame}{planned && <> · {proposed && "Approved "}{planned.shotId} · Scene frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+    <label>Source frame {frame}{planned && <> · {proposed && "Approved "}{planned.shotId} · {review.revisedSync ? "Original scene" : "Scene"} frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+      {review.revisedSync && interval && <> · Revised scene frame {interval.sceneStart + frame - interval.sourceIn}</>}
       {proposed && <> · Proposed {proposed.shotId}</>}
       <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%", margin: 0 }}
         aria-label="Return frame at Cut speed" onChange={event => step(event.currentTarget.valueAsNumber)} />
@@ -492,6 +495,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       : "Approved mix · Return muted · Through source frame " + (sound.sourceEnd - 1)}</p>}
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
+    {!failed && review.revisedSync && passages.length > 0 && <p>Watch with master uses the revised animatic. Check each passage against the new mix.</p>}
     {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages} voiceIds={voiceIds}
       frame={group || (mapped && mapped.takeStart !== placed?.takeStart) ? null : frame}
       worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
@@ -508,7 +512,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
           {cutLink && <Link to={cutLink}>Open passage on the Cut for a cutaway</Link>}
           {cutLink && production && !isRemoteSession() && syncRepairReading(production, sceneId, interval) &&
             <Link to={cutLink + "&repair=reading"}>Review reading timing on the Cut</Link>}
-          {review.picture && !isRemoteSession() && <Button size="sm" variant="outline" disabled={playing || preparing}
+          {review.picture && review.retake && !isRemoteSession() && <Button size="sm" variant="outline" disabled={playing || preparing}
             onClick={() => retakeButton.current?.focus()}>Go to retake</Button>}
         </div>;
       }} />}
@@ -533,6 +537,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
     review.picture?.sourceHash, review.picture?.durationSec,
     review.approved?.digest, review.sourceHash, review.mapping, review.conform?.moves, review.slots.map(slot => slot.segmentId),
     review.info?.hasAudio, review.retake?.record.requestId, review.retake?.record.digest,
+    review.revisedSync?.record.requestId, review.revisedSync?.record.digest,
     review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
   const monitorKey = JSON.stringify([sourceKey, review.dialogue.cues.map(cue => [cue.firstWordFrame, cue.lastWordEnd, cue.master]),
     review.dialogue.unavailable, review.dialogue.differences.length, review.dialogue.heard.some(word => word.probability < .5)]);

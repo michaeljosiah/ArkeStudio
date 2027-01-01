@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { retainedMediaPath } from "./animatic-approval.js";
+import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { dialogueSlots, performanceClipTiming, soundFrames } from "./dialogue-timing.js";
+import { clipRetimed, pictureSourceSec } from "./editor-clip-speed.js";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
 import { performanceLineKey } from "./performance.js";
 import { pictureExclusions } from "./return-picture.js";
@@ -70,22 +71,44 @@ export function returnSpeechFrames(
   return { sceneStart, sourceIn, sourceEnd: sourceIn + end - sceneStart };
 }
 
+/** R-35. Once the director approves footage in place of the drawing,
+ * the new snapshot owns the trims and scene times. The order stays sealed. */
+export function approvedMovieSlots(record: AnimaticApproval, sourceId: string) {
+  const range = JSON.parse(record.snapshot) as AnimaticRange;
+  const { frameRate: fps, effectRender } = range.plan;
+  return range.slots.filter(slot => slot.sourceId === sourceId && !slot.still).map(slot => {
+    const layer = effectRender?.pictureLayers.find(item => item.clipId === slot.clipId && item.path === slot.path);
+    const sample = (frame: number) => Math.floor((layer ? pictureSourceSec(layer, frame, fps) * fps
+      : slot.sourceInSec * fps + frame - slot.startFrame) + 1e-6);
+    const first = sample(slot.startFrame), last = sample(slot.endFrame - 1);
+    const takeStart = Math.min(first, last), takeEnd = Math.max(first, last) + 1;
+    const duration = slot.endFrame - slot.startFrame;
+    return { clipId: slot.clipId, shotId: slot.shotId, sceneStart: slot.startFrame - range.startFrame,
+      duration, plannedIn: first, suggestedIn: first, takeStart, takeEnd, ...(layer && clipRetimed(layer) && { retimed: true }) };
+  });
+}
+
 /** R-35. Split the approved master at every picture boundary. Include
  * reactions and overlapping voices. Only a viewer can say who is visible.
  * A shortened slot or a slip preview cannot qualify the planned frames. */
 export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
   history: readonly ReturnSyncReview[] = []) {
-  const { remake, retake, sourceHash, mapping, slots, fps } = review;
-  if (!remake || !retake || !sourceHash || !mapping?.windows.length) return [];
-  const { record } = remake;
+  const { remake, retake, sourceHash, mapping, slots, fps, revisedSync } = review;
+  const approved = revisedSync ?? remake;
+  const sourceId = revisedSync?.sourceId ?? retake?.sourceId;
+  const windows = revisedSync?.windows ?? mapping?.windows;
+  if (!approved || !sourceId || !sourceHash || !windows?.length) return [];
+  const { record } = approved;
   const { plan, cues, sources } = JSON.parse(record.snapshot) as AnimaticRange;
   if (!Array.isArray(plan.audio) || !Array.isArray(sources) || !cues || plan.frameRate !== fps) return [];
   const latest = new Map(history.map(row => [canonicalJson(row.interval), row]));
-  return mapping.windows.flatMap((window, i) => {
+  return windows.flatMap((window, i) => {
+    // The raw movie player can certify only forward, normal-speed playback.
+    if ("retimed" in window && window.retimed) return [];
     const part = review.conform?.slots.find(item => item.clipId === window.clipId);
     if (!part && window.suggestedIn !== window.plannedIn) return [];
     const slot = part ? { ...part, plannedIn: part.takeStart, duration: part.takeEnd - part.takeStart } : window;
-    const takeId = slots.length === 1 ? retake.sourceId : slots[i]?.segmentId;
+    const takeId = revisedSync ? revisedSync.windows[i]?.takeId : slots.length === 1 ? sourceId : slots[i]?.segmentId;
     if (!takeId) return [];
     return plan.audio.flatMap(item => {
       if (item.role !== "dialogue" || !item.clipId) return [];
@@ -97,12 +120,12 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
       if (!performanceId || !voice?.hash || !masterPath || !retained || retained.hash !== voice.hash) return [];
       const frames = returnSpeechFrames(slot, item, fps);
       if (!frames) return [];
-      const interval = { sourceId: retake.sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
+      const interval = { sourceId, sourceHash, approvalId: record.requestId, approvalDigest: record.digest,
         takeId, clipId: slot.clipId, performanceId, masterHash: retained.hash, ...frames };
-      const line = remake.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
+      const line = review.decision.request.dialogueCues?.find(cue => cue.performanceId === performanceId);
       // R-2. Compare against measured speech in the approved scene, even
       // on a silent return. Never substitute a cut or the edge of a file.
-      const speech = remake.speech?.find(item => item.performanceId === performanceId);
+      const speech = approved.speech?.find(item => item.performanceId === performanceId);
       const masterAt = (at: number) => at >= frames.sceneStart && at < frames.sceneStart + frames.sourceEnd - frames.sourceIn
         ? frames.sourceIn + at - frames.sceneStart : undefined;
       const master = { first: speech && masterAt(speech.start), last: speech && masterAt(speech.end - 1) };
@@ -112,7 +135,9 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
         ? window.plannedIn + at - window.sceneStart : undefined;
       const originalMaster = speech && part && { first: originalAt(speech.start), last: originalAt(speech.end - 1) };
       const picture = { start: slot.plannedIn, end: slot.plannedIn + slot.duration };
-      return [{ interval, masterPath, master, ...(originalMaster && { originalMaster }), picture, label: line ? line.speaker + " · " + line.text : cue.label,
+      const label = line ? line.speaker + " · " + line.text : revisedSync
+        ? revisedSync.readings?.find(item => item.performanceId === performanceId)?.label ?? "Dialogue" : cue.label;
+      return [{ interval, masterPath, master, ...(originalMaster && { originalMaster }), picture, label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });
@@ -145,7 +170,8 @@ export function syncRepairReading(production: ProductionBundle, sceneId: string,
 /** A previous scene can change length without changing this reviewed passage. */
 export function syncRepairFrame(review: NonNullable<ReturnType<typeof topviewReturnReview>>,
   history: readonly ReturnSyncReview[], requestId: string, clip: { id: string; startFrame: number; durationFrames: number }) {
-  const slot = review.conform?.slots.find(item => item.clipId === clip.id) ?? review.mapping?.windows.find(item => item.clipId === clip.id);
+  const slot = review.conform?.slots.find(item => item.clipId === clip.id) ??
+    (review.revisedSync?.windows ?? review.mapping?.windows)?.find(item => item.clipId === clip.id);
   if (!slot || ("duration" in slot ? slot.duration : slot.takeEnd - slot.takeStart) !== clip.durationFrames) return null;
   const passage = returnSyncIntervals(review, history).find(item => item.interval.clipId === clip.id &&
     item.latest?.requestId === requestId && item.latest.decision.kind === "repair");
