@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath,
+  animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath, finalSceneForReview,
+  checkedWorkingReturn, TAKE_CHECKS, takeLookKey, type TakeLookInput, type ReturnPicture,
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
@@ -32,6 +33,8 @@ import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { inspectTakeScore, takeScoreChangesAtArrival } from "../../src/productions/take-request.js";
 import { TopviewTakes } from "../../src/productions/topview.js";
+import { fileTakeLooks } from "../../src/productions/take-looks.js";
+import { recordTakeChecks } from "../../src/takes/checks.js";
 import { JobQueue, type EnqueueInput } from "../../src/queue/dispatcher.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -1502,6 +1505,112 @@ async function measureMasters({ store, base, recordings, blocks }: Awaited<Retur
   return lines;
 }
 
+for (const order of ["picture first", "words first", "local masters", "superseded", "reopened", "opted out", "failed look"] as const) {
+  it("places only a fully checked live return once · " + order + " (#3827)", { skip: !hasMediaTools }, async t => {
+    const fixture = await dialogue(t, { series: true });
+    const { production, base, cut, recordings, dir, productionId } = fixture;
+    const { service, jobs, quote } = await quotedDialogue(fixture);
+    const ids = cut.range.slots.map(item => item.clipId);
+    const { approval } = await quote(ids, order === "local masters" ? "local-master" : "checked-return-or-master");
+    const initial = production();
+    assert.equal((await service.run({ ...approval, ...(order !== "opted out" && { useCheckedReturn: true }) })).kind, "queued");
+    const input = jobs[0]!, incoming = input.landing!.dir;
+    const movie = incoming + "/take.mp4";
+    const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: fixture.store.now(), landedFiles: [movie] } as Job;
+    const permit = await service.prepare(job);
+    await permit.revalidate();
+    if (order === "superseded") assert.equal((await service.run((await quote(ids)).approval)).kind, "queued");
+    await mkdir(join(dir, incoming), { recursive: true });
+    await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24));
+    const [pass, ...segments] = await fileDialogue(fixture.store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" }, {
+      analyzer: { analyze: async () => ({ ok: true, qc: { method: "adjacent-framemd5-v1", scope: "source-media",
+        nominalFps: 24, effectiveFps: 24, status: "clean", duplicateFrames: 0, duplicateRatio: 0, sampledFrames: 144, thresholdRatio: .8 } }) },
+      countPeople: async (_w, _h, frames) => frames.map(() => ({ faces: 1, bodies: 1 })),
+    });
+    assert.ok(pass && segments.length === 2);
+    const lines = await measureMasters(fixture);
+    if (order === "reopened") await fixture.reopen();
+    const { store } = fixture;
+    const looks: TakeLookInput[] = segments.map(take => ({ key: takeLookKey(production(), take)!,
+      performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
+      likeness: { answer: "matches" }, set: { answer: "holds" }, light: { answer: "holds" }, camera: { answer: "as-written" } }));
+    const assess = () => fileTakeLooks(store, productionId, looks, { by: "test", requestId: ulid() });
+    const check = async () => {
+      if (order === "words first") {
+        await checkSegmentWords(store, segments, lines, 18, 90);
+        for (const shot of segments) {
+          const items = production().takeChecks![shot.id]!.items;
+          assert.equal(items.find(item => item.id === "words")?.result, "pass");
+          assert.equal(items.find(item => item.id === "unwritten-voice")?.result, "pass");
+        }
+        return;
+      }
+      for (const [i, take] of segments.entries()) {
+        await recordTakeChecks(store, productionId, { schemaVersion: 1, kind: "after-take", ts: store.now(), takeId: take.id,
+          shotId: take.coversShots[0]!, sourceHash: pass.mediaHash!, items: TAKE_CHECKS.map(id => ({ id, result: "pass", says: "fixture" })),
+          skipped: [], returnSpeech: { startSec: i * 3, endSec: i * 3 + 3,
+            words: lines[i]!.split(" ").map((text, n) => ({ text, startSec: .75 + n * .25, endSec: 1 + n * .25, probability: .95 })) } });
+      }
+    };
+    await (order === "picture first" ? assess() : check());
+    assert.deepEqual(production().selections, initial.selections);
+    assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), "waiting");
+    if (order === "failed look") looks[1]!.presence = { answer: "cannot-tell" };
+    await (order === "picture first" ? check() : assess());
+    assert.deepEqual(production().reviews, initial.reviews, "working footage has no human acceptance");
+    assert.equal(production().finalSceneReviews?.length ?? 0, 0);
+    if (order === "opted out") {
+      // All the evidence without a live editing choice still grants nothing.
+      const ready = checkedWorkingReturn(production(), pass, store.getBundle());
+      assert.ok(ready && ready !== "waiting");
+      for (const fault of ["missing counts", "entrance", "wrong word", "late cue", "weak check", "rejected", "trim", "changed order"]) {
+        const copy = structuredClone(production()), shot = segments[1]!;
+        const source: Take = copy.takes.find(item => item.id === pass.id)!;
+        const strip = source.params.topviewPicture as ReturnPicture;
+        const checks = copy.takeChecks![shot.id]!;
+        if (fault === "missing counts") delete strip.people;
+        if (fault === "entrance") strip.people!.counts.at(-1)!.faces++;
+        if (fault === "wrong word") checks.returnSpeech!.words[0]!.text = "Other";
+        if (fault === "late cue") checks.returnSpeech!.words[0]!.startSec += 1 / 24;
+        if (fault === "weak check") checks.items[0]!.result = "fix";
+        if (fault === "rejected") copy.reviews.push({ ts: store.now(), takeId: shot.id, decision: "reject", by: "user" });
+        if (fault === "trim") copy.selections[shot.coversShots[0]!]!.trimInSec = .25;
+        if (fault === "changed order") source.params.topviewScoreChanges = ["Generation prompt changed"];
+        assert.equal(checkedWorkingReturn(copy, source, store.getBundle()), null, fault);
+      }
+    }
+    if (order === "failed look") {
+      looks[1]!.presence = { answer: "throughout" };
+      await assess();
+    }
+    if (order !== "picture first" && order !== "words first" && order !== "local masters") {
+      assert.deepEqual(production().selections, initial.selections);
+      assert.deepEqual(production().timeline, initial.timeline);
+      return;
+    }
+    assert.deepEqual(segments.map(take => production().selections[take.coversShots[0]!]!.acceptedTakeId), segments.map(take => take.id));
+    const placed = captureAnimaticRange(production(), store.getBundle().artifacts, fixture.sceneId);
+    assert.ok(placed.ok);
+    if (order === "local masters") {
+      assert.deepEqual(placed.range.plan.audio, cut.range.plan.audio);
+      assert.match(filmReturnWarning(production(), placed.range.plan, store.getBundle().artifacts)!, /needs review/);
+    } else {
+      assert.equal(placed.range.plan.audio.filter(item => item.role === "dialogue" && item.path.endsWith("/take.mp4")).length, 2);
+      const final = finalSceneForReview(production(), store.getBundle().artifacts, placed.range);
+      assert.ok(final.ok && !final.reviewed, "working footage still needs final review");
+    }
+    const restore = returnRestoration(production(), segments[0]!.id, segments[0]!.coversShots[0]!)!;
+    assert.ok(restore);
+    await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: restore.baseRevision });
+    await assess();
+    assert.deepEqual(production().selections, initial.selections, "checking a second time cannot undo a rejection");
+    await fixture.reopen();
+    assert.deepEqual(production().selections, initial.selections);
+    assert.equal(jobs.length, 1);
+    assert.equal(base.worldId, fixture.store.worldId);
+  });
+}
+
 it("fits one late reply under its master and requires a new review on the trimmed frames (#3828)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, replySec: 2.75 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
@@ -1521,6 +1630,7 @@ it("fits one late reply under its master and requires a new review on the trimme
   const review = (film = production()) => topviewReturnReview(film, take, slot.shotId, artifacts)!;
   const lines = await measureMasters(fixture);
   await checkSegmentWords(store, [take], [lines[1]!], 24, 0, true);
+  assert.equal(production().takeChecks![take.id]!.items.find(item => item.id === "words")?.result, "pass");
   assert.deepEqual(review().cuts, []);
   assert.equal(returnPictureAndVoices(production(), artifacts, take.id), null, "the actor finished two frames early");
   const original = returnSyncIntervals(review())[0]!.interval;

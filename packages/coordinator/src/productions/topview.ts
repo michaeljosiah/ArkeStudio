@@ -11,6 +11,7 @@ import { sha256 } from "../world/text-files.js";
 import { resolvePerformanceAudioReferences } from "../audio/reference-inputs.js";
 import { effectiveAudioRights, readAudioRights } from "../audio/rights.js";
 import { inspectTakeScore } from "./take-request.js";
+import { workingOrder } from "./working-return.js";
 
 type Check = Extract<ClientMessage, { kind: "quote-topview" }>;
 type Approval = Extract<ClientMessage, { kind: "approve-topview-take" }>;
@@ -33,7 +34,8 @@ const expired = "Request a fresh Topview price from the approved scene.";
  * generic generation command or a recovered unsent job has no such capability. */
 export class TopviewTakes {
   private readonly quotes = new Map<string, Held>();
-  private readonly grants = new Map<string, { held: Held; decision: TopviewDecision; input: EnqueueInput }>();
+  private readonly grants = new Map<string, { held: Held; decision: TopviewDecision; input: EnqueueInput;
+    working: ReturnType<typeof workingOrder> }>();
   constructor(private readonly host: Host, private readonly now = Date.now) {}
 
   private async current(check: Check) {
@@ -129,6 +131,9 @@ export class TopviewTakes {
     if (approval.budgetMicros !== budget) throw new Error(expired);
     const problem = topviewRefusal(request, quote, quote, this.now());
     if (problem) throw new Error(problem);
+    // Overlapping orders supersede one another in the director's order,
+    // even when the first balance refresh finishes last.
+    const working = workingOrder(this.host.store(), request, approval);
     const { store } = await this.current(check);
     const decision = { quote, request, approval, approvedAt: new Date(this.now()).toISOString() };
     await this.rights(store, request, approval.guideBasis, quote.id, "review", decision.approvedAt);
@@ -164,11 +169,12 @@ export class TopviewTakes {
         shotPlan: request.pieces.map(piece => ({ shotId: piece.shotId, number: shots.find(shot => shot.id === piece.shotId)!.number,
           startSec: piece.takeStart / request.frameRate, endSec: piece.takeEnd / request.frameRate })) },
     };
-    this.grants.set(quote.id, { held, decision, input });
+    this.grants.set(quote.id, { held, decision, input, working });
     try {
       const job = await this.host.enqueue(input);
       return { kind: "queued", jobId: job.id };
     } catch {
+      working?.();
       this.grants.delete(quote.id);
       throw new Error("Could not confirm the queue entry. Check Activity before approving another take.");
     }
@@ -207,6 +213,7 @@ export class TopviewTakes {
       if (sha256(data) !== input.digest) throw new Error("A reference changed before upload.");
       bytes.set(input.digest, data);
     }
+    grant.working?.({ store, decision, jobId: job.id });
     return { decision, bytes, revalidate: async () => { await validate(false); } };
   }
 

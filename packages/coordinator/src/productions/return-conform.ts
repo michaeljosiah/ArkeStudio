@@ -6,7 +6,7 @@ import {
 import { hashContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
-import { applyHumanTimelineCommand, applyTimelineCommand } from "./timeline.js";
+import { applyHumanTimelineCommand, applyTimelineCommand, applyWorkingReturnBatch } from "./timeline.js";
 
 type Request = Extract<ClientMessage, { kind: "apply-return-conform" }>;
 
@@ -50,7 +50,7 @@ async function applyVoices(store: WorldStore, request: Request) {
 
 /** SPEC-069 R-32–35. Rebuild the inspected placement under the same write
  * gate that journals selections and Cut history. */
-export async function applyReturnConform(store: WorldStore, request: Request) {
+export async function applyReturnConform(store: WorldStore, request: Request, working?: (production: ProductionBundle) => Promise<boolean>) {
   const { productionId, sourceId, groupId, requestId, expectedDigest } = request;
   if (request.worldId !== store.worldId) throw new Error("Reopen the return’s world.");
   if (request.sound && request.sourceInFrame !== undefined &&
@@ -77,10 +77,11 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
     return { ...change, shift: 0, checked: null };
   };
   const { commands, baseRevision, proposal } = current(store.getBundle().productions.find(item => item.meta.id === productionId));
-  const label = request.sound === "picture-and-take" ? "Use picture and checked dialogue"
+  const label = working ? "Place checked take for final review" : request.sound === "picture-and-take" ? "Use picture and checked dialogue"
     : request.sourceInFrame !== undefined ? "Use slot with approved sound"
     : proposal.moves.length ? "Use proposed cuts with approved sound" : "Use matching shots with approved sound";
-  await applyHumanTimelineCommand(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
+  const apply = working ? applyWorkingReturnBatch : applyHumanTimelineCommand;
+  await apply(store, productionId, { kind: "commands", commands, baseRevision, sourceFingerprint: "",
     requestId, label, reviewedConform: true }, async (production, timeline, selections, hash) => {
     const { switches, record, sourcePath, sourceHash, timelineHash, proposal, shift, checked, shiftedMaster } = current(production);
     const state = production.timeline;
@@ -145,5 +146,6 @@ export async function applyReturnConform(store: WorldStore, request: Request) {
         throw new Error("The selected segments do not cover the previewed frames.");
       }
     }
+    if (working && !await working(production)) throw new Error("The order or Cut changed before placement.");
   });
 }

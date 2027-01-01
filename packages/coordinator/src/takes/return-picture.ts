@@ -6,7 +6,7 @@ import { localPeopleCounter } from "../media/local-people.js";
 import { encodePng, solidImage } from "../references/png.js";
 
 type Picture = { frames: Uint8Array[]; width: number; height: number; times?: number[] };
-export type PictureTools = Pick<AgentMediaTools, "probe" | "grayFrames">;
+export type PictureTools = Pick<AgentMediaTools, "probe" | "grayFrames"> & { countPeople?: ReturnType<typeof localPeopleCounter> };
 export type PictureScan = { evidence: ReturnPicture; png: Uint8Array };
 
 function difference(a: Uint8Array, b: Uint8Array) {
@@ -154,7 +154,7 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
 /** Optional bounded local analysis. A failed decode must never lose a paid
  * take, and a missing strip can never be read as a clean check. */
 export async function measureReturnPicture(tools: PictureTools, file: string, sourceHash: string, signal: AbortSignal,
-  countPeople = localPeopleCounter()) {
+  countPeople = tools.countPeople ?? localPeopleCounter()) {
   if (!tools.grayFrames || signal.aborted) return null;
   try {
     const { streams, durationSec } = await tools.probe(file, signal);

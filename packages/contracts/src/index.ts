@@ -162,6 +162,7 @@ export * from "./return-picture-edit.js";
 export * from "./return-voices.js";
 export * from "./return-restoration.js";
 export * from "./return-picture.js";
+export * from "./working-return.js";
 export * from "./return-sync.js";
 export * from "./take-direction.js";
 export * from "./timeline-migration.js";

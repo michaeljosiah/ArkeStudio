@@ -1163,6 +1163,30 @@ If permission changes or the quote expires, Studio stops. Files already sent
 may still be with Topview. Check Activity and review the request again before
 making another attempt.
 
+### Put a checked take on the working Cut
+
+On the price screen, **Put this take on the working Cut if all checks pass**
+starts off. Choose it for this order before accepting the final charge.
+Refreshing the price clears the choice. Keep the world open.
+
+Studio needs the local people check, motion and sound measurements and a
+visual review of each shot. Studio checks spoken lines against the sent
+Take Score, including a line that continues across a picture cut. You can
+leave dialogue out of the shot notes.
+
+In Production Chat, ask Arke to inspect the returned shots and file the
+take looks. Review the card before filing it.
+Only use an approved destination for the pictures. This option grants
+no extra permission to share media. If a check is missing or the film
+has changed, compare the footage yourself in **Take diagnostics**.
+
+When every check passes, one edit replaces the drawings or blockout.
+The Take Score determines whether you hear the checked dialogue or the
+original recordings. A changed pause still needs your decision.
+**Not yet watched** marks working footage in **Take Score timing**.
+Watch the scene before final delivery. **Undo** restores the previous
+pictures and sound. Checking again cannot put the take back after Undo.
+
 ### Review a change
 
 Keep the same group open and choose **Refresh Take Score** to compare it

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
-  canSuggestTake, isStagePicture, takeCueTimes,
+  canSuggestTake, isStagePicture, takeCueTimes, topviewSentTake,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
   finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type SceneStretch, type TimelineClipCommand,
 } from "@arke-studio/contracts";
@@ -187,7 +187,9 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
   const accepted = production.selections[shot]?.acceptedTakeId;
   const take = takesForShot(production, shot).find(item => item.id === accepted);
   if (!take || (take.segment?.passTakeId ?? take.id) !== slot.sourceId) return { name: "Footage", footage: true };
-  return { name: take.provider === "topview" ? "Topview return" : "Footage · " + take.provider, footage: true,
+  const working = topviewSentTake(production, take, shot)?.decision.approval.useCheckedReturn &&
+    !production.reviews.some(row => row.takeId === take.id && row.decision === "accept");
+  return { name: take.provider === "topview" ? "Topview return" : "Footage · " + take.provider, footage: true, working,
     action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
 }
 
@@ -244,6 +246,7 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
               }} />
               <span>{slot.number} · {slot.title} · Set-up {slot.setUp}<br />{picture.name}
                 {timingOnly.has(slot.clipId) && " · Timing only"}
+                {picture.working && !reviewed && " · Not yet watched"}
                 {picture.footage && !reviewed && " · Awaiting final review"}</span>
             </label>
             {picture.path && <Link to={`/w/${worldId}/p/${production.meta.id}/${picture.path}`}

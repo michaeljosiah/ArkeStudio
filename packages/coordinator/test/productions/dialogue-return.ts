@@ -20,7 +20,8 @@ import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/nod
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
-import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { recordTakesFromJob, type TakeArrivalOptions } from "../../src/takes/arrival.js";
+import type { PictureTools } from "../../src/takes/return-picture.js";
 import { acceptPass, acceptTake } from "../../src/takes/review.js";
 import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { checkTake } from "../../src/takes/checks.js";
@@ -154,6 +155,11 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await store.reload();
   const across = review().dialogue;
   assert.deepEqual(across.differences, []);
+  for (const shot of segments) {
+    const items = production().takeChecks![shot.id]!.items;
+    assert.equal(items.find(item => item.id === "words")?.result, "pass", "the question continues over the cut");
+    assert.equal(items.find(item => item.id === "unwritten-voice")?.result, "pass");
+  }
   assert.deepEqual(across.heard.filter(word => word.text === "light?").map(word => [word.frame, word.endFrame]), [[51, 57]]);
   assert.deepEqual(across.cues.map(cue => cue.firstWordFrame), [21, 87]);
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id)?.groupId, "dialogue-pause");
@@ -457,9 +463,11 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await coordinator["changeLog"].drain();
 }
 
-export function fileDialogue(store: WorldStore, job: Job, entry: Pick<LedgerEntry, "actualMicroUsd" | "actualSource">) {
+export function fileDialogue(store: WorldStore, job: Job, entry: Pick<LedgerEntry, "actualMicroUsd" | "actualSource">,
+  checks?: { analyzer: NonNullable<TakeArrivalOptions["analyzer"]>; countPeople: PictureTools["countPeople"] }) {
   return recordTakesFromJob(store, job, entry.actualMicroUsd, {
-    mediaProbe, pictureTools: tools, boardCuts: (path, signal) => measureBoardCuts(tools, path, signal),
+    mediaProbe, pictureTools: checks ? { ...tools, countPeople: checks.countPeople } : tools,
+    ...(checks && { analyzer: checks.analyzer }), boardCuts: (path, signal) => measureBoardCuts(tools, path, signal),
   }, entry.actualSource);
 }
 

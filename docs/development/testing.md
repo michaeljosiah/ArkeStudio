@@ -389,6 +389,16 @@ file after the quote. Inspection, approval and a new price check must stop
 before any additional provider call. Take the file offline, check that no
 exception was recorded, then restore it and reopen the finding.
 
+In coordinator `productions/topview-dialogue.test.ts`, run the cases
+matching `fully checked live return` with FFmpeg and FFprobe. They use
+a temporary Episode 2 project, a provider double, synthetic video and
+controlled evidence for the visual and audio checks. Verify that filing
+the visual review first or last places both shots just once, preserves
+the chosen sound and leaves final review open. Undo and check again.
+Repeat after opting out, ordering a replacement, reopening the world or
+filing an uncertain look. Each keeps the original Cut. Client
+`cut-scenes.test.tsx` checks that refreshing the quote clears the choice.
+
 In `takes/return-picture.test.ts`, a figure beside a closed door appears or
 vanishes for one or more frames. Check the timestamp of the first restored
 frame, including a change that spans a strip sample. Compare an ordinary
@@ -559,7 +569,9 @@ the job before submission. This does not qualify real speech or sync.
 
 In `productions/dialogue-return.ts`, start the reaction at frame 54,
 halfway through “light” at frames 51–57. After reopening, expect one
-word starting at 51 and no change to the Cut. Change one check and
+word starting at 51 and no change to the Cut. Check that both shots
+recognize the shared line from the sent Take Score without marking it
+as an unwritten voice. Change one check and
 verify that Studio holds the pair for review. `return-mapping.test.ts`
 also covers a quarter-second insert between two shots, older separate
 checks and gaps. In `takes/checks.test.ts`, check a latch click, a
