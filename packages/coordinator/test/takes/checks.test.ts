@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compareReturnWords, currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
+import { compareReturnWords, currentTakeChecks, measureAudioSignal, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
 import {
   alike, askedCamera, askedPlaceStill, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeOutside, judgeStillness, judgeSync, judgeWords, outsideSlides,
   recordTakeChecks, spokenWords, stillHolds,
@@ -450,6 +450,34 @@ async function landed(options: { soundKind?: string; dissolve?: boolean; topview
 }
 
 describe("a take checked when it lands", () => {
+  it("checks exact silence on every original channel when an insert has no word times (#3827)", async () => {
+    const { store, take, ports, tools, takeId } = await landed({ topview: true, soundKind: "ambience" });
+    const signal = new AbortController().signal;
+    const pcm = Buffer.alloc(5.5 * 32000 * 2 * 4);
+    const measure = async (bytes: Buffer, stream = 1, durationSec = 5.5) => {
+      const read = async () => measureAudioSignal(bytes, 32000, 2, stream, sha(bytes));
+      await checkTake(store, "saltlight", takeId, { ...ports,
+        tools: { ...tools, audio: read, probe: async (path, abort) => {
+          const inventory = await tools.probe(path, abort);
+          return { ...inventory, durationSec, streams: inventory.streams.map(stream =>
+            stream.kind === "audio" ? { ...stream, durationSec: 5.499969 } : stream) };
+        } },
+        speech: async () => { throw new Error("No acoustic interval"); },
+      }, signal);
+      return currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
+    };
+    const quiet = await measure(pcm);
+    assert.deepEqual(quiet.returnSpeech, { startSec: 0, endSec: 5.5, words: [] });
+    assert.equal(quiet.items.find(item => item.id === "unwritten-voice")?.result, "pass");
+    assert.equal((await measure(pcm.subarray(8))).returnSpeech, undefined, "one missing sample frame");
+    assert.equal((await measure(pcm, 0)).returnSpeech, undefined, "different stream");
+    assert.equal((await measure(pcm, 1, 6)).returnSpeech, undefined, "the audio stops before the picture");
+    pcm.writeFloatLE(1e-7, 4);
+    assert.equal((await measure(pcm)).returnSpeech, undefined, "even a very quiet right channel needs a check");
+    pcm.writeFloatLE(-1e-7, 0);
+    assert.equal((await measure(pcm)).returnSpeech, undefined, "a silent downmix can hide opposing channels");
+  });
+
   it("distinguishes Whisper's quiet insert marker from spoken words on a return (#3827)", async () => {
     const { store, take, ports, tools, takeId } = await landed({ topview: true });
     const samples = new Float32Array(88000).fill(.2, 16000, 16320);

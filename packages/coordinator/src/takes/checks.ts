@@ -1148,7 +1148,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     const request = pass && TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
     const span = request && returnSpeechWindow(production.takes, take, request);
     const from = span?.startSec ?? start;
-    const to = span ? Math.min(span.endSec, durationSec, audio?.durationSec ?? durationSec) : soundStop;
+    let to = span ? Math.min(span.endSec, durationSec, audio?.durationSec ?? durationSec) : soundStop;
     // A screenplay line can run across shots with no dialogue in their
     // notes. Judge the same interval we listened to against the sent Score.
     const cues = request?.dialogueCues?.length
@@ -1195,6 +1195,20 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
       };
       const derivative = await quietly(tools.speechAudio(snapshot.path, audio, from, to, signal));
       let heard: HeardWord[] | null = derivative === null ? null : await quietly(measure(derivative.bytes, 0, derivative.durationSec));
+      // The local aligner can refuse a silent insert because it has no
+      // word to time. A quiet mono mix could hide opposing channels.
+      // Require a complete decode with zero peak on every original channel.
+      // The container can report a sample short. Check through the
+      // picture boundary and use it only when all those samples decode.
+      if (take.provider === "topview" && line === null && heard === null && derivative && !span) {
+        const original = await quietly(tools.audio(snapshot.path, audio, start, stop, signal));
+        if (original && original.streamIndex === audio.index && original.sampleRate === audio.sampleRate &&
+          original.channels.length === audio.channels && Math.abs(original.sampleFrames - (stop - start) * original.sampleRate) < 1e-6 &&
+          original.channels.every(channel => channel.samplePeakDbfs === null)) {
+          heard = [];
+          to = stop;
+        }
+      }
       // R-65. Keep word times relative to the measured interval. A picture
       // cut inside a line must not split the recognizer's audio halfway through a word.
       if (take.provider === "topview" && derivative && heard?.length) {
