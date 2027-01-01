@@ -1510,6 +1510,13 @@ from frames 90–113 to 84–105. Seek to both ends, check that the cue
 follows frame 84 and listen across the dip. Remeasure with the same
 first word and a different ending. The old confirmation must fail.
 
+For a single shot with 24 spare frames, move the question one second
+later at 24 fps and lengthen its final word by one frame. Try the
+return from source frame 24. The opening pause should still be 18
+frames and the gap before the reply should fall from 36 to 35. Check
+Cancel, the explicit picture and dialogue decision, Undo and a changed
+measurement before delivery. Repeat with a pinned Stage picture.
+
 In the measured reaction case in `topview-dialogue.test.ts`, switch
 to the returned voices, back to the masters and again to the return.
 After each change, check that the restoration preview lists only the

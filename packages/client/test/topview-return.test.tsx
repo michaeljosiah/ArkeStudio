@@ -793,6 +793,17 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.doesNotMatch(container.textContent!, /0 frames late|spare footage/);
     await click("Cancel");
     assert.deepEqual(confirmed, [1, 2, 3]);
+    await act(async () => root.render(<ReturnPauseDecision connected key="slipped" sourceIn={24}
+      pauses={[{ speaker: "Ife", shift: 0, approvedFrame: 18, workingFrame: 18,
+        lastWord: { approved: 53, working: 54 }, changes: [{ side: "after", master: 36, words: 35 }] }]}
+      confirm={() => confirmed.push(5)} />));
+    await click("Review pause change");
+    assert.match(container.textContent!, /source frame 24.*first word/);
+    assert.match(container.textContent!, /starts on time at Cut frame 18.*last word.*53 to 54/);
+    assert.match(container.textContent!, /1 frame shorter/);
+    assert.doesNotMatch(container.textContent!, /spare footage|keep the approved pauses|picture stays/);
+    await click("Confirm timing and use picture and dialogue");
+    assert.deepEqual(confirmed, [1, 2, 3, 5]);
   } finally {
     await act(async () => root.unmount());
   }
@@ -1323,6 +1334,23 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   assert.ok(shifted);
   assert.deepEqual([shifted.sourceIn, shifted.sourceEnd], [4, 137]);
   assert.deepEqual(shifted.mix.audio.map(item => [item.startSec, item.sourceInSec]), [[.5, 16 / 24], [0, 1]]);
+  // On a single shot the spare frames can fix the entrance even if
+  // the line runs longer. Only the audition subtracts the trim from the dip.
+  const single = structuredClone(late);
+  single.slots = [{ ...single.slots[0]!, takeEnd: single.slots[1]!.takeEnd, segmentId: undefined, filed: null }];
+  single.mapping = returnWindows(single.slots, { ...scan, cuts: [] }, single.fps, scan.durationSec);
+  single.dialogue.cues[0]!.master!.lastWordEnd--;
+  const approved = JSON.parse(single.remake!.record.snapshot);
+  approved.plan.speech = [{ startSec: 1.5, endSec: 3.5 }];
+  single.remake!.record.snapshot = JSON.stringify(approved);
+  const slipped = returnDialogueAudition(single);
+  assert.ok(slipped);
+  assert.equal(slipped.sourceIn, 4);
+  assert.deepEqual(slipped.dips, [{ startFrame: 16, endFrame: 58 }]);
+  assert.deepEqual(slipped.mix.speech, [{ startSec: .5, endSec: 54 / 24 }]);
+  assert.deepEqual(slipped.mix.audio, shifted.mix.audio);
+  single.dialogue.cues[0]!.lastWordEnd = 65;
+  assert.equal(returnDialogueAudition(single), null, "the last word must fit after the slip");
   const twice = structuredClone(late);
   const saved = JSON.parse(twice.remake!.record.snapshot);
   saved.plan.audio.push({ ...audio[0], clipId: "cl_again", startSec: 4.5, endSec: 6.5 });

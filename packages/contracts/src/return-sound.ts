@@ -28,7 +28,7 @@ export function matchesReturnVoiceWindow(voice: Pick<RenderAudioItem, "startSec"
 
 // R-32. The bed must cover the full dip, including look ahead and release.
 // Its edges outside that interval do not move with the words.
-function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFrame: number; lastWordEnd: number }, fps: number) {
+function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFrame: number; lastWordEnd: number }, fps: number, sourceIn: number) {
   if (!plan.mix.speechFirst || !plan.mix.duckingDb) return null;
   // The returned words fit inside the approved clip, so its envelope
   // covers both dips. A cue just outside the audition is unverified.
@@ -42,7 +42,9 @@ function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFr
   if (!region) return null;
   if (background.some(item => item.startSec > from + 1e-9 || item.endSec < to - 1e-9)) return "short-background";
   const dip = { startFrame: line.firstWordFrame, endFrame: line.lastWordEnd };
-  const speech = plan.speech.map(item => item === region ? { startSec: dip.startFrame / fps, endSec: dip.endFrame / fps } : item);
+  // The saved dip stays on the movie clock. The audition starts at the chosen frame.
+  const speech = plan.speech.map(item => item === region
+    ? { startSec: (dip.startFrame - sourceIn) / fps, endSec: (dip.endFrame - sourceIn) / fps } : item);
   return { dip, speech };
 }
 
@@ -88,7 +90,7 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
       cue.start + slot.duration > sourceFrames) return null;
     if (!cue.shift && (slots.length < 2 || review.findings.length || request.sound !== "checked-return-or-master")) return null;
     slip = cue.shift;
-  } else if (shift > 0 && aligned && range.sourceEnd + shift <= sourceFrames &&
+  } else if (shift > 0 && (aligned || (slots.length === 1 && timing.measured)) && range.sourceEnd + shift <= sourceFrames &&
     windows?.length === slots.length && windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {
     slip = shift;
   }
@@ -116,8 +118,8 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   const mix = { ...sound.mix };
   const shortBackgroundFrames: number[] = [];
   const dips = timing.lines.map((line, i) => {
-    if (slip || !line.master || (!line.offset && line.lastWordEnd === line.master.lastWordEnd)) return;
-    const linked = speechDip(mix, voices[i]!, line, fps);
+    if (!line.master || (line.offset === slip && line.lastWordEnd === line.master.lastWordEnd + slip)) return;
+    const linked = speechDip(mix, voices[i]!, line, fps, sourceIn);
     if (linked === "short-background") {
       shortBackgroundFrames.push(line.firstWordFrame);
       return;
