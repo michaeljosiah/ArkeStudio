@@ -11,8 +11,8 @@ import { join } from "node:path";
  * their own Studio.
  */
 export function agentHome(channel: string, appData: string): string {
-  if (channel !== "production" && channel !== "development") throw new Error("Unknown Studio distribution channel");
-  return join(appData, channel === "development" ? "ArkeStudioDev" : "ArkeStudio", "agents");
+  if (channel !== "production" && channel !== "development" && channel !== "store") throw new Error("Unknown Studio distribution channel");
+  return join(appData, channel === "development" ? "ArkeStudioDev" : channel === "store" ? "ArkeStudioStore" : "ArkeStudio", "agents");
 }
 
 /** R-45: where a running Studio's listener is. It holds no credential. */

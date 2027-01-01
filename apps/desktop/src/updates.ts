@@ -104,6 +104,7 @@ export interface UpdaterLike {
 export interface UpdateControllerOptions {
   updater: UpdaterLike;
   packaged: boolean;
+  externallyManagedDetail?: string;
   currentVersion: () => string;
   marker: UpdateMarker;
   publish: (state: UpdateState) => void;
@@ -182,7 +183,7 @@ export class UpdateController {
 
   async initialize(): Promise<void> {
     if (!this.options.packaged) {
-      this.set({ status: "externally-managed", detail: "Updates are managed outside this build." });
+      this.set({ status: "externally-managed", detail: this.options.externallyManagedDetail ?? "Updates are managed outside this build." });
       return;
     }
     let pending: PendingUpdate | null;
@@ -229,7 +230,7 @@ export class UpdateController {
 
   check(): Promise<void> {
     if (!this.options.packaged) {
-      this.set({ status: "externally-managed", detail: "Updates are managed outside this build." });
+      this.set({ status: "externally-managed", detail: this.options.externallyManagedDetail ?? "Updates are managed outside this build." });
       return Promise.resolve();
     }
     if (this.checkPromise) return this.checkPromise;

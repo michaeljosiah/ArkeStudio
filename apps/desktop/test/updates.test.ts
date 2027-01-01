@@ -260,3 +260,27 @@ describe("desktop update controller", () => {
     assert.equal(mismatch.marker.value, null);
   });
 });
+
+it("Store updates remain external and never check or install through electron-updater", async () => {
+  const updater = new FakeUpdater();
+  updater.checkForUpdates = async () => { throw new Error("must not check"); };
+  updater.downloadUpdate = async () => { throw new Error("must not download"); };
+  const marker = memoryMarker({ targetVersion: "2.0.0", flow: "restart" });
+  const states: UpdateState[] = [];
+  const controller = new UpdateController({
+    updater, packaged: false, externallyManagedDetail: "Microsoft Store manages updates.",
+    currentVersion: () => "1.0.0", marker,
+    publish: state => states.push(state), shutdown: async () => { throw new Error("must not shut down"); },
+    beforeInstallerHandoff: () => { throw new Error("must not hand off"); },
+    onShutdownFailure: () => {},
+  });
+  await controller.initialize();
+  await controller.check();
+  await controller.download();
+  assert.equal(states.at(-1)?.status, "externally-managed");
+  assert.equal(states.at(-1)?.detail, "Microsoft Store manages updates.");
+  assert.equal(marker.value?.targetVersion, "2.0.0");
+  assert.deepEqual(updater.quitCalls, []);
+  assert.equal(updater.autoDownload, false);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+});

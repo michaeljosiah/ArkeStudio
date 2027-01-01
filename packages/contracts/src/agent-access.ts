@@ -111,6 +111,8 @@ export interface AgentClientInfo {
 export interface AgentPendingInfo { id: string; name: string; kind: AgentClientKind; user: string; code: string; expiresAt: number }
 export interface AgentAccessStatus {
   running: boolean;
+  /** This distribution does not expose agent CLI integration. */
+  disabled?: boolean;
   /** The command this build installs: `arke`, or `arke-dev` for the development channel, which pairs with its own Studio. */
   command: string;
   reason: string | null;

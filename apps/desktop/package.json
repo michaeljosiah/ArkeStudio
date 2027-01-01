@@ -22,6 +22,7 @@
     "smoke:voxa:x64": "node scripts/smoke-voxa.mjs --root build-resources/voxa/x64",
     "smoke:main": "node scripts/build.mjs && node scripts/smoke-main-bundle.mjs",
     "package": "npm run prepare:runtimes && npm run prepare:speech && npm run prepare:opencode2 && npm run verify:licenses -- --require-runtimes && npm run build && node scripts/package-windows.mjs --publish never",
+    "package:store": "node scripts/package-store.mjs",
     "release": "npm run prepare:runtimes && npm run prepare:speech && npm run prepare:opencode2 && npm run verify:licenses -- --require-runtimes && npm run build && node scripts/package-windows.mjs --publish never",
     "verify:licenses": "node scripts/verify-licenses.mjs"
   },

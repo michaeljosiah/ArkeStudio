@@ -177,7 +177,7 @@ const appIcon = join(__dirname, "../assets/arke-studio.ico");
 
 /** The real on-disk app root (SPEC-002 §2.2): %USERPROFILE%\ArkeStudio, env-overridable. */
 const workspacePreference = join(app.getPath("userData"), "workspace-location.json");
-const appRoot = workspaceRoot(workspacePreference, distribution.development ? distribution.workspace : defaultAppRoot(), process.env.ARKE_STUDIO_ROOT);
+const appRoot = workspaceRoot(workspacePreference, distribution.development || distribution.store ? distribution.workspace : defaultAppRoot(), process.env.ARKE_STUDIO_ROOT);
 const desktopLog = join(appRoot, "logs", "desktop.jsonl");
 
 function traceDesktop(kind: string, detail: Record<string, unknown> = {}): void {
@@ -1417,6 +1417,7 @@ async function initialize(): Promise<{ port: number }> {
   updateController = new UpdateController({
     updater: electronUpdater.autoUpdater,
     packaged: app.isPackaged && distribution.allowUpdates,
+    ...(distribution.store ? { externallyManagedDetail: "Updates for this edition are managed by Microsoft Store." } : {}),
     currentVersion: () => app.getVersion(),
     marker: fileUpdateMarker(join(appRoot, "update", "pending.json")),
     publish: (update) => {
@@ -1808,10 +1809,11 @@ async function initialize(): Promise<{ port: number }> {
   agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: agentDiscoveryPath(agentHome(__BUILD_CHANNEL__, app.getPath("appData"))),
     studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text),
     command: distribution.development ? "arke-dev" : "arke",
+    ...(distribution.store ? { disabledReason: "External command-line agents are not available in the Store edition yet." } : {}),
     reads: () => coordinator?.agentReads() ?? null });
   void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
   // The arke command on PATH (R-44): once, by the installed app, and never in the way of startup.
-  void ensureArkeOnPath({ platform: process.platform, packaged: app.isPackaged, binDir: join(process.resourcesPath, "bin"),
+  void ensureArkeOnPath({ platform: process.platform, packaged: app.isPackaged && distribution.allowPathRegistration, binDir: join(process.resourcesPath, "bin"),
     envPath: process.env.PATH ?? process.env.Path, systemRoot: process.env.SystemRoot, trace: traceDesktop });
   void updateController.initialize();
   backgroundNotifications.arm(coordinator.getState());
@@ -1919,7 +1921,7 @@ if (!gotLock) {
     powerMonitor.on("resume", () => { void coordinator?.wakeStorage().catch(() => {}); });
     backgroundLogin = isBackgroundLogin(process.platform, process.argv,
       process.platform === "darwin" ? app.getLoginItemSettings() : undefined);
-    if (process.platform === "win32") app.setAppUserModelId(distribution.appUserModelId);
+    if (process.platform === "win32" && distribution.appUserModelId) app.setAppUserModelId(distribution.appUserModelId);
     registerHostIpc();
     startupController = new StartupController({
       initialize,

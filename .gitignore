@@ -55,3 +55,5 @@ docs/decisions/
 # file is internal: it is integration and recovery notes for a half-built subsystem, not an
 # explanation of anything shipped.
 docs/architecture/character-audio-foundation.md
+
+/apps/desktop/release-store/
