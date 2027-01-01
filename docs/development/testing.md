@@ -706,6 +706,14 @@ clear of the change. Test the preview boundaries at both ends too.
 The native check feeds a test tone through the export mixer. It compares
 the level before, during and after the line within 0.1 dB.
 Restore the master and check the original speech regions and clips.
+
+Run coordinator `test/media/sound-fade-native.test.ts` with FFmpeg.
+The long-block regression uses a 4,096-sample source at 48 kHz. With a
+reply at 3 s and 80 ms look ahead, compare the background at 2.90 s
+and 2.94 s and through the 400 ms release. Repeat on a faded clip
+starting one picture frame later. Check the full four seconds survive
+the limiter. Contracts `test/timeline-audio.test.ts` checks the same
+graph with and without a fade.
 For a confirmed pause change, reopen the timeline and compare the
 first word in Take Score timing and Chat. Jump to its new Cut frame.
 Check that Undo removes the change and that a stale word measurement

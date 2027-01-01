@@ -993,8 +993,9 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  * were mixed with a take's sound at their start, or with none.
  * 4 places clips in samples and compensates the lookahead of every film limiter (#3828).
  * 5 decodes the lead into a movie's audio trim before cutting its first samples (#3828).
+ * 6 evaluates speech ducking on the same short blocks as fades (#3828).
  */
-export const MIX_GRAPH_REVISION = 5;
+export const MIX_GRAPH_REVISION = 6;
 
 /** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
 export function limiterFilter(ceilingDb: number): string {
@@ -1030,8 +1031,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
    * browser applies, as a per-frame volume expression in film seconds. A plan with no speech, or
    * no mix at all, emits the plain `volume=<gain>dB` it always did.
    */
-  const speech = plan.mix?.speechFirst === true ? (plan.speech ?? []) : [];
-  const ducked = (clip: ExportAudioClip): boolean => speech.length > 0 && (clip.role === "music" || clip.role === "ambience") && clip.ducks !== false;
+  const speech = plan.mix?.speechFirst && plan.mix.duckingDb ? (plan.speech ?? []) : [];
   plan.audio.forEach((clip, i) => {
     const index = inputIndex + i;
     const d = Math.max(clip.endSec - clip.startSec, 0);
@@ -1053,26 +1053,27 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     args.push("-i", paths[i]!);
     // One frame at 24 fps is exactly 2,000 samples, but not a whole millisecond.
     const delaySamples = Math.round(clip.startSec * 48000);
-    const volume = ducked(clip)
-      ? `volume=eval=frame:volume='pow(10,(${clip.gainDb}+(${plan.mix!.duckingDb})*(${duckingExpression(speech, plan.mix!.lookAheadMs / 1000, plan.mix!.releaseMs / 1000)}))/20)'`
+    const regions = (clip.role === "music" || clip.role === "ambience") && clip.ducks !== false
+      ? speech.filter(region => region.endSec + plan.mix!.releaseMs / 1000 > clip.startSec &&
+        region.startSec - plan.mix!.lookAheadMs / 1000 < clip.endSec) : [];
+    const volume = regions.length
+      ? `volume=eval=frame:volume='pow(10,(${clip.gainDb}+(${plan.mix!.duckingDb})*(${duckingExpression(regions, plan.mix!.lookAheadMs / 1000, plan.mix!.releaseMs / 1000)}))/20)'`
       : `volume=${clip.gainDb}dB`;
     /*
-     * A fade has a stage of its own, after the gain and the duck (SPEC-038 R-38, R-42). FFmpeg
-     * evaluates a volume expression once per audio frame, and at the decoder's frame a slow line
-     * is a staircase: on the film this was built for, 40 dB under the music it was fading. So the
-     * samples are regrouped into 64s for the fade alone, which leaves the duck's expression, whose
-     * length grows with every speech region, evaluated no more often than it ever was. `afade`
-     * would draw the line exactly, but cannot begin partway up a slope, which a delivery window
-     * that opens inside a fade needs.
+     * FFmpeg evaluates volume once per audio frame. A 4,096-sample frame can swallow
+     * the whole 80 ms look-ahead. Group the bed before its delay so the leading
+     * silence of a late clip stays cheap. Keep both expressions on the film clock.
+     * A fade can start partway up a slope, which `afade` cannot represent.
      *
-     * It is the chain's last stage, and nothing regroups the samples after it. Regrouping them
+     * The fade remains last and reuses those same blocks. Regrouping them
      * back to 1,024 made FFmpeg n8.1.2 stop the film's closing `apad` early: a four-second film
      * came out 3.54 seconds long. One regroup per chain keeps the length, mixed or alone.
      */
     // A gate shares the fade's stage (R-57): it too moves faster than a decoder's frame, and one regroup a chain is the rule above.
     // So does a ride (R-82): a 10 dB rise over half a second at the decoder's frame is a staircase of half-decibel steps.
     const fade = [fadeExpression(clip), gateExpression(clip), soundRideExpression(clip.rides, clip)].filter((part): part is string => part !== null).join("*") || null;
-    const faded = fade === null ? "" : `,asetnsamples=n=64:p=0,volume=eval=frame:volume='${fade}'`;
+    const blocks = "asetnsamples=n=64:p=0,";
+    const faded = fade === null ? "" : `,${regions.length ? "" : blocks}volume=eval=frame:volume='${fade}'`;
     /*
      * Every sound is brought to the film's format before anything else is done to it (SPEC-038
      * R-51). FFmpeg's mixer takes its sample rate and channel count from its first input and
@@ -1102,7 +1103,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," :
       lead ? `atrim=start=${lead.toFixed(6)},asetpts=PTS-STARTPTS,` : "";
     filters.push(
-      `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
+      `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,${regions.length ? blocks : ""}adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
     );
     if (tapContributions) filters.push(`[ac${i}]asplit[am${i}][at${i}]`);
     audioLabels.push(tapContributions ? `[am${i}]` : `[ac${i}]`);

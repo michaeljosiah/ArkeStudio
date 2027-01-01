@@ -2016,6 +2016,11 @@ analysis. Older manifests remain readable and the decoder identity changes with 
 Revision 5 decodes up to 250 ms before a non-looping MP4, M4V, MOV or M4A
 audio trim. Trim by timestamp before resetting the clock to avoid clipping
 the start of an AAC cue or counting a late stream's missing lead twice.
+Revision 6 groups ducked audio into 64-sample blocks before the clip
+delay. Evaluate the gain on the film clock after the delay. Only speech
+whose look ahead or release reaches that clip enters the expression.
+Fades, gates and rides reuse those blocks. Keep a single regrouping per
+chain to preserve the end of the mix.
 
 For a composited movie, `effectPictureGraph` in `cut.ts` limits the
 picture with `trim=end_frame` before the HD colour conversion. An output

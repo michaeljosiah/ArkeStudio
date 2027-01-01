@@ -33,6 +33,20 @@ test("every sound is brought to the film's format at the head of its chain, one 
   assert.equal(/aformat|aresample|pan=/.test(rest), false, "the format is set before the mix and nowhere after it");
 });
 
+test("only background clips reached by the speech envelope need short blocks (#3828)", () => {
+  const bed = sound("room", 2, { role: "ambience" });
+  const mix = { ...DEFAULT_MIX, lookAheadMs: 80, releaseMs: 400 };
+  const chain = (startSec: number, endSec: number, clip = bed) =>
+    chains({ audio: [clip], totalSec: 6, mix, speech: [{ startSec, endSec }] })[0]!;
+  assert.match(chain(1, 1.61), /asetnsamples=n=64:p=0,adelay=96000S/, "the release reaches the room");
+  assert.match(chain(4.07, 5), /asetnsamples=n=64:p=0,adelay=96000S/, "the look ahead reaches the room");
+  assert.doesNotMatch(chain(1, 1.59), /asetnsamples/);
+  assert.doesNotMatch(chain(4.09, 5), /asetnsamples/);
+  assert.doesNotMatch(chain(2, 3, { ...bed, ducks: false }), /asetnsamples/);
+  mix.duckingDb = 0;
+  assert.doesNotMatch(chain(2, 3), /asetnsamples/);
+});
+
 test("the format step leaves a fade the last stage of its chain", () => {
   // A stage after the fade that regrouped its samples ended a film early (see the fade's note in cut.ts).
   const faded = sound("bed", 0, { role: "music", fadeIn: { startSec: 0, durationSec: 1 } });
