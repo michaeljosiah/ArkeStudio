@@ -1,5 +1,5 @@
 import type { ArtifactSidecar } from "./artifact.js";
-import { retainedMediaPath } from "./animatic-approval.js";
+import { latestAnimatic, retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { RenderPlan } from "./render-plan.js";
@@ -13,7 +13,7 @@ import { sha256Hex } from "./sha256.js";
 import { captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
 import { matchesSentTake } from "./topview.js";
 import { topviewReturnReview } from "./topview-return.js";
-import { applyTimelineCommands, basePictureTrack, sourceLengthFramesFor, type ProductionTimeline, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
+import { applyTimelineCommands, basePictureTrack, MixSettingsSchema, sourceLengthFramesFor, type ProductionTimeline, type TimelineClip, type TimelineClipCommand } from "./timeline.js";
 
 type Reading = Extract<TimelineClip["source"], { kind: "performance" }>;
 type Choice = NonNullable<Reading["takeSound"]>;
@@ -259,10 +259,24 @@ export interface PauseRevision {
   changes: ReturnScenePause[];
 }
 
+/** R-34–36. Recheck an already placed voice against the mix that supplied
+ * the order. Only the film-wide controls can differ. The actual review and
+ * export always use today's Cut, and new orders still need a current edit. */
+export function dialogueAtApprovedMix(production: ProductionBundle, sceneId: string) {
+  const state = production.timeline;
+  const approval = latestAnimatic(production, sceneId);
+  if (state?.status !== "ready" || !approval || approval.digest !== "sha256:" + sha256Hex(approval.snapshot)) return null;
+  try {
+    const mix = MixSettingsSchema.parse(JSON.parse(approval.snapshot).plan.mix);
+    if (canonicalJson(mix) === canonicalJson(state.timeline.mix)) return null;
+    return { ...production, timeline: { ...state, timeline: { ...state.timeline, mix } } };
+  } catch { return null; }
+}
+
 /** An ordinary clip from the same movie cannot stand in for a line. Only
  * consider the bindings heard in the inspected or delivered interval. */
 function verifiedVoices(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan,
-  retakeFor?: string, holdsOutsideRange?: ReadonlySet<string>) {
+  retakeFor?: string, playback?: { holdsOutsideRange?: ReadonlySet<string> }) {
   const state = production.timeline;
   if (state?.status !== "ready") return null;
   const heard = new Set(plan.audio.map(item => item.clipId));
@@ -272,10 +286,20 @@ function verifiedVoices(production: ProductionBundle, artifacts: readonly Artifa
   const slips = appliedSlips(production, state.timeline);
   const passes = new Map<string, ReturnType<typeof checkedReturnVoices>>();
   for (const track of state.timeline.tracks) for (const clip of track.clips) {
-    const choice = clip.source.kind === "performance" && clip.source.takeSound;
+    const source = clip.source;
+    const choice = source.kind === "performance" && source.takeSound;
     if (!choice || !heard.has(clip.id)) continue;
     const id = choice.takeId;
-    if (!passes.has(id)) passes.set(id, compareVoices(production, artifacts, id, holdsOutsideRange?.has(id) ? id : retakeFor));
+    if (!passes.has(id)) {
+      const comparing = playback?.holdsOutsideRange?.has(id) ? id : retakeFor;
+      let pass = compareVoices(production, artifacts, id, comparing);
+      if (!pass && playback) {
+        const scene = production.performances.find(item => item.id === source.performanceId)?.target.sceneId;
+        const original = scene && dialogueAtApprovedMix(production, scene);
+        if (original) pass = compareVoices(original, artifacts, id, comparing);
+      }
+      passes.set(id, pass);
+    }
     const pass = passes.get(id);
     const expected = pass?.voices.get(clip.id);
     if (!pass || !expected || canonicalJson(expected) !== canonicalJson(choice) ||
@@ -316,14 +340,14 @@ export function confirmedCueFrames(production: ProductionBundle, artifacts: read
     production = { ...production, scenes };
     current = captureAnimaticRange(production, artifacts, sceneId);
   }
-  return current.ok ? verifiedVoices(production, artifacts, current.range.plan)?.cueFrames : undefined;
+  return current.ok ? verifiedVoices(production, artifacts, current.range.plan, undefined, {})?.cueFrames : undefined;
 }
 
 /** Only delivery can establish that a picture finding lies outside all
  * sampled windows of the pass. Placement still checks the entire source. */
 export function verifiedVoiceClips(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], plan: RenderPlan,
   holdsOutsideRange?: ReadonlySet<string>) {
-  return verifiedVoices(production, artifacts, plan, undefined, holdsOutsideRange)?.checked ?? null;
+  return verifiedVoices(production, artifacts, plan, undefined, holdsOutsideRange && { holdsOutsideRange })?.checked ?? null;
 }
 
 /** Rebuilding a Take Score must still name the original guide. */

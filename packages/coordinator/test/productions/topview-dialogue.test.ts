@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath, finalSceneForReview,
+  episodeAnimaticProgress, filmReviewEvidence, approvedTakeRange,
   checkedWorkingReturn, TAKE_CHECKS, takeLookKey, type ProductionBundle, type TakeLookInput, type ReturnPicture,
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
@@ -29,6 +30,7 @@ import { placeSelectedPerformance } from "../../src/audio/performance-placement.
 import { appendAudioRights, readAudioRights } from "../../src/audio/rights.js";
 import { applyHumanTimelineCommand, applyTimelineCommand, assembleTimelineScene } from "../../src/productions/timeline.js";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { reviewFinalScene } from "../../src/productions/final-scene.js";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { inspectTakeScore, takeScoreChangesAtArrival } from "../../src/productions/take-request.js";
@@ -1619,9 +1621,9 @@ async function measureMasters({ store, base, recordings, blocks }: Awaited<Retur
   return lines;
 }
 
-it("rejects an earlier independent return without undoing the other picture or voice (#3827, #3828)", { skip: !hasMediaTools }, async t => {
+async function independentReturns(t: TestContext) {
   const fixture = await dialogue(t, { series: true });
-  const { store, production, productionId, sceneId, cut, recordings, dir, base } = fixture;
+  const { store, production, sceneId, cut, recordings, dir, base } = fixture;
   const { jobs, service, quote } = await quotedDialogue(fixture);
   const lines = await measureMasters(fixture);
   const capture = () => {
@@ -1647,6 +1649,78 @@ it("rejects an earlier independent return without undoing the other picture or v
       sound: "picture-and-take", groupId: pair.groupId, expectedDigest: pair.expectedDigest });
   }
   await fixture.reopen();
+  return { fixture, capture, jobs };
+}
+
+it("reviews a changed final mix without losing checked dialogue or reopening an order (#3828)", { skip: !hasMediaTools }, async t => {
+  const { fixture, capture, jobs } = await independentReturns(t);
+  const { production, productionId, sceneId, base } = fixture;
+  const artifacts = fixture.store.getBundle().artifacts;
+  const original = production();
+  const approval = latestAnimatic(original, sceneId)!;
+  const final = () => {
+    const result = finalSceneForReview(production(), artifacts, capture());
+    assert.ok(result.ok, result.ok ? undefined : result.reason);
+    return result;
+  };
+  const watch = (review: ReturnType<typeof final>) => reviewFinalScene(fixture.store, { ...base, kind: "review-final-scene",
+    sceneId, requestId: ulid(), previousId: review.previousId, expectedDigest: review.digest });
+  const evidence = () => filmReviewEvidence(production(), artifacts, final().plan);
+  const step = () => episodeAnimaticProgress(production(), artifacts, "ep_2").rows.find(row => row.sceneId === sceneId)?.step;
+  const first = final();
+  await watch(first);
+  assert.equal(final().reviewed, true);
+  const state = production().timeline;
+  assert.ok(state?.status === "ready");
+  await applyHumanTimelineCommand(fixture.store, productionId, { kind: "commands", baseRevision: state.timeline.revision,
+    sourceFingerprint: "", commands: [{ kind: "set-mix", mix: { duckingDb: -12, limiterCeilingDb: -2 } }] });
+  await fixture.reopen();
+  const next = final();
+  assert.equal(next.reviewed, false);
+  assert.notEqual(next.digest, first.digest);
+  assert.deepEqual(next.plan.audio, first.plan.audio);
+  assert.equal(next.plan.mix.duckingDb, -12);
+  assert.equal(next.plan.mix.limiterCeilingDb, -2);
+  assert.equal(evidence().draftReviewFrame, capture().startFrame);
+  assert.equal(step(), "review");
+  const checkChat = (status: string) => {
+    const rows = animaticRows(fixture.store.getBundle(), productionId, sceneId);
+    const scene = JSON.stringify(rows[0]!.value);
+    assert.match(scene, /"status":"changed"/);
+    assert.match(scene, /"changedMix":true/);
+    assert.ok(scene.includes(`"finalReview":"${status}"`));
+    assert.doesNotMatch(JSON.stringify(rows), /Check the take dialogue|editDigest/);
+  };
+  checkChat("needed");
+  await assert.rejects(watch(first), /changed/);
+  await watch(next);
+  await fixture.reopen();
+  assert.equal(final().reviewed, true);
+  assert.equal(step(), "reviewed");
+  assert.equal(evidence().finalReviewIds?.length, 1);
+  checkChat("reviewed");
+  assert.equal(approvedTakeRange(production(), artifacts, capture(), approval), null);
+  assert.deepEqual(production().animaticApprovals, original.animaticApprovals);
+  assert.deepEqual(production().takes, original.takes);
+  assert.equal(jobs.length, 2);
+  for (const fault of ["trim", "voice", "reading level", "approval"]) {
+    const altered = structuredClone(production());
+    assert.ok(altered.timeline?.status === "ready");
+    const voice = altered.timeline.timeline.tracks.flatMap(track => track.clips)
+      .find(clip => clip.source.kind === "performance" && clip.source.takeSound)!;
+    assert.ok(voice.source.kind === "performance" && voice.source.takeSound);
+    if (fault === "trim") altered.selections.sh_13!.trimInSec = 1;
+    if (fault === "voice") voice.source.takeSound.offsetSec += 1 / 24;
+    if (fault === "reading level") voice.gainDb = -6;
+    if (fault === "approval") altered.animaticApprovals!.at(-1)!.requestId = ulid();
+    const result = captureAnimaticRange(altered, artifacts, sceneId);
+    assert.ok(!result.ok || !finalSceneForReview(altered, artifacts, result.range).ok, fault);
+  }
+});
+
+it("rejects an earlier independent return without undoing the other picture or voice (#3827, #3828)", { skip: !hasMediaTools }, async t => {
+  const { fixture, capture, jobs } = await independentReturns(t);
+  const { production, productionId, cut } = fixture;
   const original = production(), placed = capture();
   const shotId = "sh_12", takeId = original.selections[shotId]!.acceptedTakeId!;
   const plan = returnRestoration(original, takeId, shotId);

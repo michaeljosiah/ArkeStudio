@@ -1453,6 +1453,18 @@ picture prevents restoration even when neither selection needs a trim.
 For separate orders, check that the review lists only the shots to
 restore and explains which takes stay on the Cut.
 
+In `topview-dialogue.test.ts`, review two independent checked returns,
+then change ducking and the limiter. The prior confirmation must fail.
+Compare the episode step, Production Chat and draft receipt. Check that
+the new viewing survives reopen without making another order available.
+Repeat with a changed trim, take voice offset, reading level or approval.
+Each must still stop final review.
+
+In the desktop Cut, open **Animatic → Take Score timing**. On a narrow
+screen open **Details** first. Compare **Sound changes since approval**,
+cancel a viewing, then play the whole scene. Confirm the new mix and
+reopen. Check the original approval, footage, readings and charges.
+
 In `topview-dialogue.test.ts`, place a complete return with its checked
 dialogue in one revision. Compare its slots and audio with the verified
 two-step edit. Reopen, undo and redo. Try the measured reaction with a

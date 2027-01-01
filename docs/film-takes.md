@@ -2039,7 +2039,7 @@ An ordinary drawing or Stage blockout stays **Provisional**. A **Final still**
 needs the same scene review as footage. Use **Watch in Takes**
 to inspect an individual clip while other shots are still being made.
 
-When footage covers every shot and the approved scene is current, choose
+When footage covers every shot and the scene is ready for review, choose
 **Watch final scene** and **Play scene**. Check the cuts, the words you
 hear, the faces you see and the pauses between lines. Listen through the
 last frame. You can pause and resume.
@@ -2061,6 +2061,22 @@ source or sound cue can call for another viewing. Moving the whole scene
 later in the film keeps its review when the scene itself plays the same.
 The approved animatic stays available for comparison. Confirming final
 review leaves the Cut unchanged and starts no export or generation.
+
+### Adjust the mix after placing dialogue
+
+Suppose the room sounds too loud under the reply. In the Cut’s **Mix**
+panel, turn on **Speech first** and lower **Background under speech**
+from −9 dB to −12 dB. Open **Animatic → Take Score timing** and expand
+**Sound changes since approval** to compare the ducking levels.
+Mix controls apply to the whole Cut. Check the other scenes before
+delivering the episode.
+
+If the only edit is to the mix controls, Studio can keep a checked
+take’s voice. Choose **Watch final scene**, listen through the last frame
+and **Confirm final review**. Until then the new mix exports as a draft.
+Changing a clip’s level, replacing a reading or trimming a shot can
+still require a new comparison. The original animatic stays on file.
+Reviewing the mix gives no permission to generate another take.
 
 ## When a picture won’t load
 

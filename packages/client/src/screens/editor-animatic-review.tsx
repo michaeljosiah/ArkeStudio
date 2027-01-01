@@ -5,7 +5,7 @@ import {
   effectiveAudioRole, filmReadingPlan, sceneDialogueGuides, type RehearsalLine, type SceneRecord, type TimelineClipCommand, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
-  type animaticDecision, type approvedTakeRange, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
+  type animaticDecision, type approvedTakeRange, type finalSceneForReview, animaticDigest, retainedMediaPath, temporaryAudio, ulid,
   animaticContinuity, animaticPictureChanges, animaticScriptChanges, animaticSoundChanges, scoreCoverage, screenplayEntryShots,
   type AnimaticApproval, type AnimaticIssue, type AnimaticRange, type ProductionBundle, type RenderPlan,
 } from "@arke-studio/contracts";
@@ -46,6 +46,7 @@ type ReviewProps = {
   incompleteAudio?: ReturnType<typeof temporaryAudio>;
   decision: ReturnType<typeof animaticDecision> | null;
   current: ReturnType<typeof approvedTakeRange>;
+  mixRevision?: Extract<ReturnType<typeof finalSceneForReview>, { ok: true }>["mixRevision"];
   sceneId: string;
   worldId: string;
   disabled: boolean;
@@ -57,7 +58,9 @@ type ReviewProps = {
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision, current, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands }: ReviewProps) {
+export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision: played, current, mixRevision, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands }: ReviewProps) {
+  const decision = mixRevision?.decision ?? played;
+  const pauses = (current ?? mixRevision)?.pauses;
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
   const latest = history.at(-1);
   const temporary = range ? temporaryAudio(production, range.plan) : incompleteAudio;
@@ -74,7 +77,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
   }), [worldId]);
   const stems = range?.sources.filter(source => source.separated) ?? [];
   const approve = async (speechFree: { artifactId: string; hash: string }[]) => {
-    if (!decision?.ok || pending.current || disabled) return;
+    if (!decision?.ok || mixRevision || pending.current || disabled) return;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
@@ -130,7 +133,8 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
       </Button>)}
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
-    {range && current?.pauses.map(({ clipId, approvedFrame, workingFrame, changes }) =>
+    {mixRevision && <p>Final review uses the new mix and keeps the checked dialogue. New orders still need a matching animatic.</p>}
+    {range && pauses?.map(({ clipId, approvedFrame, workingFrame, changes }) =>
       <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
         <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
         <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
@@ -225,7 +229,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
     </details>}
     {decision?.ok && range && decision.readings.length > 0 && <details>
       <summary>Measure dialogue pauses</summary>
-      {!!current?.pauses.length && <p>These measurements describe the approved readings. The Cut plays the confirmed changes above.</p>}
+      {!!pauses?.length && <p>These measurements describe the approved readings. The Cut plays the confirmed changes above.</p>}
       <p>Measure the first and last words locally to compare pauses with a returned take. This is optional and leaves approval unchanged.</p>
       {decision.readings.map(({ label, measured, ...words }) => <div key={words.performanceId}>
         {label}
@@ -238,7 +242,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
           worldId={worldId} productionId={production.meta.id} disabled={disabled} />}
       </div>)}
     </details>}
-    {decision?.ok && !current && range && <>
+    {decision?.ok && !current && !mixRevision && range && <>
       <p>Watch the saved Cut first. Approval keeps this screenplay, picture and sound together. It spends no credits.</p>
       <SoundApproval key={JSON.stringify([worldId, sceneId, stems])} sources={stems} range={range}
         active={active} listen={listen} hold={hold}
