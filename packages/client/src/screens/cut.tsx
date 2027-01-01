@@ -11,6 +11,7 @@ import {
   buildRenderPlan,
   deriveCut,
   syncRepairFrame,
+  syncRepairReading,
   topviewReturnReview,
   MEDIA_CANVAS_HEADROOM_SEC,
   type MediaDestination,
@@ -136,7 +137,7 @@ import {
 import { sectionsFromScenes, songCommand, wantsSong } from "../lib/song.js";
 import { SongSectionsNotice } from "./song-sections-notice.js";
 import { storyShotCount } from "./production-story.js";
-import { type PendingImport, type LibraryFilter, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
+import { type PendingImport, type LibraryFilter, type LibraryRequest, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
 import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
 import { CutTitle, EpisodePanel, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutEpisodes, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
 import { TakeTimingPreview } from "./editor-take-timing.js";
@@ -491,7 +492,7 @@ function CutEditorScreen() {
    * the song is usually a world upload, which This production does not list (issue 3095). The
    * Dashboard's card arrives by the Audio address and asks the same while there is no song.
    */
-  const [libraryAsk, setLibraryAsk] = useState<{ filter: LibraryFilter; serial: number; worldFiles?: boolean } | null>(
+  const [libraryAsk, setLibraryAsk] = useState<LibraryRequest | null>(
     () => (libraryFilter === "audio" && production && wantsSong(production) ? { filter: "audio", serial: 1, worldFiles: true } : null));
   /** A Use as the song press still out (issue 3088); the store holds it until it is answered. */
   const songPending = useSpineAskPending(worldId, prodId);
@@ -1464,14 +1465,24 @@ function CutEditorScreen() {
     const clip = row && pictureTrack.clips.find(item => item.id === row.interval.clipId);
     const take = row && production.takes.find(item => item.id === row.interval.takeId);
     const review = take && clip?.source.kind === "shot" && topviewReturnReview(production, take, clip.source.shotId, worldArtifacts);
-    if (review && clip && reviews && review.decision.request.sceneId === searchParams.get("scene")) {
+    const reading = searchParams.get("repair") === "reading";
+    if (review && row && clip && reviews && review.decision.request.sceneId === searchParams.get("scene")) {
       const frame = syncRepairFrame(review, reviews, syncRequest, clip);
-      if (frame !== null) {
+      if (frame !== null && reading) {
+        const target = !remote && syncRepairReading(production, review.decision.request.sceneId, row.interval, frame);
+        if (target) {
+          transport.setPlaying(false);
+          transport.seek(frame / frameRate);
+          setRightOpen(false);
+          setLibraryAsk(ask => ({ filter: "audio", serial: (ask?.serial ?? 0) + 1, reading: target }));
+          setLibraryOpen(true);
+        }
+      } else if (frame !== null) {
         transport.setPlaying(false);
         locateClip(clip.id, frame);
       }
     }
-    setSearchParams(params => { params.delete("syncReview"); return params; }, { replace: true });
+    setSearchParams(params => { params.delete("syncReview"); params.delete("repair"); return params; }, { replace: true });
   }, [syncRequest, production, worldArtifacts, pictureTrack]);
   /** A check's Show: the playhead to the clip it is about, on whichever track that is. Nothing is selected or written. */
   const showCheckedClip = (clipId: string) => {

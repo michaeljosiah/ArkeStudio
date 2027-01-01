@@ -4,7 +4,7 @@ import {
   compareReturnWords, matchesReturnVoiceWindow, previewReturnSlot, returnCadence, returnConforms, returnCueSlip, returnLineGaps, returnScenePauses, returnSpeakerCue, returnTiming, returnWindows, topviewFrame,
   applyTimelineCommands, redoTimelineHistory, returnGroupSlip, returnPictureEdits, returnPictureProposals, returnSlotConform, returnTailFrames, seedEmptyPictureTimeline, undoTimelineHistory,
   DialogueTimingIntentSchema, returnDialogue, returnSpeechWindow, ReturnSyncReviewSchema, type ProductionBundle, type Take, type TakeRequest, type TimelineClip,
-  type ReturnSlot, type TakeDialogueCue,
+  syncRepairReading, type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
 function slot(clipId: string, takeStart: number, takeEnd: number, sceneStart: number, from = takeStart, to = takeEnd): ReturnSlot {
@@ -155,6 +155,30 @@ function savedPicture(slots: ReturnSlot[]) {
   });
   return applyTimelineCommands(timeline, clips.map(clip => ({ kind: "place", trackId: "tr_picture", clip })));
 }
+
+it("opens a repair on the first and last partially audible frames of the master (#3828)", () => {
+  const timeline = savedPicture([slot("1", 0, 48, 0)]);
+  const target = { sceneId: "sc_05", shotId: "sh_1" };
+  const interval = { performanceId: "reading", masterHash: "sha256:" + "a".repeat(64) };
+  const read = { id: interval.performanceId, target, provenance: { outputHash: interval.masterHash, outputTechnical: { durationSec: 1 } } };
+  const production = { meta: { medium: "video", kind: "film" }, takes: [], timeline: { status: "ready", timeline },
+    scenes: [{ id: target.sceneId, number: 5, shots: [{ id: target.shotId, number: 1 }] }],
+    performances: [read], performanceReview: { selections: { "sc_05/sh_1/legacy": { performanceId: read.id } } } } as unknown as ProductionBundle;
+  timeline.tracks.push({ ...timeline.tracks[0]!, id: "tr_dialogue", kind: "dialogue", clips: [] });
+  const repair = (frame: number) => syncRepairReading(production, target.sceneId, interval, 731 + frame);
+  for (const [leadInSec, rounded, first, last] of [[.15, 4, 3, 27], [.1, 2, 2, 26], [.125, 3, 3, 26]] as const) {
+    const clip: TimelineClip = { id: "cl_read", startFrame: 731 + rounded, durationFrames: 24, sourceInFrames: 0,
+      source: { kind: "performance", performanceId: read.id, shotId: target.shotId, sourceHash: interval.masterHash,
+        label: "Reading", leadInSec, timing: DialogueTimingIntentSchema.parse({}) } };
+    timeline.tracks.at(-1)!.clips = [clip];
+    assert.equal(repair(first - 1), null);
+    assert.equal(repair(first), clip);
+    assert.equal(repair(last), clip);
+    assert.equal(repair(last + 1), null);
+    clip.startFrame++;
+    assert.equal(repair(first), null, "a stale placement cannot reuse the passage");
+  }
+});
 
 it("groups only a continuous, fully filed match and leaves unused tail frames out (#3827)", () => {
   const pair = [slot("1", 0, 48, 10), slot("2", 48, 96, 58)];

@@ -1729,6 +1729,16 @@ its slot preview and retake control. A Cut link carries the scene and sync
 review ID. On arrival `screens/cut.tsx` resolves the current interval with
 `syncRepairFrame` and locates it relative to the current picture clip.
 Reopened or superseded decisions cannot seek to an obsolete passage.
+The reading link uses the same check. `syncRepairReading` in
+`contracts/src/return-sync.ts` matches the master by performance,
+hash and owning shot, which can differ from the picture on screen.
+On arrival, `performanceClipTiming` and `soundFrames` include partially
+audible frames at both edges of the recording.
+`screens/editor-library.tsx` opens Audio and focuses **Review timing**
+once the selected reading passes the wording check. `EditorSheetSlot`
+in `screens/editor-responsive.tsx` keeps the focused control attached
+when the playhead updates. Only the usual placement command can change
+the lead-in.
 When the current approval and the edit differ, `topview-return.ts` reports
 the changed scene. Take diagnostics links a speaking passage back to the
 scene on the Cut. The link leaves playback evidence and decisions alone.

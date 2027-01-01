@@ -1773,10 +1773,20 @@ After **Needs repair**, choose a next step for that passage.
   try an earlier or later source frame. The master stays in place.
 - **Open passage on the Cut for a cutaway** selects the picture clip
   at the start of the passage. Look for a reaction to cover the mismatch.
+- **Review reading timing on the Cut** opens **Library → Audio** at the
+  recording you heard. If the line continues over a reaction shot, the
+  shortcut still finds the speaker’s line. Choose **Review timing** to
+  compare a different lead-in. The range includes every frame with
+  part of the reading, even if the clip starts partway through a frame.
+  **Cancel** keeps the approved timing.
+  If you move the reading, listen across the cut and review the scene again.
 - **Go to retake** takes you to the retake control when available. Review
   the exclusions before building a new Take Score.
 
-These shortcuts leave the edit unchanged and start no generation.
+These shortcuts leave the edit unchanged and start no generation. The
+reading shortcut needs one use of the selected master on the host.
+If you used it twice or chose another recording, check the Dialogue
+lane on the Cut. Reopening the decision retires its shortcuts.
 
 Save decisions on the host computer. **Reopen sync review** keeps the
 previous choice in the project history and lets you watch again.

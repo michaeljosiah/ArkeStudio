@@ -17,7 +17,7 @@ import { RejectTakeChoice } from "../src/components/reject-take-choice.js";
 import { ReturnPauseDecision, ReturnVoiceAction } from "../src/components/return-conform-action.js";
 import { MakeFinal, TakeRequestPanel } from "../src/screens/editor-take-request.js";
 import { applyTimelineCommands, returnRestoration, sha256Hex, takeRequestChanges, takeRequestMaterial, topviewQuoteChanges, undoTimelineHistory } from "@arke-studio/contracts";
-import { canonicalJson, ClientMessageSchema, compareReturnWords, retakeExclusions, returnSyncIntervals, returnWindows, syncRepairFrame, type ClientMessage } from "@arke-studio/contracts";
+import { canonicalJson, ClientMessageSchema, compareReturnWords, DialogueTimingIntentSchema, retakeExclusions, returnSyncIntervals, returnWindows, syncRepairFrame, type ClientMessage } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
@@ -1971,10 +1971,21 @@ it("saves only the reviewed voice and frames and requires another watch after re
     const clip = { id: "two", startFrame: 427, durationFrames: 83 };
     assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, clip), 427, "earlier scene grew by seven frames");
     assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, { ...clip, durationFrames: 82 }), null);
+    // The approved reading belongs to the preceding shot, not the reaction on screen.
+    assert.ok(production.timeline?.status === "ready");
+    const target = { productionId: production.meta.id, sceneId: "sc_04", shotId: "sh_12" };
+    production.performances = [{ id: "voice", target, provenance: { outputHash: hash } }] as never;
+    production.performanceReview.selections["sc_04/sh_12/legacy"] = { performanceId: "voice", target } as never;
+    const voice = { kind: "performance" as const, performanceId: "voice", shotId: "sh_12", sourceHash: hash,
+      leadInSec: 0, label: "Performance voice", timing: DialogueTimingIntentSchema.parse({}) };
+    const dialogue = production.timeline.timeline.tracks.find(track => track.kind === "dialogue")!;
+    dialogue.clips = [{ id: "cl_voice", source: voice, startFrame: 410, durationFrames: 41, sourceInFrames: 0 }];
     await act(async () => root.render(<MemoryRouter><ReturnMonitor review={current} world={world} /></MemoryRouter>));
     container.querySelector("video")!.pause = () => {};
     const link = container.querySelector('[aria-label="Review sync with the master"] a')!;
     assert.equal(link.getAttribute("href"), `/w/${worldId}/p/${production.meta.id}/cut?scene=sc_04&syncReview=${repairId}`);
+    const timingLink = () => container.querySelector('a[href*="repair=reading"]');
+    assert.equal(timingLink()?.getAttribute("href"), link.getAttribute("href") + "&repair=reading");
     const previews = [...container.querySelectorAll("button")].filter(item => item.textContent === "Preview slot");
     assert.equal(previews.length, 2);
     let focused = "";
@@ -1986,6 +1997,13 @@ it("saves only the reviewed voice and frames and requires another watch after re
     await click("Go to retake");
     assert.equal(focused, "retake");
     assert.ok(button("Prepare retake"), "the jump leaves the retake closed");
+    voice.sourceHash = "sha256:" + "e".repeat(64);
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor review={current} world={world} /></MemoryRouter>));
+    assert.equal(timingLink(), null, "a replacement file cannot take over the repair");
+    voice.sourceHash = hash;
+    dialogue.clips.push({ ...dialogue.clips[0]!, id: "cl_repeat", startFrame: 500 });
+    await act(async () => root.render(<MemoryRouter><ReturnMonitor review={current} world={world} /></MemoryRouter>));
+    assert.equal(timingLink(), null, "do not choose between two uses");
     production.returnSyncReviews.push({ ...row, format: 1, ts: at, by: "user", requestId: ulid(),
       decision: { kind: "reopen" }, previousId: repairId });
     assert.equal(syncRepairFrame(current, production.returnSyncReviews, repairId, clip), null);

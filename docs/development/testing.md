@@ -1271,8 +1271,22 @@ of the passage. **Cancel watch** must keep it paused when the WAV arrives.
 Mark the second shot **Needs repair**. Jump to its own slot preview and
 retake control. Check that neither starts a job or applies an edit. Open
 the passage for a cutaway and verify the selected clip and playhead at
-the same scene frame after moving an earlier scene. Reopen the review
-and retry the old link. It must no longer select that passage.
+the same scene frame after moving an earlier scene.
+
+For a voice continuing over a reaction shot, follow **Review reading
+timing on the Cut**. In both the desktop Library and the narrow drawer,
+check focus on **Review timing** for the original speaker. At 24 fps,
+add 0.125 seconds to the lead-in and check the three-frame change.
+Cancel and check the edit, sync hold and charge are unchanged. Reopen
+the sync review and retry both old links. Neither should select a clip
+or reading. Replace the master or place it twice and check the timing
+link disappears. See `topview-return.test.tsx` and `library.test.tsx`.
+In `return-mapping.test.ts`, a lead-in of 0.15 seconds at 24 fps starts
+partway through frame 3 even though the editor shows the clip at frame 4.
+The shortcut and the first timing message must both use frame 3.
+At 390 px in Electron, let the Cut update, then press Enter without
+refocusing. The lead-in must open for the same line. See
+`library-closed.test.tsx` for the phone drawer regression.
 
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last

@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { applyTimelineCommands, seedStoryPictureTimeline, DialogueTimingIntentSchema, orderedShots, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { CutScreen } from "../src/screens/cut.js";
+import { ArtifactPanel } from "../src/screens/editor-library.js";
 import { dialogueLabels } from "../src/screens/editor-audio.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -583,6 +584,58 @@ async function settleWording() { await act(async () => { await new Promise(resol
 const lineRow = (screen: Mounted) => screen.container.querySelector<HTMLElement>('[data-library-item="line:sh_12"]')!;
 
 describe("Library saved performances (#2100)", () => {
+  it("opens the reviewed reading on Audio and never follows a replacement (#3828)", async () => {
+    const state = stateWithPerformance(), world = state.world!, production = world.productions[0]!;
+    const saved = production.timeline;
+    assert.ok(saved?.status === "ready");
+    production.meta.kind = "film";
+    saved.hash = "saved-cut";
+    const timeline = saved.timeline;
+    const clip = timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+    assert.ok(clip.source.kind === "performance");
+    clip.source.label = "Performance " + PERFORMANCE;
+    clip.source.leadInSec = .15;
+    clip.startFrame = 4;
+    const request = { filter: "audio" as const, serial: 1, reading: structuredClone(clip) };
+    const sent: ClientMessage[] = [];
+    __setStateForTest(state);
+    __setBridgeForTest(bridge(sent));
+    const container = document.createElement("div"), root = createRoot(container);
+    const focus = dom.HTMLElement.prototype.focus;
+    const focused: HTMLElement[] = [];
+    dom.HTMLElement.prototype.focus = function () { focused.push(this); };
+    const render = () => act(async () => root.render(<MemoryRouter>
+      <ArtifactPanel worldId={world.meta.worldId} slug={world.meta.slug} production={production} timeline={timeline}
+        artifacts={[]} sheets={world.sheets} playheadFrame={3} usedArtifactIds={new Set()} usedShotIds={new Set()}
+        library={timeline.library} linkName={link => link} fileKinds={null} pendingImports={[]} onDismissImport={() => {}}
+        onOpenPicker={null} onAddLine={() => {}} onAddArtifact={null} onPlaceAtPlayhead={null} onOverlayArtifact={null}
+        onRemoveFromLibrary={null} onImport={null} onAddShot={null} onLocate={() => {}} filterRequest={request}
+        open onClose={() => {}} panelRef={{ current: null }} />
+    </MemoryRouter>));
+    try {
+      await render();
+      await settleWording();
+      const screen = { container, root, sent };
+      assert.equal(rowButton(screen, "line:sh_12").getAttribute("aria-pressed"), "true");
+      assert.ok(action(screen, "Review timing"));
+      assert.equal(focused.at(-1), action(screen, "Review timing"));
+      await act(async () => action(screen, "Review timing")!.click());
+      assert.match(lineRow(screen).textContent!, /Cut frames 3–51/);
+      assert.ok(action(screen, "Move reading on Cut")!.disabled);
+      await typeInto(lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!, "0.25");
+      assert.match(lineRow(screen).textContent!, /Cut frames 3–51 to 6–53/);
+      await act(async () => action(screen, "Cancel")!.click());
+      clip.source.sourceHash = "sha256:" + "2".repeat(64);
+      await render();
+      assert.equal(container.querySelector(".fy-artrow--picked"), null);
+      assert.equal(action(screen, "Review timing"), null);
+      assert.deepEqual(sent, []);
+    } finally {
+      dom.HTMLElement.prototype.focus = focus;
+      await act(async () => root.unmount());
+    }
+  });
+
   it("names the placed recording in Dialogue and the Inspector after the script changes (#3820)", async () => {
     const state = stateWithPerformance(), world = state.world!, production = world.productions[0]!;
     const read = production.performances[0]!;
