@@ -1548,8 +1548,11 @@ and frame count. The comparison removes that change only while the same
 shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
-blockout. When the whole order covers one shot, use its spare frames
-to align the first word before comparing the remaining pauses. Keep
+blockout. For one shot, use its spare frames to align the first word.
+For a complete group, every measured cut and first word must agree
+on the same offset inside the ordered tail. The first picture clip
+owns the trim. Later clips start at their measured segment boundaries.
+Compare the remaining pauses on the approved Cut clock. Keep
 the automatic dip in source frames. Subtract the slip for its audition
 and for the word positions on the Cut. A pause after the slip still
 requires a director’s decision. When the first word would move on

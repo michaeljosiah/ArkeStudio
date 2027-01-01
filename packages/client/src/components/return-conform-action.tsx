@@ -48,7 +48,7 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, s
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   const changesPicture = withPicture || sourceIn > 0;
   return <>
-    {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn} to align the first word. Both cuts stay in place.</p>}
+    {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn} to align the first word. The cuts stay in place.</p>}
     {pauses.map(({ speaker, shift, approvedFrame, workingFrame, lastWord, dip, changes, cues }) => <div key={approvedFrame}>
       {shift === 0 ? <p>{speaker} starts on time at Cut frame {approvedFrame}.</p>
         : <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.

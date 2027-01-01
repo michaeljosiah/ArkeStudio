@@ -1621,10 +1621,13 @@ and its voices in one edit. One **Undo** restores the previous pictures,
 timing and master recordings. **Redo** brings back picture and voices together.
 
 Suppose both actors speak six frames late and the camera cuts at frame
-78 instead of 72. If every cut and the first and last words of each line
-agree, Studio can start picture and dialogue at source frame 6. Listen
-across the cut. The reply should land on its original beat. This needs
+78 instead of 72. If every cut and the first word of each line are
+six frames late, Studio can start picture and dialogue at source frame 6.
+Listen across the cut. The reply should land on its original beat. This needs
 six spare frames in the final shot, within the tail on the order.
+If the reply finishes two frames early after that adjustment, check
+the two extra frames of silence at the end. Studio waits for you to
+confirm the longer pause before placing either shot.
 **Restore master dialogue** keeps those picture frames. Watch the masters
 against them before delivery.
 
@@ -1672,8 +1675,9 @@ finished scene with its chosen sound before making a final export.
 
 Use complete, separate readings that start on picture frames. A recording
 can end between frames. Studio keeps its exact length, so leave the
-ending as recorded. The switch needs a current approval and matching
-first and last spoken frames for every line.
+ending as recorded. The switch needs a current approval and
+measured first and last spoken frames for every line. Review any
+changed pause before switching.
 It stays unavailable for incomplete checks or an unresolved picture
 finding. A gate or loudness correction measured on
 the original recording also needs attention. Keep the master in these

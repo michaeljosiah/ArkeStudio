@@ -1402,6 +1402,9 @@ channels against the test patterns and original mix.
 In the late exchange in `topview-dialogue.test.ts`, order 138 frames
 with six spare. Check the cut at 78 and both readings six frames late.
 Play source frames 6–143 with the original cut at scene frame 72.
+Repeat with the reply two frames shorter. The last word now ends
+on frame 111 instead of 113. Check that ordinary placement fails,
+then confirm the closing pause changing from 24 to 26 frames.
 Reopen, Undo, Redo and switch between both voice choices. An older
 segment ending at frame 138 cannot supply the final six frames.
 `return-mapping.test.ts` also checks unequal, fractional and extra cuts.

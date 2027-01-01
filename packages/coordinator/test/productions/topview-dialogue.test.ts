@@ -2019,7 +2019,8 @@ it("fits one late reply under its master and requires a new review on the trimme
   assert.equal(production().takes.find(item => item.id === take.id)?.cost.actualMicroUsd, 200000);
 });
 
-it("aligns two late readings and their cut inside the measured tail (#3827)", { skip: !hasMediaTools }, async t => {
+for (const shortReply of [false, true]) it(shortReply ? "reviews a shorter reply after aligning two late readings and their cut (#3827)"
+  : "aligns two late readings and their cut inside the measured tail (#3827)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, replySec: 2.75 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
   const { jobs, service, quote } = await quotedDialogue(fixture);
@@ -2037,7 +2038,7 @@ it("aligns two late readings and their cut inside the measured tail (#3827)", { 
   const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
   assert.deepEqual(review().cuts, [78]);
   const lines = await measureMasters(fixture);
-  await checkSegmentWords(store, segments, lines, 24, 96);
+  await checkSegmentWords(store, segments, lines, 24, 96, shortReply);
   assert.equal(returnDialogueAudition(review())?.sourceIn, 6);
   const muted = (film: ReturnType<typeof production>) => returnPictureChange(film,
     topviewReturnReview(film, pass, "sh_13", store.getBundle().artifacts)!, request.pieces[0]!.clipId);
@@ -2046,18 +2047,33 @@ it("aligns two late readings and their cut inside the measured tail (#3827)", { 
   old.takes.find(take => take.id === reply.id)!.segment!.outSec = 138 / 24;
   assert.equal(returnPictureAndVoices(old, store.getBundle().artifacts, pass.id), null, "respect earlier filed ends");
   assert.equal(muted(old), null, "do not extend earlier filings for the fallback");
-  for (const change of ["uncertain", "short"] as const) {
+  for (const change of ["uncertain", "different delay"] as const) {
     const changed = structuredClone(production());
-    const last = changed.takeChecks![reply.id]!.returnSpeech!.words.at(-1)!;
-    if (change === "uncertain") last.probability = .49;
-    else last.endSec -= 1 / 24;
+    const words = changed.takeChecks![reply.id]!.returnSpeech!.words;
+    if (change === "uncertain") words.at(-1)!.probability = .49;
+    else words[0]!.startSec -= 1 / 24;
     assert.equal(returnPictureAndVoices(changed, store.getBundle().artifacts, pass.id), null, change);
     assert.equal(muted(changed)?.proposal.sourceIn, 6, "the muted picture can still use the masters");
   }
   const pair = returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id);
   assert.ok(pair);
   assert.deepEqual(pair.proposal.slots.map(s => [s.sceneStart, s.takeStart, s.takeEnd]), [[0, 6, 78], [72, 78, 144]]);
-  assert.deepEqual(pair.checked.pauses, []);
+  if (shortReply) {
+    assert.equal(pair.groupId, "dialogue-pause");
+    assert.equal(pair.checked.pauses.length, 1);
+    const pause = pair.checked.pauses[0]!;
+    assert.equal(pause.clipId, request.pieces[1]!.clipId);
+    assert.equal(pause.shift, 0);
+    assert.deepEqual(pause.lastWord, { approved: cut.range.startFrame + 113, working: cut.range.startFrame + 111 });
+    assert.deepEqual(pause.changes, [{ side: "after", sceneEdge: true, master: 24, words: 26 }]);
+    const revised = structuredClone(production());
+    revised.takeChecks![reply.id]!.returnSpeech!.words.at(-1)!.endSec += 1 / 24;
+    const next = returnPictureAndVoices(revised, store.getBundle().artifacts, pass.id);
+    assert.equal(next?.groupId, "dialogue-pause");
+    assert.notEqual(next.expectedDigest, pair.expectedDigest, "another ending needs its own decision");
+    await assert.rejects(applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id,
+      requestId: ulid(), groupId: "dialogue", sound: "picture-and-take", expectedDigest: pair.expectedDigest }), /Compare/);
+  } else assert.deepEqual(pair.checked.pauses, []);
   await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
     groupId: pair.groupId, sound: "picture-and-take", expectedDigest: pair.expectedDigest });
   await fixture.reopen();
