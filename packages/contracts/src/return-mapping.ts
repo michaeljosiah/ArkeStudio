@@ -183,11 +183,15 @@ export type ReturnScenePause = { side: "before" | "after"; master: number; words
  * handled by returnLineGaps. Never infer silence from a guide margin. */
 export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slots: readonly ReturnSlot[],
   dialogue: ReturnDialogue, sourceIn = 0): ReturnScenePause[] | null {
+  // One selected shot can start partway through the order. The master
+  // uses the planned in-point, the returned words the measured one.
+  const from = slots[0]?.takeStart ?? 0;
   const end = slots.at(-1)?.takeEnd;
   if (!scene?.length || !end || !Number.isSafeInteger(sourceIn) || sourceIn < 0) return null;
-  const range = returnSoundRange(slots, 0, end);
-  const timing = returnTiming(dialogue, 0, end);
+  const range = returnSoundRange(slots, from, end);
+  const timing = returnTiming(dialogue, from, end);
   if (range?.sourceEnd !== end || !timing?.measured || timing.lines.length !== dialogue.cues.length) return null;
+  const origin = range.sceneStart - from;
   const lines = [...scene].sort((a, b) => a.start - b.start);
   const first = lines.findIndex(line => line.performanceId === dialogue.cues[0]!.performanceId);
   const after = first + timing.lines.length;
@@ -195,8 +199,8 @@ export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slot
   for (const [i, line] of timing.lines.entries()) {
     const saved = lines[first + i];
     if (!line.master || saved?.performanceId !== dialogue.cues[i]!.performanceId ||
-      saved.start !== range.sceneStart + line.master.firstWordFrame || saved.end !== range.sceneStart + line.master.lastWordEnd ||
-      line.firstWordFrame < sourceIn || line.lastWordEnd > sourceIn + end) return null;
+      saved.start !== origin + line.master.firstWordFrame || saved.end !== origin + line.master.lastWordEnd ||
+      line.firstWordFrame < sourceIn || line.lastWordEnd > sourceIn + end - from) return null;
   }
   const pauses: ReturnScenePause[] = [];
   const left = lines[first - 1], right = lines[after];
@@ -205,7 +209,7 @@ export function returnScenePauses(scene: readonly ReturnSceneLine[] | null, slot
   // either side includes every silent shot up to the approved scene edge.
   const sceneFrames = lines[0]!.sceneFrames;
   if (sceneFrames !== undefined && (!Number.isSafeInteger(sceneFrames) || range.sceneStart < 0 ||
-    range.sceneStart + end > sceneFrames || lines.some(line => line.start < 0 || line.end > sceneFrames))) return null;
+    origin + end > sceneFrames || lines.some(line => line.start < 0 || line.end > sceneFrames))) return null;
   if (left) pauses.push({ side: "before", master: lines[first]!.start - left.end,
     words: at + timing.lines[0]!.firstWordFrame - left.end });
   else if (sceneFrames !== undefined) pauses.push({ side: "before", sceneEdge: true,

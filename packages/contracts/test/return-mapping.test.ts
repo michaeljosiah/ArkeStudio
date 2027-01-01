@@ -481,6 +481,23 @@ it("keeps word gaps separate from guide margins and never measures across an omi
   assert.deepEqual(returnLineGaps([a, b], lines), []);
 });
 
+it("compares just the slipped reply to the preceding master and the end of the scene (#3827)", () => {
+  const scene = [
+    { performanceId: "question", start: 118, end: 154, sceneFrames: 244 },
+    { performanceId: "reading", start: 190, end: 214, sceneFrames: 244 },
+  ];
+  const shots = [slot("2", 72, 144, 172)];
+  const reply = compareReturnWords([{ ...guide(84), endFrame: 132 }], [{ ...word(66), endFrame: 88 }]);
+  reply.cues[0]!.master = { firstWordFrame: 90, lastWordEnd: 114 };
+  assert.deepEqual(returnScenePauses(scene, shots, reply, 48), [
+    { side: "before", master: 36, words: 36 },
+    { side: "after", sceneEdge: true, master: 30, words: 32 },
+  ]);
+  assert.equal(returnScenePauses(scene, shots, reply, 67), null, "the entrance was trimmed away");
+  reply.cues[0]!.lastWordEnd = 121;
+  assert.equal(returnScenePauses(scene, shots, reply, 48), null, "the last word would overrun the selected shot");
+});
+
 it("compares both pauses around a single shot, including an early reply without a handle (#3827)", () => {
   const shots = [slot("4", 0, 72, 156)];
   const scene = [

@@ -1562,9 +1562,14 @@ the automatic dip in source frames. Subtract the slip for its audition
 and for the word positions on the Cut. A pause after the slip still
 requires a director’s decision. When the first word would move on
 the Cut, pause review requires a verified shortage of spare frames.
-For a whole pass, compare the two measured edges independently inside
-the existing Dialogue clip. A changed duration still blocks automatic
-placement and a partial slip. The automatic dip follows both measured
+Compare the two measured edges independently inside the existing
+Dialogue clip. A changed duration blocks automatic placement.
+For a single shot from a group, `returnScenePauses` subtracts the
+planned in-point for the master and the measured in-point for the
+returned words. Compare only the selected cues against the approved
+scene. The other shots keep their readings. `ReturnPauseDecision`
+requires confirmation for the exact comparison before the picture
+and sound change together. The automatic dip follows both measured
 edges, even when only one moved.
 `pausePicture` checks every shot in the Dialogue window against the
 scan, using the placed lengths after a measured cut. A fixed boundary

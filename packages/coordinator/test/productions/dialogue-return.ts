@@ -425,11 +425,44 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   }
   const faster = topviewReturnReview(rushed, early, "sh_13", artifacts)!.dialogue;
   assert.deepEqual(returnCadence(faster).get(1), { durationDelta: 0, word: { text: "in", frame: 70, delta: -2 } });
-  // A shorter reading cannot replace the voice. Keep the same measured
-  // start for picture and review the original recording against those frames.
+  // The question stays on its drawing and master. Compare only the
+  // returned reply against the words that will actually play around it.
   const earlier = returnPictureChange(production(), compared(), clipId, 48)!;
+  const unchanged = proposal()!;
   await checkWords(6, 66, shots, true);
-  assert.equal(proposal(), null);
+  const shortened = proposal();
+  assert.ok(shortened, "offer a pause review for the shorter reply alone");
+  assert.equal(shortened.checked.voices.size, 1);
+  assert.equal(shortened.checked.pauses.length, 1);
+  const [pause] = shortened.checked.pauses;
+  assert.equal(pause!.clipId, clipId);
+  assert.equal(pause!.workingFrame, 90);
+  assert.deepEqual(pause!.lastWord, { approved: 113, working: 111 });
+  assert.deepEqual(pause!.changes, [
+    { side: "before", master: 36, words: 36 },
+    { side: "after", sceneEdge: true, master: 30, words: 32 },
+  ]);
+  const acceptReply = { ...base, sourceId: early.id, requestId: ulid(), sound: "picture-and-take",
+    groupId: clipId, sourceInFrame: preview.start, expectedDigest: shortened.expectedDigest } satisfies ClientMessage;
+  await assert.rejects(applyReturnConform(store, { ...acceptReply, expectedDigest: unchanged.expectedDigest }), /changed/);
+  assert.deepEqual(production().selections, originalSelections);
+  await applyReturnConform(store, acceptReply);
+  await store.reload();
+  assert.equal(timeline().revision, shortened.baseRevision + 1);
+  const solo = capture();
+  assert.deepEqual(solo.slots[0], original.slots[0]);
+  assert.deepEqual(solo.plan.audio[0], original.plan.audio[0]);
+  assert.equal(solo.slots[1]!.sourceInSec, 2);
+  assert.equal(solo.plan.audio.length, 2);
+  assert.equal(solo.plan.audio[1]!.path, shortened.sourcePath);
+  assert.equal(solo.plan.audio[1]!.sourceInSec, 2.5);
+  assert.equal(filmDeliveryRefusal(production(), { ...solo.plan, preset: "master" }, artifacts), null);
+  await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: timeline().revision });
+  await store.reload();
+  assert.deepEqual(production().selections, originalSelections);
+  assert.deepEqual(capture().plan.audio, original.plan.audio);
+  assert.deepEqual(capture().slots, original.slots);
+  // The director can still keep the master and watch it with the same picture frames.
   const muted = returnPictureChange(production(), compared(), clipId, 48);
   assert.ok(muted?.shiftedMaster);
   assert.notEqual(muted.expectedDigest, earlier.expectedDigest);
@@ -444,7 +477,7 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(capture().plan.audio, original.plan.audio);
   assert.deepEqual(capture().slots[0], original.slots[0]);
   assert.equal(capture().slots[1]!.sourceInSec, 2);
-  assert.equal(returnVoiceChange(production(), artifacts, early.id), null);
+  assert.equal(returnVoiceChange(production(), artifacts, early.id)?.groupId, "dialogue-pause");
   assert.match(filmDeliveryRefusal(production(), { ...capture().plan, preset: "master" }, artifacts)!, /needs review at Cut frame 84/);
   assert.deepEqual(returnSyncIntervals(compared()).map(({ interval }) =>
     [interval.clipId, interval.sourceIn, interval.sourceEnd]), [[clipId, 60, 108]]);

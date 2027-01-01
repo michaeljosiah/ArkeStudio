@@ -75,7 +75,7 @@ function pausesByLine({ sceneSpeech, slots, dialogue }: Review, sourceIn: number
   for (const { cue, masterFrames, wordFrames } of gaps) {
     if (masterFrames === undefined || wordFrames < 0) return null;
     const reply = dialogue.cues[cue]!;
-    const moved = reply.firstWordFrame !== reply.master!.firstWordFrame + sourceIn;
+    const moved = reply.firstWordFrame !== reply.master!.firstWordFrame + sourceIn - slots[0]!.takeStart;
     changes[moved ? cue : cue - 1]!.push({ side: moved ? "before" : "after", master: masterFrames, words: wordFrames });
   }
   for (const pause of outer) if (pause.side === "after") changes.at(-1)!.push(pause);
@@ -94,8 +94,9 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
   const shift = first - cue.master.firstWordFrame;
   // The saved mix is scene-local. Check subtitles and effects on today's
   // Cut clock, even after a different episode moves the entire scene.
-  const from = (slots[0]!.sceneStart + cue.startFrame) / review.fps;
-  const to = (slots[0]!.sceneStart + cue.endFrame) / review.fps;
+  const origin = slots[0]!.sceneStart - slots[0]!.takeStart;
+  const from = (origin + cue.startFrame) / review.fps;
+  const to = (origin + cue.endFrame) / review.fps;
   const startFrame = passStart + cue.startFrame, endFrame = passStart + cue.endFrame;
   const { plan } = approved;
   if (plan.audio.some(item => item.startSec < to && item.endSec > from &&
@@ -203,16 +204,22 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];
   const pauses = [];
-  if (part) {
-    // The segment already starts on the compared frame. Switching to
-    // the master must not trim the picture a second time.
-    if (!returnDialogueAudition(review, { clipId: part.id, start: part.sourceIn })) return null;
-  } else if (review.conform?.sourceIn || timing.lines.some(line => changed(line, 0))) {
+  if (part || review.conform?.sourceIn || timing.lines.some(line => changed(line, 0))) {
     if (original.timeline?.status !== "ready") return null;
-    const audition = returnDialogueAudition(review);
+    const audition = returnDialogueAudition(review, part ? { clipId: part.id, start: part.sourceIn } : undefined);
     if (!audition) return null;
+    const offset = audition.sourceIn - range.sourceIn;
+    let comparison = review;
     let slippedPicture: { clipId: string; passStart: number } | undefined;
-    if (review.conform?.sourceIn) {
+    if (part) {
+      // Only this shot uses the returned words. Its neighbours still
+      // play the approved readings and its picture is already aligned.
+      const slot = slots.find(item => item.clipId === part.id);
+      const clip = basePictureTrack(original.timeline.timeline)?.clips.find(item => item.id === part.id);
+      if (!slot || !clip || offset !== timing.shift) return null;
+      comparison = { ...review, slots: [slot], dialogue: { ...dialogue, cues } };
+      slippedPicture = { clipId: clip.id, passStart: clip.startFrame - slot.takeStart };
+    } else if (review.conform?.sourceIn) {
       // The measured group already includes the trim. Compare the
       // remaining pauses there without slipping the picture twice.
       if (timing.shift !== review.conform.sourceIn || audition.sourceIn !== timing.shift) return null;
@@ -226,15 +233,15 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     }
     // Align the first word before comparing pauses. A different ending
     // still needs confirmation even if the shot has enough spare frames.
-    if (timing.lines.some(line => changed(line, audition.sourceIn))) {
-      const changes = pausesByLine(review, audition.sourceIn);
+    if (timing.lines.some(line => changed(line, offset))) {
+      const changes = pausesByLine(comparison, audition.sourceIn);
       if (!changes) return null;
       for (const [i, line] of timing.lines.entries()) {
-        if (!changed(line, audition.sourceIn)) continue;
+        if (!changed(line, offset)) continue;
         const picture = slippedPicture ?? pausePicture(original.timeline.timeline, review, line);
         if (!picture) return null;
-        const pause = changedPause(state.timeline, review, approved, takeId, i, picture.clipId,
-          picture.passStart, audition.sourceIn, audition.dips[i], changes[i]!);
+        const pause = changedPause(state.timeline, comparison, approved, takeId, i, picture.clipId,
+          picture.passStart, offset, audition.dips[i], changes[i]!);
         if (!pause) return null;
         const target = production.performances.find(read => read.id === pause.performanceId)?.target;
         const scene = production.scenes.find(item => item.id === target?.sceneId);
@@ -265,7 +272,8 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     voices.set(voice.clipId, { takeId, sourceHash: pass.mediaHash, offsetSec: (cue.startFrame + shift) / fps,
       ...(slip ? { slip } : {}), ...(change ? { pauseDigest: change.digest } : {}), ...(change?.dip && { dip: change.dip }) });
   }
-  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pauses };
+  return { voices, record, sourcePath: review.sourcePath, sourceHash: pass.mediaHash, slip, pauses,
+    singleShot: !!part && slots.length > 1 };
 }
 
 export interface PauseRevision {
@@ -465,7 +473,7 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
   }
   const voice = returnVoiceChange({ ...projected, timeline: { ...state, timeline } }, artifacts, takeId);
   if (!voice?.checked || picture.proposal.sourceIn + voice.shift !== audition.sourceIn ||
-    (preview && (voice.checked.pauses.length || voice.shift))) return null;
+    (preview && (!voice.checked.singleShot || voice.shift))) return null;
   const groupId = preview?.clipId ?? voice.groupId;
   const expectedDigest = "sha256:" + sha256Hex(canonicalJson({
     picture: picture.expectedDigest, dialogue: voice.expectedDigest, groupId,

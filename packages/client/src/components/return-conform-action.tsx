@@ -38,11 +38,11 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 }
 
 /** Keep the decision local until the director confirms this exact comparison. */
-export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, sourceIn = 0 }: {
+export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, singleShot, sourceIn = 0 }: {
   pauses: (Omit<PauseRevision, "clipId"> & { speaker: string; shift: number;
     cues?: string[];
     dip?: { startFrame: number; endFrame: number } | undefined })[];
-  confirm: () => void; connected: boolean; withPicture?: boolean; sourceIn?: number;
+  confirm: () => void; connected: boolean; withPicture?: boolean; singleShot?: boolean; sourceIn?: number;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
@@ -62,8 +62,9 @@ export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, s
         The background clips stay in place.</p>}
     </div>)}
     <p>{pauses.some(pause => pause.shift !== 0) && "There isn’t enough spare footage to align the dialogue. "}
-      Try return dialogue in mix and listen to the whole exchange.
-      Confirmation uses the take’s dialogue for every line in this pass. {changesPicture
+      {singleShot ? "Try slot dialogue in mix. Confirmation uses the take’s dialogue only in this shot. Other shots keep their sound."
+        : "Try return dialogue in mix and listen to the whole exchange. Confirmation uses the take’s dialogue for every line in this pass."}
+      {" "}{changesPicture
         ? "The picture and voices will change together." : "The picture stays on its approved frames."}</p>
     <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>{" "}
     <Button size="sm" disabled={!connected} onClick={confirm}>
@@ -96,7 +97,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
     </> : !change ?
       <p>Check each line against its master. To try one shot from a longer take, look for Compare first word with master in Slot preview.</p>
       : change.checked?.pauses.length ? <ReturnPauseDecision key={change.expectedDigest} pauses={change.checked.pauses} connected={connected} sourceIn={change.shift}
-          confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
+          singleShot={change.checked.singleShot} confirm={() => apply(sourceId, change.expectedDigest, change.groupId, change.sound)} /> : <>
       <p>{change.shift ? <>The line starts late. Try return dialogue in mix from source frame {change.shift}.
         Start picture and voice together there. Both cuts and the approved pauses stay in place.</>
         : change.restorePicture ? "Restore the recordings and the original picture start together."
@@ -133,12 +134,15 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
     {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair || master ? <>
       {pair && <>
         <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
-          The checked dialogue replaces the master in this shot. Other shots and approved pauses stay in place.
+          The checked dialogue replaces the master in this shot. Other shots stay in place.
           Undo restores the picture and recording together.</p>
-        <Button size="sm" disabled={disabled || !connected}
-          onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
-          Use this shot and checked dialogue
-        </Button>
+        {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture singleShot
+          pauses={pair.checked.pauses} connected={connected && !disabled} sourceIn={pair.proposal.sourceIn}
+          confirm={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")} />
+          : <Button size="sm" disabled={disabled || !connected}
+            onClick={() => apply(pair.sourceId, pair.expectedDigest, pair.groupId, "picture-and-take")}>
+            Use this shot and checked dialogue
+          </Button>}
       </>}
       {master && <>
         <p>Use source frames {master.proposal.sourceIn}–{master.proposal.sourceEnd - 1} with the original recording.

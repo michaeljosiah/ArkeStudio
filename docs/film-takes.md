@@ -1584,8 +1584,8 @@ word timing, **Compare first word at cue** uses the start of the guide.
 Measure the remaining lines if only some have timing. If the lines need
 different offsets, one trim cannot align them all.
 
-When both ends of the speech line up and the shot has enough spare
-frames, choose **Try slot dialogue in mix**. For example, if the reply
+When the first word lines up and the whole reading fits the shot,
+choose **Try slot dialogue in mix**. For example, if the reply
 comes a second early at 24 fps, Studio can start the shot 24 frames
 earlier in the movie. The voice follows the picture. Room tone stays
 on the scene clock. You hear only this shot, even if the order skipped
@@ -1923,7 +1923,7 @@ first and last words and the picture on either side of the line.
 You can also try this on an early reply. If it came a second early,
 the movie may already have the extra second you need before it.
 
-If the actor finishes early or you prefer the original reading, choose
+If you prefer the original reading, choose
 **Use this shot with master dialogue**. The movie stays muted and both
 cuts stay put. Use **Watch with master** to check sync on the new frames
 before delivery. **Undo** restores the drawing or blockout.
@@ -1941,6 +1941,16 @@ When the whole reading fits the filed shot and its timing matches, use
 and its voice together. The other shot keeps its picture and master.
 Both cuts stay put. One **Undo** restores the previous picture and voice.
 To reject that shot, open **Review restoration** on its selected take.
+
+If the reply ends earlier or later, choose **Review pause change**.
+For example, the question keeps its original recording. The first word
+of the reply still lands on Cut frame 90, but its last word ends at 111
+instead of 113. The pause before the reply stays at 36 frames. The
+closing pause grows from 30 to 32 frames. Listen with **Try slot
+dialogue in mix**. **Cancel** leaves both shots alone. **Confirm timing
+and use picture and dialogue** changes only the reply. If the words
+would run past the recording or Studio cannot measure the surrounding
+pauses, keep the master and check sync.
 
 To finish the exchange with the original reply, choose **Preview slot**
 on the reply and check its planned start. Choose **Use slot muted**.

@@ -1,7 +1,7 @@
 import { retainedMediaPath, type AnimaticApproval } from "./animatic-approval.js";
 import { isDuckable, windowPlan, type RenderAudioItem, type RenderPlan } from "./render-plan.js";
 import type { ReturnDialogue } from "./return-dialogue.js";
-import { previewReturnSlot, returnCueSlip, returnSoundRange, returnTiming } from "./return-mapping.js";
+import { previewReturnSlot, returnCueSlip, returnScenePauses, returnSoundRange, returnTiming } from "./return-mapping.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
 
@@ -86,8 +86,13 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     // The head of a later shot can precede its planned cut. Never borrow
     // another line or audition an arbitrary trim as a measured match.
     const cue = returnCueSlip(slot, dialogue);
-    if (cue?.kind !== "fits" || !cue.measured || !aligned || cue.start !== preview?.start ||
+    if (cue?.kind !== "fits" || !cue.measured || cue.start !== preview?.start ||
       cue.start + slot.duration > sourceFrames) return null;
+    if (!aligned) {
+      const selected = slots.find(item => item.clipId === slot.clipId);
+      if (slots.length < 2 || !selected || !returnScenePauses(review.sceneSpeech, [selected],
+        { ...dialogue, cues: lines }, cue.start)) return null;
+    }
     if (!cue.shift && (slots.length < 2 || review.findings.length || request.sound !== "checked-return-or-master")) return null;
     slip = cue.shift;
   } else if (shift > 0 && (aligned || (timing.measured && (slots.length === 1 || review.tailSlip === shift))) &&
