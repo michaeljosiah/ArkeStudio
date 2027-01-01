@@ -19,13 +19,20 @@ export async function takeScoreChangesAtArrival(store: WorldStore, job: Pick<Job
   if (!decision || !matchesSentTake(decision) || decision.approval.worldId !== store.worldId ||
     decision.request.productionId !== job.productionId) return null;
   const { request, approval } = decision;
-  const { productionId, sceneId, approvalId, resolution, sound, pieces, retakeFor } = request;
+  const { productionId, sceneId, resolution, sound, pieces, retakeFor } = request;
+  // Compare the ordered shots with today's approved scene. Only this
+  // historical check may follow a newer approval. A quote or queued
+  // permit still has to name the current approval itself.
+  const production = store.getBundle().productions.find(item => item.meta.id === productionId);
+  const latest = production && latestAnimatic(production, sceneId);
+  if (!latest || !production?.animaticApprovals?.some(item => item.sceneId === sceneId &&
+    item.requestId === request.approvalId && item.digest === request.approvalDigest)) return null;
   const camera = request.inputVideos?.[0]?.bindings.find(item => item.role === "camera");
   const cameraClipId = camera && pieces.find(piece => piece.shotId === camera.shotId)?.clipId;
   if (request.inputVideos && !cameraClipId) return null;
   const rebuilt = await inspect(store, {
     kind: "inspect-take-score", requestId: approval.requestId, worldId: store.worldId,
-    productionId, sceneId, approvalId, clipIds: pieces.map(piece => piece.clipId), resolution, sound,
+    productionId, sceneId, approvalId: latest.requestId, clipIds: pieces.map(piece => piece.clipId), resolution, sound,
     ...(cameraClipId && { cameraClipId }), ...(retakeFor && { retakeFor }),
   }, !!cameraClipId, underWriteGate);
   return rebuilt.ok ? takeRequestChanges(request, rebuilt.request) : null;

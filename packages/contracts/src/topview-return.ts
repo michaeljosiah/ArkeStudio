@@ -381,7 +381,7 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   if (changes !== undefined) {
     const result = z.array(z.string().min(1).max(200)).max(80).safeParse(changes);
     if (!result.success) issues.push("Could not compare the Take Score on arrival. Check the sent order before using this take.");
-    else if (result.data.length) issues.push("The Take Score differed when this take arrived. " + result.data.join(" · "));
+    else if (result.data.length) issues.push("Take Score when this take arrived · " + result.data.join(" · "));
   }
   const superseded = take.segment && comparison.slots.find(slot => slot.shotId === shotId)?.segmentId !== take.id;
   if (superseded) {

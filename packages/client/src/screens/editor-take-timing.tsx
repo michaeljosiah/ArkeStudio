@@ -10,7 +10,7 @@ import { takesForShot } from "../lib/selectors.js";
 import { AnimaticReview } from "./editor-animatic-review.js";
 import { FinalScenePlayer } from "./editor-final-scene.js";
 import { SourceMeasurement } from "./editor-media-measurement.js";
-import { TakeRequestPanel } from "./editor-take-request.js";
+import { TakeRequestPanel, type TakeDraft } from "./editor-take-request.js";
 import { DrawMissingShot } from "./scene-workspace/frame-run.js";
 
 const SavedScenePreview = lazy(() => import("./scene-workspace/saved-scene-preview.js"));
@@ -40,6 +40,9 @@ type Props = {
 export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onCommands, ...review }: Props) {
   const [open, setOpen] = useState(false);
   const [watch, setWatch] = useState<string | null>(null);
+  // Keep the last local comparison for each ordered group while this
+  // scene stays open. An approval change still unmounts the price form.
+  const drafts = useMemo(() => new Map<string, TakeDraft>(), [review.worldId, production.meta.id, sceneId]);
   // The film monitor can fail on an unrelated scene. Offer the same
   // saved scene player as Preview only if the scoped plan succeeds.
   const player = previewError && review.slug && stretch && production.timeline?.status === "ready"
@@ -123,8 +126,9 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
               artifacts={artifacts} range={capture.range} slots={slots} worldId={review.worldId} urlFor={review.urlFor}
               disabled={review.disabled} onCommands={onCommands} /></Suspense>}
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
-            request={(ids, hasDialogue) => current && approval && <TakeRequestPanel key={approval.requestId + ids.join("/")} record={approval} hasDialogue={hasDialogue}
-              clipIds={ids} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
+            request={(ids, hasDialogue) => current && approval && <TakeRequestPanel
+              key={JSON.stringify([review.worldId, production.meta.id, approval.requestId, ids])} record={approval} hasDialogue={hasDialogue}
+              clipIds={ids} drafts={drafts} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />}
             readLabels={readLabels} />
         : capture.pictureGaps ? <ul aria-label="Missing pictures">{capture.pictureGaps.map(gap =>

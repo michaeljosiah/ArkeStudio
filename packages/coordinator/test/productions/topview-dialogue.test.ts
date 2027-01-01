@@ -1428,6 +1428,62 @@ async function quotedDialogue(fixture: Awaited<ReturnType<typeof dialogue>>) {
   return { service, quote, jobs, approvalId, get prices() { return prices; } };
 }
 
+it("compares independent Episode 2 orders after a new scene approval without reviving either grant (#3824)", async t => {
+  const fixture = await dialogue(t, { series: true });
+  const { store, production, base, sceneId, cut, recordings } = fixture;
+  const orders = await quotedDialogue(fixture);
+  const { service, quote, jobs, approvalId } = orders;
+  const group = (i: number) => quote([cut.range.slots[i]!.clipId], "local-master");
+  for (const i of [0, 1]) assert.equal((await service.run((await group(i)).approval)).kind, "queued");
+  const original = structuredClone(jobs.map(job => job.params.topviewDecision));
+  const permit = await service.prepare({ ...jobs[1]!, id: "jb_" + ulid() } as Job);
+  await permit.revalidate();
+  const pending = await group(1);
+  const prices = orders.prices;
+  const compare = (i: number) => takeScoreChangesAtArrival(fixture.store, jobs[i]!);
+  assert.deepEqual(await compare(1), []);
+  const state = production().timeline;
+  assert.ok(state?.status === "ready");
+  await placeSelectedPerformance(store, { ...base, kind: "place-selected-performance",
+    requestId: ulid(), performanceId: recordings[0]!.id, expectedTimelineRevision: state.timeline.revision,
+    expectedTimelineHash: state.hash!, expectedSelectionHash: production().performanceReview.selectionHash,
+    leadInSec: .625, timing: { postHandle: { kind: "tail", durationSec: 0 }, overflow: { mode: "forbid" } } });
+  assert.equal(await compare(1), null, "wait for a current approval");
+  const revised = captureAnimaticRange(production(), store.getBundle().artifacts, sceneId);
+  assert.ok(revised.ok);
+  const decision = animaticDecision(production(), revised.range);
+  assert.ok(decision.ok);
+  await approveAnimatic(store, { ...base, kind: "approve-animatic", sceneId, previousId: approvalId,
+    expectedDigest: sha256(decision.snapshot), requestId: ulid() });
+  await assert.rejects(permit.revalidate(), /latest scene approval/);
+  assert.equal((await service.run(pending.approval)).kind, "refused");
+  await fixture.reopen();
+  assert.deepEqual(await compare(0), ["Generation prompt changed", "Dialogue cues changed"]);
+  assert.deepEqual(await compare(1), ["Scene approved again. Take inputs unchanged."]);
+  assert.equal(orders.prices, prices);
+  assert.deepEqual(jobs.map(job => job.params.topviewDecision), original);
+  const before = structuredClone(production());
+  for (const [i, input] of jobs.entries()) {
+    const path = input.landing!.dir;
+    await mkdir(join(fixture.dir, path), { recursive: true });
+    await writeFile(join(fixture.dir, path, "take.mp4"), "offline return " + i);
+    const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: fixture.store.now(),
+      landedFiles: [path + "/take.mp4"] } as Job;
+    const [filed] = await recordTakesFromJob(fixture.store, job, 150000);
+    await fixture.reopen();
+    const take = production().takes.find(item => item.id === filed!.id)!;
+    assert.deepEqual(take.params.topviewDecision, original[i]);
+    assert.deepEqual(take.params.topviewScoreChanges, await compare(i));
+    const review = topviewReturnReview(production(), take, take.coversShots[0]!, fixture.store.getBundle().artifacts)!;
+    assert.equal(review.mapping, null);
+    assert.equal(review.remake, null);
+    assert.ok(review.issues.some(issue => issue.includes(i ? "Take inputs unchanged" : "Dialogue cues changed")));
+  }
+  assert.deepEqual(production().selections, before.selections);
+  assert.deepEqual(production().timeline, before.timeline);
+  assert.equal(orders.prices, prices);
+});
+
 for (const delay of [0, 6]) it(delay ? "places late pictures with local masters and reviews the new source frames (#3828)"
   : "keeps both recordings local through dispatch and checks the muted return in Episode 2 scene 5 (#3824, #3828)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, replySec: 3 - delay / 24 });

@@ -1144,6 +1144,10 @@ one-to-one matches between measured and spoken words. Keep older bounds
 readable without inferring the words in between. These measurements stay outside the snapshot,
 Take Score and provider request.
 `editor-take-request.tsx` requests a read-only inspection of the current approved group.
+`TakeTimingPreview` keeps the last successful inspection and marked likenesses
+per ordered clip group for the open scene. Rebuilding uses the new approval.
+Changing groups or approvals remounts the price and permission controls.
+No draft or price is written to the world.
 Its `ScoreTiming` view maps a dialogue cue from its take piece to the corresponding
 current slot by clip and shot ID. Seek on the film clock and open the existing shot
 route. Keep the sealed request unchanged when an earlier scene moves.
@@ -1340,8 +1344,12 @@ Filing consumes one landed file. Only an empty job folder under the production's
 For Topview, `takes/arrival.ts` retains the original cut scan on the source take,
 including unmatched cuts and single-shot results. Before filing, coordinator
 `productions/take-request.ts` rebuilds the sent group under `ownedRead`.
-It uses the original sound, resolution, camera and retake choices without
-pricing or dispatch. Source-only `params.topviewScoreChanges` records the
+It uses the latest approved scene and the original sound, resolution, camera
+and retake choices without pricing or dispatch. Only this historical comparison
+can follow a newer approval. `takeRequestChanges` identifies unchanged take
+inputs only when the entire request matches apart from the scene approval
+ID and digest. That distinction still produces a nonempty difference so
+late footage cannot place itself. Source-only `params.topviewScoreChanges` records the
 differences at arrival. An empty array means the orders matched, null means
 comparison failed and older takes omit the field. This historical check
 cannot authorize placement. See the eight-episode test in
