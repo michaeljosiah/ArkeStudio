@@ -109,8 +109,9 @@ function changedPause(timeline: ProductionTimeline, review: Review, approved: An
   const savedChanges = sceneSpeech.length === 1 ? changes : changes.filter(pause => !pause.sceneEdge);
   const digest = "sha256:" + sha256Hex(canonicalJson({ takeId, approval: review.decision.request.approvalDigest,
     performanceId: cue.performanceId, first: cue.firstWordFrame, end: cue.lastWordEnd, shift, changes: savedChanges }));
-  // Word ends are exclusive. Seek to the last spoken frame when the entrance is unchanged.
-  const lastWord = shift ? undefined : { approved: passStart + cue.master.lastWordEnd - 1, working: passStart + cue.lastWordEnd - 1 };
+  // A different duration needs its own comparison. Word ends are exclusive.
+  const lastWord = cue.lastWordEnd === cue.master.lastWordEnd + shift ? undefined
+    : { approved: passStart + cue.master.lastWordEnd - 1, working: passStart + cue.lastWordEnd - 1 };
   return { changes, shift, digest, speaker: cue.speaker, dip, clipId, performanceId: cue.performanceId, lastWord,
     approvedFrame: passStart + cue.master.firstWordFrame, workingFrame: passStart + cue.firstWordFrame };
 }
@@ -191,8 +192,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
       production.selections[slot.shotId]?.acceptedTakeId !== (slots.length === 1 ? takeId : slot.segmentId))) return null;
   const cues = part ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
   const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
-  if (!timing?.measured || timing.lines.length !== cues.length ||
-    timing.lines.some(line => !line.master || (line.offset !== 0 && line.lastWordEnd !== line.master.lastWordEnd + line.offset))) return null;
+  if (!timing?.measured || timing.lines.length !== cues.length || timing.lines.some(line => !line.master)) return null;
   const changed = (line: typeof timing.lines[number]) => line.offset !== 0 || line.lastWordEnd !== line.master?.lastWordEnd;
   const approved = JSON.parse(record.snapshot) as AnimaticRange;
   let slip: Choice["slip"];

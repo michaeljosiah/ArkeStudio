@@ -1503,6 +1503,13 @@ question ends on frame 55 instead of 53, **Go to Cut frame** should
 seek to 55 on the reaction that started at 54. Hold an ending outside
 the recording.
 
+Move the question six frames later and the reply six frames earlier.
+Shorten the reply by another two frames. Check the opening, shared
+and closing pauses once each (24, 24 and 38 frames). The reply moves
+from frames 90–113 to 84–105. Seek to both ends, check that the cue
+follows frame 84 and listen across the dip. Remeasure with the same
+first word and a different ending. The old confirmation must fail.
+
 In the measured reaction case in `topview-dialogue.test.ts`, switch
 to the returned voices, back to the masters and again to the return.
 After each change, check that the restoration preview lists only the

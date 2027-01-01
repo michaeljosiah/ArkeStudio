@@ -232,7 +232,21 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   assert.deepEqual(capture().slots, original.slots);
   assert.deepEqual(capture().plan.audio, original.plan.audio);
   assert.deepEqual(production().selections, originalSelections);
+  // The reply starts six frames early and ends eight frames early.
+  // Count the shared pause once, and bind approval to both word edges.
+  await checkWords(24, 84, segments, true);
+  const quicker = returnPictureAndVoices(production(), artifacts, pass.id);
+  assert.ok(quicker, "review a shifted reply with a different duration");
+  assert.equal(quicker.groupId, "dialogue-pause");
+  assert.deepEqual(quicker.checked.pauses.map(item => [item.approvedFrame, item.workingFrame, item.lastWord]),
+    [[18, 24, undefined], [90, 84, { approved: 113, working: 105 }]]);
+  assert.deepEqual(quicker.checked.pauses.flatMap(item => item.changes), [
+    { side: "before", sceneEdge: true, master: 18, words: 24 },
+    { side: "before", master: 36, words: 24 },
+    { side: "after", sceneEdge: true, master: 30, words: 38 },
+  ]);
   await checkWords(24, 84);
+  await assert.rejects(applyReturnConform(store, { ...useEnding, requestId: ulid(), expectedDigest: quicker.expectedDigest }), /changed/);
   await assert.rejects(applyReturnConform(store, { ...useEnding, requestId: ulid() }), /changed/);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);

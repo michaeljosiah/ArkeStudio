@@ -697,6 +697,14 @@ it("locates the confirmed word on the working Cut and keeps the approved frame f
     assert.match(changed.textContent!, /last word.*Cut frame 461 to 467/);
     await act(async () => changed.querySelector("button")!.click());
     assert.deepEqual(times, [444 / 24, 467 / 24]);
+    const both = { ...current, pauses: [{ ...current.pauses[0]!, lastWord: { approved: 461, working: 465 } }] };
+    await act(async () => root.render(<MemoryRouter><AnimaticReview production={production} sceneId={range.sceneId}
+      worldId={world.meta.worldId} range={range} current={both} decision={animaticDecision(production, range)}
+      disabled={false} sceneFrame={0} onSeek={time => times.push(time)} urlFor={() => null} /></MemoryRouter>));
+    const moved = container.querySelector('[aria-label="Confirmed pause change"]')!;
+    assert.match(moved.textContent!, /first word.*438 to 444.*last word.*461 to 465/);
+    for (const button of moved.querySelectorAll("button")) await act(async () => button.click());
+    assert.deepEqual(times.slice(2), [444 / 24, 465 / 24]);
   } finally {
     await act(async () => root.unmount());
   }
@@ -763,8 +771,11 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.deepEqual(confirmed, [1, 2]);
     await act(async () => root.render(<ReturnPauseDecision withPicture connected key="combined"
       pauses={[{ speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84,
+        cues: ["Latch"], lastWord: { approved: 113, working: 105 },
         changes: [{ side: "before", master: 36, words: 30 }] }]} confirm={() => confirmed.push(3)} />));
     await click("Review pause change");
+    assert.match(container.textContent!, /Ada starts 6 frames early.*90 to 84.*last word.*113 to 105/);
+    assert.match(container.textContent!, /Latch follows the first word to Cut frame 84/);
     assert.match(container.textContent!, /picture and voices will change together/);
     assert.doesNotMatch(container.textContent!, /picture stays on its approved frames/);
     await click("Cancel");
@@ -1340,6 +1351,12 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   const shorter = returnDialogueAudition(ending);
   assert.deepEqual(shorter?.dips, [undefined, { startFrame: 88, endFrame: 130 }]);
   assert.deepEqual(shorter?.mix.speech, audition?.mix.speech);
+  // A changed entrance and duration move the dip to the two measured
+  // edges, even if the last word happens to end on time.
+  ending.dialogue.cues[1]!.master!.firstWordFrame = 89;
+  assert.deepEqual(returnDialogueAudition(ending)?.dips, audition?.dips);
+  ending.dialogue.cues[1]!.master!.lastWordEnd = 130;
+  assert.deepEqual(returnDialogueAudition(ending)?.dips, audition?.dips);
   reply.dialogue.cues[0]!.master = { firstWordFrame: 12, lastWordEnd: 54 };
   const both = returnDialogueAudition(reply);
   assert.deepEqual(both?.dips, [{ startFrame: 16, endFrame: 58 }, { startFrame: 88, endFrame: 130 }]);
