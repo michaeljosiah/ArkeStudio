@@ -90,7 +90,8 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
       cue.start + slot.duration > sourceFrames) return null;
     if (!cue.shift && (slots.length < 2 || review.findings.length || request.sound !== "checked-return-or-master")) return null;
     slip = cue.shift;
-  } else if (shift > 0 && (aligned || (slots.length === 1 && timing.measured)) && range.sourceEnd + shift <= sourceFrames &&
+  } else if (shift > 0 && (aligned || (timing.measured && (slots.length === 1 || review.tailSlip === shift))) &&
+    range.sourceEnd + shift <= sourceFrames &&
     windows?.length === slots.length && windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {
     slip = shift;
   }

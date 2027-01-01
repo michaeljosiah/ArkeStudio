@@ -1389,11 +1389,18 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   const both = returnDialogueAudition(reply);
   assert.deepEqual(both?.dips, [{ startFrame: 16, endFrame: 58 }, { startFrame: 88, endFrame: 130 }]);
   assert.deepEqual(both?.mix.speech, [{ startSec: 16 / 24, endSec: 58 / 24 }, { startSec: 88 / 24, endSec: 130 / 24 }]);
-  for (const edit of ["short", "cut", "pause", "unmeasured"]) {
+  const crossing = structuredClone(late);
+  crossing.dialogue.cues[0]!.master!.lastWordEnd++;
+  crossing.remake!.record.snapshot = JSON.stringify(approved);
+  const aligned = returnDialogueAudition(crossing);
+  assert.equal(aligned?.sourceIn, 4, "align the cut and first word before comparing the last word");
+  assert.deepEqual(aligned.mix.audio, shifted.mix.audio);
+  assert.deepEqual(aligned.mix.speech, [{ startSec: .5, endSec: 54 / 24 }]);
+  assert.equal(returnDialogueAudition({ ...crossing, tailSlip: 0 })?.sourceIn, 0, "no verified group trim");
+  for (const edit of ["short", "cut", "unmeasured"]) {
     const copy = structuredClone(late);
     if (edit === "short") copy.sourceFrames = 136;
     if (edit === "cut") copy.mapping!.windows[0]!.sourceEnd--;
-    if (edit === "pause") copy.dialogue.cues[0]!.master!.lastWordEnd++;
     if (edit === "unmeasured") delete copy.dialogue.cues[0]!.master;
     assert.equal(returnDialogueAudition(copy)?.sourceIn, 0, edit);
   }

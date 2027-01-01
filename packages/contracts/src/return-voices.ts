@@ -124,20 +124,24 @@ function pausePicture(timeline: ProductionTimeline, review: Review,
   line: NonNullable<ReturnType<typeof returnTiming>>["lines"][number]) {
   let passStart: number | undefined, clipId: string | undefined;
   // Slipping an on-time entrance cannot fix a change in the length of the line.
-  let canSlip = line.offset !== 0;
-  const at = line.offset ? line.firstWordFrame : line.lastWordEnd - 1;
+  const sourceIn = review.conform?.sourceIn ?? 0;
+  let canSlip = line.offset !== sourceIn;
+  const at = canSlip ? line.firstWordFrame : line.lastWordEnd - 1;
   for (const part of review.conform?.slots ?? review.slots) {
-    if (part.takeEnd <= line.startFrame || part.takeStart >= line.endFrame) continue;
+    // The first segment owns the spare frames. Later segments already
+    // start on their measured cut. Compare clips on the approved clock.
+    const start = part.takeStart - sourceIn;
+    if (part.takeEnd - sourceIn <= line.startFrame || start >= line.endFrame) continue;
     const duration = part.takeEnd - part.takeStart;
     // Reviewing a different pause leaves the picture frames and their fades in place.
-    const clip = singleShotClip(timeline, part.shotId, part.clipId, duration);
+    const clip = singleShotClip(timeline, part.shotId, part.clipId, duration, start === 0 ? sourceIn : 0);
     const window = review.mapping?.windows.find(item => item.clipId === part.clipId);
     if (!clip || clip.audio !== "mute" || !window) return null;
-    passStart ??= clip.startFrame - part.takeStart;
-    if (clip.startFrame !== passStart + part.takeStart) return null;
+    passStart ??= clip.startFrame - start;
+    if (clip.startFrame !== passStart + start) return null;
     const placed = { ...window, duration };
     if (!previewReturnSlot(placed, part.takeStart)) return null;
-    if (!previewReturnSlot(placed, part.takeStart + line.offset)) canSlip = false;
+    if (!previewReturnSlot(placed, start + line.offset)) canSlip = false;
     if (part.takeStart <= at && at < part.takeEnd) clipId = clip.id;
   }
   return !canSlip && clipId && passStart !== undefined ? { clipId, passStart } : null;
@@ -203,17 +207,16 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     // The segment already starts on the compared frame. Switching to
     // the master must not trim the picture a second time.
     if (!returnDialogueAudition(review, { clipId: part.id, start: part.sourceIn })) return null;
-  } else if (review.conform?.sourceIn) {
-    // Every picture already starts on its measured frame. Keep that trim
-    // when switching back to the masters, and never slip a second time.
-    if (timing.shift !== review.conform.sourceIn ||
-      returnDialogueAudition(review)?.sourceIn !== timing.shift) return null;
-  } else if (timing.lines.some(line => changed(line, 0))) {
+  } else if (review.conform?.sourceIn || timing.lines.some(line => changed(line, 0))) {
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
     if (!audition) return null;
     let slippedPicture: { clipId: string; passStart: number } | undefined;
-    if (audition.sourceIn) {
+    if (review.conform?.sourceIn) {
+      // The measured group already includes the trim. Compare the
+      // remaining pauses there without slipping the picture twice.
+      if (timing.shift !== review.conform.sourceIn || audition.sourceIn !== timing.shift) return null;
+    } else if (audition.sourceIn) {
       const [slot] = slots;
       if (!slot || slots.length !== 1 || audition.sourceIn !== timing.shift) return null;
       const clip = returnSlotClip(original.timeline.timeline, slot.shotId, slot.clipId, slot.takeEnd - slot.takeStart);
