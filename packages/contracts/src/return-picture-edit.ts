@@ -144,13 +144,20 @@ export function slotShiftsDialogue(review: Review, clipId: string, sourceInFrame
   return plan.audio.some(line => line.role === "dialogue" && returnSpeechFrames(slot, line, review.fps));
 }
 
+/** One shot arrives as its own file. Use the measured bounds for both
+ * placement and subsequent review, without creating a segment on disk. */
+export function filedReturnSlots(slots: ReturnSlot[], sourceId: string, durationSec: number) {
+  if (slots.length !== 1 || slots[0]!.segmentId) return slots;
+  return [{ ...slots[0]!, segmentId: sourceId, filed: { inSec: 0, outSec: durationSec, cut: null } }];
+}
+
 /** Both the inspector and the writer derive the batch from the filed
  * pass. Under dialogue only a measured reply can start off its planned frame. */
 export function returnPictureChange(production: ProductionBundle, review: Review, groupId: string, sourceInFrame?: number,
   withDialogue = false) {
   const state = production.timeline;
   const { mapping, picture, retake, sourcePath, slots, cuts } = review;
-  if (state?.status !== "ready" || !state.hash || !mapping || !retake || !sourcePath || !picture ||
+  if (state?.status !== "ready" || !state.hash || !mapping || !retake || !sourcePath || !picture || !review.info?.hasVideo ||
     state.timeline.frameRate !== review.fps || !cuts || cuts.length !== slots.length - 1 ||
     picture.samples.some(sample => sample.finding && !sample.excepted)) return null;
   const source = production.takes.find(take => take.id === retake.sourceId);
@@ -162,17 +169,14 @@ export function returnPictureChange(production: ProductionBundle, review: Review
     // A different line ending can rule out keeping the movie's sound
     // while its first word still tells us exactly where to start picture.
     const cue = returnCueSlip(slot, review.dialogue);
-    if (slots.length < 2 || !review.info?.hasAudio || !matchesSentTake(review.decision) ||
+    if (!review.info.hasAudio || !matchesSentTake(review.decision) ||
       cue?.kind !== "fits" || !cue.measured || cue.start !== sourceInFrame ||
       slots.some(item => item.segmentId && production.selections[item.shotId]?.acceptedTakeId === item.segmentId)) return null;
   }
   const proposal = sourceInFrame !== undefined ? returnSlotConform(slot, sourceInFrame)
     : returnPictureProposals(review).find(item => item.id === groupId);
   if (!proposal || proposal.id !== groupId) return null;
-  // A single-shot file has no segment. Only its measured video bounds apply.
-  const direct = slots.length === 1 && !slots[0]!.segmentId && review.info?.hasVideo;
-  const targets = direct ? [{ ...slots[0]!, segmentId: source.id,
-    filed: { inSec: 0, outSec: review.info!.durationSec, cut: null } }] : slots;
+  const targets = filedReturnSlots(slots, source.id, review.info.durationSec);
   const edits = returnPictureEdits(state.timeline, targets, proposal);
   if (!edits) return null;
   const switches = [];
@@ -184,7 +188,7 @@ export function returnPictureChange(production: ProductionBundle, review: Review
     const camera = review.decision.request.inputVideos?.[0]?.bindings[0];
     const blockout = camera?.role === "camera" && camera.shotId === shotId && camera.path === slot.picture;
     if (shots.filter(shot => shot.id === shotId).length !== 1 || !slot.picture || !take || take.kind !== "clip" || take.provider !== "topview" ||
-      (!direct && take.segment?.passTakeId !== source.id) || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
+      (take.segment?.passTakeId ?? take.id) !== source.id || take.coversShots.length !== 1 || take.coversShots[0] !== shotId ||
       selected?.acceptedTakeId || selected?.trimInSec || (!selected?.startFrameArtifactId && !blockout)) return null;
     switches.push({ kind: "switch-take" as const, shotId, takeId: take.id });
   }

@@ -223,7 +223,7 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
     // carry a decision across a different division of the same line.
     const startFrame = Math.round(sceneStart * plan.frameRate);
     // A single reply may have slipped inside its segment without a moved cut.
-    const conform = request.pieces.length > 1 ? placedReturnConform(production, pass, request, startFrame) : null;
+    const conform = placedReturnConform(production, pass, request, startFrame);
     const pieces = conform ? request.pieces.map(piece => conform.slots.find(part => part.clipId === piece.clipId) ?? piece)
       : request.pieces;
     // Take cues round to picture frames. The approved mix retains the
@@ -245,7 +245,8 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         const voice = checked.get(line.clipId);
         if (voice?.takeId === pass.id) {
           const supplied = plan.audio.filter(item => item.clipId === line.clipId);
-          const at = (piece.takeStart + (voice.slip?.frames ?? 0)) / request.frameRate - start;
+          // A one-shot dialogue choice already carries its source trim.
+          const at = (voice.slip?.frames ?? piece.takeStart) / request.frameRate - start;
           if (firstMissing(supplied, picture.path, at, from, end) === null) continue;
         }
         const at = firstMissing(plan.audio, path, line.sourceInSec - (origin + line.startSec), from, end);

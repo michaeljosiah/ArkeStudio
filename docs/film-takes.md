@@ -1793,6 +1793,13 @@ If the actor finishes early or you prefer the original reading, choose
 cuts stay put. Use **Watch with master** to check sync on the new frames
 before delivery. **Undo** restores the drawing or blockout.
 
+This also works when you ordered just the reply. Suppose the shot needs
+66 frames and the file has 72. If the first word is six frames late,
+choose **Compare first word with master**. Play frames 6–71 with the
+approved voice. Check the last word too. If the actor finishes early,
+you can still use the muted picture, then mark any visible mismatch
+for repair. A review of frames 0–65 won’t cover the new timing.
+
 When the whole reading fits the filed shot and its timing matches, use
 **Try slot dialogue in mix** to listen. To keep it, choose
 **Use this shot and checked dialogue**. Studio starts the footage

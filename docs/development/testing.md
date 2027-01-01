@@ -1327,6 +1327,13 @@ scene frames 12 and 84. Reject a review for the old source frames.
 Check that delivery waits for both new passages, 18–65 and 90–137,
 and that missing or doubled dialogue still blocks it after reopen.
 
+In the single-reply test in `topview-dialogue.test.ts`, file a 72-frame
+movie for a 66-frame shot. The first word is six frames late and the
+reading is two frames shorter. The master stays on its original cue.
+Check the muted picture uses frames 6–71. The review must cover source
+frames 18–65. Refuse the old review, a manual trim, an uncertain word
+and a shift of seven frames. Undo, Redo and reopen with one charge.
+
 In the native `topview-dialogue.test.ts` reaction test, the movie cuts
 at frame 48 instead of 72. Its reply starts 24 frames early. The
 first shot keeps its drawing and master. Check that **Compare first word
