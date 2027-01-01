@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCadence, returnCueSlip, returnLineGaps, returnSoundRange, topviewFrame, topviewReturnReview,
+  creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCadence, returnCueSlip, returnLineGaps, returnSoundRange, returnWordTimings, topviewFrame, topviewReturnReview,
   approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, takeDialogueIds, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
@@ -15,7 +15,7 @@ import { pauseComparison, ReturnConformPreview, scenePauseComparison } from "./r
 import { ReturnConformAction, ReturnVoiceAction } from "./return-conform-action.js";
 import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
-import { ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
+import { frameDifference, ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
 import { MakeFinal, SentTakeScore } from "../screens/editor-take-request.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
@@ -23,6 +23,31 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 }
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
+
+function OriginalTiming({ review }: { review: Review }) {
+  const { slots, cuts, mapping, dialogue, info, fps } = review;
+  if (slots.length < 2 && !dialogue.cues.length) return null;
+  // Pair only the complete scan with its verified segments. An extra or
+  // missing transition can shift every subsequent shot by one.
+  const paired = mapping?.windows.length === slots.length && cuts?.length === slots.length - 1;
+  const lines = info?.hasAudio ? returnWordTimings(dialogue) : null;
+  const compare = (planned: number, observed: number) =>
+    planned + " → " + observed + " · " + frameDifference(observed - planned);
+  return <details>
+    <summary>Timing before trims</summary>
+    <p>Take Score → original file · Frames from zero at {fps} fps</p>
+    {slots.slice(1).map(({ clipId, shotId, takeStart }, i) => <p key={clipId}>
+      Cut to {shotId} · {paired ? compare(takeStart, cuts[i]!) : takeStart + " · No confirmed match"}
+    </p>)}
+    {dialogue.cues.map(({ speaker }, i) => {
+      const line = lines?.length === dialogue.cues.length ? lines[i] : undefined;
+      return <p key={i}>Line {i + 1} · {speaker} · {line?.master ? <>
+        First spoken frame {compare(line.master.firstWordFrame, line.firstWordFrame)} · Last spoken frame {compare(line.master.lastWordEnd - 1, line.lastWordEnd - 1)}
+      </> : "Word comparison unavailable"}</p>;
+    })}
+    {!!dialogue.cues.length && <p>Names follow the script. Check the speaker and visible movement separately.</p>}
+  </details>;
+}
 
 function ReturnSpeech({ review, frame, guideFrame, sourceIn, pictureOffset, seek }: {
   review: Review; frame: number; guideFrame: number; sourceIn: number | null; pictureOffset: number; seek: (at: number) => void;
@@ -450,6 +475,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       {review.cuts?.map((at, i) => <Button key={i} size="sm" variant="outline" disabled={at >= length}
         onClick={() => jump(at)}>Detected · {at}</Button>)}
     </div>
+    <OriginalTiming review={review} />
     {placed && <p>The Cut uses {placed.shotId} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
       {" "}Both cuts stay in place.</p>}
     {placedGroup && <p>The Cut uses source frames {placedGroup.sourceIn}–{placedGroup.sourceEnd - 1}.

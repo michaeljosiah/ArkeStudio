@@ -1356,6 +1356,12 @@ Review leaves the Cut alone. Unknown costs remain unknown on all shot segments.
 The return monitor keeps the cursor for that source, shot and approval.
 New speech measurements restart playback and clear viewing evidence
 without losing the frame the director selected.
+For route checks (SPEC-069 R-2), `OriginalTiming` compares the ordered
+shots with the original scan only when `returnWindows` verifies the
+complete set. `returnWordTimings` keeps transcript positions separate
+from preview offsets. `returnSyncIntervals` supplies the original master
+frame alongside a trimmed passage for visible speech review. Only the
+playback interval identifies the saved decision.
 For R-35, `returnSoundRange` follows adjoining scene slots up to the measured
 end of the return. Contracts `return-sound.ts` uses `windowPlan` on the
 pinned animatic. Client `components/return-approved-sound.tsx` runs

@@ -1679,6 +1679,19 @@ frames. The reading already has a clip. In **Take diagnostics**, check
 the take or restore the master before placing another reading. Production
 Chat reports the same passage.
 
+### Check how the take arrived
+
+In **Take diagnostics**, open **Timing before trims**. Read each pair
+from the Take Score to the original file. A cut at 66 → 72 arrived six
+frames late. The comparison stays the same when you trim six frames
+from the head and the pictures line up.
+
+For dialogue, compare the first and last frames that contain speech.
+The recording can start earlier or end later. An uncertain transcript
+or a missing measurement can leave a comparison blank. An extra cut
+can prevent Studio from matching the shots. Check the picture and
+the voice separately, even when the times agree.
+
 ### Review a voice against the muted picture
 
 In **Review sync with the master**, choose **Go to frame** to inspect a
@@ -1700,6 +1713,11 @@ measured speech in the approved reading. For example, a last movement at
 line has no measurement here, Studio keeps your observation without a
 difference. Choose **Watch with master** after stepping. The marks are
 saved with your decision. Clear them before choosing off-screen.
+
+If a trim moved the picture, **Before trim** shows the original
+comparison when both measurements fall in the same shot. For example,
+a mouth movement at frame 23 can match the edited master exactly and
+still be six frames late against the original frame 17.
 
 After uninterrupted playback, choose **Matched**, **Needs repair** or
 **Deliberately off-screen**. To keep a visible mismatch, enter a reason

@@ -1314,6 +1314,12 @@ Reopen, Undo, Redo and switch between both voice choices. An older
 segment ending at frame 138 cannot supply the final six frames.
 `return-mapping.test.ts` also checks unequal, fractional and extra cuts.
 
+In `topview-return.test.tsx`, check **Timing before trims** while
+previewing a correction. An uncertain transcript must leave the cut
+comparison intact. An extra cut must leave the word comparison intact.
+For the one-second early reply, mark source frame 44. The adjusted
+master matches at 44 and **Before trim** still shows 68, 24 frames early.
+
 Repeat with **Keep voice recordings local** or an uncertain returned
 word. **Play shots together** must start on source frame 6. Pause and
 choose **Use all shots muted**. The two original masters still start at

@@ -103,8 +103,13 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
       const masterAt = (at: number) => at >= frames.sceneStart && at < frames.sceneStart + frames.sourceEnd - frames.sourceIn
         ? frames.sourceIn + at - frames.sceneStart : undefined;
       const master = { first: speech && masterAt(speech.start), last: speech && masterAt(speech.end - 1) };
+      // A trim can make a late mouth look punctual. Keep the ordered frame
+      // alongside the playback frame, but never extrapolate across a cut.
+      const originalAt = (at: number) => at >= window.sceneStart && at < window.sceneStart + window.duration
+        ? window.plannedIn + at - window.sceneStart : undefined;
+      const originalMaster = speech && part && { first: originalAt(speech.start), last: originalAt(speech.end - 1) };
       const picture = { start: slot.plannedIn, end: slot.plannedIn + slot.duration };
-      return [{ interval, masterPath, master, picture, label: line ? line.speaker + " · " + line.text : cue.label,
+      return [{ interval, masterPath, master, ...(originalMaster && { originalMaster }), picture, label: line ? line.speaker + " · " + line.text : cue.label,
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });

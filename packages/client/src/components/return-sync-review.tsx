@@ -50,7 +50,7 @@ export function watchSync(passage: Passage, sound: ApprovedSound) {
   };
 }
 
-function difference(frames: number) {
+export function frameDifference(frames: number) {
   if (!frames) return "same frame";
   const count = Math.abs(frames);
   return count + (count === 1 ? " frame" : " frames") + (frames < 0 ? " early" : " late");
@@ -125,6 +125,7 @@ export function ReturnSyncReviewPanel({ passages, voiceIds, worldId, productionI
             const mark = marks?.[edge];
             if (!open && !mark) return null;
             const master = mark ? mark.master : item.master[edge];
+            const original = item.originalMaster?.[edge];
             const valid = inShot && (edge === "first" ? frame <= (marks?.last?.source ?? Infinity)
               : frame >= (marks?.first?.source ?? 0));
             return <div key={edge} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginBlock: 4 }}>
@@ -134,7 +135,9 @@ export function ReturnSyncReviewPanel({ passages, voiceIds, worldId, productionI
               {mark && <Button size="sm" variant="ghost" onClick={() => seek(mark.source)}>
                 {edge === "first" ? "First" : "Last"} visible frame {mark.source}</Button>}
               <span>{master === undefined ? "No measured " + edge + " word here" :
-                "Master " + master + (mark ? " · " + difference(mark.source - master) : "")}</span>
+                "Master " + master + (mark ? " · " + frameDifference(mark.source - master) : "")}</span>
+              {mark && master !== undefined && master === item.master[edge] && original !== undefined && original !== master &&
+                <span>Before trim · Master {original} · {frameDifference(mark.source - original)}</span>}
             </div>;
           })}
           {open && marks && <Button size="sm" variant="ghost" disabled={disabled}

@@ -93,10 +93,16 @@ The question ends at source sample 192,000 in both cuts.
    Mark only the first and last movements you see. Both endpoints include
    the displayed frame. A missing comparison means the edge was outside
    this passage or the original speech timing was unavailable. Watch with
-   the master again and save the review. Marks alone cannot qualify sync.
+   the master again and save the review. If the picture was trimmed,
+   record **Before trim** separately from the comparison at playback.
+   Marks alone cannot qualify sync.
 3. Listen to the return alone. Record dropped, repeated or added words,
    spoken directions and speaker changes. Compare the time of each spoken
-   cue with the original. Check identity, costume, placement, pose, framing
+   cue with the original. **Timing before trims** compares the requested
+   cut and measured master words with the original file. Both spoken
+   frames shown are inclusive. Add one to the last frame to compare it
+   with an exclusive end. Leave unmatched cuts and unavailable offsets
+   unknown. Check identity, costume, placement, pose, framing
    and drift. Compare featureless drawings with other approved references.
    Record any copied appearance, drawing style or rigid movement.
 4. Record costs, retries, repairs, remaining defects and omissions. Keep
