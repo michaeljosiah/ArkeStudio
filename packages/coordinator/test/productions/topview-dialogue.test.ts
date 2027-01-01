@@ -1536,6 +1536,15 @@ for (const order of ["picture first", "words first", "local masters", "supersede
       likeness: { answer: "matches" }, set: { answer: "holds" }, light: { answer: "holds" }, camera: { answer: "as-written" } }));
     const assess = () => fileTakeLooks(store, productionId, looks, { by: "test", requestId: ulid() });
     const check = async () => {
+      if (order === "words first") {
+        await checkSegmentWords(store, segments, lines, 18, 90);
+        for (const shot of segments) {
+          const items = production().takeChecks![shot.id]!.items;
+          assert.equal(items.find(item => item.id === "words")?.result, "pass");
+          assert.equal(items.find(item => item.id === "unwritten-voice")?.result, "pass");
+        }
+        return;
+      }
       for (const [i, take] of segments.entries()) {
         await recordTakeChecks(store, productionId, { schemaVersion: 1, kind: "after-take", ts: store.now(), takeId: take.id,
           shotId: take.coversShots[0]!, sourceHash: pass.mediaHash!, items: TAKE_CHECKS.map(id => ({ id, result: "pass", says: "fixture" })),
@@ -1621,6 +1630,7 @@ it("fits one late reply under its master and requires a new review on the trimme
   const review = (film = production()) => topviewReturnReview(film, take, slot.shotId, artifacts)!;
   const lines = await measureMasters(fixture);
   await checkSegmentWords(store, [take], [lines[1]!], 24, 0, true);
+  assert.equal(production().takeChecks![take.id]!.items.find(item => item.id === "words")?.result, "pass");
   assert.deepEqual(review().cuts, []);
   assert.equal(returnPictureAndVoices(production(), artifacts, take.id), null, "the actor finished two frames early");
   const original = returnSyncIntervals(review())[0]!.interval;

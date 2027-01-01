@@ -155,6 +155,11 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   await store.reload();
   const across = review().dialogue;
   assert.deepEqual(across.differences, []);
+  for (const shot of segments) {
+    const items = production().takeChecks![shot.id]!.items;
+    assert.equal(items.find(item => item.id === "words")?.result, "pass", "the question continues over the cut");
+    assert.equal(items.find(item => item.id === "unwritten-voice")?.result, "pass");
+  }
   assert.deepEqual(across.heard.filter(word => word.text === "light?").map(word => [word.frame, word.endFrame]), [[51, 57]]);
   assert.deepEqual(across.cues.map(cue => cue.firstWordFrame), [21, 87]);
   assert.equal(returnPictureAndVoices(production(), artifacts, pass.id)?.groupId, "dialogue-pause");

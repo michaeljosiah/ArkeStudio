@@ -1120,7 +1120,6 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   const place = placeOf(production, take.coversShots[0]!);
   if (!place) return null;
   const items: TakeCheck[] = [], skipped: TakeCheckSkip[] = [];
-  const line = lineOf(place.shot);
   const names = castNames(store.getBundle().sheets);
   const ask = pictureAsk(store, production, take, place.scene, place.shot);
   // Stillness is of people (issue 3452): a shot that names nobody is a view, and a view may hold still.
@@ -1144,12 +1143,18 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     // PR 3306). A read of the sound that fails leaves those checks as they are, the sound's skipped.
     const soundStop = audio ? Math.min(stop, audio.durationSec ?? stop) : start, soundEnd = soundStop - start;
     const segment = take.segment;
-    const pass = take.provider === "topview" && segment
-      ? production.takes.find(item => item.id === segment.passTakeId && item.jobId === take.jobId) : undefined;
+    const pass = take.provider !== "topview" ? undefined : !segment ? take
+      : production.takes.find(item => item.id === segment.passTakeId && item.jobId === take.jobId);
     const request = pass && TopviewDecisionSchema.safeParse(pass.params.topviewDecision).data?.request;
     const span = request && returnSpeechWindow(production.takes, take, request);
     const from = span?.startSec ?? start;
     const to = span ? Math.min(span.endSec, durationSec, audio?.durationSec ?? durationSec) : soundStop;
+    // A screenplay line can run across shots with no dialogue in their
+    // notes. Judge the same interval we listened to against the sent Score.
+    const line = request?.dialogueCues?.length
+      ? request.dialogueCues.filter(cue => cue.endFrame > from * request.frameRate + 1e-6 &&
+        cue.startFrame < (span?.endSec ?? stop) * request.frameRate - 1e-6).map(cue => cue.text).join(" ") || null
+      : lineOf(place.shot);
     if (singsTheSong(place.shot)) {
       skipped.push({ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" });
     } else if (!audio || soundEnd <= 0 || to - from < .5) {
@@ -1203,11 +1208,12 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
           words: heard.map(({ text, startSec, endSec, probability }) => ({ text, startSec, endSec, probability })) });
         if (evidence.success) returnSpeech = evidence.data;
       }
-      // Ordinary shot diagnostics stay on the segment clock.
-      if (span && heard) heard = heard.flatMap(word => {
-        if (word.startSec === null) return [];
+      // Count a shared line in full, but never suggest a trim in the
+      // neighbouring shot. The stored evidence keeps its source times.
+      if (span && heard) heard = heard.map(word => {
+        if (word.startSec === null) return word;
         const at = from + word.startSec - start;
-        return at >= 0 && at < soundEnd ? [{ ...word, startSec: at }] : [];
+        return { ...word, startSec: at >= 0 && at < soundEnd ? at : null };
       });
       /*
        * The recogniser refuses a take when it cannot place a word in time ("a word has no usable
@@ -1216,8 +1222,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
        * line was spoken, so the words are judged from it; a voice nobody wrote then says where.
        */
       if (heard === null && derivative !== null && ports.transcribe) {
-        const local = span ? await quietly(tools.speechAudio(snapshot.path, audio, start, soundStop, signal)) : derivative;
-        const text = local && await quietly(ports.transcribe(local.bytes, signal));
+        const text = await quietly(ports.transcribe(derivative.bytes, signal));
         if (text !== null) heard = spokenWords(text).map(word => ({ text: word, startSec: null, probability: 1 }));
       }
       if (heard === null) {

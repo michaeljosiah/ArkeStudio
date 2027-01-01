@@ -569,7 +569,9 @@ the job before submission. This does not qualify real speech or sync.
 
 In `productions/dialogue-return.ts`, start the reaction at frame 54,
 halfway through “light” at frames 51–57. After reopening, expect one
-word starting at 51 and no change to the Cut. Change one check and
+word starting at 51 and no change to the Cut. Check that both shots
+recognize the shared line from the sent Take Score without marking it
+as an unwritten voice. Change one check and
 verify that Studio holds the pair for review. `return-mapping.test.ts`
 also covers a quarter-second insert between two shots, older separate
 checks and gaps. In `takes/checks.test.ts`, check a latch click, a
