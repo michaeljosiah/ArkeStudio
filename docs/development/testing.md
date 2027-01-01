@@ -595,6 +595,14 @@ also covers a quarter-second insert between two shots, older separate
 checks and gaps. In `takes/checks.test.ts`, check a latch click, a
 possible voice and the spoken words “blank audio” separately.
 
+When the local reader refuses digital silence, check the full original
+stream. The container can report one sample short even when all samples
+decode. Remove one sample frame, supply the wrong stream, truncate the
+audio or put a quiet signal on one channel. Each must withhold timing.
+Repeat with opposite signals that sum to zero in mono. In
+`topview-return.test.tsx`, compare a moved reaction and changed pause
+together. The confirmation should point to the proposed cuts above.
+
 In the eight-episode case, place scenes out of order. Leave the last shot
 before Episode 2, scene 5 without a drawing. Approve scene 5, try approving
 scene 4 and reopen. Only scene 5 should have an approval. Try using it

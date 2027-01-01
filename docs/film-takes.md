@@ -1668,6 +1668,16 @@ The take waits for your choice. After placement, **On Cut** identifies
 the shot playing alongside the approved drawing. Earlier filings keep
 their original limits.
 
+If a reaction changes the pause as well as the cut, check the new
+picture frame above **Review pause change**. Listen to both sides of
+the reply before confirming. **Cancel** leaves both changes out.
+
+For a silent insert, Studio can check the original channels if the
+local speech tool cannot time any words. Every sample through the last
+picture must be silent. A missing sample or sound on even one channel
+keeps that check open. A shot that needs a spoken line still needs
+the words check.
+
 If the camera and question are six frames late but the reply is only
 three frames late, listen from source frame 6. The picture cut and
 question now land on time. The reply starts three frames early.

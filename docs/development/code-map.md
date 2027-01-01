@@ -1849,8 +1849,13 @@ for recognition. Each shot stores the full measured interval. Compare
 identical results once on the source clock and hold conflicting or partial
 rechecks. Older checks covering one shot at a time remain readable.
 For Topview, the local reader’s lone `[BLANK_AUDIO]` marker means no
-words only when `voicedStretches` also finds no likely voice. The
-monitor can seek to a cue, a word or a difference and audition the return
+words only when `voicedStretches` also finds no likely voice. If alignment
+fails on a shot without dialogue, `takes/checks.ts` can verify digital
+silence using `AgentMediaTools.audio` on the original stream. Require
+matching channels, rate and sample count through the picture boundary.
+Only zero peak on every channel supplies the empty word list. A shared
+line, a missing decode or a quiet downmix cannot supply this evidence.
+The monitor can seek to a cue, a word or a difference and audition the return
 through the Takes screen’s playback controls. It leaves partial guides,
 missing evidence and overlapping speech unresolved (SPEC-069 R-31, R-65).
 Scene approval comparisons in `animatic-approval.ts` subtract the film offset while

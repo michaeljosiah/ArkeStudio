@@ -38,17 +38,18 @@ function useConform(worldId: string, productionId: string | undefined, sourceInF
 }
 
 /** Keep the decision local until the director confirms this exact comparison. */
-export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, singleShot, sourceIn = 0 }: {
+export function ReturnPauseDecision({ pauses, confirm, connected, withPicture, singleShot, movesCuts, sourceIn = 0 }: {
   pauses: (Omit<PauseRevision, "clipId"> & { speaker: string; shift: number;
     cues?: string[];
     dip?: { startFrame: number; endFrame: number } | undefined })[];
-  confirm: () => void; connected: boolean; withPicture?: boolean; singleShot?: boolean; sourceIn?: number;
+  confirm: () => void; connected: boolean; withPicture?: boolean; singleShot?: boolean; movesCuts?: boolean; sourceIn?: number;
 }) {
   const [reviewing, setReviewing] = useState(false);
   if (!reviewing) return <Button size="sm" disabled={!connected} onClick={() => setReviewing(true)}>Review pause change</Button>;
   const changesPicture = withPicture || sourceIn > 0;
   return <>
-    {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn}. The cuts stay in place.</p>}
+    {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn}.
+      {movesCuts ? " Check the proposed cuts above." : " The cuts stay in place."}</p>}
     {pauses.map(({ speaker, shift, approvedFrame, workingFrame, lastWord, dip, changes, cues }) => <div key={approvedFrame}>
       {shift === 0 ? <p>{speaker} starts on time at Cut frame {approvedFrame}.</p>
         : <p>{speaker} starts {Math.abs(shift)} {Math.abs(shift) === 1 ? "frame" : "frames"} {shift < 0 ? "early" : "late"}.
@@ -91,7 +92,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
       {pair.proposal.moves.map(move => <p key={move.clipId}>{move.shotId} starts at scene frame {move.sceneStart}
         {" "}instead of {move.approvedStart}.</p>)}
       {sourceIn > 0 && !pair.checked.pauses.length && <p>Start picture and dialogue at source frame {sourceIn} to keep the approved pauses.</p>}
-      {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture sourceIn={sourceIn}
+      {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture sourceIn={sourceIn} movesCuts={pair.proposal.moves.length > 0}
         pauses={pair.checked.pauses} connected={connected} confirm={place} />
         : <Button size="sm" disabled={!connected} onClick={place}>Use picture and checked dialogue</Button>}
     </> : !change ?
