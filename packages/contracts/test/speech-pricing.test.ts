@@ -79,7 +79,9 @@ describe("a token reader's estimate", () => {
     return Array.from({ length: words }, (_, at) => vocabulary[(block * 7 + at) % vocabulary.length]).join(" ") + ".";
   });
 
-  it("prices a 3,247-word chapter of 122 blocks well under a dollar, under the same ceiling as before", () => {
+  it("prices a 3,247-word chapter of 122 blocks well under a dollar, under the same ceiling as before", t => {
+    // The screen estimate uses the clock. Compare it with the same rate as the chapter quotes.
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(at) });
     assert.equal(chapter.join(" ").split(" ").length, 3247);
     const quotes = chapter.map((block) => quoteSpeech(model, block, { at }));
     const estimate = quotes.reduce((sum, q) => sum + q.expectedMicroUsd, 0);

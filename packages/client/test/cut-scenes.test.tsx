@@ -1057,6 +1057,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.deepEqual(spokenQuote.compositionLikenesses, [drawing.digest]);
   assert.equal(spokenQuote.allowCastAsComposition, true);
   assert.ok(button("Rebuild with master only").hasAttribute("disabled"));
+  assert.ok(find('input[name="localMaster"]').hasAttribute("disabled"));
   await act(async () => emitEvent({ ...base, type: "topview.result", requestId: spokenQuote.requestId,
     result: { kind: "quote", quote: { id: ulid(), account, digest: account, listMicros: 1700000, payableMicros: 1700000,
       balanceMicros: 4000000, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
@@ -1074,6 +1075,30 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok((find('input[name="compositionLikeness"]') as HTMLInputElement).checked);
   assert.ok(!(find('input[name="castComposition"]') as HTMLInputElement).checked);
   assert.equal(button("Refresh price and balance"), undefined);
+  const local = find('input[name="localMaster"]');
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /complete recordings as guides/);
+  await act(async () => (props(local) as { onChange(e: unknown): void }).onChange({ target: { checked: true } }));
+  assert.equal(button("Check live price and balance"), undefined);
+  await click(button("Build Take Score"));
+  const silent = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(silent.kind === "inspect-take-score" && silent.sound === "local-master");
+  const { guide, ...line } = full.dialogueCues[0]!;
+  const localMaster = { digest: request.inputAudios[0]!.digest, sourceInSec: 0, sourceOutSec: 2,
+    startSample: guide.startSample, endSample: guide.endSample };
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: silent.requestId,
+    result: { ok: true, request: { ...full, sound: "local-master", inputAudios: [], inputImages: [drawing],
+      dialogueCues: [{ ...line, localMaster }], prompt: "Time the visible mouth movements." }, digest: account } }));
+  assert.match(find('[aria-label="Take Score request"]').textContent!, /Local master · 0.000–2.000 s · Samples 0–95999/);
+  assert.equal(button("Rebuild with spoken dialogue"), undefined);
+  assert.equal(find('[aria-label="Topview approval"] select'), null);
+  assert.equal(find('[aria-label="Take Score request"] audio'), null);
+  await previewLoaded(dom.document, "img");
+  await override(true);
+  await confirm();
+  await click(button("Check live price and balance"));
+  const localQuote = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(localQuote.kind === "quote-topview" && localQuote.sound === "local-master");
+  assert.equal(localQuote.guideBasis, undefined);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
 });
 

@@ -1876,7 +1876,13 @@ A reviewed conform checks its own movie and retained approval together.
 
 For a Topview Take Score that keeps the master (SPEC-069 R-34, R-36),
 `filmDialogueOverlaps` in `film-delivery.ts` compares the scoped render
-plan’s active pass audio with performances matching the sent guide hashes.
+plan’s active pass audio with performances matching the sent guide or
+local master hashes. For `local-master`, `directTake` keeps the excerpt and
+digest on each cue. In coordinator `inspectTakeScore`, verify each retained
+recording before excluding it from `takeInputs`. Keep checking speaker
+portraits. Only the remaining manifest supplies upload bytes. The prompt
+still includes the timed words. `checkHappyWanReferences` rejects a guide
+or the same recording filed as another input on a local score.
 `animatic-approval.ts` maps each overlap to a seekable interval on the Cut.
 The coordinator rechecks it before saving the scene. For visible
 returned footage, `filmReturnWarning` also checks the master recording

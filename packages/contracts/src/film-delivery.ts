@@ -58,8 +58,9 @@ export function* filmDialogueOverlaps(production: ProductionBundle, plan: Render
     if (!saved.success) continue;
     const { request } = saved.data;
     if (request.productionId !== production.meta.id) continue;
-    if (!request.inputAudios.length) continue;
     const guides = new Set(request.inputAudios.map(item => item.digest));
+    for (const cue of request.dialogueCues ?? []) if (cue.localMaster) guides.add(cue.localMaster.digest);
+    if (!guides.size) continue;
     const masters = new Set(production.performances.filter(read => guides.has(read.provenance.outputHash))
       .map(read => root + "/performances/" + read.id + "/" + read.file));
     const readings = plan.audio.filter(item => masters.has(item.path));
@@ -231,10 +232,9 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
       if (!line.clipId || line.role !== "dialogue") continue;
       const id = approved.cues[line.clipId]?.sourceId;
       const cue = request.dialogueCues?.find(item => item.performanceId === id);
-      const name = cue?.guide?.name;
-      if (!cue || !name) continue;
-      const input = request.inputAudios.find(item => item.name === name);
-      const read = production.performances.find(item => item.id === id && item.provenance.outputHash === input?.digest);
+      if (!cue || (!cue.guide && !cue.localMaster)) continue;
+      const masterHash = cue.localMaster?.digest ?? request.inputAudios.find(item => item.name === cue.guide?.name)?.digest;
+      const read = production.performances.find(item => item.id === id && item.provenance.outputHash === masterHash);
       const path = read && root + "/performances/" + read.id + "/" + read.file;
       // A take may skip intervening shots. A picture slip never moves the master.
       for (const piece of pieces) {
@@ -263,12 +263,12 @@ export function filmReturnWarning(production: ProductionBundle, plan: RenderPlan
         const decision = production.returnSyncReviews?.findLast(({ interval: item }) =>
           item.sourceId === pass.id && item.sourceHash === pass.mediaHash &&
           item.approvalId === latest.requestId && item.approvalDigest === latest.digest &&
-          item.performanceId === id && item.masterHash === input?.digest && item.clipId === piece.clipId &&
+          item.performanceId === id && item.masterHash === masterHash && item.clipId === piece.clipId &&
           item.sceneStart === frames.sceneStart && item.sourceIn === frames.sourceIn && item.sourceEnd === frames.sourceEnd
         )?.decision.kind;
         // Older approvals without the retained guide cannot offer this
         // comparison. Keep their recording and overlap checks above.
-        if (!decision && !latest.media.some(file => file.path === path && file.hash === input?.digest)) continue;
+        if (!decision && !cue.localMaster && !latest.media.some(file => file.path === path && file.hash === masterHash)) continue;
         // The same pass can supply a cutaway, even in reverse. Within the
         // watched passage, match each source frame to its place in the line.
         const limit = Math.ceil(end * plan.frameRate - 1e-6);

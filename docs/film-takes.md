@@ -961,11 +961,28 @@ two blockouts, listen to both parts. You can approve a drawing for one shot
 to keep them together. A retake still uses the approved references, even
 when the Cut plays the returned footage.
 
-HappyWan receives each **complete voice guide** once, even if you use only
+By default, HappyWan receives each **complete voice guide** once, even if you use only
 a few words or repeat the same recording. Suggested takes allow up to ten
 guides of 2–45 seconds each, with 45 seconds in total. For example, two
 short excerpts from separate 24-second recordings need separate takes.
-If both play in one shot, choose shorter recordings or another route.
+If both play in one shot, keep the recordings local, choose shorter
+recordings or use another route.
+
+To use a short reading or a voice you can only use locally, tick **Keep
+voice recordings local** before **Build Take Score**. The prompt still
+includes the words, speakers, timing and direction. Check that you can
+share those details and the listed pictures or Stage movie with Topview.
+Look for **Local master** under each line and check its excerpt. There
+should be no Audio files in the request. Changing this choice clears the
+score and price. Review the rebuilt request before approving it.
+
+For a visible speaker, include the full reading in the group. A reaction
+can use just part of an off-screen line. The prompt gives the start and
+end within that reading and labels the full sentence as context.
+
+The returned picture plays over the original voices. Check each speaking
+interval with the master active before final export. A retake starts with
+the same choice. Check it again when you start a different group.
 
 You can pick one shot, a longer group or shots that repeat the same set-up
 later in the scene. Changing the selection clears the previous request.
@@ -1108,8 +1125,10 @@ By default the Take Score asks for no speech. The Cut plays the master.
 For consecutive shots with complete, separate readings, choose **Rebuild
 with spoken dialogue** to ask for each line once at its cue. Check that
 your permission covers generating speech from those voices. To switch back,
-choose **Rebuild with master only**. Either change is local and clears the
-previous price and consent. **Make final** keeps the original sound choice.
+choose **Rebuild with master only**. Both options send guides if approved.
+To leave the files out, tick **Keep voice recordings local** and rebuild.
+Each change clears the previous price and consent. **Make final** keeps
+the original sound choice.
 
 If a reaction shot plays only the end of a line, the Take Score names
 the speaker and marks the cue **Excerpt**. Keep the master to hear the
@@ -1557,7 +1576,7 @@ Dialogue clips keep their level, fades and timing. No full soundtrack
 plays underneath. Check the pause and both sides of each picture cut.
 
 Production Chat can still report the approved scene when those checks
-pass. A new Take Score uses your original voice guides. Watch the
+pass. A new Take Score uses the original readings for timing. Watch the
 finished scene with its chosen sound before making a final export.
 
 Use complete, separate readings that start on picture frames. A recording

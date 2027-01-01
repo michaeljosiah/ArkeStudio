@@ -1101,6 +1101,14 @@ same request. Expect one new reading, no new permissions and no change
 to the Cut, selection or cast. Try changing the range on the retry and
 unmuting the guide during transcription. Both saves should fail.
 
+For **Keep voice recordings local**, run the case named `keeps both
+recordings local` in that suite. Check that the provider double gets
+only picture bytes and the prompt still gives the timed words. Reusing
+the guided quote must fail. Check both sync intervals, reopen and try
+removing a master or doubling it with the return. In client
+`cut-scenes.test.tsx`, changing the option clears the price and voice
+permissions while picture review still applies.
+
 #### Find a missing picture
 
 In a copied film, leave two shots without pictures in a scene after the opening

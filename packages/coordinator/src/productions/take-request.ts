@@ -64,6 +64,7 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       }
       const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
       const hashes = new Map<string, string>();
+      const localMasters = new Set<string>();
       for (const binding of bindings) {
         const pinned = binding.role === "composition" || binding.role === "guide" || binding.role === "camera";
         const path = pinned ? retainedMediaPath(approved, binding.path) : binding.path;
@@ -91,6 +92,12 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
         if (pinned && !approved.media.some(item => item.path === binding.path && item.hash === digest)) {
           throw new Error("Approved media changed on disk. Restore it before planning.");
         }
+        // Verify the retained recording on every rebuild, even when it
+        // stays out of the provider manifest and its guide limits.
+        if (binding.role === "guide" && timing.sound === "local-master") {
+          localMasters.add(digest);
+          continue;
+        }
         if (binding.role === "composition") {
           // A look can leave the kit while its picture stays on the Cut.
           // Match the selected record, never another filing of the same bytes.
@@ -113,11 +120,12 @@ export async function inspectTakeScore(store: WorldStore | null | undefined, ins
       for (const cue of timing.dialogueCues ?? []) {
         const input = manifest.inputAudios.find(item => item.name === cue.guide?.name);
         const read = production.performances.find(item => item.id === cue.performanceId);
-        if (!input || !read || input.digest !== read.provenance.outputHash) {
+        const digest = cue.localMaster && localMasters.has(cue.localMaster.digest) ? cue.localMaster.digest : input?.digest;
+        if (!read || digest !== read.provenance.outputHash) {
           throw new Error("A timed line no longer matches its guide. Check the recording and rebuild the Take Score.");
         }
         const { checks, measurements } = read.provenance.qualityReport;
-        if (checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
+        if (input && checks.silence.outcome === "warning" && checks.silence.code === "boundary-silence") {
           const { leadingSilenceSec, trailingSilenceSec } = measurements;
           if (leadingSilenceSec !== null && trailingSilenceSec !== null) {
             input.boundarySilence = { leadingSec: leadingSilenceSec, trailingSec: trailingSilenceSec };

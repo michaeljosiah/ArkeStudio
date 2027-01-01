@@ -6,7 +6,7 @@ import { UlidSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const resolution = z.union([z.literal(480), z.literal(720), z.literal(1080)]);
-const sound = z.enum(["mute-return-keep-master", "checked-return-or-master"]);
+const sound = z.enum(["mute-return-keep-master", "checked-return-or-master", "local-master"]);
 export const InspectTakeSchema = z.object({
   kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
   productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
@@ -47,6 +47,10 @@ const input = z.object({
 export type TakeInput = z.infer<typeof input>;
 
 // Local review evidence bound to the Take Score. Never a provider body field.
+const excerpt = {
+  sourceInSec: z.number().nonnegative(), sourceOutSec: z.number().positive(),
+  startSample: z.number().int().nonnegative().nullable(), endSample: z.number().int().positive().nullable(),
+};
 const dialogueCue = z.object({
   performanceId: z.string().min(1), speaker: z.string().min(1), text: z.string().min(1),
   startFrame: z.number().int().nonnegative(), endFrame: z.number().int().nonnegative(),
@@ -55,10 +59,8 @@ const dialogueCue = z.object({
   direction: ScoreStavesSchema.pick({ playing: true, body: true, eyes: true, listener: true })
     .extend({ shots: z.array(z.number().int().positive()).min(1) }).optional(),
   // Older sealed scores did not name the guide at the cue. Bounds are half-open.
-  guide: z.object({
-    name: z.string().min(1), sourceInSec: z.number().nonnegative(), sourceOutSec: z.number().positive(),
-    startSample: z.number().int().nonnegative().nullable(), endSample: z.number().int().positive().nullable(),
-  }).strict().optional(),
+  guide: z.object({ name: z.string().min(1), ...excerpt }).strict().optional(),
+  localMaster: z.object({ digest: hash, ...excerpt }).strict().optional(),
 }).strict();
 export type TakeDialogueCue = z.infer<typeof dialogueCue>;
 
@@ -266,6 +268,14 @@ export function happyWanReference(item: Pick<TakeInput, "name">) {
 export function checkHappyWanReferences(request: TakeRequest) {
   checkHappyWanAspect(request.aspectRatio);
   checkHappyWanInputs(request);
+  const cues = request.dialogueCues ?? [];
+  if (request.sound === "local-master") {
+    const local = new Set(cues.map(cue => cue.localMaster?.digest));
+    if (request.inputAudios.length || cues.some(cue => cue.guide || !cue.localMaster) ||
+      takeMediaInputs(request).some(input => local.has(input.digest))) {
+      throw new Error("Keep the recordings out of the upload. Review the Take Score again.");
+    }
+  } else if (cues.some(cue => cue.localMaster)) throw new Error("Review the voice guides again.");
   const shots = new Set(request.pieces.map(piece => piece.shotId));
   if (shots.size !== request.pieces.length) throw new Error("Each returned segment needs a separate shot. Review the Take Score again.");
   const camera = request.inputVideos?.[0];
@@ -312,8 +322,9 @@ export function takeRequestChanges(before: TakeRequest, after: TakeRequest): str
   if (before.resolution !== after.resolution) changes.push(`Resolution · ${before.resolution}p → ${after.resolution}p`);
   if (before.aspectRatio !== after.aspectRatio) changes.push(`Aspect · ${before.aspectRatio} → ${after.aspectRatio}`);
   if (before.prompt !== after.prompt) changes.push("Generation prompt changed");
-  if (before.sound !== after.sound) changes.push(after.sound === "checked-return-or-master"
-    ? "Request spoken dialogue for review" : "Mute the return and keep the master");
+  if (before.sound !== after.sound) changes.push(after.sound === "local-master" ? "Keep voice recordings local"
+    : after.sound === "checked-return-or-master" ? "Request spoken dialogue for review"
+    : before.sound === "local-master" ? "Send voice guides and mute the return" : "Mute the return and keep the master");
   if (canonicalJson(before.promptOverrides ?? []) !== canonicalJson(after.promptOverrides ?? [])) {
     changes.push("Manual prompts or their cited sheets changed");
   }
