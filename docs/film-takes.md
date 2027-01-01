@@ -1182,7 +1182,17 @@ has changed, compare the footage yourself in **Take diagnostics**.
 
 When every check passes, one edit replaces the drawings or blockout.
 The Take Score determines whether you hear the checked dialogue or the
-original recordings. A changed pause still needs your decision.
+original recordings.
+
+If the checked dialogue and every picture cut arrive equally late,
+Studio can start the movie later using spare frames included in the
+order. For example, a reaction approved at frame 72 arrives at frame 78.
+If both lines are also six frames late and the order includes six spare
+frames, Studio starts at source frame 6. The reaction still plays at
+frame 72. For one shot, Studio uses the measured speech. Review any
+uneven timing, extra footage beyond the order or change to a pause in
+**Take diagnostics**.
+
 **Not yet watched** marks working footage in **Take Score timing**.
 Watch the scene before final delivery. **Undo** restores the previous
 pictures and sound. Checking again cannot put the take back after Undo.

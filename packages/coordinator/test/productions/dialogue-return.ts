@@ -59,11 +59,11 @@ export async function dialogueReturn(dir: string, recordings: { path: string }[]
   return readFile(out);
 }
 
-export async function lateReply(dir: string, recording: { path: string }) {
+export async function lateReply(dir: string, recording: { path: string }, duration = 3) {
   const out = join(dir, "reply-" + ulid() + ".mp4");
   const result = spawnSync(ffmpeg, ["-nostdin", "-v", "error",
-    "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=3", "-i", recording.path,
-    "-af", "adelay=750,apad=whole_dur=3", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac", out],
+    "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=" + duration, "-i", recording.path,
+    "-af", "adelay=750,apad=whole_dur=" + duration, "-c:v", "mpeg4", "-q:v", "3", "-c:a", "aac", out],
   { windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, String(result.stderr));
   return readFile(out);

@@ -399,6 +399,15 @@ Repeat after opting out, ordering a replacement, reopening the world or
 filing an uncertain look. Each keeps the original Cut. Client
 `cut-scenes.test.tsx` checks that refreshing the quote clears the choice.
 
+Run the `ordered tail` cases in the same coordinator file. A 138-frame
+order with six spare frames returns its reaction at frame 78. With
+matching dialogue offsets, check source frames 6 and 78 at scene
+frames 0 and 72. Undo once. Change one word's confidence, the reply
+offset, its ending or the last segment's length and verify that the
+edit is withheld. For a reply ordered alone, compare six spare frames
+inside the order with six extra frames supplied outside it. Only the
+first can enter the working Cut automatically.
+
 In `takes/return-picture.test.ts`, a figure beside a closed door appears or
 vanishes for one or more frames. Check the timestamp of the first restored
 frame, including a change that spans a strip sample. Compare an ordinary
