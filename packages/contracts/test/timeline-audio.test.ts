@@ -445,7 +445,7 @@ describe("typed audio tracks and the speech-first mix (#681)", () => {
 
     // The FFmpeg graph spells the same envelope: the same figures, in film seconds, after adelay.
     const graph = graphOf(buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf"));
-    assert.match(graph, /adelay=0S:all=1,asetpts=N\/SR\/TB,volume=eval=frame:volume='pow\(10,\(-6\+\(-9\)\*\(if\(between\(t,1\.92,4\),1,if\(between\(t,4,4\.4\),1-\(t-4\)\/0\.4,0\)\)\)\)\/20\)'\[ac1\]/);
+    assert.match(graph, /asetnsamples=n=64:p=0,adelay=0S:all=1,asetpts=N\/SR\/TB,volume=eval=frame:volume='pow\(10,\(-6\+\(-9\)\*\(if\(between\(t,1\.92,4\),1,if\(between\(t,4,4\.4\),1-\(t-4\)\/0\.4,0\)\)\)\)\/20\)'\[ac1\]/);
     assert.match(graph, /adelay=96000S:all=1,asetpts=N\/SR\/TB,volume=0dB\[ac0\]/, "dialogue keeps a plain gain");
     assert.match(graph, /alimiter=limit=0\.891251:level=false:latency=true\[aout\]/, "peak protection at -1 dBFS closes the mix");
   });
@@ -698,11 +698,11 @@ describe("sound fades at a clip's edges (SPEC-038 R-37..R-44)", () => {
     // The export spells the same two lines in film seconds, in a stage of its own that closes the
     // clip's chain, and leaves the gain-and-duck expression before it exactly as it was.
     const graph = graphOf(buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf"));
-    assert.match(graph, /adelay=0S:all=1,asetpts=N\/SR\/TB,volume=eval=frame:volume='pow\(10,\(-6\+\(-9\)\*\(if\(between\(t,1\.92,4\),1,if\(between\(t,4,4\.4\),1-\(t-4\)\/0\.4,0\)\)\)\)\/20\)',asetnsamples=n=64:p=0,volume=eval=frame:volume='clip\(\(t-\(0\)\)\/2,0,1\)\*clip\(\(\(7\.52\)-t\)\/3,0,1\)'\[ac1\]/);
+    assert.match(graph, /asetnsamples=n=64:p=0,adelay=0S:all=1,asetpts=N\/SR\/TB,volume=eval=frame:volume='pow\(10,\(-6\+\(-9\)\*\(if\(between\(t,1\.92,4\),1,if\(between\(t,4,4\.4\),1-\(t-4\)\/0\.4,0\)\)\)\)\/20\)',volume=eval=frame:volume='clip\(\(t-\(0\)\)\/2,0,1\)\*clip\(\(\(7\.52\)-t\)\/3,0,1\)'\[ac1\]/);
     assert.match(graph, /asetpts=PTS-STARTPTS,adelay=96000S:all=1,asetpts=N\/SR\/TB,volume=0dB\[ac0\]/, "an unfaded clip's chain is the one it always was");
     // One regroup in a chain and never a second: two made FFmpeg end the film's last padding early.
     assert.equal((graph.match(/asetnsamples/g) ?? []).length, 1);
-    assert.equal(graphOf(buildFfmpegArgs(planOf(mixed()), "/w", "/out.mp4", "/f.ttf")).includes("asetnsamples"), false, "a film with no fade builds the graph it always did");
+    assert.equal((graphOf(buildFfmpegArgs(planOf(mixed()), "/w", "/out.mp4", "/f.ttf")).match(/asetnsamples/g) ?? []).length, 1, "ducking alone also needs short blocks");
   });
 
   it("a fading Dialogue clip is still where speech is expected", () => {
@@ -723,7 +723,7 @@ describe("sound fades at a clip's edges (SPEC-038 R-37..R-44)", () => {
 
     // Between the fades the stage is not built at all: a fade that is over costs nothing.
     const middle = windowPlan(whole, 2.5, 4, { kind: "production" });
-    assert.equal(graphOf(buildFfmpegArgs(middle, "/w", "/out.mp4", "/f.ttf")).includes("asetnsamples"), false);
+    assert.ok(!graphOf(buildFfmpegArgs(middle, "/w", "/out.mp4", "/f.ttf")).includes("volume='clip("), "only ducking remains");
     near(audioLevelAt(middle, itemOf(middle, "cl_song"), 1), Math.pow(10, -15 / 20));
     // A full-range window is the plan it came from.
     assert.deepEqual(windowPlan(whole, 0, whole.totalSec, { kind: "production" }).audio, whole.audio);
@@ -822,7 +822,7 @@ describe("a track's level, a track that holds under speech, and even-power fades
     near(soundFadeAt({ fadeOut: { startSec: 10, durationSec: 1.2 } }, 10.6) ** 2 + soundFadeAt({ fadeIn: { startSec: 10, durationSec: 1.2 } }, 10.6) ** 2, 0.5);
 
     // The export spells the same curve over the same line, in the same last stage of the clip's chain.
-    assert.match(graphOf(buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf")), /asetnsamples=n=64:p=0,volume=eval=frame:volume='sin\(clip\(\(t-\(0\)\)\/2,0,1\)\*PI\/2\)\*sin\(clip\(\(\(7\.52\)-t\)\/3,0,1\)\*PI\/2\)'\[ac1\]/);
+    assert.match(graphOf(buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf")), /volume=eval=frame:volume='sin\(clip\(\(t-\(0\)\)\/2,0,1\)\*PI\/2\)\*sin\(clip\(\(\(7\.52\)-t\)\/3,0,1\)\*PI\/2\)'\[ac1\]/);
     assert.equal(EffectAudioContributionSchema.safeParse(song).success, true, "an analysed contribution carries its fade's shape");
     // A part of the film draws the curve the whole draws.
     const part = windowPlan(plan, 1, 6.02, { kind: "production" });

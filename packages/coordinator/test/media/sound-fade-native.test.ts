@@ -51,6 +51,26 @@ function rms(samples: Float32Array, sec: number): number {
   return Math.sqrt(window.reduce((sum, value) => sum + value * value, 0) / 960);
 }
 
+test("ducks the background on the reviewed clock despite long audio frames (#3828)", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-duck-"));
+  try {
+    const path = join(dir, "room.flac");
+    // At 48 kHz a 4,096-sample block lasts longer than the entire 80 ms look-ahead.
+    await run(["-f", "lavfi", "-i", `aevalsrc=${TONE}*sin(2*PI*400*t):s=${RATE}:d=4`, "-frame_size", "4096", path]);
+    for (const startSec of [0, 1 / 24]) {
+      const fadeIn = startSec ? { startSec, durationSec: 3.2 } : undefined;
+      const room: RenderAudioItem = { path, clipId: "cl_room", startSec, endSec: 4, gainDb: 0, role: "ambience", sourceInSec: 0, fadeIn };
+      const plan = { audio: [room], totalSec: 4, mix: { ...DEFAULT_MIX, duckingDb: -18 }, speech: [{ startSec: 3, endSec: 3.5 }] };
+      const samples = await heard(plan, true);
+      assert.equal(samples.length, 4 * RATE);
+      for (const sec of [2.90, 2.94, 3.1, 3.6, 3.7, 3.8, 3.95]) {
+        const want = HEARD * audioLevelAt(plan, room, sec), got = rms(samples, sec);
+        assert.ok(Math.abs(got - want) < want * 0.02 + 0.0005, `at ${sec}s the export plays ${got}, the plan says ${want}`);
+      }
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("the export plays a fade at the plan's level, with gain and ducking on top, in the whole film and in a part of it", { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-sound-fade-"));
   try {

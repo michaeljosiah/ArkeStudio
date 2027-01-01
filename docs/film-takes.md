@@ -1713,6 +1713,11 @@ place. Keep the master if another cue plays during the look ahead or
 release, or if either falls outside the preview.
 **Restore master dialogue** restores the previous dip too.
 
+For a reply at 3 seconds, an 80 ms look ahead starts lowering the
+background at 2.92 seconds. Listen across the pause in the exported
+movie. The sound should already be down as the reply starts, even
+when the room recording fades in during that pause.
+
 This choice needs the whole line to fit inside its Dialogue clip, with
 the first and last words shifted by the same number of frames. Keep the
 master if the change would cut off speech, overlap another voice, affect
