@@ -769,11 +769,13 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.equal(container.textContent!.match(/Master pause/g)?.length, 3);
     await click("Confirm timing and use take dialogue");
     assert.deepEqual(confirmed, [1, 2]);
-    await act(async () => root.render(<ReturnPauseDecision withPicture connected key="combined"
+    await act(async () => root.render(<ReturnPauseDecision withPicture connected key="combined" sourceIn={6}
       pauses={[{ speaker: "Ada", shift: -6, approvedFrame: 90, workingFrame: 84,
         cues: ["Latch"], lastWord: { approved: 113, working: 105 },
         changes: [{ side: "before", master: 36, words: 30 }] }]} confirm={() => confirmed.push(3)} />));
     await click("Review pause change");
+    assert.match(container.textContent!, /source frame 6\. The cuts stay in place/);
+    assert.doesNotMatch(container.textContent!, /to align the first word/);
     assert.match(container.textContent!, /Ada starts 6 frames early.*90 to 84.*last word.*113 to 105/);
     assert.match(container.textContent!, /Latch follows the first word to Cut frame 84/);
     assert.match(container.textContent!, /picture and voices will change together/);
@@ -798,7 +800,7 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
         lastWord: { approved: 53, working: 54 }, changes: [{ side: "after", master: 36, words: 35 }] }]}
       confirm={() => confirmed.push(5)} />));
     await click("Review pause change");
-    assert.match(container.textContent!, /source frame 24.*first word/);
+    assert.match(container.textContent!, /source frame 24\. The cuts stay in place/);
     assert.match(container.textContent!, /starts on time at Cut frame 18.*last word.*53 to 54/);
     assert.match(container.textContent!, /1 frame shorter/);
     assert.doesNotMatch(container.textContent!, /spare footage|keep the approved pauses|picture stays/);
@@ -1377,15 +1379,21 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
   twice.dialogue.heard.push(...late.dialogue.heard.map(word => ({ ...word, frame: word.frame + 72, endFrame: word.endFrame + 72 })));
   assert.equal(returnDialogueAudition(twice)?.sourceIn, 4);
   twice.dialogue.cues[1]!.master!.firstWordFrame++;
-  assert.equal(returnDialogueAudition(twice)?.sourceIn, 0, "the second line needs a different slip");
+  assert.equal(returnDialogueAudition(twice)?.sourceIn, 4, "keep the measured picture trim when the reply differs");
+  assert.equal(returnDialogueAudition({ ...twice, tailSlip: 0 })?.sourceIn, 0, "no common trim without the measured cut");
   // A reply with a different entrance can move its own automatic dip.
   // Keep the first voice and the continuous bed on their original clocks.
-  const reply = structuredClone(twice);
-  reply.dialogue.cues[0]!.master = { firstWordFrame: 16, lastWordEnd: 58 };
-  reply.dialogue.cues[1]!.master = { firstWordFrame: 90, lastWordEnd: 132 };
   saved.plan.mix.releaseMs = 30;
   saved.plan.speech = [{ startSec: 1.5, endSec: 3.5 }, { startSec: 4.5, endSec: 6.5 }];
-  reply.remake!.record.snapshot = JSON.stringify(saved);
+  twice.remake!.record.snapshot = JSON.stringify(saved);
+  const trimmed = returnDialogueAudition(twice);
+  assert.deepEqual(trimmed?.dips, [undefined, { startFrame: 88, endFrame: 130 }]);
+  assert.deepEqual(trimmed?.mix.speech, [{ startSec: .5, endSec: 2.5 }, { startSec: 84 / 24, endSec: 126 / 24 }]);
+  assert.deepEqual(trimmed?.mix.audio.map(item => item.sourceInSec), [16 / 24, 1, 88 / 24]);
+  const reply = structuredClone(twice);
+  reply.tailSlip = 0;
+  reply.dialogue.cues[0]!.master = { firstWordFrame: 16, lastWordEnd: 58 };
+  reply.dialogue.cues[1]!.master = { firstWordFrame: 90, lastWordEnd: 132 };
   const audition = returnDialogueAudition(reply);
   assert.deepEqual(audition?.dips, [undefined, { startFrame: 88, endFrame: 130 }]);
   assert.deepEqual(audition?.mix.speech, [{ startSec: .5, endSec: 2.5 }, { startSec: 88 / 24, endSec: 130 / 24 }]);
@@ -1464,9 +1472,13 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
       { performanceId: "read", start: 36, end: 78 },
       { performanceId: "answer", start: 168, end: 195 },
     ];
-    const early = structuredClone(late);
-    early.dialogue.cues[0]!.master = { firstWordFrame: 40, lastWordEnd: 60 };
-    early.sceneSpeech![1] = { performanceId: "read", start: 64, end: 84 };
+    const trimmedEarly = structuredClone(late);
+    trimmedEarly.dialogue.cues[0]!.master = { firstWordFrame: 40, lastWordEnd: 60 };
+    trimmedEarly.sceneSpeech![1] = { performanceId: "read", start: 64, end: 84 };
+    await act(async () => root.render(<ReturnMonitor world={world} review={trimmedEarly} />));
+    assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 20 frames · 28 frames shorter/);
+    assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 90 frames · 6 frames longer/);
+    const early = { ...trimmedEarly, tailSlip: 0 };
     await act(async () => root.render(<ReturnMonitor world={world} review={early} />));
     assert.match(container.textContent!, /Before this take · Master pause 48 frames · Return pause 24 frames · 24 frames shorter/);
     assert.match(container.textContent!, /After this take · Master pause 84 frames · Return pause 86 frames · 2 frames longer/);

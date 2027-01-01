@@ -222,7 +222,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     } else if (review.conform?.sourceIn) {
       // The measured group already includes the trim. Compare the
       // remaining pauses there without slipping the picture twice.
-      if (timing.shift !== review.conform.sourceIn || audition.sourceIn !== timing.shift) return null;
+      if (audition.sourceIn !== review.conform.sourceIn) return null;
     } else if (audition.sourceIn) {
       const [slot] = slots;
       if (!slot || slots.length !== 1 || audition.sourceIn !== timing.shift) return null;

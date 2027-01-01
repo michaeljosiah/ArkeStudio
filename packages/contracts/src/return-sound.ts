@@ -79,7 +79,9 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   const timing = returnTiming(dialogue, range.sourceIn, range.sourceEnd);
   const lines = slot ? dialogue.cues.filter(cue => cue.startFrame >= range.sourceIn && cue.endFrame <= range.sourceEnd) : dialogue.cues;
   if (!timing?.lines.length || timing.lines.length !== lines.length) return null;
-  const shift = timing.shift ?? 0;
+  // The complete pass must play from the same frame as its picture.
+  // With measured words, compare any remaining differences after that trim.
+  const shift = !slot && timing.measured && review.tailSlip ? review.tailSlip : timing.shift ?? 0;
   const aligned = timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift);
   let slip = 0;
   if (slot) {
