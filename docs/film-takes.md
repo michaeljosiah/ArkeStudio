@@ -1579,9 +1579,13 @@ leave the Cut unchanged. A sync review still requires its own viewing.
 
 If you requested spoken dialogue, check the words in each returned shot.
 For a Topview shot with a pause, Studio checks whether the same words
-were spoken on both sides. If so, it compares both readings with the
-Take Score. A scripted repeat belongs there. An extra reading shows up
-at its own frame. Listen to the whole take for the right speakers,
+were spoken on both sides. If the transcript matches an exchange but
+sound continues after a pause, Studio also checks for a second reading
+of the last line. A picture cut during a line keeps both shots together
+for this check.
+
+Compare the words with the Take Score. A scripted repeat belongs there.
+An extra reading shows up at its own frame. Listen to the whole take for the right speakers,
 off-screen lines, repeats and background noise. Recognition can miss a
 repeat or mistake a sound for a word. It cannot tell you who spoke.
 

@@ -1797,9 +1797,12 @@ the shot selection, prompt and guide review. A known empty sample range stops
 inspection. `happyWanBody` omits the local cue records. The existing local
 checker in `takes/checks.ts` keeps timed Topview words beside the source hash
 in `take-checks.jsonl`. Topview and Cut recordings share `repeatedSpeech`
-in `audio/transcript-comparison.ts`. For each measured interval, compare
-both sides of one pause against the whole interval’s recognized words.
-If both match, keep both sets of measured words, adding the second
+in `audio/transcript-comparison.ts`. Check one pause per interval. For
+a transcript matching several complete cues, prefer the first pause
+whose midpoint follows the last measured word. Otherwise use the longest
+internal pause. The first part must reproduce the entire transcript.
+The second must repeat it or, for that trailing sound, the whole final
+cue. Keep both sets of measured words in that case, adding the second
 part’s sample offset once. A failed measurement leaves the timing
 unavailable. Text alone never supplies word times.
 In contracts, `return-dialogue.ts` supplies `returnSpeechWindow`. Each
