@@ -3,6 +3,7 @@ import {
   STAGE_CAST_COLOURS,
   actionLinkChoices,
   characterLabels,
+  dialogueLinkChoices,
   openingFinding,
   narrationFindings,
   pickableSheets,
@@ -84,18 +85,22 @@ export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | n
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
-function LinkAction({ scene, blockId, write }: {
+function LinkShot({ production, scene, blockId, kind, write }: {
+  production: ProductionBundle;
   scene: SceneRecord;
   blockId: string;
+  kind: ScoreLine["kind"];
   write: SceneWriter["write"] | undefined;
 }) {
   const [shotId, setShotId] = useState("");
-  const choices = useMemo(() => actionLinkChoices(scene, blockId), [scene, blockId]);
+  const noun = kind === "action" ? "action" : "line";
+  const choices = useMemo(() => kind === "action" ? actionLinkChoices(scene, blockId)
+    : dialogueLinkChoices(production, scene, blockId), [kind, production, scene, blockId]);
   const choice = choices.find(item => item.shot.id === shotId);
   if (!choices.length) return null;
   return (
     <div>
-      <Select label="Choose a shot for this action" value={choice?.shot.id ?? ""} disabled={!write}
+      <Select label={`Choose a shot for this ${noun}`} value={choice?.shot.id ?? ""} disabled={!write}
         onChange={event => setShotId(event.currentTarget.value)}>
         <option value="">Link a shot…</option>
         {choices.map(({ shot, duplicates }) => (
@@ -105,7 +110,7 @@ function LinkAction({ scene, blockId, write }: {
       {choice ? (
         <Button size="sm" variant="outline" disabled={!write}
           onClick={() => write?.({ kind: "edit-shot", shotId: choice.shot.id, change: choice.confirm() })}>
-          {choice.duplicates ? "Keep one link to this action" : "Link shot"}
+          {choice.duplicates ? `Keep one link to this ${noun}` : "Link shot"}
         </Button>
       ) : null}
     </div>
@@ -270,8 +275,9 @@ export function SceneScoreRead({
                   write={write} refusalVersion={refusalVersion} />
               </Suspense>
             ) : null}
-            {entry.kind === "action" && entry.blockId ? (
-              <LinkAction key={`${scene.id}:${scene.version}`} scene={scene} blockId={entry.blockId} write={write} />
+            {entry.blockId && (entry.kind === "action" || !block) ? (
+              <LinkShot key={`${scene.id}:${scene.version}`} production={production} scene={scene}
+                blockId={entry.blockId} kind={entry.kind} write={write} />
             ) : null}
           </div>
         ) : null}

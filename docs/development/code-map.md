@@ -751,6 +751,10 @@ against the script block before resolving mentions for display. Confirming one
 changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
+`dialogueLinkChoices` uses the same citation edit for a missing dialogue
+link or repeated links on one shot. It checks `screenplayEntryShots`,
+preserves shot-only speech and limits an unlinked line with a selected
+reading to its original shot. `LinkShot` sends one `edit-shot` on confirmation.
 
 In the same view, `LineSpeaker` uses the first unambiguous covering shot
 to address one existing dialogue block with `set-beat-line`. The speaker

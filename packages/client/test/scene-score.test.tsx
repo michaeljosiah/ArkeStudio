@@ -445,6 +445,50 @@ describe("the Score tab", () => {
     assert.equal(commands().length, 0);
   });
 
+  for (const duplicates of [0, 2]) it(`repairs a dialogue line with ${duplicates} citations before choosing a speaker (#3818)`, async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    production.meta.kind = duplicates ? "series" : "film";
+    const scene = production.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const block = scene.script!.blocks[2]!, shot = scene.shots[1]!;
+    delete block.speaker;
+    block.text = scene.script!.blocks[1]!.text = "Call @maren-kest.";
+    const old = shot.covers![0]!;
+    const link = { blockId: block.id, textDigest: "sha256:" + sha256Hex(block.text) };
+    if (duplicates) shot.covers = [{ ...old, blockId: block.id }, old, { ...link }];
+    const before = structuredClone(production);
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const line = () => all(m, ".fy-score__coverage")[2]!;
+    assert.doesNotMatch(line().textContent!, /Choose speaker/);
+    const select = line().querySelector("select");
+    assert.ok(select, "offer a repair on the affected line");
+    assert.equal(select.querySelectorAll("option").length, duplicates ? 2 : 3);
+    await act(async () => {
+      Object.defineProperty(select, "value", { configurable: true, value: shot.id });
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(commands().length, 0);
+    const label = duplicates ? "Keep one link to this line" : "Link shot";
+    await click([...line().querySelectorAll("button")].find(button => button.textContent === label)!);
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "edit-shot", shotId: shot.id, change: { covers: duplicates ? [link, old] : [old, link] } });
+    assert.equal(command.kind, "edit-shot");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, command);
+    assert.deepEqual(next.script, scene.script);
+    assert.equal(scoreCoverage(next).get("blk_verse")![0]!.status, "changed");
+    assert.deepEqual(production, before);
+    const saved = structuredClone(state);
+    saved.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0] = { ...next, version: scene.version + 1 };
+    await act(async () => __setStateForTest(saved));
+    assert.match(line().textContent!, /Choose speaker/);
+    assert.equal(line().querySelector("select"), null);
+    assert.equal(commands().length, 1);
+  });
+
   it("does not reassign ambiguous, unlinked or whitespace-sensitive dialogue (#3818)", async () => {
     const state = withScript();
     const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
@@ -532,7 +576,7 @@ describe("the Score tab", () => {
     await click(all(m, ".fy-score button").find((button) => button.textContent === "Shot coverage")!);
     const lines = all(m, ".fy-score__coverage");
     assert.equal(lines.length, 4, "one entry per block even with two views");
-    assert.equal(lines[2]!.textContent, "No linked shot");
+    assert.match(lines[2]!.textContent!, /^No linked shot/);
     assert.doesNotMatch(lines[1]!.textContent!, /Speaker (on|off) screen/, "the citation needs confirmation first");
     assert.deepEqual([...lines[0]!.querySelectorAll("div > button:first-child")].map((el) => el.textContent),
       scene.shots.map((shot) => `Shot ${shot.number}`));
@@ -565,7 +609,7 @@ describe("the Score tab", () => {
     await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
     const lines = all(m, ".fy-score__coverage");
     assert.equal(lines[1]!.querySelector("select") === null, true);
-    assert.equal(lines[2]!.querySelector("select") === null, true);
+    assert.doesNotMatch(lines[2]!.textContent!, /Choose a shot for this action/);
     const select = lines[0]!.querySelector("select")!;
     assert.ok(select.querySelector(`option[value="${first.id}"]`));
     await act(async () => {

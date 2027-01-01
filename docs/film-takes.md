@@ -69,6 +69,18 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
+For dialogue with **No linked shot**, use **Link a shot…** under the line.
+Check the shot number and title, then choose **Link shot**. If one shot
+lists the same line twice, choose that shot and **Keep one link to this
+line**. You can now choose a missing speaker. A second character saying
+the same words keeps their own line.
+
+If a reading is already selected for the unlinked line, only its original
+shot can take the link. Studio skips shots that rely on their own spoken
+words. If no choice appears, check the original script and shot links
+for missing blocks or repeated IDs. Linking leaves the Cut and your
+reading choices in place.
+
 The speaker can be **on screen** in one shot and **off screen** in the
 next. For example, the question can continue while the camera cuts to
 the listener. The two shots still use one reading. Open the shot’s
