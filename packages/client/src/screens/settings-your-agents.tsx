@@ -110,6 +110,10 @@ function HostYourAgents() {
     <h1 className="fy-pane__name">Your agents</h1>
     <p>Pair and manage your agents in Studio on your PC.</p>
   </div>;
+  if (status?.disabled) return <div className="fy-set fy-set--general remote-access your-agents" data-screen="settings-your-agents">
+    <h1 className="fy-pane__name">Your agents</h1>
+    <p>{status.reason}</p>
+  </div>;
   // Open until the first agent is paired, then folded into the Guide row (turn 289 rule 2), so the
   // page a paired person returns to is the list and keeps its height.
   const folded = (status?.clients.length ?? 0) > 0;

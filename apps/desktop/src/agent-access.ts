@@ -66,6 +66,7 @@ export class DesktopAgentAccess {
     trace?: (kind: string, detail?: Record<string, unknown>) => void;
     /** The command this channel installs (`arke-dev` for the development build); the page shows and copies its lines with it. */
     command?: string;
+    disabledReason?: string;
     /** World Chat's reads for paired clients (SPEC-067), from whichever coordinator is running now. */
     reads?: () => AgentThreadReads | null;
   }) {
@@ -76,6 +77,7 @@ export class DesktopAgentAccess {
   initialize(): Promise<void> {
     const work = this.tail.then(async () => {
       if (this.closing) return;
+      if (this.options.disabledReason) { this.reason = this.options.disabledReason; return; }
       try {
         try { this.config = Config.parse(JSON.parse(await readFile(this.settingsPath, "utf8"))); }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -122,7 +124,7 @@ export class DesktopAgentAccess {
 
   status(): AgentAccessStatus {
     return {
-      running: this.listener !== null, command: this.options.command ?? "arke", reason: this.reason, pairingDuration: this.config.pairingDuration,
+      running: this.listener !== null, ...(this.options.disabledReason ? { disabled: true } : {}), command: this.options.command ?? "arke", reason: this.reason, pairingDuration: this.config.pairingDuration,
       clients: this.loaded ? this.clients.list() : [], pending: this.loaded ? this.clients.pending() : [],
       connected: this.listener?.connected() ?? [],
     };
@@ -132,6 +134,7 @@ export class DesktopAgentAccess {
     const work = this.tail.then(async () => {
       if (this.closing) throw new Error("Studio is shutting down.");
       const command = AgentAccessCommandSchema.parse(input);
+      if (this.options.disabledReason && command.kind !== "status") throw new Error(this.options.disabledReason);
       if (!this.loaded && command.kind !== "status") throw new Error("Your agents' records could not be read. Restore them before changing access.");
       if (command.kind !== "status" && command.kind !== "copy" && this.listener) this.reason = null;
       let copied = false;

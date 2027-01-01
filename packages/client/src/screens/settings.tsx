@@ -876,7 +876,7 @@ export function SettingsAboutScreen() {
     if (update.status === "installing") return "Installing the update and reopening Arke Studio...";
     if (update.status === "updated") return `Arke Studio updated to${version}.`;
     if (update.status === "install-failed" || update.status === "error") return update.detail ?? "The update needs attention.";
-    if (update.status === "externally-managed") return "Updates are managed outside this build.";
+    if (update.status === "externally-managed") return update.detail ?? "Updates are managed outside this build.";
     if (update.status === "none") return "Arke Studio is up to date.";
     return "Check when you are ready. Nothing downloads without you.";
   })();

@@ -1,0 +1,18 @@
+# Issue #4207: a Store ingestion candidate, not a signed standalone installer.
+# Keep the existing afterPack runtime/licence checks and all application resources.
+extends: ./electron-builder.yml
+publish: null
+directories:
+  output: release-store
+win:
+  target:
+    - target: appx
+appx:
+  applicationId: ArkeStudio
+  artifactName: ArkeStudio-Store-${version}-${arch}.${ext}
+  # Windows Store owns updates. No GitHub updater metadata.
+  electronUpdaterAware: false
+  addAutoLaunchExtension: false
+  languages:
+    - en-GB
+  backgroundColor: "#181818"

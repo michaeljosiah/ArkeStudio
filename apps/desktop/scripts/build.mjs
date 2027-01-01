@@ -12,7 +12,7 @@ checkBundledPins();
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const channel = process.env.ARKE_BUILD_CHANNEL ?? "production";
-if (!["production", "development"].includes(channel)) throw new Error("Unknown Studio distribution channel");
+if (!["production", "development", "store"].includes(channel)) throw new Error("Unknown Studio distribution channel");
 
 const shared = {
   bundle: true,

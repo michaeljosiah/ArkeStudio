@@ -17,3 +17,20 @@ it("isolates the installed dev workspace and account state and refuses productio
   assert.equal(production.allowUpdates, true);
   assert.throws(() => desktopDistribution("typo", "home", "app-data"), /Unknown/);
 });
+
+it("separates Store state, delegates updates and leaves Windows package identity and PATH alone", () => {
+  const store = desktopDistribution("store", "home", "app-data");
+  assert.equal(store.store, true);
+  assert.equal(store.development, false);
+  assert.equal(store.workspace, join("home", "ArkeStudioStore"));
+  assert.equal(store.userData, join("app-data", "ArkeStudioStore"));
+  assert.equal(store.appUserModelId, undefined);
+  assert.equal(store.allowUpdates, false);
+  assert.equal(store.allowPathRegistration, false);
+  for (const channel of ["production", "development"]) {
+    const other = desktopDistribution(channel, "home", "app-data");
+    assert.notEqual(store.workspace, other.workspace);
+    assert.notEqual(store.userData, other.userData);
+    assert.equal(other.allowPathRegistration, true);
+  }
+});

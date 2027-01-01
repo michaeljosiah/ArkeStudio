@@ -1,0 +1,42 @@
+name: Package Store candidate (Windows)
+
+# Deliberate manual gate: no release or automatic signing, and no upload to public repo
+# artifacts. A public GitHub Actions artifact cannot be considered a private package.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appx:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      ARKE_STORE_IDENTITY_NAME: ${{ vars.ARKE_STORE_IDENTITY_NAME }}
+      ARKE_STORE_PUBLISHER: ${{ vars.ARKE_STORE_PUBLISHER }}
+      ARKE_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.ARKE_STORE_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Validate Store identity
+        run: node --input-type=module -e "import {storeConfiguration} from './apps/desktop/scripts/store-package.mjs'; storeConfiguration(process.env)"
+      - run: npm ci
+      - uses: actions/setup-dotnet@v5
+        id: dotnet
+        with:
+          dotnet-version: 10.0.2xx
+      - run: dotnet new globaljson --sdk-version ${{ steps.dotnet.outputs.dotnet-version }} --force
+      - run: npm run package:store --workspace @arke-studio/desktop
+      - run: npm run smoke:voxa:x64 --workspace @arke-studio/desktop
+      - name: Record Store candidate checksums
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem apps/desktop/release-store/*.appx)
+          if ($packages.Count -ne 1) { throw "Expected exactly one x64 AppX" }
+          if (Test-Path apps/desktop/release-store/latest.yml) { throw "Unexpected NSIS update feed" }
+          $packages | Get-FileHash -Algorithm SHA256
+          "commit=$env:GITHUB_SHA; channel=store; no public artifact uploaded"

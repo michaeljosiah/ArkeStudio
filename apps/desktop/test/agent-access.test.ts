@@ -393,3 +393,22 @@ it("names and copies the connect line with this channel's command", async () => 
     assert.deepEqual(written, ["arke-dev connect claude-code"]);
   } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
+it("does not advertise or start unqualified Store agent pairing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-store-agents-"));
+  const discoveryPath = join(root, "agent-listener.json");
+  const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "1.0.0",
+    disabledReason: "External agents are not available in this edition." });
+  try {
+    await access.initialize();
+    const { status } = await access.command({ kind: "status" });
+    assert.equal(status.disabled, true);
+    assert.equal(status.running, false);
+    assert.equal(status.reason, "External agents are not available in this edition.");
+    assert.deepEqual(status.clients, []);
+    await assert.rejects(stat(discoveryPath), { code: "ENOENT" });
+    await assert.rejects(access.command({ kind: "copy", connect: "claude-code" }), /not available/);
+  } finally {
+    await access.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
