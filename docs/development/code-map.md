@@ -1622,6 +1622,16 @@ When the earlier picture returns, that fall needs no second finding.
 It compares settled frames on both sides of a local fade lasting up to
 200 ms. The same pixels must pass through an intermediate shade. One
 finding covers the change, including any quarter-second sample inside it.
+
+For optional face and body counts, coordinator `media/local-people.ts`
+passes only the selected grayscale frames to a local OpenCV worker.
+It shares the offline process runner in `media/local-analysis.ts` with the
+audio listener. The original strip survives a missing or failed worker.
+Contracts `return-picture.ts` checks every count against the strip, uses
+`topviewCutScan` to restart comparisons at confirmed Take Score boundaries
+and turns a change into a review finding. Existing light checks keep
+their intervals. Selection and delivery use the same watched exceptions.
+
 For new Topview videos, `takes/arrival.ts` records a failed scan as
 `topviewPicture: null` on the original take. An absent field preserves
 the behaviour of older footage. Contracts `return-picture.ts` checks

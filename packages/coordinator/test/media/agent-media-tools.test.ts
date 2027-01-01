@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createAgentMediaTools, parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
@@ -24,6 +25,24 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+if (process.env["ARKE_PEOPLE_PYTHON"]) test("local OpenCV sees a portrait and standing figures enter and leave the strip (#3827)", async () => {
+  const folder = await tempDir("arke-return-people-");
+  for (const [file, channel] of [["head-front", "faces"], ["model-sheet-v4", "bodies"]] as const) {
+    const image = fileURLToPath(new URL("../../../../fixtures/worlds/the-undersong/references/maren-kest/" + file + ".png", import.meta.url));
+    const path = join(folder, file + ".mp4");
+    await generate(["-loop", "1", "-framerate", "24", "-i", image, "-frames:v", "48",
+      "-vf", "drawbox=color=black:t=fill:enable='lt(n,12)+gte(n,36)'", "-c:v", "mpeg4", "-q:v", "1", path]);
+    const mediaHash = "sha256:" + "a".repeat(64);
+    const scan = await measureReturnPicture(tools, path, mediaHash, signal());
+    assert.ok(scan?.evidence.people);
+    const strip = returnPicture({ id: "source", mediaHash, params: { topviewPicture: scan.evidence } }, "film", 24, 2)!;
+    assert.deepEqual(strip.samples.filter(s => s.peopleChanged).map(s => s.frame), [12, 36]);
+    assert.ok(strip.samples.find(s => s.frame === 24)!.counts![channel] > 0);
+    assert.deepEqual(strip.samples[0]!.counts, { faces: 0, bodies: 0 });
+    assert.deepEqual(strip.samples.at(-1)!.counts, strip.samples[0]!.counts);
+  }
+});
+
 test("native return strip holds a faint three-frame figure and source frame 35 alone at 24 fps (#3827)", { skip: !available }, async () => {
   const folder = await tempDir("arke-return-frame-"), path = join(folder, "frame.mp4");
   const visible = "enable='between(n,8,10)+eq(n,35)'";

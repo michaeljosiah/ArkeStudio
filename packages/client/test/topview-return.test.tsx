@@ -129,6 +129,37 @@ it("shows the arrival comparison on either shot without revising the sent order 
   assert.deepEqual(decision, order);
 });
 
+it("shows separate detections, checks changes inside a shot and resets only across a verified cut (#3827)", () => {
+  const { production, take, first, segment, review, scan, decision, world } = returnedPass(false);
+  const strip = take.params.topviewPicture as { samples: { at: number; finding?: string }[] };
+  delete strip.samples[1]!.finding;
+  const counts = strip.samples.map(({ at }) => ({ faces: at < 2.25 ? 1 : 0, bodies: at < 3 ? 0 : 1 }));
+  take.params.topviewPicture = { ...strip, people: { method: "opencv-hog-haar-v1", counts } };
+  const changes = () => review().picture!.samples.filter(s => s.peopleChanged).map(s => s.frame);
+  assert.deepEqual(changes(), [72]);
+  assert.equal(returnPictureHold(production, first), null);
+  assert.match(returnPictureHold(production, segment)!, /picture at frame 72/);
+  const html = renderToStaticMarkup(<ReturnMonitor world={world} review={review()} />);
+  assert.match(html, /First · frame 0 · Faces 1 · Bodies 0/);
+  assert.match(html, /Last · frame 144 · Faces 0 · Bodies 1/);
+  assert.match(html, /Check people at frame 72/);
+  assert.match(retakeExclusions(review()).join(" "), /appear or vanish/);
+  const { approvalId, approvalDigest } = decision.request;
+  production.findingReviews = [{ format: 1, ts: new Date().toISOString(), by: "user", requestId: ulid(),
+    productionId: production.meta.id, sourceId: take.id, sourceHash: scan.sourceHash, approvalId, approvalDigest,
+    previousId: null, at: 3, finding: "change", decision: { kind: "allow", startSec: 2, endSec: 4, reason: "She stands up." } }];
+  assert.equal(returnPictureHold(production, segment), null);
+  assert.doesNotMatch(retakeExclusions(review()).join(" "), /appear or vanish/);
+  scan.cuts = [51 / 24];
+  assert.deepEqual(changes(), [54, 72]);
+  assert.match(returnPictureHold(production, segment)!, /picture at frame 54/);
+  scan.cuts = [50 / 24];
+  scan.sourceHash = "sha256:" + "b".repeat(64);
+  assert.deepEqual(changes(), [54, 72]);
+  counts.pop();
+  assert.match(returnPictureHold(production, segment)!, /picture check changed/);
+});
+
 it("holds only the part containing the unreviewed picture, including after recutting (#3827)", () => {
   const { production, take, first, segment, probe } = returnedPass();
   assert.ok(production.timeline?.status === "ready");
@@ -153,8 +184,14 @@ it("holds only the part containing the unreviewed picture, including after recut
   assert.equal(returnPictureHold(production, segment), null, "leave older unmeasured clips alone");
 });
 
-it("checks only flagged frames used in the export, including a reversed insert (#3828)", () => {
-  const { production, world, first, probe } = returnedPass(false);
+for (const fault of ["flash", "people change"]) it("checks the " + fault + " only on exported frames, including a reversed insert (#3828)", () => {
+  const { production, world, first, probe, take } = returnedPass(false);
+  if (fault === "people change") {
+    const strip = take.params.topviewPicture as { samples: { at: number; finding?: string }[] };
+    delete strip.samples[1]!.finding;
+    take.params.topviewPicture = { ...strip, people: { method: "opencv-hog-haar-v1",
+      counts: strip.samples.map(({ at }) => ({ faces: at ? 1 : 0, bodies: 0 })) } };
+  }
   const state = production.timeline;
   if (state?.status !== "ready") throw new Error("Expected a saved Cut");
   state.timeline.tracks.push({ id: "tr_insert", kind: "picture", name: "Return", order: 5, muted: false, clips: [
