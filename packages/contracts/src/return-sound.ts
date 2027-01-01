@@ -116,7 +116,9 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   const mix = { ...sound.mix };
   const shortBackgroundFrames: number[] = [];
   const dips = timing.lines.map((line, i) => {
-    if (slip || !line.offset || !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset) return;
+    if (slip || !line.master) return;
+    const endOffset = line.lastWordEnd - line.master.lastWordEnd;
+    if (!endOffset || (line.offset && endOffset !== line.offset)) return;
     const linked = speechDip(mix, voices[i]!, line, fps);
     if (linked === "short-background") {
       shortBackgroundFrames.push(line.firstWordFrame);

@@ -1549,13 +1549,18 @@ shot still uses that source frame. A later manual trim needs review.
 When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
 blockout. Reviewing a changed pause leaves the picture in place.
-For a continuous pass, try a whole-picture slip first. Pause review
-requires a verified shortage of spare frames for every shifted line.
+For a continuous pass, try a whole-picture slip first. When the first
+word moves, pause review requires a verified shortage of spare frames
+and the same offset at both ends. When the first word stays on time,
+review a changed ending inside the existing Dialogue clip. Slipping
+would move the entrance. The automatic placement check still holds it.
 `pausePicture` checks every shot in the Dialogue window against the
 scan, using the placed lengths after a measured cut. A fixed boundary
 can prevent the whole line from slipping. A missing, edited or unmuted
-shot blocks the choice. The shot playing at the returned first word
-identifies the entrance in the review.
+shot blocks the choice. The review names the shot at the changed word.
+For an ending, `PauseRevision.lastWord` uses the last audible Cut frame
+on each side of the comparison. Subtract one from each exclusive end.
+The cue clock still uses the first word.
 `pausesByLine` in `return-voices.ts` uses `returnScenePauses` for the
 neighbours outside the pass and `returnLineGaps` for both measured edges
 inside it. Show a shared pause once, before the reply if it moved or

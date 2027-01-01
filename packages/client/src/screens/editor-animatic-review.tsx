@@ -134,13 +134,14 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
     {mixRevision && <p>Final review uses the new mix and keeps the checked dialogue. New orders still need a matching animatic.</p>}
-    {range && pauses?.map(({ clipId, approvedFrame, workingFrame, changes }) =>
+    {range && pauses?.map(({ clipId, approvedFrame, workingFrame, lastWord, changes }) =>
       <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
         <strong>Confirmed pause change · Shot {range.slots.find(slot => slot.clipId === clipId)?.number}</strong>
-        <p>The first word moved from Cut frame {approvedFrame} to {workingFrame}. The approved animatic keeps the original reading.</p>
+        <p>{lastWord ? <>The end of the last word moved from Cut frame {lastWord.approved} to {lastWord.working}.</>
+          : <>The first word moved from Cut frame {approvedFrame} to {workingFrame}.</>} The approved animatic keeps the original reading.</p>
         {changes.map(pause => <p key={pause.side}>{scenePauseComparison(pause, "line")}</p>)}
-        <Button size="sm" variant="ghost" onClick={() => onSeek(workingFrame / range.plan.frameRate)}>
-          Go to Cut frame {workingFrame}
+        <Button size="sm" variant="ghost" onClick={() => onSeek((lastWord?.working ?? workingFrame) / range.plan.frameRate)}>
+          Go to Cut frame {lastWord?.working ?? workingFrame}
         </Button>
       </div>)}
     {(importedDialogue || mutedDialogue || missingPictures) && scene &&

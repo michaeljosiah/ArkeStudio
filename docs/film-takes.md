@@ -1629,9 +1629,16 @@ six spare frames in the final shot, within the tail on the order.
 against them before delivery.
 
 If a pause would change, choose **Review pause change** first. Compare
-the first words and the length of the pause. **Cancel** keeps the
+the spoken frames and the length of the pause. **Cancel** keeps the
 drawings and recordings. **Confirm timing and use picture and dialogue**
 applies the changes shown for the whole take.
+
+A line can start on time and finish early. For example, if a reply still
+starts at frame 90 but its last spoken frame moves from 113 to 111, the
+closing pause grows from 30 to 32 frames. Listen to the end of the reply.
+Studio keeps the picture timing and any first-word cues in place. The line
+must still fit inside its Dialogue clip. A changed ending needs your
+confirmation even when the words match.
 
 To keep the masters, select the picture clip named in the Take Score. In **Takes**,
 choose **Use muted**. On a phone, open **Trim** and the take picker first.
@@ -1709,8 +1716,9 @@ all the original recordings together.
 
 To find that decision later, open **Take Score timing** on the Cut.
 Under **Confirmed pause change**, compare the original and current
-first word frames and read how much each pause grew or shrank.
-Choose **Go to Cut frame** to hear the new entrance. **Measure dialogue
+frames and read how much each pause grew or shrank.
+Choose **Go to Cut frame** to hear the new entrance or, when only the
+ending changed, the last spoken frame. **Measure dialogue
 pauses** still describes the approved recordings. Restoring the master
 removes the change from this list.
 
@@ -1736,8 +1744,8 @@ background at 2.92 seconds. Listen across the pause in the exported
 movie. The sound should already be down as the reply starts, even
 when the room recording fades in during that pause.
 
-This choice needs the whole line to fit inside its Dialogue clip, with
-the first and last words shifted by the same number of frames. Keep the
+This choice needs the whole line to fit inside its Dialogue clip. If the
+first word moved, both ends must move by the same number of frames. Keep the
 master if the change would cut off speech, overlap another voice, affect
 a short sound cue, manual level change, effect or subtitle, or change a
 second take’s timing in the same scene. If the measurements change,
