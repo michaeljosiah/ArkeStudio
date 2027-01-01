@@ -1637,6 +1637,14 @@ From `packages/coordinator`, run
 node --import tsx --test --test-concurrency=1 --test-name-pattern="checks both voice guides|requires the exact separated effects" test/productions/animatic-approval.test.ts test/productions/topview-dialogue.test.ts
 ```
 
+In the native two-shot test, the question crosses a cut. The local
+recognizer double hears the reply once in six seconds and again in
+the final 1.5 seconds when checked separately. Expect extra words at
+frames 114, 120, 126 and 132. Neither dialogue audition nor placement
+with that sound should be available. Recheck the clean exchange and
+expect the pause comparison to return. `test/audio/transcript-comparison.test.ts`
+also covers a shorter fragment, unrelated words and a scripted repeat.
+
 Confirm that the native subtest ran. Rejecting speech in a separated
 effect blocks approval. The two-shot return uses a transcript double.
 A repeated line rules out the returned voice. With the master active,

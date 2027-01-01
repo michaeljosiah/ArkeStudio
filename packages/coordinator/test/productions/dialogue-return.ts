@@ -15,7 +15,7 @@ import { approveAnimatic } from "../../src/productions/animatic-approval.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { applyReturnConform } from "../../src/productions/return-conform.js";
 import { placeSelectedPerformance } from "../../src/audio/performance-placement.js";
-import { readSpeechWav } from "../../src/audio/speech-wav.js";
+import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { createNodeFfmpegRunner, createNodeMediaHost } from "../../src/media/node-media-host.js";
 import { reviewReturnSync } from "../../src/productions/return-sync.js";
 import { reviewReturnFinding } from "../../src/productions/return-finding.js";
@@ -168,6 +168,26 @@ export async function checkMeasuredCut(store: WorldStore, job: Job, recordings: 
   disagree.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.text = "air";
   assert.match(topviewReturnReview(disagree, pass, "sh_12", artifacts)!.dialogue.unavailable!, /recheck/i);
   assert.equal(returnPictureAndVoices(disagree, artifacts, pass.id), null);
+  // The question crosses the picture cut. The whole six-second read
+  // reports the answer once, but the final stretch contains it again.
+  const samples = new Float32Array(96000).fill(.2, 16000, 40000).fill(.2, 52000, 68000).fill(.2, 76000, 92000);
+  const repeated = writeSpeechWav({ rate: 16000, samples });
+  const phrase = (line: string, at: number) => line.split(" ").map((text, i) =>
+    ({ text, startSec: at + i * .25, endSec: at + (i + 1) * .25, probability: .95 }));
+  for (const take of segments) {
+    await checkTake(store, productionId, take.id, { tools: { ...tools, speechAudio: async () =>
+      ({ bytes: repeated, durationSec: 6 }) }, now: () => store.now(), speech: async bytes => {
+      const seconds = readSpeechWav(bytes).samples.length / 16000;
+      const words = seconds === 1.5 ? phrase(lines[1]!, .25)
+        : [...phrase(lines[0]!, 1), ...phrase(lines[1]!, 3.25)].filter(w => w.endSec <= seconds);
+      return { text: words.map(w => w.text).join(" "), seconds, words,
+        engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "base-en" } };
+    } }, store.closingSignal);
+  }
+  await store.reload();
+  assert.deepEqual(review().dialogue.differences.map(word => word.frame), [114, 120, 126, 132]);
+  assert.equal(returnDialogueAudition(review()), null);
+  assert.equal(returnPictureAndVoices(production(), artifacts, pass.id), null);
   await checkWords(24, 84);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);

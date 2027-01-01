@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { compareAudioTranscript, transcribeReading, transcriptCacheKey } from "../../src/audio/transcript-comparison.js";
+import { compareAudioTranscript, repeatedSpeech, transcribeReading, transcriptCacheKey } from "../../src/audio/transcript-comparison.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 const hash = `sha256:${"a".repeat(64)}`;
 const transcriber = { id: "local", version: "1" };
@@ -25,6 +25,33 @@ it("checks only the longest internal pause and requires the full line on both si
   assert.equal(await check("Wait.", ["Wait. Wait."]), "Wait. Wait.");
   assert.equal(await check("Wait.", ["Wait."], new Float32Array(28000).fill(.2)), "Wait.");
   assert.equal(await check("Wait.", [""], new Float32Array(28000)), "");
+});
+
+it("checks for a repeated reply after a longer pause between speakers (#3827)", async () => {
+  // The question ends at 1 s. The reply plays at 2–3 s and again at 3.4–4.4 s.
+  const samples = new Float32Array(80000).fill(.2, 8000, 16000).fill(.2, 32000, 48000).fill(.2, 54400, 70400);
+  const audio = writeSpeechWav({ rate: 16000, samples });
+  const lines = ["Where?", "In the water."], whole = lines.join(" ");
+  const check = async (first: string, second: string, script = lines, endSec = 3) => {
+    const parts: number[][] = [];
+    const extra = await repeatedSpeech(audio, whole, part => part, async (_wav, at, duration) => {
+      parts.push([at, duration]);
+      return at ? second : first;
+    }, { lines: script, endSec });
+    return { parts, extra };
+  };
+  const parts = [[0, 3.2], [3.2, 1.8]];
+  assert.deepEqual(await check(whole, "in the water!"), { parts, extra: [whole, "in the water!"] });
+  assert.deepEqual(await check(whole, whole), { parts, extra: [whole, whole] });
+  for (const other of ["", "water", "Where?", "In the light."]) {
+    assert.deepEqual(await check(whole, other), { parts, extra: undefined });
+  }
+  assert.deepEqual(await check("Where?", lines[1]!), { parts: [parts[0]], extra: undefined });
+  // No unaccounted sound, or a second scripted reply missing from the
+  // transcript. Keep the ordinary full-passage check at the longest pause.
+  const ordinary = { parts: [[0, 1.5]], extra: undefined };
+  assert.deepEqual(await check("Where?", lines[1]!, lines, 4.4), ordinary);
+  assert.deepEqual(await check("Where?", lines[1]!, [...lines, lines[1]!]), ordinary);
 });
 
 it("stops checking a repeat on cancellation or unusable recognition (#3819)", async () => {

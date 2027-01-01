@@ -1151,10 +1151,10 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     const to = span ? Math.min(span.endSec, durationSec, audio?.durationSec ?? durationSec) : soundStop;
     // A screenplay line can run across shots with no dialogue in their
     // notes. Judge the same interval we listened to against the sent Score.
-    const line = request?.dialogueCues?.length
+    const cues = request?.dialogueCues?.length
       ? request.dialogueCues.filter(cue => cue.endFrame > from * request.frameRate + 1e-6 &&
-        cue.startFrame < (span?.endSec ?? stop) * request.frameRate - 1e-6).map(cue => cue.text).join(" ") || null
-      : lineOf(place.shot);
+        cue.startFrame < (span?.endSec ?? stop) * request.frameRate - 1e-6) : undefined;
+    const line = cues ? cues.map(cue => cue.text).join(" ") || null : lineOf(place.shot);
     if (singsTheSong(place.shot)) {
       skipped.push({ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" });
     } else if (!audio || soundEnd <= 0 || to - from < .5) {
@@ -1198,7 +1198,9 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
       // R-65. Keep word times relative to the measured interval. A picture
       // cut inside a line must not split the recognizer's audio halfway through a word.
       if (take.provider === "topview" && derivative && heard?.length) {
-        const repeated = await quietly(repeatedSpeech(derivative.bytes, heard, words => words.map(w => w.text).join(" "), measure));
+        const endSec = heard.at(-1)?.endSec;
+        const exchange = endSec && cues?.every(cue => cue.wholeReading) ? { lines: cues.map(cue => cue.text), endSec } : undefined;
+        const repeated = await quietly(repeatedSpeech(derivative.bytes, heard, words => words.map(w => w.text).join(" "), measure, exchange));
         if (repeated === null) heard = null;
         else if (repeated) heard = repeated.flat();
       }
