@@ -1411,6 +1411,11 @@ Single-shot slips and neighbouring cuts share `returnTiming`. Compare every
 line with its measured first word when possible. With no measurements,
 retain the guide comparison. A mix of reference types cannot suggest a slip.
 Changing the offset invalidates the old first-word preview.
+For a single shot, `filedReturnSlots` uses the measured file length in
+place of segment bounds. `returnPictureChange` and `placedReturnConform`
+use the same limits when a late first word sets the in-point under the
+approved voice. `filmReturnWarning` follows the new source frames during
+sync review. A checked voice with its own trim already includes that shift.
 When a slot runs short, contracts `return-conform.ts` looks for an unbroken
 run of adjoining shots with enough measured picture to keep both outside
 scene edges fixed. It can also compare a shared first-word offset when a
