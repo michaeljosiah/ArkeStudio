@@ -1730,8 +1730,10 @@ review ID. On arrival `screens/cut.tsx` resolves the current interval with
 `syncRepairFrame` and locates it relative to the current picture clip.
 Reopened or superseded decisions cannot seek to an obsolete passage.
 The reading link uses the same check. `syncRepairReading` in
-`screens/editor-selected-read.tsx` matches the master by performance,
+`contracts/src/return-sync.ts` matches the master by performance,
 hash and owning shot, which can differ from the picture on screen.
+On arrival, `performanceClipTiming` and `soundFrames` include partially
+audible frames at both edges of the recording.
 `screens/editor-library.tsx` opens Audio and focuses **Review timing**
 once the selected reading passes the wording check. Only the usual
 placement command can change the lead-in.

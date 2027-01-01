@@ -2,22 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   calculateDialogueTiming, dialoguePictureIssue, dialogueOverlapIssue, dialogueSlots, dialogueTimingProblems, effectiveAudioRole, secondsToFrames, ulid,
   audibleTracks, performanceClipFrames, performanceClipTiming, performanceWords, resolvePerformanceLine, sameShotReading, soundFrames,
-  performanceLineKey, type PerformanceRecord, type ProductionBundle, type ReturnSyncReview, type TimelineClip,
+  type PerformanceRecord, type ProductionBundle, type TimelineClip,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
-
-/** A reaction may show a different shot from the one that owns the line. */
-export function syncRepairReading(production: ProductionBundle, sceneId: string, { performanceId, masterHash }: ReturnSyncReview["interval"]) {
-  const state = production.timeline;
-  const read = production.performances.find(item => item.id === performanceId);
-  if (state?.status !== "ready" || !read || read.target.sceneId !== sceneId || read.provenance.outputHash !== masterHash ||
-    production.performanceReview.selections[performanceLineKey(read.target)]?.performanceId !== performanceId) return null;
-  const uses = state.timeline.tracks.flatMap(track => track.clips.filter(clip =>
-    clip.source.kind === "performance" && clip.source.performanceId === performanceId));
-  const clip = uses[0];
-  return uses.length === 1 && clip?.source.kind === "performance" && !clip.source.takeSound &&
-    clip.source.shotId === read.target.shotId && clip.source.sourceHash === masterHash ? clip : null;
-}
 
 /** SPEC-069 R-12, R-14. Only offer the ordinary placement command for an intact read.
  * Its delete and place would otherwise drop trims, mix edits or a paired overlap. */

@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { retainedMediaPath } from "./animatic-approval.js";
 import { canonicalJson } from "./canonical-json.js";
+import type { ProductionBundle } from "./client-state.js";
+import { dialogueSlots, performanceClipTiming, soundFrames } from "./dialogue-timing.js";
 import { IsoDateTimeSchema, SlugSchema, TakeIdSchema, UlidSchema } from "./ids.js";
+import { performanceLineKey } from "./performance.js";
 import { pictureExclusions } from "./return-picture.js";
 import type { AnimaticRange } from "./take-timing.js";
 import type { topviewReturnReview } from "./topview-return.js";
@@ -113,6 +116,30 @@ export function returnSyncIntervals(review: NonNullable<ReturnType<typeof topvie
         shotId: slot.shotId, latest: latest.get(canonicalJson(interval)) }];
     });
   });
+}
+
+/** R-35. A reaction may show a different shot from the one that owns the line. */
+export function syncRepairReading(production: ProductionBundle, sceneId: string,
+  { performanceId, masterHash }: Pick<ReturnSyncReview["interval"], "performanceId" | "masterHash">, cutFrame?: number) {
+  const state = production.timeline;
+  const read = production.performances.find(item => item.id === performanceId);
+  if (state?.status !== "ready" || !read || read.target.sceneId !== sceneId || read.provenance.outputHash !== masterHash ||
+    production.performanceReview.selections[performanceLineKey(read.target)]?.performanceId !== performanceId) return null;
+  const uses = state.timeline.tracks.flatMap(track => track.clips.filter(clip =>
+    clip.source.kind === "performance" && clip.source.performanceId === performanceId));
+  const clip = uses[0];
+  if (uses.length !== 1 || clip?.source.kind !== "performance" || clip.source.takeSound ||
+    clip.source.shotId !== read.target.shotId || clip.source.sourceHash !== masterHash) return null;
+  // On arrival check every frame containing audio. The editor rounds the clip start.
+  if (cutFrame !== undefined) {
+    const rate = state.timeline.frameRate;
+    const placed = performanceClipTiming(clip, production.performances, dialogueSlots(production), rate);
+    if (!placed.ok) return null;
+    const { speechStartSec, speechEndSec } = placed.timing;
+    const { start, end } = soundFrames({ startSec: speechStartSec, endSec: speechEndSec }, rate);
+    if (cutFrame < start || cutFrame >= end) return null;
+  }
+  return clip;
 }
 
 /** A previous scene can change length without changing this reviewed passage. */

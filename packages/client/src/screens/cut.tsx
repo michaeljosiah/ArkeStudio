@@ -11,6 +11,7 @@ import {
   buildRenderPlan,
   deriveCut,
   syncRepairFrame,
+  syncRepairReading,
   topviewReturnReview,
   MEDIA_CANVAS_HEADROOM_SEC,
   type MediaDestination,
@@ -137,7 +138,6 @@ import { sectionsFromScenes, songCommand, wantsSong } from "../lib/song.js";
 import { SongSectionsNotice } from "./song-sections-notice.js";
 import { storyShotCount } from "./production-story.js";
 import { type PendingImport, type LibraryFilter, type LibraryRequest, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
-import { syncRepairReading } from "./editor-selected-read.js";
 import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
 import { CutTitle, EpisodePanel, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutEpisodes, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
 import { TakeTimingPreview } from "./editor-take-timing.js";
@@ -1468,15 +1468,18 @@ function CutEditorScreen() {
     const reading = searchParams.get("repair") === "reading";
     if (review && row && clip && reviews && review.decision.request.sceneId === searchParams.get("scene")) {
       const frame = syncRepairFrame(review, reviews, syncRequest, clip);
-      const target = reading ? !remote && syncRepairReading(production, review.decision.request.sceneId, row.interval) : clip;
-      if (frame !== null && target && frame >= target.startFrame && frame < target.startFrame + target.durationFrames) {
-        transport.setPlaying(false);
-        if (reading) {
+      if (frame !== null && reading) {
+        const target = !remote && syncRepairReading(production, review.decision.request.sceneId, row.interval, frame);
+        if (target) {
+          transport.setPlaying(false);
           transport.seek(frame / frameRate);
           setRightOpen(false);
           setLibraryAsk(ask => ({ filter: "audio", serial: (ask?.serial ?? 0) + 1, reading: target }));
           setLibraryOpen(true);
-        } else locateClip(clip.id, frame);
+        }
+      } else if (frame !== null) {
+        transport.setPlaying(false);
+        locateClip(clip.id, frame);
       }
     }
     setSearchParams(params => { params.delete("syncReview"); params.delete("repair"); return params; }, { replace: true });

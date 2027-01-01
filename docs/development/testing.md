@@ -1281,6 +1281,9 @@ Cancel and check the edit, sync hold and charge are unchanged. Reopen
 the sync review and retry both old links. Neither should select a clip
 or reading. Replace the master or place it twice and check the timing
 link disappears. See `topview-return.test.tsx` and `library.test.tsx`.
+In `return-mapping.test.ts`, a 0.15 second lead-in at 24 fps starts
+partway through frame 3 even though the editor shows the clip at frame 4.
+The shortcut must work at frame 3.
 
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last

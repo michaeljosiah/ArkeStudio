@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   creditText, findingWindow, previewReturnSlot, returnPictureProposals, returnCadence, returnCueSlip, returnLineGaps, returnSoundRange, returnWordTimings, topviewFrame, topviewReturnReview,
-  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, takeDialogueIds, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
+  approvedReturnSound, returnDialogueAudition, returnScenePauses, returnSyncIntervals, syncRepairReading, takeDialogueIds, type ApprovedSound, type ProductionBundle, type ReturnConform, type Take, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -17,7 +17,6 @@ import { ReturnApprovedSound } from "./return-approved-sound.js";
 import { ReturnRestoration } from "./return-restoration.js";
 import { frameDifference, ReturnSyncReviewPanel, watchSync, type Passage } from "./return-sync-review.js";
 import { MakeFinal, SentTakeScore } from "../screens/editor-take-request.js";
-import { syncRepairReading } from "../screens/editor-selected-read.js";
 
 function edgeLabel(edge?: "cut" | "plan" | "take") {
   return edge === "cut" ? "Detected cut" : edge === "plan" ? "Plan only" : edge === "take" ? "Continuous shot" : "No internal cut";
