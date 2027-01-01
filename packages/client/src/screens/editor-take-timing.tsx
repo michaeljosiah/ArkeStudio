@@ -79,7 +79,8 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
       {open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} onCommands={onCommands} range={capture?.ok ? capture.range : null}
         missingPictures={!!capture && !capture.ok && !!capture.pictureGaps?.length}
         incompleteAudio={capture?.ok ? undefined : capture?.temporary}
-        decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision} current={current} />}
+        decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision}
+        current={current} mixRevision={final?.ok ? final.mixRevision : undefined} />}
       {approval && capture?.ok && <div aria-label="Scene footage" role="group">
         {gap ? <p>Shot {gap.number} · {gap.reason}{" "}
           <Button size="sm" variant="ghost" onClick={() => onSeek(gap.frame / capture.range.plan.frameRate)}>

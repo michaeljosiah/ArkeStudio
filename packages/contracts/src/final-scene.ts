@@ -10,6 +10,7 @@ import { sha256Hex } from "./sha256.js";
 import { animaticLayers, captureAnimaticRange, type AnimaticRange } from "./take-timing.js";
 import { basePictureTrack, clipSceneIds, orderedTrackClips, sceneStretches } from "./timeline.js";
 import { approvedTakeRange } from "./topview-return.js";
+import { dialogueAtApprovedMix } from "./return-voices.js";
 
 export const FinalSceneReviewSchema = z.object({
   format: z.literal(1), requestId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
@@ -83,12 +84,12 @@ export function episodeAnimaticProgress(production: ProductionBundle, artifacts:
     // A checked take can play in place of the selected master. Compare its
     // retained guide before sending the director back to place a reading.
     const current = approval && approvedTakeRange(production, artifacts, range, approval, decision);
-    if (!current && !decision.ok) return row("coverage", decision.reason);
-    if (!approval) return row("watch", "Watch and review the animatic.");
-    if (!current) return row("compare", "Compare this edit with the approved animatic.");
+    const final = approval && finalSceneForReview(production, artifacts, range);
+    if (!current && !decision.ok && !final?.ok) return row("coverage", decision.reason);
+    if (!final) return row("watch", "Watch and review the animatic.");
+    if (!current && !final.ok) return row("compare", "Compare this edit with the approved animatic.");
     const gap = sceneFootageIssue(production, range);
     if (gap) return row("footage", `Shot ${gap.number} · ${gap.reason}`);
-    const final = finalSceneForReview(production, artifacts, range);
     if (!final.ok) return row("review", final.reason);
     return final.reviewed ? row("reviewed", "Final scene reviewed.") : row("review", "Watch the scene for final review.");
   });
@@ -108,7 +109,14 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   if (range.plan.effectRender?.issues.some(issue => issue.kind === "analysis-required")) {
     return refuse("Audio-reactive effects need a separate playback check. Final scene review is unavailable for this range.");
   }
-  const current = approval && approvedTakeRange(production, artifacts, range, approval);
+  if (!approval) return refuse("Compare this edit with the approved animatic before final review.");
+  const played = animaticDecision(production, range);
+  const ordered = approvedTakeRange(production, artifacts, range, approval, played);
+  // A placed voice prevents reapproving the animatic over its own guide.
+  // Reconstruct the guides and prove the full pinned edit for comparison
+  // only. The new mix still needs its own viewing and digest below.
+  const original = !ordered && !played.ok && dialogueAtApprovedMix(production, sceneId);
+  const current = ordered || (original && approvedTakeRange(original, artifacts, range, approval, played));
   if (!current) return refuse("Compare this edit with the approved animatic before final review.");
   const decision = animaticDecision(production, current.range);
   if (!decision.ok) return refuse(decision.reason);
@@ -149,7 +157,7 @@ export function finalSceneForReview(production: ProductionBundle, artifacts: rea
   const reviewed = previous?.approvalId === approval.requestId &&
     (previous.digest === digest || previous.digest === "sha256:" + sha256Hex(sceneMaterial(snapshot, "legacy")));
   return { ok: true as const, plan, digest, media, approvalId: approval.requestId, previousId: previous?.requestId ?? null,
-    reviewed };
+    reviewed, ...(!ordered && { mixRevision: { decision, pauses: current.pauses } }) };
 }
 
 type Evidence = Pick<FilmDeliveryReview, "draftSlateFrame" | "draftReviewFrame" | "draftMissingScene" | "finalReviewIds">;

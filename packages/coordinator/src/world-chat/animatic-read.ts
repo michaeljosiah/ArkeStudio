@@ -39,18 +39,17 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   const played = animaticDecision(production, range);
   const current = approved && approved.digest === sha256(approved.snapshot)
     ? approvedTakeRange(production, bundle.artifacts, range, approved, played) : null;
-  // As in the Cut, checked movie voices can play while the approved guides
-  // still supply the next Take Score. Only a verified replacement qualifies.
-  const decision = current && !played.ok ? animaticDecision(production, current.range) : played;
-  // Check what plays on the Cut. The range rebuilt for the next take can still contain drawings.
+  // Review today's mix without offering the old edit digest for a new order.
   const gap = approved && sceneFootageIssue(production, range);
-  const final = current && !gap ? finalSceneForReview(production, bundle.artifacts, range) : null;
+  const final = approved && !gap ? finalSceneForReview(production, bundle.artifacts, range) : null;
+  const mix = final?.ok ? final.mixRevision : undefined;
+  const decision = current && !played.ok ? animaticDecision(production, current.range) : mix?.decision ?? played;
   const rows: ProductionReadRow[] = [{
     key: "scene", value: { ...info, startFrame: range.startFrame, endFrame: range.endFrame,
       status: current ? "approved" : approved ? "changed" : "unapproved",
       ...(gap && { footageIssue: { shotId: gap.shotId, frame: gap.frame, reason: gap.reason } }),
       ...(final?.ok && { finalReview: final.reviewed ? "reviewed" : "needed" }),
-      ...(decision.ok ? { editDigest: sha256(decision.snapshot) } : decision.issues.length ? {} : { reason: decision.reason }),
+      ...(mix ? { changedMix: true } : decision.ok ? { editDigest: sha256(decision.snapshot) } : decision.issues.length ? {} : { reason: decision.reason }),
     },
   }];
   if (!decision.ok) decision.issues.forEach(({ reason, shotId, startFrame, endFrame }, i) => {
@@ -66,7 +65,7 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
       endFrame: after.startFrame + 1, changes: moved.length } });
   }
   rows.push(...sounds);
-  current?.pauses.forEach(pause => {
+  (current ?? mix)?.pauses.forEach(pause => {
     rows.push({ key: `pause:${pause.clipId}:${pause.approvedFrame}`, value: { kind: "pause-revision", ...pause } });
   });
   // One returned movie may span a drawing and a Stage slot. Match by Cut clip.

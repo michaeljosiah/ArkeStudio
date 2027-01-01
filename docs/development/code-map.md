@@ -1052,6 +1052,14 @@ manual request that includes it. Production Chat lists the still separately.
 
 For final scene review, `finalSceneForReview` projects the working Cut
 at the master preset and checks the latest animatic and delivery findings.
+For a placed take voice, `dialogueAtApprovedMix` in `return-voices.ts`
+can reconstruct the original comparison with the approved Cut mixer
+settings. It keeps today's tracks, clips and sources. The normal checks
+must still recover the pinned edit and verify each audible voice.
+Playback and the final review digest use the working mix. Take Score
+timing and Production Chat show the changed mix separately from order
+eligibility. Placement and request inspection still compare the actual
+edit against the animatic.
 `sceneMaterial` compares the scene on its own clock. `windowPlan` retains
 speech outside the scene for playback. The comparison includes an outside
 voice only if its look-ahead or release reaches music or ambience with
