@@ -37,10 +37,10 @@ function speechDip(plan: RenderPlan, voice: RenderAudioItem, line: { firstWordFr
   if (from < 0 || to > plan.totalSec) return null;
   const background = plan.audio.filter(item => item !== voice && item.startSec < to && item.endSec > from);
   if (!background.length || background.some(item => !isDuckable(item.role) || item.ducks === false ||
-    item.startSec > from + 1e-9 || item.endSec < to - 1e-9 ||
     item.gate || item.fadeIn || item.fadeOut || item.rides?.length)) return null;
   const region = plan.speech.find(item => item.startSec === voice.startSec && item.endSec === voice.endSec);
   if (!region) return null;
+  if (background.some(item => item.startSec > from + 1e-9 || item.endSec < to - 1e-9)) return "short-background";
   const dip = { startFrame: line.firstWordFrame, endFrame: line.lastWordEnd };
   const speech = plan.speech.map(item => item === region ? { startSec: dip.startFrame / fps, endSec: dip.endFrame / fps } : item);
   return { dip, speech };
@@ -114,12 +114,17 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     ? { ...item, path: sourcePath, sourceInSec: item.startSec + sourceIn / fps } : item);
   // Keep each dip with its own cue, including two voices in the same shot.
   const mix = { ...sound.mix };
+  const shortBackgroundFrames: number[] = [];
   const dips = timing.lines.map((line, i) => {
     if (slip || !line.offset || !line.master || line.lastWordEnd !== line.master.lastWordEnd + line.offset) return;
     const linked = speechDip(mix, voices[i]!, line, fps);
+    if (linked === "short-background") {
+      shortBackgroundFrames.push(line.firstWordFrame);
+      return;
+    }
     if (linked) mix.speech = linked.speech;
     return linked?.dip;
   });
   return { ...sound, sourceIn, sourceEnd: range.sourceEnd + slip, returnPath: sourcePath,
-    dips, mix: { ...mix, audio } };
+    dips, shortBackgroundFrames, mix: { ...mix, audio } };
 }

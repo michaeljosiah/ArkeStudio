@@ -1350,6 +1350,23 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => button("Pause return")!.click());
     assert.ok(button("Play with approved sound"));
     assert.ok(button("Listen to return"));
+    // End the room recording during the reply's release. The first dip still moves.
+    const short = structuredClone(reply);
+    saved.plan.audio[1].endSec = 6.52;
+    short.remake!.record.snapshot = JSON.stringify(saved);
+    const trial = returnDialogueAudition(short);
+    assert.deepEqual(trial?.dips, [{ startFrame: 16, endFrame: 58 }, undefined]);
+    assert.deepEqual(trial?.mix.speech, [{ startSec: 16 / 24, endSec: 58 / 24 }, { startSec: 3.5, endSec: 5.5 }]);
+    await act(async () => root.render(<ReturnMonitor world={world} review={short} />));
+    assert.match(container.textContent!, /background clip is too short/i);
+    assert.ok(button("Try return dialogue in mix"));
+    assert.ok(!button("First word · frame 16"));
+    await act(async () => button("First word · frame 88")!.click());
+    expectPictureFrame(container.querySelector("video")!, 88);
+    assert.deepEqual(sent, []);
+    await act(async () => root.render(<ReturnMonitor world={world} review={reply} />));
+    assert.doesNotMatch(container.textContent!, /background clip is too short/i);
+    assert.ok(!button("First word · frame 88"));
     late.sceneSpeech = [
       { performanceId: "question", start: 3, end: 16 },
       { performanceId: "read", start: 36, end: 78 },

@@ -1711,8 +1711,14 @@ line and come back up after it. Studio uses the existing look ahead,
 release and level settings. The background keeps playing from the same
 place. A room recording can start or end inside the preview if it runs
 steadily from the start of the look ahead through the end of the release
-for the original Dialogue clip. Keep the master if the recording falls
-short, another cue plays during the dip or the preview cuts it off.
+for the original Dialogue clip.
+
+If **Try return dialogue in mix** says a background clip is too short,
+choose **First word** to jump to the affected line. The preview keeps
+the original dip for that line. Other lines can still have their own
+dips. Compare with **Play with approved sound**. Keep the master if
+the recording falls short, another cue plays during the dip or the
+preview cuts it off.
 **Restore master dialogue** restores the previous dip too.
 
 For a reply at 3 seconds, an 80 ms look ahead starts lowering the
