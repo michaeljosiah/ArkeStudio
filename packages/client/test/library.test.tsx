@@ -592,6 +592,10 @@ describe("Library saved performances (#2100)", () => {
     saved.hash = "saved-cut";
     const timeline = saved.timeline;
     const clip = timeline.tracks.find(track => track.id === "tr_performance")!.clips[0]!;
+    assert.ok(clip.source.kind === "performance");
+    clip.source.label = "Performance " + PERFORMANCE;
+    clip.source.leadInSec = .15;
+    clip.startFrame = 4;
     const request = { filter: "audio" as const, serial: 1, reading: structuredClone(clip) };
     const sent: ClientMessage[] = [];
     __setStateForTest(state);
@@ -602,7 +606,7 @@ describe("Library saved performances (#2100)", () => {
     dom.HTMLElement.prototype.focus = function () { focused.push(this); };
     const render = () => act(async () => root.render(<MemoryRouter>
       <ArtifactPanel worldId={world.meta.worldId} slug={world.meta.slug} production={production} timeline={timeline}
-        artifacts={[]} sheets={world.sheets} playheadFrame={48} usedArtifactIds={new Set()} usedShotIds={new Set()}
+        artifacts={[]} sheets={world.sheets} playheadFrame={3} usedArtifactIds={new Set()} usedShotIds={new Set()}
         library={timeline.library} linkName={link => link} fileKinds={null} pendingImports={[]} onDismissImport={() => {}}
         onOpenPicker={null} onAddLine={() => {}} onAddArtifact={null} onPlaceAtPlayhead={null} onOverlayArtifact={null}
         onRemoveFromLibrary={null} onImport={null} onAddShot={null} onLocate={() => {}} filterRequest={request}
@@ -615,7 +619,12 @@ describe("Library saved performances (#2100)", () => {
       assert.equal(rowButton(screen, "line:sh_12").getAttribute("aria-pressed"), "true");
       assert.ok(action(screen, "Review timing"));
       assert.equal(focused.at(-1), action(screen, "Review timing"));
-      assert.ok(clip.source.kind === "performance");
+      await act(async () => action(screen, "Review timing")!.click());
+      assert.match(lineRow(screen).textContent!, /Cut frames 3–51/);
+      assert.ok(action(screen, "Move reading on Cut")!.disabled);
+      await typeInto(lineRow(screen).querySelector<HTMLInputElement>('input[type="number"]')!, "0.25");
+      assert.match(lineRow(screen).textContent!, /Cut frames 3–51 to 6–53/);
+      await act(async () => action(screen, "Cancel")!.click());
       clip.source.sourceHash = "sha256:" + "2".repeat(64);
       await render();
       assert.equal(container.querySelector(".fy-artrow--picked"), null);

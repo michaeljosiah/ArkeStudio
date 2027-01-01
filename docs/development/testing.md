@@ -1281,9 +1281,12 @@ Cancel and check the edit, sync hold and charge are unchanged. Reopen
 the sync review and retry both old links. Neither should select a clip
 or reading. Replace the master or place it twice and check the timing
 link disappears. See `topview-return.test.tsx` and `library.test.tsx`.
-In `return-mapping.test.ts`, a 0.15 second lead-in at 24 fps starts
+In `return-mapping.test.ts`, a lead-in of 0.15 seconds at 24 fps starts
 partway through frame 3 even though the editor shows the clip at frame 4.
-The shortcut must work at frame 3.
+The shortcut and the first timing message must both use frame 3.
+At 390 px in Electron, let the Cut update, then press Enter without
+refocusing. The lead-in must open for the same line. See
+`library-closed.test.tsx` for the phone drawer regression.
 
 Start inside a retained line, pause for buffering, then resume one frame later.
 Try a manual in-point with a silent file. At a gap in the scene, check the last

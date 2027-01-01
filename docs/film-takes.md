@@ -1776,7 +1776,9 @@ After **Needs repair**, choose a next step for that passage.
 - **Review reading timing on the Cut** opens **Library → Audio** at the
   recording you heard. If the line continues over a reaction shot, the
   shortcut still finds the speaker’s line. Choose **Review timing** to
-  compare a different lead-in. **Cancel** keeps the approved timing.
+  compare a different lead-in. The range includes every frame with
+  part of the reading, even if the clip starts partway through a frame.
+  **Cancel** keeps the approved timing.
   If you move the reading, listen across the cut and review the scene again.
 - **Go to retake** takes you to the retake control when available. Review
   the exclusions before building a new Take Score.

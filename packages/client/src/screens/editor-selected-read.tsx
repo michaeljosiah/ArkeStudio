@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   calculateDialogueTiming, dialoguePictureIssue, dialogueOverlapIssue, dialogueSlots, dialogueTimingProblems, effectiveAudioRole, secondsToFrames, ulid,
-  audibleTracks, performanceClipFrames, performanceClipTiming, performanceWords, resolvePerformanceLine, sameShotReading, soundFrames,
+  audibleTracks, cutFrames, performanceClipFrames, performanceClipTiming, performanceWords, resolvePerformanceLine, sameShotReading, soundFrames,
   type PerformanceRecord, type ProductionBundle, type TimelineClip,
 } from "@arke-studio/contracts";
 import { send, subscribePerformanceResults } from "../lib/store.js";
@@ -43,7 +43,7 @@ function proposeRead(production: ProductionBundle, performance: PerformanceRecor
     }
     if (source.performanceId === performance.id) {
       if (leadInSec === source.leadInSec) {
-        return blocked(`Cut frames ${clip.startFrame}–${clip.startFrame + clip.durationFrames - 1}. Change the lead-in to move this reading.`);
+        return blocked(`${cutFrames(previousFrames)}. Change the lead-in to move this reading.`);
       }
     } else {
       const words = line?.ok && performanceWords(performance, line.text, production.performanceWordChecks);

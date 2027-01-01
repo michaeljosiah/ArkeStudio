@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { applyTimelineCommands, seedStoryPictureTimeline, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { CutScreen } from "../src/screens/cut.js";
+import { EditorSheetSlot } from "../src/screens/editor-responsive.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 /**
@@ -147,6 +148,29 @@ afterEach(() => {
 });
 
 describe("the closed Library (issue 1157)", () => {
+  it("keeps the phone Library attached while the Cut updates under a focused control (#3828)", async () => {
+    const root = createRoot(document.createElement("div"));
+    const render = (frame: number) => act(async () => root.render(
+      <EditorSheetSlot sheet open title="Library" onClose={() => {}} footer={frame}>
+        <button>Review timing</button>
+      </EditorSheetSlot>));
+    const detached: Node[] = [];
+    const observer = new dom.window.MutationObserver(records => {
+      for (const record of records) detached.push(...record.removedNodes);
+    });
+    try {
+      await render(3);
+      const content = document.querySelector(".fy-editor-sheet-content")!;
+      assert.equal(content.querySelector("button")?.textContent, "Review timing");
+      observer.observe(content, { childList: true });
+      await render(4);
+      assert.equal(detached.length, 0, "removing the portal host drops native keyboard focus");
+    } finally {
+      observer.disconnect();
+      await act(async () => root.unmount());
+    }
+  });
+
   it("draws the drawer's shell and none of its rows until it is opened", async () => {
     const screen = await mount(libraryState());
     try {

@@ -15,6 +15,14 @@ export function cutTime(frames: number, rate: number): string {
 }
 
 const subscribe = () => () => {};
+function placePanel(host: HTMLDivElement | null, target: HTMLDivElement | null) {
+  // Reappending the same node on a playhead update drops focus inside the sheet.
+  if (host && target && host.parentNode !== target) {
+    host.style.display = "contents";
+    target.appendChild(host);
+  }
+}
+
 /** A draft stays in one React subtree when its pane becomes a sheet or is put away. */
 export function EditorSheetSlot({ sheet, open, title, onClose, children, className = "", footer, style, onBack }: {
   sheet: boolean; open: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; footer?: ReactNode;
@@ -27,12 +35,13 @@ export function EditorSheetSlot({ sheet, open, title, onClose, children, classNa
   const host = useMemo(() => client ? document.createElement("div") : null, [client]);
   const inline = useRef<HTMLDivElement>(null), modal = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const target = sheet ? modal.current : inline.current;
-    if (host && target) { host.style.display = "contents"; target.appendChild(host); }
+    placePanel(host, sheet ? modal.current : inline.current);
   }, [host, sheet]);
   return <>
     <div ref={inline} className="fy-editor-slot" hidden={sheet} />
-    <PageSheet open={sheet && open} title={title} onClose={onClose} keepMounted className={`fy-cut-sheet ${className}`} footer={footer} style={style} onBack={onBack}><div ref={node => { modal.current = node; if (node && host && sheet) { host.style.display = "contents"; node.appendChild(host); } }} className="fy-editor-sheet-content" /></PageSheet>
+    <PageSheet open={sheet && open} title={title} onClose={onClose} keepMounted className={`fy-cut-sheet ${className}`} footer={footer} style={style} onBack={onBack}>
+      <div ref={node => { modal.current = node; if (sheet) placePanel(host, node); }} className="fy-editor-sheet-content" />
+    </PageSheet>
     {host ? createPortal(children, host) : children}
   </>;
 }

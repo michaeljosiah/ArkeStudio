@@ -1735,8 +1735,10 @@ hash and owning shot, which can differ from the picture on screen.
 On arrival, `performanceClipTiming` and `soundFrames` include partially
 audible frames at both edges of the recording.
 `screens/editor-library.tsx` opens Audio and focuses **Review timing**
-once the selected reading passes the wording check. Only the usual
-placement command can change the lead-in.
+once the selected reading passes the wording check. `EditorSheetSlot`
+in `screens/editor-responsive.tsx` keeps the focused control attached
+when the playhead updates. Only the usual placement command can change
+the lead-in.
 When the current approval and the edit differ, `topview-return.ts` reports
 the changed scene. Take diagnostics links a speaking passage back to the
 scene on the Cut. The link leaves playback evidence and decisions alone.
