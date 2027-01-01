@@ -1,5 +1,5 @@
 import { DialogueTimingIntentSchema } from "./cut.js";
-import { dialogueSlots, performanceClipFrames } from "./dialogue-timing.js";
+import { dialogueSlots, performanceClipFrames, singleDialogueSlot } from "./dialogue-timing.js";
 import { performanceLineKey, resolvePerformanceLine, type PerformanceRecord } from "./performance.js";
 import { sha256Hex } from "./sha256.js";
 import { applyTimelineCommands, assembleSceneCommands, effectiveAudioRole, framesToSeconds, freeSceneSoundTracks, newAudioTrack, sceneStretches,
@@ -64,7 +64,7 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
   const spoken = new Set(reads.keys());
   for (const { clip } of clips) if (clip.source.kind === "performance") spoken.add(clip.source.shotId);
   for (const shotId of spoken) {
-    if (slots.filter(slot => slot.shotId === shotId).length !== 1) {
+    if (!singleDialogueSlot(slots, shotId)) {
       return { refused: "Each spoken shot needs exactly one picture slot. Check for missing or repeated shots." };
     }
   }

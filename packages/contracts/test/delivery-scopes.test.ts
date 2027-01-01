@@ -833,6 +833,21 @@ describe("one timeline, three delivery scopes (#682)", () => {
     }
     const selected = ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range;
     assert.equal(ok(animaticDecision(value, selected)).reads.length, 2);
+    // Split the speaking picture twice while Ade is talking. Picture still
+    // has three pieces. The line keeps one anchor and one source interval.
+    const parts = applyTimelineCommands(timeline, [
+      { kind: "split", clipId: basePictureTrack(timeline)!.clips[0]!.id, atFrame: 24, newClipId: "cl_middle" },
+      { kind: "split", clipId: "cl_middle", atFrame: 48, newClipId: "cl_end" },
+    ]);
+    const split = { ...value, timeline: { status: "ready" as const, timeline: parts } };
+    assert.deepEqual(dialogueSlots(split), dialogueSlots(value));
+    const splitScene = ok(captureAnimaticRange(split, input.artifacts, "sc_a")).range;
+    assert.deepEqual(splitScene.slots.map(item => item.startFrame), [0, 24, 48, cut, 120, 156]);
+    assert.deepEqual(splitScene.plan.audio, selected.plan.audio);
+    assert.equal(ok(animaticDecision(split, splitScene)).reads.length, 2);
+    const divided = ok(takeTiming(splitScene, splitScene.slots.slice(0, 4).map(item => item.clipId)));
+    assert.deepEqual(divided.audio, ok(takeTiming(selected, ids.slice(0, 2))).audio);
+    assert.deepEqual(undoTimelineHistory(parts).tracks, timeline.tracks);
     const unavailable = captureAnimaticRange({ ...value, performances: value.performances.slice(1) }, input.artifacts, "sc_a");
     assert.ok(!unavailable.ok);
     assert.match(unavailable.reason, /Cut frames 12–107 · .*recording.*missing.*choose another reading/);
@@ -919,6 +934,10 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const delivery = ok(buildRenderPlan({ ...input, timeline: muteReaction(timeline) })).plan;
     assert.deepEqual(delivery.audio, selected.plan.audio);
     assert.equal(delivery.totalSec, preview.totalSec);
+    const dividedCut = { ...value, timeline: muteReaction(parts) };
+    const dividedPlan = ok(buildRenderPlan({ ...input, production: dividedCut, timeline: dividedCut.timeline })).plan;
+    assert.deepEqual(dividedPlan.audio, delivery.audio);
+    assert.equal(dividedPlan.totalSec, delivery.totalSec);
     const replacement = { ...value, performances: longer.performances, performanceReview: longer.performanceReview,
       timeline: muteReaction(longer.timeline.timeline) };
     const recut = ok(buildRenderPlan({ ...input, production: replacement, timeline: replacement.timeline })).plan;
@@ -933,7 +952,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
       const direct = scoreClock({ shots: page.shots, lines, saved: { production: film, sceneId: page.id } });
       const sound = sceneSoundBoard({ production: film, sceneId: page.id, timeline: film.timeline.timeline, score, shots })!;
       assert.equal(direct.cut[1]!.start * fps, reaction);
-      assert.equal(sound.shots[1]!.atSec * fps, reaction);
+      assert.equal(sound.shots.find(item => item.clipId === ids[1])!.atSec * fps, reaction);
       const samples = (start: number, end: number) => [Math.round(start * 48000), Math.round(end * 48000)] as const;
       const expected = plan.audio.filter(item => item.role === "dialogue").map(item => samples(item.startSec, item.endSec));
       assert.equal(expected.length, 2);
@@ -943,9 +962,11 @@ describe("one timeline, three delivery scopes (#682)", () => {
         expected.map(([start, end]) => ({ start: Math.floor(start / 2000), end: Math.ceil(end / 2000) })));
     }
     compareReadings({ ...value, timeline: muteReaction(timeline) }, delivery, cut);
+    compareReadings(dividedCut, dividedPlan, cut);
     compareReadings(replacement, recut, cut);
     if (process.env.ARKE_TEST_FFMPEG) {
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, delivery, cut, cues);
+      checkDialogueExport(process.env.ARKE_TEST_FFMPEG, dividedPlan, cut, cues, delivery.items);
       checkDialogueExport(process.env.ARKE_TEST_FFMPEG, recut, cut, [cues[0], cues[1], ["ife", 147.6, 222]]);
     }
     value.takeMediaInfo[returned.id]!.mediaInfo.hasAudio = false;
@@ -2256,6 +2277,40 @@ describe("one timeline, three delivery scopes (#682)", () => {
       const edge = episodeId === "ep_one" ? endSec - 0.01 : 0;
       assert.ok(audioAtSec(expected, edge).find(item => item.clipId === "cl_music")!.effectiveGainDb < 0);
     }
+  });
+
+  it("keeps the pre-lap over a split shot without accepting a second placement (#3818)", () => {
+    const value = production();
+    value.meta.kind = "film";
+    const timeline = seedStoryPictureTimeline(value);
+    const first = basePictureTrack(timeline)!.clips[0]!;
+    const parts = applyTimelineCommands(timeline, [
+      { kind: "split", clipId: first.id, atFrame: first.durationFrames - 1, newClipId: "cl_last" },
+    ]);
+    value.timeline = { status: "ready", timeline: parts };
+    const early = () => calculateDialogueTiming(dialogueSlots(value).find(slot => slot.shotId === "sh_2")!, 1, -.25);
+    assert.ok(early().ok);
+    const last = basePictureTrack(parts)!.clips.find(clip => clip.id === "cl_last")!;
+    const count = () => dialogueSlots(value).filter(slot => slot.shotId === "sh_1").length;
+    assert.equal(count(), 1);
+    last.sourceInFrames--;
+    assert.equal(count(), 2, "the same source frame plays twice");
+    last.sourceInFrames++;
+    last.visualOriginId = last.id;
+    assert.equal(count(), 2, "an independent copy stays a separate placement");
+    assert.equal(early().ok, false);
+    last.visualOriginId = first.id;
+    last.speed = 1.5;
+    assert.equal(count(), 2, "the second piece runs at a different speed");
+    delete last.speed;
+    last.reverse = true;
+    assert.equal(count(), 2, "the second piece plays backwards");
+    delete last.reverse;
+    value.meta.kind = "microdrama";
+    assert.equal(count(), 2, "leave other production workflows alone");
+    value.meta.kind = "film";
+    for (const clip of basePictureTrack(parts)!.clips) if (clip.id !== first.id) clip.startFrame++;
+    assert.equal(count(), 2, "even a one-frame gap breaks continuity");
   });
 
   it("offers a pre-lap only across touching pictures in the same scene (#3820)", () => {

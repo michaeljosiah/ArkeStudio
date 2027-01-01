@@ -807,6 +807,14 @@ must begin at sample 12,000 of the 48 kHz recording. Check an unapproved
 one-sample overlap leaves the edit unchanged. In `delivery-scopes.test.ts`,
 check both a gap and an episode boundary refuse the early start.
 
+In the same suite, split the speaking picture at frames 24 and 48.
+Keep all three pieces on Picture and compare the two readings in Read,
+the sound board, the animatic and the Take timing. With
+`ARKE_TEST_FFMPEG`, decode the split and unsplit exports at both
+reaction cuts (72 and 66). Listen for one quiet breath at frames 70–73
+and the same reply. A gap, copy, repeated source frame or change of
+speed or direction must still give two placements.
+
 For a mutually approved overlap, use **Review timing** on either line.
 In `library.test.tsx`, move both lines six frames later. Check cancellation,
 double submission, a missing reciprocal link, changed wording, a mix edit
