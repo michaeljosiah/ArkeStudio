@@ -1515,6 +1515,15 @@ question ends on frame 55 instead of 53, **Go to Cut frame** should
 seek to 55 on the reaction that started at 54. Hold an ending outside
 the recording.
 
+In the same test, let the reply arrive 24 frames early in a longer
+segment. Preview just the reply from source frame 48. Shorten its last
+word by two frames and leave the question on its original drawing and
+recording. Reject the old comparison. The first word should land at
+90, the last at 111. Check the pauses before and after the reply
+(36 and 32 frames), then confirm. One Undo should restore both the
+reply’s picture and its master. In `topview-return.test.tsx`, cancel
+and reopen the single-shot comparison before confirming.
+
 Move the question six frames later and the reply six frames earlier.
 Shorten the reply by another two frames. Check the opening, shared
 and closing pauses once each (24, 24 and 38 frames). The reply moves

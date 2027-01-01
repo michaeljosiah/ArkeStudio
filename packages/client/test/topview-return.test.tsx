@@ -804,6 +804,22 @@ it("shows both pauses before a director confirms, cancels or reopens a changed c
     assert.doesNotMatch(container.textContent!, /spare footage|keep the approved pauses|picture stays/);
     await click("Confirm timing and use picture and dialogue");
     assert.deepEqual(confirmed, [1, 2, 3, 5]);
+    await act(async () => root.render(<ReturnPauseDecision connected key="reply" withPicture singleShot sourceIn={48}
+      pauses={[{ speaker: "Ife", shift: 0, approvedFrame: 90, workingFrame: 90,
+        lastWord: { approved: 113, working: 111 }, changes: [
+          { side: "before", master: 36, words: 36 }, { side: "after", sceneEdge: true, master: 30, words: 32 },
+        ] }]} confirm={() => confirmed.push(6)} />));
+    assert.doesNotMatch(container.textContent!, /Confirm timing/);
+    await click("Review pause change");
+    assert.match(container.textContent!, /Try slot dialogue in mix.*only in this shot/);
+    assert.match(container.textContent!, /source frame 48.*starts on time at Cut frame 90.*113 to 111/);
+    assert.match(container.textContent!, /Last word to scene end.*2 frames longer/);
+    assert.doesNotMatch(container.textContent!, /every line in this pass/);
+    await click("Cancel");
+    assert.deepEqual(confirmed, [1, 2, 3, 5]);
+    await click("Review pause change");
+    await click("Confirm timing and use picture and dialogue");
+    assert.deepEqual(confirmed, [1, 2, 3, 5, 6]);
   } finally {
     await act(async () => root.unmount());
   }
