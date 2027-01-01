@@ -7,7 +7,7 @@ import {
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  filmReturnWarning, performanceWords, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals,
+  filmReturnWarning, performanceWords, returnDialogueAudition, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals, returnVoiceChange,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError, SHIPPED_MANIFEST } from "@arke-studio/providers";
@@ -69,7 +69,7 @@ async function unfinishedSeries(root: string, sceneId: string) {
 }
 
 async function dialogue(t: TestContext, { unchecked = false, sameShot = false, series = false, pause = false,
-  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false, insert = false } = {}, worldDir?: string) {
+  sharedAction = false, leadIn = .5, alternate = false, reverse = false, acrossCuts = false, insert = false, replySec = 3 } = {}, worldDir?: string) {
   const dir = worldDir ?? await makeTempWorld();
   const productionId = "saltlight", sceneId = "sc_04";
   const root = join(dir, "productions", productionId);
@@ -83,7 +83,7 @@ async function dialogue(t: TestContext, { unchecked = false, sameShot = false, s
   if (sameShot) Object.assign(blocks[1]!, { speaker: blocks[0]!.speaker, text: blocks[0]!.text });
   scene.script = { blocks };
   scene.shots = blocks.map((block, i) => ({ id: "sh_" + (12 + i), number: 12 + i, title: block.id,
-    description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: 3,
+    description: i ? "A reflection on the water." : "@maren-kest at the window.", durationSec: i ? replySec : 3,
     ...(i ? {} : { looks: [{ sheetId: "maren-kest", lookId: "coat" }] }),
     covers: [{ blockId: block.id, textDigest: sha256(block.text) }] }));
   if (reverse) scene.shots[1].covers.push(scene.shots[0].covers[0]);
@@ -1479,6 +1479,85 @@ it("keeps both recordings local through dispatch and checks the muted return in 
   assert.match(filmReturnWarning(production(), { ...plan, audio: doubled })!, /overlap/);
 });
 
+async function measureMasters({ store, base, recordings, blocks }: Awaited<ReturnType<typeof dialogue>>) {
+  const lines = blocks.map(block => block.text);
+  for (const [i, recording] of recordings.entries()) {
+    const text = lines[i]!;
+    await checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(), measureTiming: true,
+      performanceId: recording.id, expectedHash: sha256(recording.bytes), expectedTextHash: sha256(text) },
+    { id: "test", version: "1", async transcribe() { throw new Error("Already checked"); },
+      async transcribeWords() { return { text, seconds: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "test" },
+        words: text.split(" ").map((token, n) => ({ text: token, startSec: .25 + n * .25, endSec: .5 + n * .25, probability: .95 })) }; } });
+  }
+  return lines;
+}
+
+it("aligns two late readings and their cut inside the measured tail (#3827)", { skip: !hasMediaTools }, async t => {
+  const fixture = await dialogue(t, { series: true, replySec: 2.75 });
+  const { store, production, base, sceneId, cut, recordings, dir } = fixture;
+  const { jobs, service, quote } = await quotedDialogue(fixture);
+  const { approval, request } = await quote(cut.range.slots.map(item => item.clipId));
+  assert.deepEqual([request.durationFrames, request.tailFrames], [138, 6]);
+  assert.equal((await service.run(approval)).kind, "queued");
+  const input = jobs[0]!, incoming = input.landing!.dir;
+  await mkdir(join(dir, incoming), { recursive: true });
+  const movie = incoming + "/take.mp4";
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 3.25, [750, 3750]));
+  const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
+  const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
+  const reply = segments[1];
+  assert.ok(pass && reply);
+  const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
+  assert.deepEqual(review().cuts, [78]);
+  const lines = await measureMasters(fixture);
+  await checkSegmentWords(store, segments, lines, 24, 96);
+  assert.equal(returnDialogueAudition(review())?.sourceIn, 6);
+  assert.equal(returnPictureChange(production(), review(), request.pieces[0]!.clipId), null);
+  const old = structuredClone(production());
+  old.takes.find(take => take.id === reply.id)!.segment!.outSec = 138 / 24;
+  assert.equal(returnPictureAndVoices(old, store.getBundle().artifacts, pass.id), null, "respect earlier filed ends");
+  for (const change of ["uncertain", "short"] as const) {
+    const changed = structuredClone(production());
+    const last = changed.takeChecks![reply.id]!.returnSpeech!.words.at(-1)!;
+    if (change === "uncertain") last.probability = .49;
+    else last.endSec -= 1 / 24;
+    assert.equal(returnPictureAndVoices(changed, store.getBundle().artifacts, pass.id), null, change);
+  }
+  const pair = returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id);
+  assert.ok(pair);
+  assert.deepEqual(pair.proposal.slots.map(s => [s.sceneStart, s.takeStart, s.takeEnd]), [[0, 6, 78], [72, 78, 144]]);
+  assert.deepEqual(pair.checked.pauses, []);
+  await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
+    groupId: pair.groupId, sound: "picture-and-take", expectedDigest: pair.expectedDigest });
+  await fixture.reopen();
+  const placed = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  if (!placed.ok) throw new Error(placed.reason);
+  assert.deepEqual(placed.range.slots.map(s => s.sourceInSec * 24), [6, 78]);
+  assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
+  const { artifacts } = fixture.store.getBundle();
+  assert.equal(filmReturnWarning(production(), placed.range.plan, artifacts), null);
+  assert.equal(review().conform?.sourceIn, 6);
+  const undo = returnRestoration(production(), reply.id, "sh_13");
+  assert.ok(undo?.combined);
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "undo", baseRevision: undo.baseRevision,
+    restoreReturn: { takeId: reply.id, shotId: "sh_13", timelineHash: undo.timelineHash } });
+  const restored = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+  assert.ok(restored.ok);
+  assert.deepEqual(restored.range.plan, { ...cut.range.plan, revision: pair.baseRevision + 2 });
+  await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "redo", baseRevision: restored.range.plan.revision });
+  for (const sound of ["master", "take"] as const) {
+    const choice = returnVoiceChange(production(), artifacts, pass.id);
+    assert.ok(choice && choice.sound === sound);
+    await applyReturnConform(fixture.store, { ...base, kind: "apply-return-conform", requestId: ulid(), sourceId: pass.id,
+      groupId: choice.groupId, sound, expectedDigest: choice.expectedDigest });
+    const switched = captureAnimaticRange(production(), artifacts, sceneId);
+    assert.ok(switched.ok);
+    assert.deepEqual(switched.range.slots, placed.range.slots);
+    assert.deepEqual(switched.range.plan.audio, sound === "master" ? cut.range.plan.audio : placed.range.plan.audio);
+    assert.ok(returnRestoration(production(), reply.id, "sh_13")?.combined);
+  }
+});
+
 it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
@@ -1495,15 +1574,7 @@ it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip:
   assert.ok(pass && reply);
   const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
   assert.deepEqual(review().cuts, [66, 150]);
-  const lines = fixture.blocks.map(block => block.text);
-  for (const [i, recording] of recordings.entries()) {
-    const text = lines[i]!;
-    await checkPerformanceWords(store, { ...base, kind: "check-performance-words", requestId: ulid(), measureTiming: true,
-      performanceId: recording.id, expectedHash: sha256(recording.bytes), expectedTextHash: sha256(text) },
-    { id: "test", version: "1", async transcribe() { throw new Error("Already checked"); },
-      async transcribeWords() { return { text, seconds: 2, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "test" },
-        words: text.split(" ").map((token, n) => ({ text: token, startSec: .25 + n * .25, endSec: .5 + n * .25, probability: .95 })) }; } });
-  }
+  const lines = await measureMasters(fixture);
   await checkSegmentWords(store, segments, lines, 18, 90);
   const together = returnPictureAndVoices(production(), store.getBundle().artifacts, pass.id);
   assert.ok(together, JSON.stringify(review().dialogue));

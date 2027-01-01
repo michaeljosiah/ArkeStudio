@@ -65,8 +65,12 @@ export function returnRestoration(production: ProductionBundle, takeId: string, 
   const part = selected?.segment && request.pieces.length > 1 && switches.length === 1 && switches[0]?.shotId === shotId
     ? request.pieces.find(item => item.shotId === shotId) : undefined;
   const clip = part && basePictureTrack(state.timeline)?.clips.find(item => item.id === part.clipId);
+  // For a whole pass the first clip's journalled trim is the offset of
+  // every reading, including when Undo is opened from the final shot.
+  const first = switches.length === request.pieces.length && switches.length > 1
+    ? entry.clips.find(item => item.after?.id === request.pieces[0]!.clipId)?.after : undefined;
   const shift = part && clip && selected?.segment
-    ? Math.round(selected.segment.inSec * request.frameRate) + clip.sourceInFrames - part.takeStart : 0;
+    ? Math.round(selected.segment.inSec * request.frameRate) + clip.sourceInFrames - part.takeStart : first?.sourceInFrames ?? 0;
   const cues = new Map(request.dialogueCues?.filter(cue => !part ||
     cue.startFrame >= part.takeStart && cue.endFrame <= part.takeEnd).map(cue => [cue.performanceId, cue]));
   const voices = (cut: ProductionTimeline) => cut.tracks.flatMap(track => track.clips.flatMap(clip => {

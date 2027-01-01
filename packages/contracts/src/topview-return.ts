@@ -4,10 +4,10 @@ import type { ArtifactSidecar } from "./artifact.js";
 import { currentPassSegments, segmentCutOf } from "./board-segments.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
-import { returnConforms, returnSlotConform, type ReturnConform } from "./return-conform.js";
+import { returnConforms, returnGroupSlip, returnSlotConform, type ReturnConform } from "./return-conform.js";
 import { returnDialogue } from "./return-dialogue.js";
 import { masterComparison, type PauseRevision } from "./return-voices.js";
-import { returnCueSlip, returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
+import { returnCueSlip, returnTailFrames, returnWindows, type ReturnSceneLine, type ReturnSlot } from "./return-mapping.js";
 import { measuredReturnPicture, returnPicture } from "./return-picture.js";
 import { beforePictureConform, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
@@ -122,7 +122,7 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   cuts?.forEach((frame, i) => {
     if (!detected.has(i)) findings.push({ frame, message: frame >= request.durationFrames ? "Cut in the tail" : "Unmatched cut" });
   });
-  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan };
+  return { slots, cuts, findings: findings.sort((a, b) => a.frame - b.frame), scan, tailSlip: returnTailFrames(request, scan) };
 }
 
 /** R-32, R-35. A mix edit can reopen the approval without changing which
@@ -134,7 +134,7 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
   if (state?.status !== "ready" || !source.mediaHash || measured?.sourceHash !== source.mediaHash ||
     !measured.mediaInfo.hasVideo || request.frameRate !== state.timeline.frameRate) return null;
   const { durationSec } = measured.mediaInfo;
-  const { slots, scan } = comparison ?? comparePass(production, source, request, undefined, durationSec);
+  const { slots, scan, tailSlip } = comparison ?? comparePass(production, source, request, undefined, durationSec);
   if (!scan || scan.cuts.length !== slots.length - 1) return null;
   const { windows } = returnWindows(slots, scan, request.frameRate, durationSec);
   // An independent reply can use the extra head of its own segment
@@ -153,15 +153,16 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
     if (clip?.audio !== "mute" || clip.startFrame !== sceneStart + slot.sceneStart) return null;
     return returnSlotConform(window, cue.start);
   }
-  const [proposal] = returnConforms(windows);
-  if (!proposal || proposal.sourceIn || proposal.slots.length !== slots.length) return null;
+  const proposal = tailSlip ? returnGroupSlip(windows, tailSlip) : returnConforms(windows)[0];
+  if (!proposal || proposal.sourceIn !== tailSlip || proposal.slots.length !== slots.length) return null;
   for (const [i, part] of proposal.slots.entries()) {
     const { filed, segmentId } = slots[i]!;
     const selected = production.selections[part.shotId];
-    const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart);
+    const skip = i === 0 ? tailSlip : 0;
+    const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart, skip);
     if (!clip || clip.audio !== "mute" || clip.startFrame !== sceneStart + part.sceneStart ||
       !filed || !segmentId || selected?.acceptedTakeId !== segmentId || selected.trimInSec ||
-      Math.abs(filed.inSec * request.frameRate - part.takeStart) > 1e-6 ||
+      Math.abs(filed.inSec * request.frameRate + skip - part.takeStart) > 1e-6 ||
       Math.abs(filed.outSec * request.frameRate - part.takeEnd) > 1e-6) return null;
   }
   return proposal;

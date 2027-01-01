@@ -1,6 +1,6 @@
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
-import { returnConforms, returnSlotConform, type ReturnConform } from "./return-conform.js";
+import { returnConforms, returnGroupSlip, returnSlotConform, type ReturnConform } from "./return-conform.js";
 import { returnSpeechFrames } from "./return-sync.js";
 import type { AnimaticRange } from "./take-timing.js";
 import { orderedShots } from "./scene-flow.js";
@@ -168,10 +168,10 @@ export function returnPictureChange(production: ProductionBundle, review: Review
       cue?.kind !== "fits" || !cue.measured || cue.start !== sourceInFrame ||
       slots.some(item => item.segmentId && production.selections[item.shotId]?.acceptedTakeId === item.segmentId)) return null;
   }
-  const proposal = sourceInFrame === undefined
-    ? returnPictureProposals(review).find(item => item.id === groupId)
-    : returnSlotConform(slot, sourceInFrame);
-  if (!proposal) return null;
+  const proposal = sourceInFrame !== undefined ? returnSlotConform(slot, sourceInFrame)
+    : withDialogue && review.tailSlip ? returnGroupSlip(mapping.windows, review.tailSlip)
+    : returnPictureProposals(review).find(item => item.id === groupId);
+  if (!proposal || proposal.id !== groupId) return null;
   // A single-shot file has no segment. Only its measured video bounds apply.
   const direct = slots.length === 1 && !slots[0]!.segmentId && review.info?.hasVideo;
   const targets = direct ? [{ ...slots[0]!, segmentId: source.id,

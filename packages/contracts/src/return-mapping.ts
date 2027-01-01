@@ -26,6 +26,20 @@ export interface ReturnWindow {
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
+/** R-32. Reserve just enough of the ordered tail to play all shots at
+ * normal speed when every detected cut is late by the same whole frames.
+ * The director still has to compare the words and choose the edit. */
+export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate" | "sound">, scan: Scan | null) {
+  const { pieces, tailFrames, frameRate, durationFrames } = request;
+  if (!scan || request.sound !== "checked-return-or-master" || !tailFrames ||
+    pieces.length < 2 || scan.cuts.length !== pieces.length - 1 ||
+    pieces.some(piece => piece.sceneStart !== pieces[0]!.sceneStart + piece.takeStart)) return 0;
+  const shift = Math.round(scan.cuts[0]! * frameRate) - pieces[1]!.takeStart;
+  if (!Number.isSafeInteger(shift) || shift <= 0 || shift > tailFrames ||
+    durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  return scan.cuts.every((cut, i) => same(cut * frameRate, pieces[i + 1]!.takeStart + shift)) ? shift : 0;
+}
+
 // SPEC-069 R-31–R-33. The same camera can be used on either side of a
 // reaction. Keep the clip destinations, never concatenate their scene times.
 export function returnWindows(slots: readonly ReturnSlot[], scan: Scan | null, fps: number, durationSec: number) {
@@ -60,8 +74,8 @@ export function returnWindows(slots: readonly ReturnSlot[], scan: Scan | null, f
       if (!verified) return unavailable("Verify the boundaries between the filed shots.");
     }
     const start = slots.length === 1 ? 0 : filed!.inSec;
-    // The last segment is filed to plan. Only extend into the measured
-    // tail before the next transition. Never borrow across an extra cut.
+    // Preview can reach beyond the filed end, up to the next transition.
+    // Placement also checks the frames the segment actually owns.
     const next = scan.cuts.find(at => at > start + 1e-6);
     const end = Math.min(limit, next ?? limit, i === slots.length - 1 ? limit : filed!.outSec);
     // Conservative inward rounding avoids granting a fractional frame as a handle.

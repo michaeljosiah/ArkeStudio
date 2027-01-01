@@ -73,6 +73,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
   if (isRemoteSession()) return null;
   const change = returnVoiceChange(production, world.artifacts, sourceId);
   const pair = !change && returnPictureAndVoices(production, world.artifacts, sourceId);
+  const sourceIn = pair ? pair.proposal.sourceIn + pair.shift : 0;
   const place = () => { if (pair) apply(sourceId, pair.expectedDigest, pair.groupId, "picture-and-take"); };
   return <section aria-label="Dialogue on the Cut">
     {notice && <p role="status">{notice}</p>}
@@ -82,7 +83,7 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
         Undo restores the previous pictures and recordings together.</p>
       {pair.proposal.moves.map(move => <p key={move.clipId}>{move.shotId} starts at scene frame {move.sceneStart}
         {" "}instead of {move.approvedStart}.</p>)}
-      {pair.shift > 0 && <p>Start picture and dialogue at source frame {pair.shift} to keep the approved pauses.</p>}
+      {sourceIn > 0 && <p>Start picture and dialogue at source frame {sourceIn} to keep the approved pauses.</p>}
       {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture
         pauses={pair.checked.pauses} connected={connected} confirm={place} />
         : <Button size="sm" disabled={!connected} onClick={place}>Use picture and checked dialogue</Button>}

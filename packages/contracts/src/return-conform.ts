@@ -80,6 +80,25 @@ export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnC
     slots: [{ clipId, shotId, picture, sceneStart, approvedStart: sceneStart, takeStart, takeEnd }] };
 }
 
+/** Slip the complete exchange without moving any cut or pause. Each
+ * internal boundary has to land on the measured transition. */
+export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number): ReturnConform | null {
+  const first = windows[0];
+  if (!first || windows.length < 2 || shift <= 0) return null;
+  const slots = [];
+  let duration = 0;
+  for (const window of windows) {
+    if (window.plannedIn !== duration || window.sceneStart !== first.sceneStart + duration ||
+      (duration > 0 && window.sourceIn !== duration + shift)) return null;
+    const shot = returnSlotConform(window, duration + shift);
+    if (!shot) return null;
+    slots.push(shot.slots[0]!);
+    duration += window.duration;
+  }
+  return { id: first.clipId, sceneStart: first.sceneStart, duration, plannedIn: 0, sourceIn: shift,
+    sourceEnd: shift + duration, slots, moves: [], lines: null };
+}
+
 /** Input is the verified mapping from returnWindows. Never bridge a
  * skipped scene interval, unmatched cut or partially covered frame. */
 export function returnConforms(windows: readonly ReturnWindow[], dialogue?: ReturnDialogue): ReturnConform[] {

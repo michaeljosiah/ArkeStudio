@@ -195,6 +195,11 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     // The segment already starts on the compared frame. Switching to
     // the master must not trim the picture a second time.
     if (!returnDialogueAudition(review, { clipId: part.id, start: part.sourceIn })) return null;
+  } else if (review.conform?.sourceIn) {
+    // Every picture already starts on its measured frame. Keep that trim
+    // when switching back to the masters, and never slip a second time.
+    if (timing.shift !== review.conform.sourceIn ||
+      returnDialogueAudition(review)?.sourceIn !== timing.shift) return null;
   } else if (timing.lines.some(line => line.offset !== 0)) {
     if (original.timeline?.status !== "ready") return null;
     const audition = returnDialogueAudition(review);
@@ -230,7 +235,7 @@ function compareVoices(production: ProductionBundle, artifacts: readonly Artifac
     record.media.some(file => file.path === item.path && guides.has(file.hash)))) return null;
   const voices = new Map<string, Choice>();
   const origin = range.sceneStart - range.sourceIn;
-  const shift = part ? part.sourceIn - part.plannedIn : slip?.frames ?? 0;
+  const shift = part ? part.sourceIn - part.plannedIn : slip?.frames ?? review.conform?.sourceIn ?? 0;
   for (const cue of cues) {
     const guide = request.inputAudios.find(item => item.name === cue.guide?.name);
     const voice = approved.plan.audio.find(item => item.role === "dialogue" && item.clipId &&
@@ -403,7 +408,7 @@ export function returnPictureAndVoices(production: ProductionBundle, artifacts: 
   if (!audition || (preview && (review.slots.length < 2 || review.slots.some(slot =>
     slot.segmentId && production.selections[slot.shotId]?.acceptedTakeId === slot.segmentId)))) return null;
   const picture = preview ? returnPictureChange(production, review, preview.clipId, preview.start, true)
-    : returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined);
+    : returnPictureChange(production, review, first.clipId, review.slots.length === 1 ? 0 : undefined, true);
   if (!picture || picture.switches.length !== (preview ? 1 : review.slots.length)) return null;
   const selections = { ...production.selections };
   for (const { shotId, takeId } of picture.switches) {

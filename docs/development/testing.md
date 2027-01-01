@@ -1307,6 +1307,13 @@ measured 66 and 150. Try the checked voices, restore, then use the masters.
 Reopen, Undo and Redo. Compare all 216 exported frames and both decoded
 channels against the test patterns and original mix.
 
+In the late exchange in `topview-dialogue.test.ts`, order 138 frames
+with six spare. Check the cut at 78 and both readings six frames late.
+Play source frames 6–143 with the original cut at scene frame 72.
+Reopen, Undo, Redo and switch between both voice choices. An older
+segment ending at frame 138 cannot supply the final six frames.
+`return-mapping.test.ts` also checks unequal, fractional and extra cuts.
+
 In the native `topview-dialogue.test.ts` reaction test, the movie cuts
 at frame 48 instead of 72. Its reply starts 24 frames early. The
 first shot keeps its drawing and master. Check that **Compare first word
