@@ -1025,6 +1025,15 @@ mention and both previous citation digests. A refusal keeps the choice.
 Ambiguous links and a line with surrounding spaces must prevent a write.
 Run the manual beat line cases in `scene-commands.test.ts` as well.
 
+Give two speakers identical words. Remove the second line’s link, then
+repeat with two citations on one shot. In **Shot coverage**, select the
+shot and verify no write until confirmation. Check that only the second
+line gets a current link, choose its missing speaker and reopen the scene.
+Check that a selected reading stays on its shot and that a shot with
+its own voiceover stays available to play. Run `score-sound.test.ts` in
+contracts, `scene-score.test.tsx` in the client and
+`productions/scene-commands.test.ts` in the coordinator.
+
 #### Rewrite a linked line
 
 In a disposable scene, link the same dialogue to two shots. In **Read**

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, scoreClock, scoreDubPlan, sha256Hex, type PerformanceRecord } from "../src/index.js";
+import { dialogueLinkChoices, DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, resolvePerformanceLine, scoreClock, scoreDubPlan, sha256Hex, type PerformanceRecord } from "../src/index.js";
 import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardRead, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
@@ -31,6 +31,42 @@ const score = (lines: ScoreLine[]): Pick<SceneScore, "beats" | "setUpOf"> =>
   ({ beats: [{ number: 1, name: "One", shotIds: ["sh_c1", "sh_c2", "sh_c3"], lines }], setUpOf: new Map([["sh_c1", "A"], ["sh_c2", "B"], ["sh_c3", "A"]]) });
 
 describe("the Score's sound board", () => {
+  it("repairs the right occurrence of identical dialogue without hiding shot speech or moving a reading (#3818)", () => {
+    const made = production(), current = made.scenes[1]!;
+    if (!("shots" in current)) throw new Error("linear scene");
+    made.meta.kind = "film";
+    const text = "Wait.", textDigest = "sha256:" + sha256Hex(text);
+    const first = { id: "blk_first", kind: "dialogue" as const, speaker: "ife", text };
+    const reply = { ...first, id: "blk_reply", speaker: "ade" };
+    current.script = { blocks: [first, reply] };
+    const [one, two, three] = current.shots;
+    one!.covers = [{ blockId: first.id, textDigest }];
+    three!.audio = { kind: "vo", speaker: "ife", line: "Later." };
+    const choices = () => dialogueLinkChoices(made, current, reply.id);
+    assert.deepEqual(choices().map(item => item.shot.id), [one!.id, two!.id]);
+    assert.deepEqual(dialogueLinkChoices(made, current, first.id), [], "one existing link is unambiguous");
+    const target = { productionId: made.meta.id, sceneId: current.id, shotId: two!.id, sceneVersion: 1,
+      blockId: reply.id, speakerSheetId: reply.speaker, authoredTextHash: textDigest };
+    made.performanceReview.selections[performanceLineKey(target)] = {
+      target, performanceId: "pf_01J8G0000000000000000000P1", selectedAt: AT, selectedBy: "user",
+    };
+    const before = structuredClone(made);
+    assert.deepEqual(choices().map(item => item.shot.id), [two!.id]);
+    const change = choices()[0]!.confirm();
+    assert.deepEqual(made, before);
+    Object.assign(two!, change);
+    assert.deepEqual(resolvePerformanceLine(current, two!.id), { ok: true, text, speakerSheetId: "ade", blockId: reply.id });
+    assert.deepEqual(resolvePerformanceLine(current, one!.id), { ok: true, text, speakerSheetId: "ife", blockId: first.id });
+    assert.deepEqual(resolvePerformanceLine(current, three!.id), { ok: true, text: "Later.", speakerSheetId: "ife" });
+    two!.covers = [...change.covers, ...change.covers];
+    assert.deepEqual(choices().map(item => item.duplicates), [2]);
+    current.script.blocks.push({ ...reply });
+    assert.deepEqual(choices(), []);
+    current.script.blocks.pop();
+    current.shots.push({ ...two! });
+    assert.deepEqual(choices(), []);
+  });
+
   it("uses the saved placement across a cut without replacing a hand-timed spot (#3820)", () => {
     const made = production(), sceneId = "sc_creek", shotId = "sh_c1", blockId = "blk_wait";
     const current = made.scenes[1]!;

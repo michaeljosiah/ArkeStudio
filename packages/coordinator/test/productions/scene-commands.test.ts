@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { linearizeSceneFlow, orderedShots, sceneBeats, sceneCommandBatchCandidate, SceneRecordSchema, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
+import { dialogueLinkChoices, linearizeSceneFlow, orderedShots, sceneBeats, sceneCommandBatchCandidate, SceneRecordSchema, scoreCoverage, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
 import {
   applySceneCommand,
   applySceneCommands,
@@ -69,6 +69,41 @@ async function worldPrint(dir: string): Promise<string> {
 const shotIds = (record: SceneRecord): string[] => orderedShots(record).map((shot) => shot.id);
 
 describe("manual beat lines (#1384)", () => {
+  it("reopens a repaired line with the chosen speaker and leaves the other shots intact (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const block = { id: "blk_call", kind: "dialogue", text: "Call @maren-kest." };
+    await writeFile(path, JSON.stringify({ ...raw, script: { blocks: [block] } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    try {
+      const before = await sceneOnDisk(store);
+      const production = store.getBundle().productions.find(item => item.meta.id === PRODUCTION)!;
+      const choices = dialogueLinkChoices(production, before, block.id);
+      assert.deepEqual(choices.map(item => item.shot.id), ["sh_13", "sh_15"], "leave shot dialogue and voiceover alone");
+      const input = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID };
+      const repair = { ...input, baseVersion: before.version, command: sceneCommandFrom({
+        kind: "edit-shot", shotId: "sh_13", change: choices[0]!.confirm(),
+      }) };
+      await applySceneCommand(store, repair);
+      const linked = await sceneOnDisk(store);
+      assert.deepEqual(linked.script, before.script);
+      const stable = await worldPrint(dir);
+      await assert.rejects(applySceneCommand(store, repair), SceneVersionMoved);
+      assert.equal(await worldPrint(dir), stable);
+      await applySceneCommand(store, { ...input, baseVersion: linked.version, command: sceneCommandFrom({
+        kind: "set-beat-line", shotId: "sh_13", blockId: block.id, speaker: "maren-kest", text: block.text,
+      }) });
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const scene = reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === SCENE_ID)!;
+    assert.deepEqual(scene.script!.blocks, [{ ...block, speaker: "maren-kest" }]);
+    assert.deepEqual(scoreCoverage(scene).get(block.id)!.map(link => [link.shot.id, link.status]), [["sh_13", "fresh"]]);
+    assert.deepEqual(orderedShots(scene), raw.shots.map((shot: { id: string }) =>
+      shot.id === "sh_13" ? { ...shot, covers: [{ blockId: block.id, textDigest: sha256(block.text) }] } : shot));
+  });
+
   it("adds and edits the scene script without changing shot identity or refreshing old coverage", async () => {
     const { store } = await open();
     const before = await sceneOnDisk(store), shotId = shotIds(before)[0]!;
