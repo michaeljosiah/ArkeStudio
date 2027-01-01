@@ -39,6 +39,7 @@ import {
  * before their in-point, and its film is counted from its frames after the join; every picture's
  * stamps use the Viewer's tolerance on both paths (issue 3808). The picture clock
  * now has three ticks per microsecond for fractional-rate sources (#3828).
+ * Movies with sound declare the duration on the 48 kHz mix clock (#3828).
  * The effect cut's insert decodes 250 ms before its audio trim to retain the first AAC
  * samples (#3828). The same nine compositor frame limits moved into the picture filter
  * to keep the last AAC packet (#3828). All eleven movies with sound count delivered samples

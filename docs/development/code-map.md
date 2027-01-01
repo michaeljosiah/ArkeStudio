@@ -2067,6 +2067,12 @@ Without this step a gap in the limiter’s timestamps can extend the audio
 stream even when the sample count is right. The mix and loudness
 measurement stay the same.
 
+For a Cut with sound, `buildFfmpegArgs` also sets the MP4 movie clock
+to 48,000 ticks per second on the master and the final copy pass.
+The default millisecond clock can round the declared duration down
+even when all samples are present. The first copy pass writes no
+movie. Silent films and music-timed exports keep their own settings.
+
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
 (`sendCopyMeasuredLufs`). A copy under `SEND_COPY.loudnessLufs` (−20) is raised in its second pass,

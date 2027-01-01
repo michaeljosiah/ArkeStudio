@@ -4116,10 +4116,13 @@ before decoder padding. The shorter track was intermittent in HD.
 In `export-sound-format-native.test.ts`, decode both the 91-frame
 composited movie and the 392-frame plain Cut. The latter uses 256-sample
 FLAC blocks to reproduce a long episode’s timestamp gap in 16 seconds.
-Check the picture count and audio stream duration to within 1 ms of
-the Cut. Only the last partial AAC packet contains a tone. Listen for it
-in the last 480 samples before the end, ignoring decoder padding beyond
-the Cut. The send-copy and crossfade tests check the picture frame limit.
+Also encode a 142-frame copy in two passes. Check the picture count
+and probe the audio stream’s `time_base` and `duration_ts` with FFprobe.
+At 24 fps the 91, 392 and 142 frames must give 182,000, 784,000 and
+284,000 ticks respectively at 1/48,000 second per tick. Comparing
+rounded milliseconds misses a 32-sample difference. Check for the
+tone in the last 480 samples, ignoring decoder padding beyond the Cut.
+The send-copy and crossfade tests check the picture frame limit.
 
 Run `node --import tsx --test test/media/send-copy-loudness-native.test.ts` from
 `packages/coordinator` with the same tools. Check the decoded **Fits in** copy. A

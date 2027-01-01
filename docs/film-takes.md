@@ -2184,7 +2184,10 @@ final word, effect and room sound with the Cut. For an episode, also play
 across each scene change and check that the next line starts on cue.
 If the last scene holds on a silent reaction, the audio track should
 continue in silence through the last picture. Check both track lengths
-in your editor before delivery.
+in your editor before delivery. For example, a 142-frame Cut at 24 fps
+has 284,000 audio samples per channel at 48 kHz. The master and the
+**Fits in** copy should report that same length. An AAC decoder can
+return extra silence after the end.
 
 ## When a drawing plays in Animatic but the export shows a slate
 
