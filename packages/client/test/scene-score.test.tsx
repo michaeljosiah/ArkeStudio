@@ -343,6 +343,47 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("links an existing reaction to one spoken line only on confirmation (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    production.meta.kind = "series";
+    const scene = production.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [first, reverse] = scene.shots;
+    const block = scene.script!.blocks[1]!;
+    block.text = "Wait for @maren-kest.";
+    const link = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` as const };
+    first!.covers![1] = link;
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    const row = () => all(m, ".fy-score__coverage")[1]!;
+    const button = (label: string) => [...row().querySelectorAll("button")].find(item => item.textContent === label)!;
+    const choose = async () => {
+      await click(button("Link another shot"));
+      const select = row().querySelector("select")!;
+      assert.equal(select.querySelector(`option[value="${first!.id}"]`), null);
+      assert.ok(select.querySelector(`option[value="${reverse!.id}"]`));
+      await act(async () => {
+        Object.defineProperty(select, "value", { configurable: true, value: reverse!.id });
+        select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      });
+    };
+    await choose();
+    await click(button("Cancel"));
+    assert.equal(row().querySelector("select"), null);
+    await choose();
+    assert.equal(commands().length, 0);
+    await click(button("Link shot"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, scene.version);
+    const command = SceneCommandSchema.parse(commands()[0]!.command);
+    assert.deepEqual(command, { kind: "edit-shot", shotId: reverse!.id, change: { covers: [...reverse!.covers!, link] } });
+    assert.equal(command.kind, "edit-shot");
+    const next = sceneCommandCandidate(state.world!, "saltlight", scene, command);
+    assert.deepEqual(next.script, scene.script);
+    assert.deepEqual(scoreCoverage(next).get(block.id)?.map(item => item.status), ["fresh", "fresh"]);
+  });
+
   it("shows the speaker's planned visibility for each current angle of one line (#3818)", async () => {
     const state = withScript();
     const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;

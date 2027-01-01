@@ -1010,6 +1010,15 @@ and a changed reference hash.
 
 #### Check who is visible during a line
 
+Start with a question and a reply on separate shots. In **Score → Read →
+Shot coverage**, choose **Link another shot** under the question. Pick
+the reply shot and cancel, then repeat and confirm. Reopen and check
+that the reply keeps its own words. The previous animatic approval
+should no longer permit ordering. Review the new coverage and check the
+exact Take Score. The coordinator case in `topview-dialogue.test.ts`
+cuts at frame 72. Its question spans frames 36–83 and its reply spans
+78–125. Check both audio files, two cues and the unchanged timeline.
+
 Link a line to two shots. Place the speaker in Stage in the first.
 In the reverse angle, mention the speaker in the description and confirm
 a composition showing only the listener. **Score → Read → Shot coverage**

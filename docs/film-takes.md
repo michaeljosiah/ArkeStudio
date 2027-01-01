@@ -81,10 +81,17 @@ words. If no choice appears, check the original script and shot links
 for missing blocks or repeated IDs. Linking leaves the Cut and your
 reading choices in place.
 
+If the listener’s reaction is already in the scene, choose **Link another
+shot** under the question. Choose the later shot, then **Link shot**.
+**Cancel** leaves the scene alone. The first shot keeps the line and
+all views share one reading. The reaction can still have its own reply.
+Resolve changed or repeated links first.
+
 The speaker can be **on screen** in one shot and **off screen** in the
-next. For example, the question can continue while the camera cuts to
-the listener. The two shots still use one reading. Open the shot’s
-**Direction** to check the line in context.
+next. Check each shot in **Direction**. Linking leaves the picture cut
+and the recording where they were. To hear the last words over the
+reaction, [move the picture cut](#move-a-reaction-earlier-or-later).
+Review the changed coverage in the animatic before ordering a take.
 
 The labels describe the plan. A confirmed composition decides who is
 in frame. Otherwise Studio uses the characters mentioned in the shot

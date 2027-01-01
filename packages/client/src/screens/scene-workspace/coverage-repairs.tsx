@@ -3,34 +3,40 @@ import { actionLinkChoices, dialogueLinkChoices, type ProductionBundle, type Sce
 import { Button, Select } from "../../components/ui.js";
 import type { SceneWriter } from "./scene-writer.js";
 
-export function LinkShot({ production, scene, blockId, kind, write }: {
+export function LinkShot({ production, scene, blockId, kind, another, write }: {
   production: ProductionBundle;
   scene: SceneRecord;
   blockId: string;
   kind: ScoreLine["kind"];
+  another: boolean;
   write: SceneWriter["write"] | undefined;
 }) {
-  const [shotId, setShotId] = useState("");
+  const [shotId, setShotId] = useState<string | null>(null);
   const noun = kind === "action" ? "action" : "line";
   const choices = useMemo(() => kind === "action" ? actionLinkChoices(scene, blockId)
     : dialogueLinkChoices(production, scene, blockId), [kind, production, scene, blockId]);
   const choice = choices.find(item => item.shot.id === shotId);
   if (!choices.length) return null;
+  if (another && shotId === null) return (
+    <div><Button size="sm" variant="ghost" disabled={!write} onClick={() => setShotId("")}>Link another shot</Button></div>
+  );
   return (
     <div>
-      <Select label={`Choose a shot for this ${noun}`} value={choice?.shot.id ?? ""} disabled={!write}
+      <Select label={another ? "Choose another shot for this line" : `Choose a shot for this ${noun}`} value={choice?.shot.id ?? ""} disabled={!write}
         onChange={event => setShotId(event.currentTarget.value)}>
-        <option value="">Link a shot…</option>
+        <option value="">{another ? "Choose a later shot…" : "Link a shot…"}</option>
         {choices.map(({ shot, duplicates }) => (
           <option key={shot.id} value={shot.id}>Shot {shot.number} · {shot.title}{duplicates ? ` · ${duplicates} links` : ""}</option>
         ))}
       </Select>
+      {another && <span>All views share one reading. Timing stays the same.</span>}
       {choice ? (
         <Button size="sm" variant="outline" disabled={!write}
           onClick={() => write?.({ kind: "edit-shot", shotId: choice.shot.id, change: choice.confirm() })}>
           {choice.duplicates ? `Keep one link to this ${noun}` : "Link shot"}
         </Button>
       ) : null}
+      {another && <Button size="sm" variant="ghost" disabled={!write} onClick={() => setShotId(null)}>Cancel</Button>}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   animaticPictureChanges, audioAtSec, buildAnimaticPreview, ClientMessageSchema, planPictureCut, retainedMediaPath, finalSceneForReview,
-  episodeAnimaticProgress, filmReviewEvidence, approvedTakeRange,
+  episodeAnimaticProgress, filmReviewEvidence, approvedTakeRange, dialogueLinkChoices,
   checkedWorkingReturn, TAKE_CHECKS, takeLookKey, type ProductionBundle, type TakeLookInput, type ReturnPicture,
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
@@ -1152,6 +1152,44 @@ it("checks an alternate without changing the selection, Cut or approval on reope
   assert.deepEqual(production().timeline, before.timeline);
   assert.deepEqual(animaticDecision(production(), cut.range), animaticDecision(before, cut.range));
   assert.equal(production().performanceWordChecks?.[0]?.comparison.observedText, observed);
+});
+
+it("links a reaction over a measured question and keeps one cue per line after reopening (#3818)", async t => {
+  const fixture = await dialogue(t);
+  const { production, sceneId, base, recordings, blocks } = fixture;
+  const cut = await placePair(fixture, .25);
+  const approve = async (previousId: string | null) => {
+    const current = captureAnimaticRange(production(), fixture.store.getBundle().artifacts, sceneId);
+    assert.ok(current.ok);
+    assert.deepEqual(current.range.plan.audio, cut.range.plan.audio);
+    const decision = animaticDecision(production(), current.range);
+    assert.ok(decision.ok);
+    const requestId = ulid();
+    await approveAnimatic(fixture.store, { ...base, sceneId, kind: "approve-animatic", requestId, previousId,
+      expectedDigest: sha256(decision.snapshot) });
+    return requestId;
+  };
+  const first = await approve(null);
+  const inspect = (approvalId: string) => inspectTakeScore(fixture.store, { ...base, sceneId, kind: "inspect-take-score",
+    requestId: ulid(), approvalId, resolution: 720, clipIds: cut.range.slots.map(slot => slot.clipId) });
+  assert.ok((await inspect(first)).ok);
+  const before = structuredClone(production());
+  const scene = before.scenes.find(item => item.id === sceneId)!;
+  const [reaction] = dialogueLinkChoices(before, scene, blocks[0]!.id);
+  assert.equal(reaction?.shot.id, "sh_13");
+  await applySceneCommand(fixture.store, { productionId: base.productionId, sceneId, sceneFile: "04-the-verse-rises",
+    baseVersion: scene.version, command: { kind: "edit-shot", shotId: reaction.shot.id, change: reaction.confirm() } });
+  await fixture.reopen();
+  for (const key of ["performanceReview", "performances", "timeline", "selections", "animaticApprovals"] as const) {
+    assert.deepEqual(production()[key], before[key]);
+  }
+  for (const read of recordings) assert.deepEqual(await readFile(read.path), Buffer.from(read.bytes));
+  assert.equal((await inspect(first)).ok, false, "review the new coverage before ordering");
+  const score = await inspect(await approve(first));
+  if (!score.ok) throw new Error(score.reason);
+  assert.equal(score.request.inputAudios.length, 2);
+  assert.deepEqual(score.request.dialogueCues?.map(cue => [cue.performanceId, cue.startFrame, cue.endFrame]),
+    [[recordings[0]!.id, 36, 84], [recordings[1]!.id, 78, 126]]);
 });
 
 it("keeps one selected reading across two angles of the same spoken block (#3819)", async t => {

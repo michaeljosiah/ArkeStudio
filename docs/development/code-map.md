@@ -754,8 +754,12 @@ replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
 `dialogueLinkChoices` uses the same citation edit for a missing dialogue
 link or repeated links on one shot. It checks `screenplayEntryShots`,
 preserves shot-only speech and limits an unlinked line with a selected
-reading to its original shot. Read loads `coverage-repairs.tsx` on demand in
-Shot coverage. `LinkShot` sends one `edit-shot` on confirmation.
+reading to its original shot. A current spoken line can also cite a later
+angle. The first linked shot still owns the line in Read. The extra angle
+keeps its other citations and shares the existing reading. Read loads
+`coverage-repairs.tsx` on demand in Shot coverage. `LinkShot` sends one
+`edit-shot` on confirmation. The new coverage changes the animatic
+snapshot. It does not write to the timeline or performance selections.
 
 In the same view, `LineSpeaker` uses the first unambiguous covering shot
 to address one existing dialogue block with `set-beat-line`. The speaker
