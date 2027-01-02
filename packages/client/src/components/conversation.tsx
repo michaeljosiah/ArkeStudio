@@ -20,7 +20,7 @@ import { ProductionSetupOutline } from "./production-setup-outline.js";
 import { HumanDecisionCardView } from "./human-decision-card.js";
 import { effectCompositeReplacesAction } from "../lib/editor-effect-proposal-presentation.js";
 import { useEffectReviewNavigation } from "../screens/editor-effect-review.js";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type {
   ConversationActionCard,
@@ -354,6 +354,8 @@ const DECIDABLE_CARD_FAMILIES = new Set([
   "setup",
 ]);
 
+const RefreshSceneCard = createContext<((title: string) => void) | null>(null);
+
 export function ConversationPermissionCard({
   action,
   conversationSeq,
@@ -372,6 +374,7 @@ export function ConversationPermissionCard({
   const [announcement, setAnnouncement] = useState("");
   // The card's own status follows a few seconds later, while the quote is rechecked and queued.
   // Which decision was recorded: a Deny that said "Starting…" until its status followed read as approved.
+  const refresh = useContext(RefreshSceneCard);
   const [recorded, setRecorded] = useState<"approve" | "deny" | null>(null);
   const [proposalReviewOpen, setProposalReviewOpen] = useState(false);
   const [proposalReviewNeeded, setProposalReviewNeeded] = useState(false);
@@ -568,6 +571,8 @@ export function ConversationPermissionCard({
           >
             {busy ? "Deciding…" : "Approve"}
           </Button>)}
+          {refresh && action.status === "stale" && needsProductionPreview && <Button
+            disabled={busy} onClick={() => refresh(action.shown.title)}>Draft a fresh request</Button>}
           {action.availableDecisions.includes("deny") && <Button
             variant="ghost"
             disabled={busy || !action.availableDecisions.includes("deny")}
@@ -1622,6 +1627,8 @@ export function ProductionConversationBody({
     })}
   </div>;
   const transcript = (
+    <RefreshSceneCard.Provider value={title => setMessage(previous =>
+      [previous.trimEnd(), "Read the current scene and prepare a fresh proposal for “" + title + "”. Keep the changes already applied."].filter(Boolean).join("\n"))}>
     <ConversationTranscript
       workspace={loaded}
       autoRead={readReplies.autoRead}
@@ -1663,6 +1670,7 @@ export function ProductionConversationBody({
         )
       }
     />
+    </RefreshSceneCard.Provider>
   );
 
   const responsive = contextSummary !== undefined || historyPage !== undefined;

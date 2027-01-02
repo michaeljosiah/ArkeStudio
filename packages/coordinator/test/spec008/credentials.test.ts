@@ -29,6 +29,15 @@ async function makeStore() {
 }
 
 describe("credential storage (R-5, R-8, §3.2)", () => {
+  it("explains how to recover an unreadable key without changing it", async () => {
+    const { dir, store, registry } = await makeStore();
+    await store.set("topview", KEY);
+    const isolated = new CredentialStore(join(dir, "credentials.dat"),
+      { ...fakeCipher, decryptString: () => { throw new Error("safeStorage"); } }, registry);
+    await assert.rejects(isolated.get("topview"), /Enter the key again in Settings for this profile/);
+    assert.equal(await store.get("topview"), KEY);
+  });
+
   it("stores ciphertext, never plaintext, and resets the ACL on every write", async () => {
     const { dir, store, aclCalls } = await makeStore();
     await store.set("fal", KEY);

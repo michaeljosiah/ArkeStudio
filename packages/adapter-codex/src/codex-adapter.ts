@@ -432,7 +432,10 @@ export class CodexAdapter implements HarnessAdapter {
     const response = object(await rpc.request("thread/start", {
       model: selected.id, modelProvider: selected.provider, allowProviderModelFallback: false,
       cwd: root, runtimeWorkspaceRoots: [], ephemeral: true, environments: [], selectedCapabilityRoots: [],
-      sandbox: "read-only", approvalPolicy: "untrusted", baseInstructions: prompt, developerInstructions: "",
+      sandbox: "read-only", approvalPolicy: "untrusted", baseInstructions: prompt,
+      developerInstructions: toolSession.worldTools.has("world_read_skill")
+        ? "Arke tools are under arke with the world_ prefix. Read a directing skill with arke.world_read_skill and its id. Use arke.world_describe_action for card fields. These are Studio tools independent of local Codex skills."
+        : "",
       config, dynamicTools: [{ type: "namespace", name: "arke", description: "Arke Studio's application-owned tools. Use read for actual images.", tools: toolsFor(toolSession) }],
     }, input.signal, archiveLate));
     const threadId = object(response.thread).id;

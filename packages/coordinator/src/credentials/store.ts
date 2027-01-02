@@ -139,7 +139,12 @@ export class CredentialStore<Id extends string = ProviderId> {
     const b64 = shape.entries[provider];
     if (b64 === undefined) return null;
     if (!this.cipher.isAvailable()) throw new Error("credential decryption is unavailable on this machine");
-    const plain = this.cipher.decryptString(Buffer.from(b64, "base64"));
+    let plain: string;
+    try {
+      plain = this.cipher.decryptString(Buffer.from(b64, "base64"));
+    } catch {
+      throw new Error("This Studio profile can’t unlock the saved key. Enter the key again in Settings for this profile.");
+    }
     this.registry.register(plain);
     return plain;
   }

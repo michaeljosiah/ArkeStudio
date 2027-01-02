@@ -1,5 +1,6 @@
 import { searchCustomSheets } from "../extensions/sheets.js";
 import { productionSetupBrief } from "../productions/setup-brief.js";
+import { inspectTakeScore } from "../productions/take-request.js";
 import { designDramaDraft } from "../productions/drama-sound-design.js";
 import type { ImageJsonRunner } from "../harness/review-task.js";
 import { DRAMA_SOUND_DESIGN_SCHEMA_VERSION } from "@arke-studio/contracts";
@@ -143,6 +144,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     textBudgetChars: () =>
       Math.max(MAX_TEXT_PER_RUN_CHARS, budgetFor(deps.adapter?.knownInputTokenLimit?.() ?? undefined)),
     getBundle: () => deps.activeStore()?.getBundle() ?? null,
+    inspectTake: message => inspectTakeScore(deps.activeStore() === store ? store : null, message),
     timelineReadGeneration: () => deps.activeStore()?.timelineReadGeneration,
     getIndex: () => deps.activeStore()?.getIndex() ?? null,
     getConversationDrafts: async lease => {
