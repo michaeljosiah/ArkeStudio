@@ -1,19 +1,29 @@
 import { useMemo, useState } from "react";
 import {
-  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, cutFrames, effectiveFraming, framingClause, orderedShots,
+  DEFAULT_SHOT_SEC, animaticPictures, basePictureTrack, captureAnimaticRange, characterLabels, clipTakeClock, cutFrames,
+  effectiveFraming, framingClause, orderedShots, pictureSourceSec,
   performanceLineKey, pickableArtifacts, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
   scoreCoverage, sha256Hex, stagePlayblastIsStale, stageSourceFingerprintInput,
   type ProductionBundle, type SceneRecord, type SceneScore, type ScoreLine, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { artifactsForProduction } from "../../lib/artifact-view.js";
-import { mediaTakeFor, reviewableTakesForShot } from "../../lib/selectors.js";
-import { shotPicturePath, takePicturePath } from "./boards.js";
+import { pictureSeekSec } from "../../lib/cut-playback.js";
+import { useFilmstripFrame } from "../../lib/filmstrip.js";
+import { reviewableTakesForShot } from "../../lib/selectors.js";
+import { takeMediaView } from "../../lib/take-presentation.js";
+import { shotPicturePath } from "./boards.js";
 import { sceneHeading } from "./score.js";
 
 function Picture({ src, title }: { src: string | null; title: string }) {
   const [failed, fail] = useState(false);
   return src && !failed ? <img src={src} alt={title} onError={() => fail(true)} /> : <p>Picture unavailable</p>;
+}
+
+// Reuse the viewer's seek time. A shared poster could belong to a different shot.
+function MoviePicture({ src, title, atSec, poster }: { src: string; title: string; atSec: number; poster: string | null }) {
+  const frame = useFilmstripFrame(src, atSec, 216);
+  return <Picture key={frame ? "frame" : poster} src={frame ?? poster} title={title} />;
 }
 
 const seconds = (value: number) => Number(value.toFixed(3)) + " s";
@@ -95,23 +105,46 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
     {shots.map(shot => {
       const clips = board?.shots.filter(clip => clip.shotId === shot.id ||
         (clip.takeId && takes.get(clip.takeId)?.coversShots.includes(shot.id))) ?? [];
-      const accepted = production.selections[shot.id]?.acceptedTakeId;
+      const selection = production.selections[shot.id];
+      const accepted = selection?.acceptedTakeId;
       const choices = reviewableTakesForShot(production, shot.id);
       const label = (id: string | null | undefined) => {
         if (!id) return "No selected take";
         const number = choices.findIndex(take => take.id === id) + 1;
         return number ? `Take ${number}` : "Check take";
       };
-      const take = takes.get(clips[0]?.takeId ?? accepted ?? "");
-      const poster = take && mediaTakeFor(production, take);
+      const clip = clips[0];
       const pin = shot.staging?.playblast;
-      const frame = clips[0] && frames?.get(clips[0].clipId);
-      let picture: string | null;
-      if (frame?.still) picture = frame.path;
-      else if (frame) {
-        const opening = shelf.find(item => item.id === pin?.openingFrameArtifactId && item.kind === "image");
-        picture = opening ? "artifacts/" + opening.file : null;
-      } else picture = poster ? takePicturePath(production, poster.id) : shotPicturePath(production, world.artifacts, shot.id);
+      const picture = () => {
+        const title = `Shot ${shot.number} · ${shot.title}`;
+        const still = (path: string | null) => <Picture key={path} src={path ? mediaUrl(world.meta.slug, path) : null} title={title} />;
+        const frame = clip && frames?.get(clip.clipId);
+        if (frame?.still) return still(frame.path);
+        if (frame) {
+          const opening = shelf.find(item => item.id === pin?.openingFrameArtifactId && item.kind === "image");
+          return still(opening ? "artifacts/" + opening.file : null);
+        }
+        const take = takes.get(clip?.takeId ?? accepted ?? "");
+        if (!take) return still(shotPicturePath(production, world.artifacts, shot.id));
+        const media = takeMediaView(production, take);
+        if (!media) return still(null);
+        // The Cut clock already includes the segment start, selection trim and clip offset.
+        let inSec = clip ? clip.clock?.inSec : (take.segment?.inSec ?? 0) + (selection?.trimInSec ?? 0);
+        if (clip && timeline && inSec === undefined) {
+          // Reverse playback has no forward sound clock. Read the window, then its last sample.
+          const row = basePictureTrack(timeline)?.clips.find(item => item.id === clip.clipId);
+          if (row?.reverse) {
+            const window = clipTakeClock({ ...row, reverse: undefined }, production, timeline.frameRate);
+            if (window) inSec = pictureSourceSec({ ...row, sourceInSec: window.inSec, endFrame: row.startFrame + row.durationFrames },
+              row.startFrame, timeline.frameRate);
+          }
+        }
+        if (!media.isVideo) return still(media.posterPath);
+        if (inSec === undefined) return still(null);
+        const poster = !take.segment && !inSec ? mediaUrl(world.meta.slug, media.posterPath) : null;
+        const atSec = pictureSeekSec(inSec, take.segment?.outSec ?? Infinity);
+        return <MoviePicture src={mediaUrl(world.meta.slug, media.sourcePath)} atSec={atSec} poster={poster} title={title} />;
+      };
       const gap = !capture.ok && capture.pictureGaps?.find(slot => slot.shotId === shot.id);
       const setup = score.setUps.find(item => item.letter === score.setUpOf.get(shot.id));
       const framing = effectiveFraming(look, shot);
@@ -123,7 +156,7 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
       const stale = shot.covers?.some(cover => !coverage.get(cover.blockId)?.some(link => link.shot.id === shot.id && link.status === "fresh"));
       const content = lines.filter(line => line.shotId === shot.id);
       return <section key={shot.id} aria-label={`Shot ${shot.number}`} aria-current={shot.id === selected || undefined}>
-        <div><Picture key={picture} src={picture ? mediaUrl(world.meta.slug, picture) : null} title={`Shot ${shot.number} · ${shot.title}`} />
+        <div>{picture()}
           {gap && <p>Picture needs review. {gap.repair}</p>}
           {staleStage && <p>Blockout needs review</p>}
         </div>
