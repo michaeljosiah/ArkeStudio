@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { dialogueLinkChoices, linearizeSceneFlow, orderedShots, sceneBeats, sceneCommandBatchCandidate, SceneOperationRefused, SceneRecordSchema, scoreCoverage, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
+import { actionLinkChoices, dialogueLinkChoices, linearizeSceneFlow, orderedShots, resolvePerformanceLine, sceneBeats, sceneCommandBatchCandidate, SceneOperationRefused, SceneRecordSchema, scoreCoverage, screenplayEntryShots, type SceneRecord, type ShotStaging } from "@arke-studio/contracts";
 import {
   applySceneCommand,
   applySceneCommands,
@@ -136,6 +136,40 @@ describe("manual beat lines (#1384)", () => {
     assert.deepEqual(scene.script?.blocks, [question, reply]);
     assert.deepEqual(orderedShots(scene), raw.shots);
     assert.deepEqual([...scoreCoverage(scene).values()].map(links => links[0]!.status), ["fresh", "fresh"]);
+  });
+
+  it("keeps a shot's own dialogue and voiceover when linking an action (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const action = { id: "blk_lamp", kind: "action", text: "The lamp comes on." };
+    await writeFile(path, JSON.stringify({ ...raw, script: { blocks: [action] } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const input = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID, baseVersion: raw.version };
+    const readings = (scene: SceneRecord) => ["sh_12", "sh_14"].map(id => resolvePerformanceLine(scene, id));
+    const before = await sceneOnDisk(store), spoken = readings(before);
+    try {
+      const bundle = store.getBundle(), film = bundle.productions.find(p => p.meta.id === PRODUCTION)!;
+      const choices = actionLinkChoices(before, action.id);
+      const link = choices.find(item => item.shot.id === "sh_13")!.confirm();
+      const command = (shotId: string) => sceneCommandFrom({ kind: "edit-shot", shotId, change: link });
+      assert.ok(spoken.every(line => line.ok));
+      const stable = await worldPrint(dir);
+      for (const shotId of ["sh_12", "sh_14"]) {
+        assert.throws(() => sceneCommandBatchCandidate(bundle, PRODUCTION, before, [command(shotId)]), /spoken line/);
+        await assert.rejects(applySceneCommand(store, { ...input, command: command(shotId) }), /spoken line/);
+      }
+      assert.equal(await worldPrint(dir), stable);
+      assert.deepEqual(choices.map(item => item.shot.id), ["sh_13", "sh_15"]);
+      assert.deepEqual(screenplayEntryShots(film, before).map(shot => shot.id), ["sh_13", "sh_15"]);
+      await applySceneCommand(store, { ...input, command: command("sh_13") });
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const saved = await sceneOnDisk(reopened);
+    assert.deepEqual(readings(saved), spoken);
+    assert.deepEqual(scoreCoverage(saved).get(action.id)?.map(link => [link.shot.id, link.status]), [["sh_13", "fresh"]]);
+    assert.equal(saved.version, before.version + 1);
   });
 
   it("reopens a repaired line with the chosen speaker and leaves the other shots intact (#3818)", async () => {

@@ -166,6 +166,27 @@ describe("the Score tab", () => {
     assert.equal(commands().length, 1);
   });
 
+  it("leaves a shot's own voice out of action links and new screenplay lines (#3818)", async () => {
+    const state = withScript();
+    const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    const scene = film.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const [voice, room] = scene.shots;
+    assert.ok(voice && room);
+    delete voice.covers;
+    voice.audio = { kind: "vo", line: "The bell.", speaker: "maren-kest" };
+    const commands = captureCommands();
+    const { m, button } = await openLineEntry(state);
+    const check = (selector: string) => {
+      const options = q(m, selector)!;
+      assert.ok(options.querySelector(`option[value="${room.id}"]`));
+      assert.equal(options.querySelector(`option[value="${voice.id}"]`), null);
+    };
+    check('select[aria-label="Choose a shot for this action"]');
+    await click(button("Add action"));
+    check('select[aria-label="Shot for this line"]');
+    assert.equal(commands().length, 0);
+  });
+
   it("keeps a repeated line after a refusal or unrelated scene change (#3818)", async () => {
     const state = withScript();
     const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;

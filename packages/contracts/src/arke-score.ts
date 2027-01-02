@@ -152,6 +152,11 @@ function spokenLine(shot: Shot) {
   return SPOKEN_KINDS.has(shot.audio?.kind.trim().toLowerCase() ?? "") ? shot.audio?.line?.trim() : undefined;
 }
 
+/** The first screenplay link switches performance lookup away from the shot's own line. */
+export function hasShotOnlyLine(shot: Shot) {
+  return !shot.covers?.length && !!spokenLine(shot);
+}
+
 const WORDS_IN_A_NAME = 4;
 /** A beat's name from its first words: up to four, closing on the line's own stop where it has one. */
 function beatName(text: string): string {
@@ -235,7 +240,7 @@ export function dialogueLinkChoices(production: ProductionBundle, scene: SceneRe
   const linked = shots.filter(shot => shot.covers?.some(cover => cover.blockId === blockId));
   const readings = Object.values(production.performanceReview.selections).filter(({ target, performanceId }) =>
     performanceId && target.sceneId === scene.id && target.blockId === blockId);
-  const choices = linkChoices(shots, block).filter(({ shot }) => shot.covers?.length || !spokenLine(shot));
+  const choices = linkChoices(shots, block);
   const first = linked[0];
   if (!first) return choices.filter(({ shot }) => readings.every(({ target }) => target.shotId === shot.id));
   const repeated = choices.filter(item => item.duplicates > 1);
@@ -251,7 +256,7 @@ function linkChoices(shots: readonly Shot[], { id: blockId, text }: ScriptBlock)
   const textDigest = `sha256:${sha256Hex(text)}`;
   const duplicateIds = duplicateShotIds(shots);
   return shots.flatMap(shot => {
-    if (duplicateIds.has(shot.id)) return [];
+    if (duplicateIds.has(shot.id) || hasShotOnlyLine(shot)) return [];
     const covers = shot.covers ?? [];
     const matches = covers.filter(cover => cover.blockId === blockId);
     if (matches.length === 1) return [];
@@ -285,7 +290,7 @@ export function screenplayEntryShots(production: ProductionBundle, scene: SceneR
   const ids = new Set(blocks.map(block => block.id));
   if (ids.size !== blocks.length || duplicateShotIds(shots).size ||
     shots.some(shot => (!blocks.length && spokenLine(shot)) || shot.covers?.some(link => !ids.has(link.blockId)))) return [];
-  return shots;
+  return shots.filter(shot => !hasShotOnlyLine(shot));
 }
 
 /** The scene's lines in order, each with the shot it plays in. */

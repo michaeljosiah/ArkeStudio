@@ -9,7 +9,7 @@ import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { stampScreenSources } from "./screen-adaptation.js";
 import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
-import { canEditScreenplay, isAddedBlock } from "./arke-score.js";
+import { canEditScreenplay, hasShotOnlyLine, isAddedBlock } from "./arke-score.js";
 import { sha256Hex } from "./sha256.js";
 
 export type SemanticSceneCommand =
@@ -317,6 +317,10 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       // its beats) describing seconds the shot no longer has. The version moves with it, which
       // is what marks a playblast recorded at the old length stale.
       const current = orderedShots(record).find((candidate) => candidate.id === command.shotId);
+      if (current && command.change.covers?.length && hasShotOnlyLine(current) &&
+        hasShotOnlyLine({ ...current, ...command.change, covers: [] })) {
+        throw new SceneOperationRefused(["This shot has its own spoken line. Choose another shot or edit the line first."]);
+      }
       if (current !== undefined) refuseUnwearableLooks(bundle, command.change.description ?? current.description, command.change.looks, `shot ${current.number}`);
       if (current !== undefined) refuseUnseenView(bundle, record, command.change.description ?? current.description, command.change.view, `shot ${current.number}`);
       const retimed = command.change.durationSec !== undefined && current?.staging !== undefined
