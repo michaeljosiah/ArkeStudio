@@ -14,7 +14,7 @@ import { applyHumanTimelineCommand } from "../../packages/coordinator/src/produc
 import { supperScene } from "../../packages/contracts/test/supper-scene.js";
 import { checkPracticeReturn, practiceReturn } from "./return.mjs";
 
-// Only the disposable copy receives this rehearsal decision. No pricing or generation.
+// This decision belongs to the generated practice scene. No live pricing or generation.
 async function reviewDrawings(store: WorldStore, range: AnimaticRange, firstCut: number) {
   const production = store.getBundle().productions[0]!;
   const decision = animaticDecision(production, range);
@@ -64,14 +64,15 @@ async function reviewDrawings(store: WorldStore, range: AnimaticRange, firstCut:
   };
 }
 
-/** Exercise Use and Undo on a disposable copy. Leave all four choices to the viewer in the tutorial. */
+/** Copy before approval normally, or after the simulated return to keep it available for review. */
 export async function rehearseCut(original: string, firstCut: number, media: { ffmpeg: string; ffprobe: string },
-  exportFilm: (plan: RenderPlan, world: string, cut: number) => void) {
+  exportFilm: (plan: RenderPlan, world: string, cut: number) => void, reviewReturn = false) {
   const temp = await mkdtemp(join(tmpdir(), "arke-supper-"));
   const world = join(temp, "supper");
   try {
-    await cp(original, world, { recursive: true, force: false, errorOnExist: true });
-    let store = await WorldStore.open(world);
+    const copy = () => cp(original, world, { recursive: true, force: false, errorOnExist: true });
+    if (!reviewReturn) await copy();
+    let store = await WorldStore.open(reviewReturn ? original : world);
     try {
       const production = () => store.getBundle().productions[0]!;
       const timeline = () => {
@@ -86,8 +87,9 @@ export async function rehearseCut(original: string, firstCut: number, media: { f
         assert.ok(result.ok, result.ok ? "" : result.reason);
         return result.plan;
       };
-      const reopen = async () => {
+      const reopen = async (copyAfterReturn = false) => {
         await store.close();
+        if (copyAfterReturn) await copy();
         store = await WorldStore.open(world);
         assert.deepEqual(store.getBundle().problems, []);
       };
@@ -99,6 +101,10 @@ export async function rehearseCut(original: string, firstCut: number, media: { f
       const range = captureAnimaticRange(production(), input().artifacts, "sc_supper");
       assert.ok(range.ok, range.ok ? "" : range.reason);
       const readings = structuredClone(production().performanceReview.selections);
+      if (reviewReturn) {
+        assert.equal(store.getBundle().meta.name, "Supper · Offline return");
+        assert.ok(production().performanceWordChecks?.length, "Check both readings before preparing a return.");
+      }
       const checkApproval = await reviewDrawings(store, range.range, firstCut);
       const approved = latestAnimatic(production(), "sc_supper");
       assert.equal(!!approved, !!checkApproval);
@@ -110,8 +116,10 @@ export async function rehearseCut(original: string, firstCut: number, media: { f
       assert.equal(switches.length, 4);
       if (checkApproval) {
         const id = await practiceReturn(store, range.range.slots[0]!.clipId, media, firstCut);
-        await reopen();
+        await reopen(reviewReturn);
         checkPracticeReturn(store, id, firstCut);
+        assert.deepEqual(production().selections, saved);
+        assert.deepEqual(production().performanceReview.selections, readings);
         switches[0]!.takeId = id;
       }
       await apply([switches[0]!]);

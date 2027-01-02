@@ -31,6 +31,8 @@ job queue. The test uses a simulated balance and spends nothing. Your
 practice scene opens on the drawings, ready for your own review. A recognizer
 can mishear a name or miss a reply, so listen if the transcript differs.
 
+To inspect a returned take yourself, [start the offline return exercise](#review-a-simulated-return).
+
 To try the edit, keep this terminal open. Set the root to the **new practice
 folder** printed above, replacing the example suffix. Use a fresh terminal if
 another project is open. Leave the usual Studio folder alone.
@@ -164,6 +166,31 @@ two different reaction cuts.
    hear the original mix. Check that each line plays once.
 4. Pause and **Undo**. The drawing returns. Reopen the Cut and check that
    both readings and the approval are still there.
+
+## Review a simulated return
+
+With the same local English Whisper model, run this from the checkout.
+
+```powershell
+node --import tsx scripts/film-supper/rehearse.mts --review-return
+```
+
+Wait for both **Verified** messages and **Simulated return ready**. Use the
+[practice folder instructions](#start-offline-on-windows) with the new path.
+Open **Supper · Offline return → The Letter → Supper → Film workflow → Takes**.
+
+1. Choose the **Topview return** for shot 1. Its picture comes from the local
+   wide shot. The order and charge are simulated. No key or upload is needed.
+2. Compare the returned clip with the approved drawing. Expect 72 frames and
+   no sound in the clip. Choose **Play with approved sound** to check Mira’s
+   timing. The two original voices stay on Dialogue.
+3. Accept the returned take in this practice world. Go back to **Animatic**
+   and check that approval still holds. Play the Cut. Mira’s question should
+   continue over Niko without repeating.
+
+To keep the whole question in the wide shot, add `--masters` to the same
+command. The returned clip then lasts 114 frames. Run the exercise again for
+a fresh copy with the drawings still selected.
 
 ## Generate only on a project you intend to send
 

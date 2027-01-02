@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { returnPictureAndVoices, returnPictureChange, returnVoiceChange, slotShiftsDialogue, ulid, type PauseRevision, type ProductionBundle, type topviewReturnReview, type WorldBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { shotLabel } from "../lib/selectors.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { scenePauseComparison } from "./return-conform-preview.js";
@@ -86,10 +87,10 @@ export function ReturnVoiceAction({ world, production, sourceId }: {
   return <section aria-label="Dialogue on the Cut">
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Updating the Cut…</p> : pair ? <>
-      <strong>Picture and dialogue · {pair.proposal.slots.map(slot => slot.shotId).join(" · ")}</strong>
+      <strong>Picture and dialogue · {pair.proposal.slots.map(slot => shotLabel(production, slot.shotId, "Shot")).join(" · ")}</strong>
       <p>Try return dialogue in mix. Listen for the right speakers. The checked lines replace the masters in this edit.
         Undo restores the previous pictures and recordings together.</p>
-      {pair.proposal.moves.map(move => <p key={move.clipId}>{move.shotId} starts at scene frame {move.sceneStart}
+      {pair.proposal.moves.map(move => <p key={move.clipId}>{shotLabel(production, move.shotId, "Shot")} starts at scene frame {move.sceneStart}
         {" "}instead of {move.approvedStart}.</p>)}
       {sourceIn > 0 && !pair.checked.pauses.length && <p>Start picture and dialogue at source frame {sourceIn} to keep the approved pauses.</p>}
       {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture sourceIn={sourceIn} movesCuts={pair.proposal.moves.length > 0}
@@ -134,7 +135,7 @@ export function ReturnConformAction({ world, review, groupId, sourceInFrame, fir
     {notice && <p role="status">{notice}</p>}
     {busy ? <p role="status">Updating the Cut…</p> : !groupId ? null : pair || master ? <>
       {pair && <>
-        <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {pair.proposal.slots[0]!.shotId}.
+        <p>Use source frames {pair.proposal.sourceIn}–{pair.proposal.sourceEnd - 1} for {shotLabel(production, pair.proposal.slots[0]!.shotId, "Shot")}.
           The checked dialogue replaces the master in this shot. Other shots stay in place.
           Undo restores the picture and recording together.</p>
         {pair.checked.pauses.length ? <ReturnPauseDecision key={pair.expectedDigest} withPicture singleShot

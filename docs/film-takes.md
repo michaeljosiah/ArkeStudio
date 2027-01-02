@@ -55,6 +55,9 @@ screenplay on one card.” Review the words, speakers and pictures together
 before approving. For a full rewrite of an existing script, approve the
 script first so Arke can read the new version before changing shots.
 
+To try the review without a provider account, [open a simulated return in
+the practice film](make-your-first-dialogue-scene.md#review-a-simulated-return).
+
 If a scene card goes stale, **Draft a fresh request** puts a follow-up in
 the composer. Review it before sending. The old card remains unapplied.
 

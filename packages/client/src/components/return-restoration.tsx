@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { returnRestoration, ulid, type ProductionBundle } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { reviewableTakesForShot, shotLabel } from "../lib/selectors.js";
 import { send, useConnection } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
 import { Button } from "./ui.js";
@@ -41,6 +42,10 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
     setNotice("Reconnect and check the current Cut before continuing.");
   }, [connected, onBusy]);
 
+  const previousTake = (shot: string, id: string) => {
+    const index = reviewableTakesForShot(production, shot).findIndex(item => item.id === id);
+    return index < 0 ? "Previous take" : "Previous take " + (index + 1);
+  };
   const selected = production.selections[shotId]?.acceptedTakeId === takeId;
   if (!selected && !notice && !busy) return null;
   const plan = returnRestoration(production, takeId, shotId);
@@ -70,17 +75,17 @@ export function ReturnRestoration({ worldId, production, takeId, shotId, rejecti
           setNotice("");
           review(plan.timelineHash);
         }}>Review restoration</Button> : <>
-        <strong>{rejection ? `Reject for ${shotId} and undo this placement?` : "Undo this return placement?"}</strong>
+        <strong>{rejection ? `Reject for ${shotLabel(production, shotId, "Shot")} and undo this placement?` : "Undo this return placement?"}</strong>
         {plan.laterPlacements > 0 && <p>Later independent takes will stay on the Cut.</p>}
         {plan.laterMixEdits > 0 && <p>Your later mix settings will stay in place.</p>}
         <ul>
           {plan.selections.map(({ shotId, previous, picture, continuity }) => <li key={shotId}>
-            {shotId}{picture && <> · {previous?.acceptedTakeId ? "Previous take " + previous.acceptedTakeId : "Previous picture"}
+            {shotLabel(production, shotId, "Shot")}{picture && <> · {previous?.acceptedTakeId ? previousTake(shotId, previous.acceptedTakeId) : "Previous picture"}
               {previous?.trimInSec ? " · trim " + previous.trimInSec + " s" : ""}</>}
             {continuity && " · Restore continuity frame"}
           </li>)}
           {plan.changes.map(({ shotId, from, to, restoreSound }) =>
-            <li key={shotId + from.startFrame}>{shotId} · Cut frames {range(from)}
+            <li key={shotId + from.startFrame}>{shotLabel(production, shotId, "Shot")} · Cut frames {range(from)}
               {range(from) !== range(to) && " → " + range(to)}
               {from.sourceFrame !== null && " · Current take from source frame " + from.sourceFrame}
               {to.sourceFrame !== null && " · Previous take from source frame " + to.sourceFrame}
