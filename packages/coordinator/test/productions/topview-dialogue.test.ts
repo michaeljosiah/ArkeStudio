@@ -2151,7 +2151,7 @@ for (const replyTiming of ["aligned", "short", "early"]) it(replyTiming === "ear
   }
 });
 
-it("keeps both readings on cue across uneven late cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {
+for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at ${firstCut} and 144 in Episode 2 scene 5 (#3827)`, { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true, replySec: 2.75 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
   const { jobs, service, quote } = await quotedDialogue(fixture);
@@ -2161,12 +2161,12 @@ it("keeps both readings on cue across uneven late cuts in Episode 2 scene 5 (#38
   const input = jobs[0]!, incoming = input.landing!.dir;
   await mkdir(join(dir, incoming), { recursive: true });
   const movie = incoming + "/take.mp4";
-  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, 3.125, [750, 3750], 6));
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, firstCut / 24, [750, 3750], 6));
   const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
   const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
   assert.ok(pass && segments.length === 3);
   const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
-  assert.deepEqual(review().cuts, [75, 144]);
+  assert.deepEqual(review().cuts, [firstCut, 144]);
   assert.equal(segments[2]!.segment!.outSec * 24, 216);
   await checkSegmentWords(store, segments, await measureMasters(fixture), 24, 96);
   const before = structuredClone(production());
@@ -2175,9 +2175,16 @@ it("keeps both readings on cue across uneven late cuts in Episode 2 scene 5 (#38
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
   assert.deepEqual(pair.checked.pauses, []);
-  assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[72, 69]]);
+  const workingCut = firstCut - 6;
+  assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[72, workingCut]]);
   assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), null);
   assert.deepEqual(returnPictureChange(production(), review(), pair.proposal.id)?.proposal, pair.proposal);
+  const shorter = structuredClone(before);
+  shorter.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.endSec -= 2 / 24;
+  const changed = returnPictureAndVoices(shorter, artifacts, pass.id);
+  assert.equal(changed?.groupId, "dialogue-pause");
+  assert.deepEqual(changed.checked.pauses[0]?.changes, [{ side: "after", sceneEdge: true, master: 96, words: 98 }]);
+  assert.notEqual(changed.expectedDigest, pair.expectedDigest);
   const prior = structuredClone(before);
   prior.takes.find(take => take.id === segments[2]!.id)!.segment!.outSec = 210 / 24;
   assert.equal(returnPictureAndVoices(prior, artifacts, pass.id), null, "never borrow unfiled tail frames");
@@ -2188,7 +2195,7 @@ it("keeps both readings on cue across uneven late cuts in Episode 2 scene 5 (#38
   if (!placed.ok) throw new Error(placed.reason);
   const start = cut.range.startFrame;
   assert.deepEqual(placed.range.slots.map(s => [s.startFrame - start, s.endFrame - start, s.sourceInSec * 24]),
-    [[0, 69, 6], [69, 138, 75], [138, 210, 144]]);
+    [[0, workingCut, 6], [workingCut, 138, firstCut], [138, 210, 144]]);
   assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
   assert.equal(filmReturnWarning(production(), placed.range.plan, artifacts), null);
   assert.deepEqual(production().animaticApprovals, before.animaticApprovals);

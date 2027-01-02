@@ -94,7 +94,7 @@ export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number)
   for (const [i, window] of windows.entries()) {
     if (window.sourceEnd <= window.sourceIn || window.plannedIn !== duration || window.sceneStart !== first.sceneStart + duration) return null;
     if (i && window.sourceIn !== windows[i - 1]!.sourceEnd) return null;
-    if (i && (shift ? window.sourceIn <= duration : window.sourceIn !== duration)) return null;
+    if (!shift && window.sourceIn !== duration) return null;
     duration += window.duration;
   }
   return mapGroup(windows, shift);

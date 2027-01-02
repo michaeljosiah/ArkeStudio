@@ -1534,9 +1534,10 @@ mix with only those voices restored before committing. Cut history
 holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
 
-For a late exchange, `returnTailFrames` requires every detected cut to
-be late by whole frames within the ordered tail. `takes/arrival.ts`
-reserves the last cut's delay in a new final segment. The plan, cost
+For consecutive shots, `returnTailFrames` checks each detected cut
+against the ordered tail in whole frames. Earlier cuts can shift
+either way. Only a late final cut needs spare frames. `takes/arrival.ts`
+reserves that delay in a new final segment. The plan, cost
 shares and existing segments stay intact.
 `returnGroupSlip` trims the first picture and keeps the last cut on
 time. `mapGroup` follows the transitions between them. Any moved cut
@@ -1583,7 +1584,7 @@ When the clip retains a Stage choice, adjust its source window with
 trim and move commands. The Animatic inspector alone can choose a new
 blockout. For one shot, use its spare frames to align the first word.
 For a complete group with measured speech, `returnDialogueAudition`
-uses the trim shared by all picture cuts inside the ordered tail.
+uses the same start frame as the proposed picture edit.
 The first picture clip owns the trim. Later clips start at their
 measured segment boundaries. `compareVoices` requires the audition
 to match that picture placement. If a word still moves, compare

@@ -26,8 +26,8 @@ export interface ReturnWindow {
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-/** R-32. When every cut is late, keep just enough ordered footage for
- * the last shot to play in full. Earlier cuts may still need review. */
+/** R-32. The final cut determines how many extra frames the last shot
+ * needs. Earlier cuts can move either way and still need review. */
 export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate">, scan: Scan | null) {
   const { pieces, tailFrames, frameRate, durationFrames } = request;
   if (!scan || !tailFrames ||
@@ -37,10 +37,10 @@ export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFram
   for (const [i, cut] of scan.cuts.entries()) {
     const frame = Math.round(cut * frameRate);
     shift = frame - pieces[i + 1]!.takeStart;
-    if (!Number.isSafeInteger(shift) || !same(cut * frameRate, frame) || shift <= 0 || shift > tailFrames ||
+    if (!Number.isSafeInteger(shift) || !same(cut * frameRate, frame) || Math.abs(shift) > tailFrames ||
       (i && cut <= scan.cuts[i - 1]!)) return 0;
   }
-  if (shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  if (shift <= 0 || shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
   return shift;
 }
 

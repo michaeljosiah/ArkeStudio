@@ -1718,8 +1718,14 @@ lands at 138 and the reaction now starts at 69. Both lines stay on cue.
 Under **Compare neighbouring cuts**, switch between **Approved cut**
 and **Proposed cut**. Watch the three frames where the pictures differ.
 The take waits for your choice. After placement, **On Cut** identifies
-the shot playing alongside the approved drawing. Earlier filings keep
-their original limits.
+the shot playing alongside the approved drawing.
+
+If the first cut comes early at 69 and the last is still at 144, the
+same six-frame trim brings the reaction forward to 63. Compare frames
+63–71 before you choose. The final shot still starts at 138. Studio
+only offers this trim when the last shot has the spare frames and
+each measured cut is within the allowance on the order. Earlier
+filings keep their original limits.
 
 If a reaction changes the pause as well as the cut, check the new
 picture frame above **Review pause change**. Listen to both sides of
