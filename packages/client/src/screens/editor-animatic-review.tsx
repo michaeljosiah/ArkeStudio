@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
-  isWorldImagePath, namedWithoutCitation, shotPlaces, takeCastPictures, takeRoomPicture, takeShotCast,
+  takeReferenceChecks,
   effectiveAudioRole, filmReadingPlan, sceneDialogueGuides, type RehearsalLine, type SceneRecord, type TimelineClipCommand, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
@@ -44,34 +44,15 @@ function DialogueGuide({ guide, disabled, onCommands }: {
 const TakePreparation = memo(function TakePreparation({ world, production, scene }: { world: WorldBundle; production: ProductionBundle; scene: SceneRecord }) {
   const root = "/w/" + world.meta.worldId;
   const fromScene = `?attach=scene:${production.meta.id}:${scene.id}&film=Animatic`;
-  const issues = new Map<string, React.ReactNode>();
-  for (const shot of orderedShots(scene)) {
-    const edit = <Link to={root + "/p/" + production.meta.id + "/scenes/" + scene.id + "/shots/" + shot.id}>Edit shot {shot.number}</Link>;
-    const { visible } = takeShotCast(shot, world.sheets);
-    const names = namedWithoutCitation(shot.description, world.sheets, visible).filter(item => item.sheet.type === "character");
-    if (!shot.visualFacts && names.length) issues.set(shot.id, <>
-      {edit} · {names.map(item => item.name).join(", ")} {names.length === 1 ? "is" : "are"} named but off screen.
-      Use @ in the shot description to include anyone visible. Leave a voice off screen only if intended.
-    </>);
-    for (const id of shotPlaces(scene, shot, world.sheets)) {
-      const { file, place, view } = takeRoomPicture(world, production.meta.id, scene, shot, id);
-      if (view?.stale || !file || !isWorldImagePath(file)) issues.set("room:" + id, <>
-        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference" + fromScene}>{place?.name ?? "Location"}</Link>}
-        {" "}· Choose a {view?.stale ? "current room view" : "room picture"}.
-      </>);
-    }
-    for (const id of new Set([...visible, ...(!shot.visualFacts ? names.map(item => item.sheet.id) : [])])) {
-      const { face, body, wardrobe, sheet } = takeCastPictures(world, production.meta.id, scene.id, shot, id);
-      const needs = [!face && "main photo", !body && "body reference", !wardrobe && "costume"].filter(Boolean);
-      if (needs.length) issues.set("cast:" + id + ":" + needs.join(), <>
-        <Link to={root + "/cast/" + id + (face ? "/looks" : "/kit") + fromScene}>{sheet?.name ?? "Cast member"}</Link>
-        {" "}· If visible, add {needs.join(", ")}. {(!body || !wardrobe) && "One full-length Costume look can be both the body reference and the film costume."}
-      </>);
-    }
-  }
-  return issues.size ? <section className="fy-take-prep" aria-label="Before ordering a take">
+  const checks = takeReferenceChecks(world, production.meta.id, scene);
+  return checks.length ? <section className="fy-take-prep" aria-label="Before ordering a take">
     <strong>Before ordering a take</strong>
-    {Array.from(issues, ([key, item]) => <p key={key}>{item}</p>)}
+    {checks.map((check, i) => {
+      const path = check.target === "shot" ? `/p/${production.meta.id}/scenes/${scene.id}/shots/${check.shotId}`
+        : check.target === "room" ? `/locations/${check.sheetId}/reference${fromScene}`
+          : `/cast/${check.sheetId}/${check.target === "portrait" ? "kit" : "looks"}${fromScene}`;
+      return <p key={i}><Link to={root + path}>{check.target === "shot" ? `Edit shot ${check.number}` : check.name}</Link> · {check.repair}</p>;
+    })}
   </section> : null;
 });
 

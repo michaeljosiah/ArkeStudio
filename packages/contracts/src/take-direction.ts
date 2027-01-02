@@ -1,6 +1,6 @@
 import { sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
-import { overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
+import { namedWithoutCitation, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName, orderedLocationViews } from "./reference.js";
 import { orderedShots } from "./scene-flow.js";
 import { effectiveFraming, type Shot } from "./scene.js";
@@ -72,6 +72,45 @@ export function takeShotCast(shot: Shot, sheets: WorldBundle["sheets"]) {
     for (const figure of shot.staging?.cast ?? []) visible.add(figure.sheetId);
   }
   return { visible, unresolved };
+}
+
+type TakeReferenceCheck = { shotId: string; number: number; repair: string } & (
+  | { target: "shot" }
+  | { target: "room" | "portrait" | "look"; sheetId: string; name: string }
+);
+
+/** Planning advice shared by Animatic and Arke. No file access or change to the approval. */
+export function takeReferenceChecks(world: WorldBundle, productionId: string, scene: ProductionBundle["scenes"][number]) {
+  const issues = new Map<string, TakeReferenceCheck>();
+  // Link a shared repair to the first shot that needs it.
+  const add = (key: string, check: TakeReferenceCheck) => {
+    if (!issues.has(key)) issues.set(key, check);
+  };
+  for (const shot of orderedShots(scene)) {
+    const where = { shotId: shot.id, number: shot.number };
+    const { visible } = takeShotCast(shot, world.sheets);
+    const names = shot.visualFacts ? [] : namedWithoutCitation(shot.description, world.sheets, visible)
+      .filter(item => item.sheet.type === "character");
+    if (names.length) add(shot.id, { ...where, target: "shot",
+      repair: `${names.map(item => item.name).join(", ")} ${names.length === 1 ? "is" : "are"} named but off screen. Use @ in the shot description to include anyone visible. Leave a voice off screen only if intended.` });
+    for (const id of shotPlaces(scene, shot, world.sheets)) {
+      const { file, place, view } = takeRoomPicture(world, productionId, scene, shot, id);
+      if (view?.stale) add("view:" + shot.id, { ...where, target: "shot", repair: "Choose a current room view." });
+      else if (!file || !isWorldImagePath(file)) add("room:" + id, { ...where, target: "room", sheetId: id,
+        name: place?.name ?? "Location", repair: "Choose a room picture." });
+    }
+    for (const id of new Set([...visible, ...names.map(item => item.sheet.id)])) {
+      const { face, body, wardrobe, sheet } = takeCastPictures(world, productionId, scene.id, shot, id);
+      const portrait = face && isWorldImagePath(face);
+      const needsBody = !body || !isWorldImagePath(body);
+      const needsCostume = !wardrobe || !isWorldImagePath(wardrobe);
+      const needs = [!portrait && "main photo", needsBody && "body reference", needsCostume && "costume"].filter(Boolean);
+      if (needs.length) add("cast:" + id + ":" + needs.join(), { ...where, target: portrait ? "look" : "portrait",
+        sheetId: id, name: sheet?.name ?? "Cast member", repair: `If visible, add ${needs.join(", ")}.` +
+          (needsBody || needsCostume ? " One full-length Costume look can be both the body reference and the film costume." : "") });
+    }
+  }
+  return [...issues.values()];
 }
 
 /** Build from the existing direction and camera choices. Never estimate speech from word counts. */

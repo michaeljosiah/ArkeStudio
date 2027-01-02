@@ -102,6 +102,27 @@ it("opens the unlinked reply from Performances even after Storyboard (#3833)", a
   assert.equal(find('[data-score-block="blk_one"][tabindex="-1"]'), null);
 });
 
+it("shows the same off-screen, room and portrait repairs as Arke before ordering (#3829)", async () => {
+  await mount("/scenes/sc_04?film=Animatic", state => {
+    state.world!.referenceKits = [];
+    const scene = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    assert.ok("shots" in scene);
+    // Maren is already staged in shot 12. Only the second shot needs a visibility decision.
+    assert.ok(scene.shots[0]!.staging?.cast?.some(person => person.sheetId === "maren-kest"));
+    scene.shots[0]!.description = "Maren Kest waits.";
+    delete scene.shots[1]!.staging;
+    scene.shots[1]!.description = "Maren Kest opens the letter.";
+  });
+  const needs = find(".fy-take-prep");
+  assert.match(needs.textContent!, /Maren Kest is named but off screen/);
+  assert.match(needs.textContent!, /main photo, body reference, costume/);
+  assert.match(needs.textContent!, /Choose a room picture/);
+  assert.equal(needs.querySelector('a[href*="/shots/sh_12"]'), null);
+  assert.ok(needs.querySelector('a[href*="/shots/sh_13"]'));
+  assert.ok(needs.querySelector('a[href*="/cast/maren-kest/kit?attach=scene:saltlight:sc_04"]'));
+  assert.equal(needs.querySelectorAll('a[href*="/locations/the-vigil/reference"]').length, 1);
+});
+
 it("keeps the film rehearsal and returned takes on the scene, with no automatic order (#3833)", async () => {
   await mount("/scenes/sc_04?view=score");
   const button = (label: string) => all("button").find(item => item.textContent === label)!;

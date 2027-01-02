@@ -1,6 +1,6 @@
 import {
   animaticContinuity, animaticDecision, approvedTakeRange, canSuggestTake, captureAnimaticRange, finalSceneForReview, isStagePicture, latestAnimatic,
-  productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, temporaryAudio, type WorldBundle,
+  productionFrameRate, productionShape, sceneFootageIssue, suggestTakeGroups, takeReferenceChecks, temporaryAudio, type WorldBundle,
   ConversationActionSemanticIdSchema, FilmReviewLinkSchema, type TakeRequest, type WorldChatCheckReceipt,
 } from "@arke-studio/contracts";
 import { sha256 } from "../world/text-files.js";
@@ -47,6 +47,9 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
   const sounds = temporary.map(({ clipId, startFrame, endFrame }, i) => ({
     key: `temporary:${i}`, value: { kind: "temporary-sound", clipId, startFrame, endFrame },
   }));
+  const referencesToCheck = takeReferenceChecks(bundle, productionId, scene).map((issue, i) => ({
+    key: "reference:" + i, value: { kind: "take-reference", advisory: true, ...issue },
+  }));
   const info = { sceneId, frameRate: productionFrameRate(production.meta), lastApproval: approved?.requestId ?? null,
     ...(temporary.length > 0 && { temporaryClips: temporary.length }),
     ...(approved && { finalReview: "blocked" }) };
@@ -59,7 +62,7 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
       kind: "empty-picture", ...gap, repair: "Cover the empty frames on Picture or review the scene layout.",
     } })),
     ...(capture.pictureGaps ?? []).map((gap, i) => ({ key: `gap:${i}`, value: { kind: "picture-gap", ...gap } })),
-    ...sounds,
+    ...sounds, ...referencesToCheck,
   ];
 
   const { range } = capture;
@@ -117,7 +120,7 @@ export function animaticRows(bundle: WorldBundle, productionId: string, sceneId:
       }),
     } });
   });
-  return rows;
+  return [...rows, ...referencesToCheck];
 }
 
 export function animaticFence(bundle: WorldBundle, productionId: string, sceneId: string) {
