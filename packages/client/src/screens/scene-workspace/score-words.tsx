@@ -1,13 +1,16 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect, useRef, useState } from "react";
-import type { ScriptBlock, Shot } from "@arke-studio/contracts";
+import { appendedBlockId, type ScriptBlock, type Shot } from "@arke-studio/contracts";
 import { RichMarkdownEditor } from "../../components/editor/rich-markdown-editor.js";
 import { describeRichModeRefusal } from "../../components/editor/rich-mode.js";
 import { documentMarkdown, serializeMarkdown } from "../../components/editor/round-trip.js";
 import { Button, Select } from "../../components/ui.js";
 import type { SceneWriter } from "./scene-writer.js";
 
+const LINK_LATER = "later";
+
 type Entry = {
+  sceneId: string;
   shots: readonly Shot[];
   characters: ReadonlyMap<string, string>;
   blocks: ReadonlyMap<string, ScriptBlock>;
@@ -19,6 +22,7 @@ type Draft = {
   speaker: string;
   text: string;
   beforeAdd?: Set<string>;
+  appendedId?: string;
 };
 
 // Unsaved words survive closing coverage or navigating away in this window. Never send on unmount.
@@ -51,14 +55,16 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
     if (!stale) return;
     const matches = (line: ScriptBlock | undefined) => line?.text === draft.text && line.kind === draft.kind &&
       (line.speaker ?? "") === draft.speaker;
-    // Repeated dialogue is legitimate. Only a new citation on this shot can confirm an addition.
+    // The same words can occur twice. Confirm the new block itself or a new citation on the chosen shot.
+    if (draft.appendedId && matches(add?.blocks.get(draft.appendedId))) return close();
     const before = draft.beforeAdd;
     if (matches(block) || (before && add?.shots.find(shot => shot.id === draft.shotId)?.covers?.some(
       link => !before.has(link.blockId) && matches(add.blocks.get(link.blockId))))) close();
   }, [stale, draft, block, add]);
 
   const begin = (kind: Draft["kind"]) => {
-    live.current = { version, kind, shotId: shotId ?? "", speaker: block?.speaker ?? "", text: block?.text ?? "" };
+    live.current = { version, kind, shotId: add && !add.shots.length ? LINK_LATER : shotId ?? "",
+      speaker: block?.speaker ?? "", text: block?.text ?? "" };
     setDraft(live.current);
     setSource(needsSource(live.current.text));
   };
@@ -73,6 +79,7 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
     if (!live.current) return;
     const next = { ...live.current, ...edit };
     delete next.beforeAdd;
+    delete next.appendedId;
     live.current = next;
     if (next.text === block?.text) drafts.delete(address);
     else drafts.set(address, next);
@@ -82,7 +89,7 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
   const words = (text: string) => change({ text });
   const label = draft.kind === "action" ? "Action" : "Dialogue";
   const problem = ({ text, speaker, shotId, kind }: Draft) =>
-    add && !add.shots.some(shot => shot.id === shotId) ? "Choose the shot for this line."
+    add && shotId !== LINK_LATER && !add.shots.some(shot => shot.id === shotId) ? "Choose a shot or link one later."
     : add && kind === "dialogue" && !add.characters.has(speaker) ? "Choose who speaks."
     : !text.trim() ? "Keep some words on this line."
     : text.length > 16_000 ? "Keep the line within 16,000 characters."
@@ -95,10 +102,15 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
       setSent("unfinished");
       return;
     }
+    const line = { text: current.text, ...(current.speaker ? { speaker: current.speaker } : {}) };
+    const later = current.shotId === LINK_LATER;
     const accepted = write?.(block ? editLine(block.id, current.shotId, current.text, current.speaker)
-      : { kind: "set-beat-line", shotId: current.shotId, text: current.text, ...(current.speaker ? { speaker: current.speaker } : {}) });
+      : later ? { kind: "append-script-block", ...line }
+      : { kind: "set-beat-line", shotId: current.shotId, ...line });
     if (accepted && add) {
-      live.current = { ...current, beforeAdd: new Set(add.blocks.keys()) };
+      live.current = later
+        ? { ...current, appendedId: appendedBlockId(add.sceneId, version, add.blocks.size, line.text, line.speaker) }
+        : { ...current, beforeAdd: new Set(add.blocks.keys()) };
       drafts.set(address, live.current);
       setDraft(live.current);
     }
@@ -107,13 +119,14 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
   return <section className="fy-score__words-editor" aria-label={`${add ? "Add" : "Edit"} ${draft.kind}`}>
     {add && <>
       {!add.blocks.size && <p>Read will show your screenplay. Shot descriptions stay on the Storyboard. The Cut stays as it is.</p>}
-      <label>Shot for this line
+      {add.shots.length > 0 && <label>Shot for this line
         <Select label="Shot for this line" value={draft.shotId} disabled={pending || stale}
           onChange={event => change({ shotId: event.currentTarget.value })}>
           <option value="">Choose a shot…</option>
+          <option value={LINK_LATER}>Link a shot later</option>
           {add.shots.map(shot => <option key={shot.id} value={shot.id}>Shot {shot.number} · {shot.title}</option>)}
         </Select>
-      </label>
+      </label>}
       {draft.kind === "dialogue" && <label>Who speaks
         <Select label="Who speaks" value={draft.speaker} disabled={pending || stale}
           onChange={event => change({ speaker: event.currentTarget.value })}>
@@ -130,7 +143,7 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
     {stale ? <p role="status">The scene changed. Copy any words you need before discarding this draft.</p>
       : <p role="status">{problem(draft) ?? (sent === "unfinished" ? "Finish the current block before saving."
         : sent !== undefined && !pending ? "The line was not saved. Your draft is here."
-        : pending ? "Saving…" : add ? "Save to link these words to the shot."
+        : pending ? "Saving…" : add && draft.shotId !== LINK_LATER ? "Save to link these words to the shot."
         : shotId ? "Review the linked shots after a rewrite." : "You can link a shot later.")}</p>}
     <div>
       <Button size="sm" variant="outline" disabled={!write || pending || stale || !!problem(draft) || draft.text === block?.text}

@@ -101,11 +101,12 @@ function withScript(): ClientState {
   return state;
 }
 
-async function openLineEntry(state: ClientState) {
+async function openLineEntry(state: ClientState, start = "Shot coverage") {
   const m = await mount(state, SCENE_PATH + "?view=score");
   const button = (label: string) => all(m, ".fy-score button").find(el => el.textContent === label)! as HTMLButtonElement;
-  assert.ok(button("Shot coverage"));
-  await act(async () => { button("Shot coverage").click(); await import("../src/screens/scene-workspace/score-words.js"); });
+  const enter = all(m, "button").find(el => el.textContent === start);
+  assert.ok(enter, start);
+  await act(async () => { enter.click(); await import("../src/screens/scene-workspace/score-words.js"); });
   const select = async (label: string, value: string) => act(async () => {
     const field = q(m, `.fy-score__words-editor select[aria-label="${label}"]`)!;
     Object.defineProperty(field, "value", { configurable: true, value });
@@ -119,6 +120,64 @@ async function openLineEntry(state: ClientState) {
 }
 
 describe("the Score tab", () => {
+  it("writes an action and dialogue before the first shot, then keeps both in Read (#3818)", async () => {
+    let state = structuredClone(FIXTURE_STATE);
+    const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;
+    film.meta.kind = "film";
+    const scene = film.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    scene.shots = [];
+    delete scene.script;
+    const commands = captureCommands();
+    const { m, button, select, field } = await openLineEntry(state, "Write screenplay");
+    for (const [index, text] of ["The boat stops.", "Wait here."].entries()) {
+      await click(button(index ? "Add dialogue" : "Add action"));
+      assert.equal(q(m, 'select[aria-label="Shot for this line"]'), null);
+      await act(async () => field().onChange({ currentTarget: { value: text } }));
+      if (index) {
+        assert.ok(button("Save words").disabled);
+        await select("Who speaks", "maren-kest");
+      }
+      await click(button("Save words"));
+      assert.ok(button("Save words").disabled);
+      const command = SceneCommandSchema.parse(commands()[index]!.command);
+      assert.deepEqual(command, { kind: "append-script-block", text, ...(index ? { speaker: "maren-kest" } : {}) });
+      assert.equal(command.kind, "append-script-block");
+      const current = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+      assert.equal(commands()[index]!.baseVersion, current.version);
+      const saved = sceneCommandCandidate(state.world!, "saltlight", current, command);
+      state = structuredClone(state);
+      state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0] = { ...saved, version: current.version + 1 };
+      await act(async () => __setStateForTest(state));
+      assert.equal(q(m, ".fy-score__words-editor"), null);
+      assert.equal(all(m, '.fy-score__line[data-unmade="true"]').length, index + 1);
+      assert.ok(button("Add action"));
+    }
+    assert.equal(commands().length, 2);
+    assert.ok(button("Suggest dialogue shots"));
+  });
+
+  it("lets a writer explicitly defer the shot and keeps a draft after an unrelated addition (#3818)", async () => {
+    const state = withScript();
+    const commands = captureCommands();
+    const { m, button, select, field } = await openLineEntry(state);
+    await click(button("Add action"));
+    const text = "The lamps flare and settle.";
+    await act(async () => field().onChange({ currentTarget: { value: text } }));
+    assert.ok(button("Save words").disabled);
+    const later = all(m, 'select[aria-label="Shot for this line"] option').find(el => el.textContent === "Link a shot later");
+    await select("Shot for this line", later!.getAttribute("value")!);
+    await click(button("Save words"));
+    assert.deepEqual(commands()[0]!.command, { kind: "append-script-block", text });
+    const other = structuredClone(state);
+    const scene = other.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    scene.script!.blocks.push({ id: "blk_other", kind: "action", text });
+    scene.version++;
+    await act(async () => __setStateForTest(other));
+    assert.equal(field().value, text);
+    assert.ok(button("Save words").disabled);
+    await click(button("Discard draft"));
+  });
+
   for (const kind of ["film", "series"] as const) it(`starts a screenplay on a saved ${kind} shot and keeps the Cut intact (#3818)`, async () => {
     const state = structuredClone(FIXTURE_STATE);
     const production = state.world!.productions.find(p => p.meta.id === "saltlight")!;

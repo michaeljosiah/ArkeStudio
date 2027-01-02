@@ -74,6 +74,40 @@ const legacy = (ids: string[]): Scene =>
 
 const graph = (ids: string[]): GraphScene => migrateLegacyScene(legacy(ids));
 
+it("appends distinct lines before the first shot and never displaces shot dialogue (#3818)", () => {
+  const production = { meta: { id: "pilot", medium: "video", kind: "series" }, performances: [] };
+  const world = { productions: [production], sheets: [{ id: "ife", type: "character" },
+    { id: "ade", type: "character", retired: true }] } as unknown as WorldBundle;
+  const add = { kind: "append-script-block" as const, text: "Wait.", speaker: "ife" };
+  assert.deepEqual(SceneCommandSchema.parse(add), add);
+  for (const extra of [{ shotId: "sh_12" }, { blockId: "blk_other" }, { text: " " }, { text: " Wait." }, { text: "x".repeat(16_001) }]) {
+    assert.equal(SceneCommandSchema.safeParse({ ...add, ...extra }).success, false);
+  }
+  const empty = graph([]);
+  const first = sceneCommandCandidate(world, "pilot", empty, add);
+  assert.deepEqual(first, sceneCommandCandidate(world, "pilot", empty, add));
+  const again = sceneCommandCandidate(world, "pilot", first, add);
+  const [a, b] = again.script!.blocks;
+  assert.ok(a && b && a.id !== b.id);
+  assert.deepEqual({ ...a, id: b.id }, b);
+  assert.deepEqual(orderedShots(again), []);
+  assert.equal(empty.script, undefined);
+  for (const speaker of ["ade", "missing"]) {
+    assert.throws(() => sceneCommandCandidate(world, "pilot", empty, { ...add, speaker }), SceneOperationRefused);
+  }
+  const board = graph(["sh_12"]);
+  const shot = orderedShots(board)[0]!;
+  shot.audio = { kind: "vo", line: "Keep this.", speaker: "ife" };
+  assert.throws(() => sceneCommandCandidate(world, "pilot", board, add), SceneOperationRefused);
+  delete shot.audio;
+  shot.covers = [{ blockId: a.id, textDigest: `sha256:${sha256Hex(a.text)}` }];
+  assert.throws(() => sceneCommandCandidate(world, "pilot", board, add), SceneOperationRefused);
+  again.script!.blocks.push({ ...b });
+  assert.throws(() => sceneCommandCandidate(world, "pilot", again, add), SceneOperationRefused);
+  production.meta.kind = "visual-novel";
+  assert.throws(() => sceneCommandCandidate(world, "pilot", empty, add), SceneOperationRefused);
+});
+
 it("edits only the unlinked screenplay block, even when another speaker says the same words (#3818)", () => {
   const scene = graph(["sh_12"]);
   const first = { id: "blk_ask", kind: "dialogue" as const, speaker: "ade", text: "Wait." };

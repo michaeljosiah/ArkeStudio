@@ -111,7 +111,7 @@ describe("Arke writes Scores", () => {
     const state = withBook();
     scene(state).shots = [];
     const m = await mount(state);
-    assert.deepEqual(all(m, ".fy-score__start .ui-btn").map((button) => button.textContent), ["Adapt a chapter", "Talk to Arke", "Add first shot"]);
+    assert.deepEqual(all(m, ".fy-score__start .ui-btn").map((button) => button.textContent), ["Adapt a chapter", "Talk to Arke", "Write screenplay", "Add first shot"]);
     await click(all(m, ".fy-score__start .ui-btn")[0]!);
     assert.equal(q(m, ".fy-score__menuhead")?.textContent, "The Tide · the book");
     assert.deepEqual(all(m, ".fy-score__menurow").map((row) => row.textContent), ["1Salt", "2Neap"]);
@@ -124,7 +124,7 @@ describe("Arke writes Scores", () => {
     const state = structuredClone(FIXTURE_STATE);
     scene(state).shots = [];
     const m = await mount(state);
-    assert.deepEqual(all(m, ".fy-score__start .ui-btn").map((button) => button.textContent), ["Talk to Arke", "Add first shot"]);
+    assert.deepEqual(all(m, ".fy-score__start .ui-btn").map((button) => button.textContent), ["Talk to Arke", "Write screenplay", "Add first shot"]);
   });
 
   it("draws Arke's Score where it would stand, dashed, until its card is decided", async () => {

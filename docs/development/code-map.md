@@ -806,18 +806,21 @@ even with a shot selected. Only Send asks Arke. Proposal review still uses
 the normal scene command path. Exercise the picker in `scene-score.test.tsx`
 and conversation history in `global-chat.test.ts`.
 
-`scene-workspace/score-words.tsx` edits a saved block or adds one to a
-saved shot in Read. `screenplayEntryShots` in contracts (`arke-score.ts`)
-also gates the link from `editor-animatic-review.tsx`. It protects existing
-shot dialogue and rejects ambiguous or dangling references. Omit `blockId`
-on creation so the scene command assigns the ID and links the shot. Tests
-in `scene-score.test.tsx` and `cut-scenes.test.tsx` cover both entry points.
+Read opens `scene-workspace/score-words.tsx` from Build this scene or
+Shot coverage. In contracts (`arke-score.ts`), `screenplayEntry` returns
+no entry when a first script would hide spoken lines or IDs and links
+are unsafe. An empty list of eligible shots still allows writing.
+`screenplayEntryShots` also gates the link from `editor-animatic-review.tsx`.
+Tests in `scene-score.test.tsx` and `cut-scenes.test.tsx` cover these paths.
 `RichMarkdownEditor` reports each change immediately for this short field.
 Longer documents keep the usual delay. The editor checks whether the text
 can round-trip before opening, falling back to source when needed.
 Drafts stay in memory by world, production, scene and block, with one
 separate draft for the next line in the scene. Explicit save uses the
-original scene version. Linked lines and new entries use `set-beat-line`.
+original scene version. With a shot, use `set-beat-line` and omit
+`blockId` to create and link a new line. With no shot chosen,
+`append-script-block` adds one line at the end. Preview, save and draft
+recovery share `appendedBlockId` to distinguish repeated dialogue.
 For a saved film or episode block with no shot, `edit-unlinked-block`
 uses the block ID alone. Preview and save require unique block IDs, no
 citations on that block and an available character for dialogue. Neither
