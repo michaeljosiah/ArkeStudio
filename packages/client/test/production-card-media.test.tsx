@@ -3,7 +3,7 @@ import { it, afterEach } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
-import { newId, ulid, type ConversationActionCard, type Job, type ManifestModel, type Take } from "@arke-studio/contracts";
+import { newId, orderedShots, ulid, type ConversationActionCard, type Job, type ManifestModel, type Take } from "@arke-studio/contracts";
 import { generationCardView } from "../src/lib/generation-card-view.js";
 import { generationResultUses } from "../src/lib/generation-result-use.js";
 import { GenerationReferences, GenerationResults } from "../src/components/generation-card-body.js";
@@ -117,6 +117,40 @@ it("reads a clip's shots out before it is made: picture, seconds, camera, line a
   // A card that is not a clip of named shots has no list at all.
   delete (action.shown.body as { storyboard?: unknown }).storyboard;
   assert.equal(render().querySelector(".fy-storyboard"), null);
+});
+
+it("names the takes on a returned clip card without changing its saved approval", () => {
+  const copy = structuredClone(state), film = copy.world!.productions[0]!;
+  const shot = orderedShots(film.scenes[0]!)[0]!;
+  const first = { ...take, coversShots: [shot.id], media: "first.mp4" };
+  const second = { ...first, id: newId("tk"), media: "return.mp4" };
+  film.takes = [first, second];
+  const action = card();
+  action.status = "pending";
+  action.actionKind = "world-chat-production-take-review";
+  action.cardFamily = "take-review";
+  action.shown.title = `Accept ${second.id}`;
+  action.shown.affectedTargets = [{ kind: "shot", id: shot.id, label: shot.id }];
+  action.shown.body = { family: "take-review", mediaKind: "video", mediaId: second.id, destination: "Supper",
+    currentSelection: first.id, shot: `${shot.number} · Supper`, reviewHistory: [`Yesterday · reject for ${shot.id} · author`] };
+  const saved = structuredClone(action);
+  __setStateForTest(copy);
+  const render = () => parseHTML(renderToString(<MemoryRouter><ConversationPermissionCard action={action} conversationSeq={1} /></MemoryRouter>)).document;
+  const review = render();
+  assert.equal(review.querySelector("h3")!.textContent, "Accept Take 2");
+  assert.match(review.querySelector("article")!.getAttribute("aria-label")!, /Accept Take 2/);
+  const words = review.querySelector("article")!.textContent!;
+  assert.match(words, /Current selection: Take 1/);
+  assert.ok(words.includes(`reject for shot ${shot.number}`));
+  assert.doesNotMatch(words, /tk_|sh_\d/);
+  assert.deepEqual(action, saved);
+  action.shown.title = `Reject ${second.id}`;
+  assert.equal(render().querySelector("h3")!.textContent, "Reject Take 2");
+  action.shown.title = "Review the return";
+  assert.equal(render().querySelector("h3")!.textContent, "Review the return");
+  action.shown.title = `Accept ${second.id}`;
+  action.productionId = "another-film";
+  assert.equal(render().querySelector("h3")!.textContent, "Accept take");
 });
 
 it("retains playable receipts after jobs disappear and compares the frozen current selection with the candidate", () => {
