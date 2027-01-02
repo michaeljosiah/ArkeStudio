@@ -1,4 +1,4 @@
-import { sceneScore, scoreCoverage } from "./arke-score.js";
+import { namedMentions, sceneScore, scoreCoverage } from "./arke-score.js";
 import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { namedWithoutCitation, overrideStaleAgainst, parseMentions, propSlug, resolvePropStates, scopedLookFor, shotExclusion, shotLookId, shotLookIn, shotPlaces, shotViewChoice, shotViewRefusal } from "./planning.js";
 import { bodyReferenceLook, mainPhotoFor, normalizeViewName, orderedLocationViews } from "./reference.js";
@@ -267,7 +267,9 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     const camera = [shot.camera ?? setup?.camera, framing.size, framing.angle, shot.framing?.lens ?? setup?.lens ?? framing.lens,
       shot.framing?.focus ?? setup?.focus ?? framing.focus, shot.framing?.movement ?? setup?.movement ?? framing.movement,
       framing.pace, framing.lighting, framing.grade].filter(Boolean).join(", ");
-    directions.push(`${boundary} ${camera} ${shot.description}`,
+    const description = namedMentions(shot.description, id => cast.has(id) ? castLabel(id)
+      : nameOf(id) ?? props.find(prop => propSlug(prop.propName) === id)?.propName);
+    directions.push(`${boundary} ${camera} ${description}`,
       ...[shot.visualFacts && composition(shot.visualFacts, castLabel),
         beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
         ...(shot.beats ?? []).map(action => action.span + " " + action.text),

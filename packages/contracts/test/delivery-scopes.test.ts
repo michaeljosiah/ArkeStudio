@@ -1432,6 +1432,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const value = production({ scenes: [page], selections: {}, takes: [] });
     for (const [i, shot] of page.shots.entries()) {
       value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.description = "Open the @letter.";
       shot.propStates = [{ propId, stateId: states[i]!.id }];
     }
     value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
@@ -1439,6 +1440,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const ids = range.slots.map(item => item.clipId);
     const inspect = (clips = ids) => directTake(world, value, range, clips, 720);
     const first = inspect([ids[0]!]);
+    assert.match(first.direction, /Open the Letter\./);
     const bindings = inspect().bindings.filter(item => item.role === "prop");
     const inputs = takeInputs(bindings.map(binding => ({ binding, digest: board.hash })));
     assert.equal(inputs.inputImages.length, 1);
@@ -1457,7 +1459,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const value = production({ scenes: [page], selections: {}, takes: [] });
     for (const [i, shot] of page.shots.entries()) {
       value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
-      shot.description = "@ade at the gate";
+      shot.description = "@ade at the @gate";
       shot.view = { location: "gate", viewId: i ? "inside" : "street" };
       shot.looks = [{ sheetId: "ade", lookId: i ? "shirt" : "coat" }];
     }
@@ -1478,6 +1480,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(draft.bindings.map(item => item.path.split("/").at(-1)), ["drawing.png", "drawing.png",
       "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
     const first = page.shots[0]!, reverse = page.shots[1]!;
+    assert.match(draft.direction, /Ade at the Gate/);
+    assert.doesNotMatch(draft.direction, /@ade|@gate/);
+    assert.equal(first.description, "@ade at the @gate", "keep the editable shot's references");
     first.visualFacts = { composition: "single", confirmedAt: AT, onScreenCharacters: [
       { characterId: "ade", presentation: "face-profile", depth: "midground" },
     ] };
@@ -1493,9 +1498,9 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.doesNotMatch(single, /profile|midground/);
     reverse.visualFacts.onScreenCharacters[0]!.presentation = "body-only";
     assert.match(inspect([ids[1]!]).direction, /body only, keep the face out of frame/);
-    reverse.promptOverride = { text: "Frame the coat buttons.", sheetVersions: {}, capability: "video" };
+    reverse.promptOverride = { text: "Frame the coat buttons. @ade", sheetVersions: {}, capability: "video" };
     const manual = inspect([ids[1]!]).direction;
-    assert.match(manual, /Frame the coat buttons\./);
+    assert.match(manual, /Frame the coat buttons\. @ade/);
     assert.doesNotMatch(manual, /body only|foreground|over-the-shoulder/);
     const opening = inspect([ids[0]!]);
     const pinned = inspect([ids[1]!]);
@@ -2144,6 +2149,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
       ["face", "ADE (@ade-young)"], ["body", "ADE (@ade-young)"], ["wardrobe", "ADE (@ade-young)"], ["guide", "Ade (@ade)"],
     ]);
     assert.match(together.direction, /ADE \(@ade-young\) in the midground, face in profile/);
+    assert.match(together.direction, /A pause as Ade \(@ade\) speaks from outside\./);
     assert.match(together.direction, /Ade \(@ade\) speaks off screen/);
     assert.deepEqual(together.dialogueCues, [{ ...alone.dialogueCues![0], speaker: "Ade (@ade)" }]);
     castWorld.sheets.reverse();
