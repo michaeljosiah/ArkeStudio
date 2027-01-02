@@ -1147,7 +1147,7 @@ export function ProductionConversationBody({
   const rememberedLanguageModel = productionModel(state, productionId, "llm");
   const inheritedModel = writingAgentModel(state, "world-builder") ?? rememberedLanguageModel;
   // Only a populated catalogue can confirm a missing default. Keep its replacement local to
-  // this conversation and stop using it if the saved model changes or returns (#3868).
+  // this conversation and stop using it if the saved model changes or returns (issue 3868).
   const missing = inheritedModel && state?.app.harnessModelStatus?.status === "ready" && state.app.harnessModels?.length
     && !findHarnessModel(inheritedModel, state.app.harnessModels, state.app.manifest?.models) ? inheritedModel : undefined;
   const languageModelId = turnModelId ?? (replacement && replacement.missing === missing ? replacement.id : undefined);
@@ -1605,7 +1605,7 @@ export function ProductionConversationBody({
   const sceneDock = dock?.conversationFirst === true && ["scene", "shot", "stage", "takes"].includes(context.kind);
   // The model is a chip in the composer's row, beside attach and voice, in a dock and on the page
   // alike (design turn 190e); the models' own status is said only while there is something to say
-  // about them. The scene dock only needs a picker to recover a missing model (#3868).
+  // about them. The scene dock only needs a picker to recover a missing model (issue 3868).
   const modelChip = productionId && (!sceneDock || missing) ? (
     <ModelChip
       state={state}
