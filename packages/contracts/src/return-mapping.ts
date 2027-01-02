@@ -26,9 +26,10 @@ export interface ReturnWindow {
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
-/** R-32. The final cut determines how many extra frames the last shot
- * needs. Earlier cuts can move either way and still need review. */
-export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate">, scan: Scan | null) {
+/** R-32. A new filing can keep spare frames for checked speech before
+ * words are measured. The last camera cut still sets the default trim. */
+export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFrames" | "durationFrames" | "frameRate"> &
+  Partial<Pick<TakeRequest, "sound">>, scan: Scan | null, use: "camera" | "file" = "camera") {
   const { pieces, tailFrames, frameRate, durationFrames } = request;
   if (!scan || !tailFrames ||
     pieces.length < 2 || scan.cuts.length !== pieces.length - 1 ||
@@ -40,7 +41,11 @@ export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFram
     if (!Number.isSafeInteger(shift) || !same(cut * frameRate, frame) || Math.abs(shift) > tailFrames ||
       (i && cut <= scan.cuts[i - 1]!)) return 0;
   }
-  if (shift <= 0 || shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  if (shift < 0 || shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  if (use === "file" && request.sound === "checked-return-or-master" &&
+    (shift || scan.cuts.every((at, i) => same(at * frameRate, pieces[i + 1]!.takeStart)))) {
+    return Math.min(tailFrames, Math.floor(scan.durationSec * frameRate + 1e-6) - durationFrames);
+  }
   return shift;
 }
 

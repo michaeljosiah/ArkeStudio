@@ -98,9 +98,10 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   if (!timing?.lines.length || timing.lines.length !== lines.length) return null;
   // The complete pass must play from the same frame as its picture.
   // With measured words, compare any remaining differences after that trim.
-  const group = !slot && timing.measured && review.tailSlip && windows?.length === slots.length
+  const filedTail = review.filedTail ?? review.tailSlip;
+  const group = !slot && timing.measured && filedTail && windows?.length === slots.length
     ? returnGroupSlip(windows, review.tailSlip, request.sound === "checked-return-or-master" &&
-      review.conform?.sourceIn !== review.tailSlip ? dialogue : undefined) : null;
+      review.conform?.sourceIn !== review.tailSlip ? dialogue : undefined, filedTail) : null;
   const shift = group?.sourceIn ?? timing.shift ?? 0;
   const aligned = timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift);
   let slip = 0;

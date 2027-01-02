@@ -83,9 +83,9 @@ export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnC
   return previewReturnSlot(slot, sourceIn) && mapGroup([slot], sourceIn);
 }
 
-/** The last measured cut fixes how much tail the file owns. Checked
- * dialogue can need less than that to stay on the approved cues. */
-export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number, dialogue?: ReturnDialogue): ReturnConform | null {
+/** The last cut sets the camera trim. Measured words may need more
+ * or less of the tail that the last filed segment actually owns. */
+export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number, dialogue?: ReturnDialogue, filedTail = shift): ReturnConform | null {
   const first = windows[0], last = windows.at(-1);
   if (!first || !last || windows.length < 2 || !Number.isSafeInteger(shift) || shift < 0 ||
     shift < first.sourceIn || shift >= first.sourceEnd || last.sourceIn !== last.plannedIn + shift ||
@@ -97,12 +97,13 @@ export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number,
     if (!shift && window.sourceIn !== duration) return null;
     duration += window.duration;
   }
-  if (shift && dialogue) {
+  if (filedTail && dialogue) {
     const timing = returnTiming(dialogue, 0, duration);
     const start = timing?.shift;
     // Keep a complete final picture and every word. Never infer a slip
     // from a guide margin, one speaker alone or a different delivery.
-    if (timing?.measured && start !== undefined && Number.isSafeInteger(start) && start >= first.sourceIn && start < shift &&
+    if (timing?.measured && start !== undefined && Number.isSafeInteger(start) && start >= first.sourceIn && start !== shift &&
+      start <= filedTail && start < first.sourceEnd && start + duration <= last.sourceEnd &&
       start + duration > last.sourceIn && timing.lines.length === dialogue.cues.length &&
       timing.lines.every(line => line.firstWordFrame >= line.startFrame + start && line.lastWordEnd <= line.endFrame + start)) {
       return mapGroup(windows, start, timing.lines);

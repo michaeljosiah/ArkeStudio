@@ -1540,12 +1540,13 @@ each replacement in that entry before replaying any later voice choices.
 
 For consecutive shots, `returnTailFrames` checks each detected cut
 against the ordered tail in whole frames. Earlier cuts can shift
-either way. Only a late final cut needs spare frames. `takes/arrival.ts`
-reserves that delay in a new final segment. The plan, cost
-shares and existing segments stay intact.
-`returnGroupSlip` uses the measured final cut for a camera trim.
-For checked dialogue, it can use less of that tail when every measured
-reading needs the same shorter trim and every word fits. `mapGroup`
+either way. For checked dialogue with matching cuts or a late final cut,
+`takes/arrival.ts` reserves complete frames up to the ordered tail in
+the new final segment. The plan, cost shares and existing segments stay
+intact. `comparePass` checks the saved end before using those frames.
+`returnGroupSlip` defaults to the camera trim. Checked dialogue can
+use a longer or shorter trim when every measured reading needs the
+same offset, every word fits and each shot stays visible. `mapGroup`
 follows the transitions between the chosen frames. Any moved cut
 requires comparison and prevents automatic placement. `placedReturnConform`
 checks the actual segments again. `returnGuideCheck` verifies the recorded

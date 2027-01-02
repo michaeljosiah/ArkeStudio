@@ -2058,8 +2058,18 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     late.dialogue = measured;
     assert.equal(returnPictureProposals(late)[0]?.sourceIn, 6, "a muted order keeps its camera trim");
     late.decision.request.sound = "checked-return-or-master";
-    for (const delay of [3, 0]) {
+    for (const [firstCut, lastCut, delay] of [[47, 106, 3], [47, 106, 0], [50, 100, 3]] as const) {
       const preview = structuredClone(late);
+      if (lastCut === 100) {
+        // The camera was on time. Only the spoken words need the reserved frames.
+        preview.cuts = [firstCut, lastCut];
+        preview.findings = [];
+        preview.tailSlip = 0;
+        preview.filedTail = 6;
+        preview.slots[0]!.filed!.outSec = preview.slots[1]!.filed!.inSec = firstCut / 24;
+        preview.slots[1]!.filed!.outSec = preview.slots[2]!.filed!.inSec = lastCut / 24;
+        preview.mapping = returnWindows(preview.slots, { ...scan, cuts: preview.cuts.map(at => at / 24) }, preview.fps, scan.durationSec);
+      }
       for (const cue of preview.dialogue.cues) {
         cue.firstWordFrame = cue.master!.firstWordFrame + delay;
         cue.lastWordEnd = cue.master!.lastWordEnd + delay;
@@ -2067,14 +2077,14 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
       const [conform] = returnPictureProposals(preview);
       assert.equal(conform?.sourceIn, delay);
       await act(async () => root.render(<ReturnMonitor world={world} review={preview} />));
-      await click("Proposed cut · " + (106 - delay));
-      expectPictureFrame(video, 106);
+      await click("Proposed cut · " + (lastCut - delay));
+      expectPictureFrame(video, lastCut);
       await click("Ife · first word 14");
       expectPictureFrame(video, 14 + delay);
       await click("Return to approved plan");
       await act(async () => root.render(<ReturnMonitor world={world} review={{ ...preview, conform }} />));
-      await click("Detected · 47");
-      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${47 - delay} · On Cut sh_13`));
+      await click("Detected · " + firstCut);
+      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${firstCut - delay} · On Cut sh_13`));
     }
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);

@@ -1817,10 +1817,12 @@ function matchingLook(film: ProductionBundle, take: Take): TakeLookInput {
     light: { answer: "holds" }, camera: { answer: "as-written" } };
 }
 
-for (const order of ["picture first", "words first", "ordered tail", "local masters", "superseded", "reopened", "opted out", "failed look"] as const) {
+for (const order of ["picture first", "words first", "ordered tail", "unused tail",
+  "local masters", "superseded", "reopened", "opted out", "failed look"] as const) {
   it("places only a fully checked live return once · " + order + " (#3827)", { skip: !hasMediaTools }, async t => {
     const delay = order === "ordered tail" ? 6 : 0;
-    const fixture = await dialogue(t, { series: true, replySec: 3 - delay / 24 });
+    const tail = order === "unused tail" ? 6 : delay;
+    const fixture = await dialogue(t, { series: true, replySec: 3 - tail / 24 });
     const { production, base, cut, recordings, dir, productionId } = fixture;
     const { service, jobs, quote } = await quotedDialogue(fixture);
     const ids = cut.range.slots.map(item => item.clipId);
@@ -1843,7 +1845,7 @@ for (const order of ["picture first", "words first", "ordered tail", "local mast
     const looks = segments.map(take => matchingLook(production(), take));
     const assess = () => fileTakeLooks(store, productionId, looks, { by: "test", requestId: ulid() });
     const check = async () => {
-      if (order === "words first" || delay) {
+      if (order === "words first" || tail) {
         await checkSegmentWords(store, segments, lines, 18 + delay, 90 + delay);
         for (const shot of segments) {
           const items = production().takeChecks![shot.id]!.items;
@@ -1890,7 +1892,7 @@ for (const order of ["picture first", "words first", "ordered tail", "local mast
       looks[1]!.presence = { answer: "throughout" };
       await assess();
     }
-    if (order !== "picture first" && order !== "words first" && order !== "local masters" && !delay) {
+    if (order !== "picture first" && order !== "words first" && order !== "local masters" && !tail) {
       assert.deepEqual(production().selections, initial.selections);
       assert.deepEqual(production().timeline, initial.timeline);
       return;
@@ -1898,9 +1900,9 @@ for (const order of ["picture first", "words first", "ordered tail", "local mast
     assert.deepEqual(segments.map(take => production().selections[take.coversShots[0]!]!.acceptedTakeId), segments.map(take => take.id));
     const placed = captureAnimaticRange(production(), store.getBundle().artifacts, fixture.sceneId);
     assert.ok(placed.ok);
-    if (delay) {
-      assert.deepEqual(placed.range.slots.map(s => s.sourceInSec * 24), [6, 78]);
-      assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
+    if (tail) {
+      assert.deepEqual(placed.range.slots.map(s => s.sourceInSec * 24), [delay, 72 + delay]);
+      assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [12 + delay, 84 + delay]);
       assert.deepEqual(placed.range.slots.map(s => [s.startFrame, s.endFrame]), cut.range.slots.map(s => [s.startFrame, s.endFrame]));
       assert.equal(filmReturnWarning(production(), placed.range.plan, store.getBundle().artifacts), null);
     }
@@ -1917,7 +1919,7 @@ for (const order of ["picture first", "words first", "ordered tail", "local mast
     await applyHumanTimelineCommand(store, productionId, { kind: "undo", baseRevision: restore.baseRevision });
     await assess();
     assert.deepEqual(production().selections, initial.selections, "checking a second time cannot undo a rejection");
-    if (delay) {
+    if (tail) {
       const world = store.getBundle();
       const ready = checkedWorkingReturn(production(), pass, world);
       assert.ok(ready && ready !== "waiting", "the measured edit fits but the order has been consumed");
@@ -2151,8 +2153,10 @@ for (const replyTiming of ["aligned", "short", "early"]) it(replyTiming === "ear
   }
 });
 
-for (const [firstCut, delay] of [[75, 6], [69, 6], [69, 3], [69, 0]] as const) it(
-  `keeps both readings on cue across cuts at ${firstCut} and 144 with voices ${delay} frames late in Episode 2 scene 5 (#3827)`,
+for (const [firstCut, finalCut, delay] of [
+  [75, 144, 6], [69, 144, 6], [69, 144, 3], [69, 144, 0], [72, 138, 0], [72, 138, 3], [69, 141, 6],
+] as const) it(
+  `keeps both readings on cue across cuts at ${firstCut} and ${finalCut} with voices ${delay} frames late in Episode 2 scene 5 (#3827)`,
   { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true, replySec: 2.75 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
@@ -2164,24 +2168,24 @@ for (const [firstCut, delay] of [[75, 6], [69, 6], [69, 3], [69, 0]] as const) i
   await mkdir(join(dir, incoming), { recursive: true });
   const movie = incoming + "/take.mp4";
   const ms = delay * 1000 / 24;
-  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, firstCut / 24, [500 + ms, 3500 + ms], 6));
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, firstCut / 24, [500 + ms, 3500 + ms], finalCut / 24));
   const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
   const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
   assert.ok(pass && segments.length === 3);
   const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
-  assert.deepEqual(review().cuts, [firstCut, 144]);
-  assert.equal(segments[2]!.segment!.outSec * 24, 216);
+  assert.deepEqual(review().cuts, [firstCut, finalCut]);
   await checkSegmentWords(store, segments, await measureMasters(fixture), 18 + delay, 90 + delay);
+  assert.equal(segments[2]!.segment!.outSec * 24, 216);
   const before = structuredClone(production());
   const { artifacts } = store.getBundle();
   assert.equal(returnDialogueAudition(review())?.sourceIn, delay);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
   assert.deepEqual(pair.checked.pauses, []);
-  const workingCut = firstCut - delay, lastCut = 144 - delay;
+  const workingCut = firstCut - delay, lastCut = finalCut - delay;
   assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]),
-    [[72, workingCut], ...(lastCut === 138 ? [] : [[138, lastCut]])]);
-  assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), null);
+    [[72, workingCut], [138, lastCut]].filter(([from, to]) => from !== to));
+  if (pair.proposal.moves.length) assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), null);
   assert.deepEqual(returnPictureChange(production(), review(), pair.proposal.id)?.proposal, pair.proposal);
   const shorter = structuredClone(before);
   shorter.takeChecks![segments[1]!.id]!.returnSpeech!.words.at(-1)!.endSec -= 2 / 24;
@@ -2199,10 +2203,10 @@ for (const [firstCut, delay] of [[75, 6], [69, 6], [69, 3], [69, 0]] as const) i
   if (!placed.ok) throw new Error(placed.reason);
   const start = cut.range.startFrame;
   assert.deepEqual(placed.range.slots.map(s => [s.startFrame - start, s.endFrame - start, s.sourceInSec * 24]),
-    [[0, workingCut, delay], [workingCut, lastCut, firstCut], [lastCut, 210, 144]]);
+    [[0, workingCut, delay], [workingCut, lastCut, firstCut], [lastCut, 210, finalCut]]);
   assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [12 + delay, 84 + delay]);
   assert.equal(returnDialogueAudition(review())?.sourceIn, delay);
-  if (delay === 6) {
+  if (delay === 6 && finalCut === 144) {
     // Rechecking the words cannot rewrite an older camera-aligned edit.
     const older = structuredClone(production());
     for (const segment of segments) for (const word of older.takeChecks![segment.id]!.returnSpeech!.words) {
