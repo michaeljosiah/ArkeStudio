@@ -751,6 +751,10 @@ against the script block before resolving mentions for display. Confirming one
 changed link sends a versioned `edit-shot` through `useSceneWriter`.
 `actionLinkChoices` also offers unlinked shots for an action and can
 replace repeated citations on one shot. It excludes dialogue and ambiguous IDs.
+`hasShotOnlyLine` protects a shot's own dialogue or voiceover from a first
+coverage link. Both pickers and `screenplayEntryShots` omit that shot.
+`sceneCommandCandidate` checks `edit-shot` for the same conflict during
+preview and save. The shot's **Edit line** command stays available.
 `dialogueLinkChoices` uses the same citation edit for a missing dialogue
 link or repeated links on one shot. It checks `screenplayEntryShots`,
 preserves shot-only speech and limits an unlinked line with a selected

@@ -1095,6 +1095,13 @@ its own voiceover stays available to play. Run `score-sound.test.ts` in
 contracts, `scene-score.test.tsx` in the client and
 `productions/scene-commands.test.ts` in the coordinator.
 
+In the Saltlight fixture, give the scene a new screenplay action. Keep
+the voiceover on shot 12 and dialogue on shot 14. Check that only 13
+and 15 are offered for the action and for a new line. Try to link the
+action to 12 or 14 through a scene command. Preview and save should
+refuse it without a write. Link 13, reopen and check that both original
+readings still resolve. The test uses shot IDs `sh_12` through `sh_15`.
+
 #### Rewrite a linked line
 
 In a disposable scene, link the same dialogue to two shots. In **Read**

@@ -200,6 +200,12 @@ After a rewrite, check each shot marked **Text changed**. Choose **Still
 covers this line** beside a shot only if it works with the new words. This
 updates that link alone. It doesn’t approve a performance or the animatic.
 Leave uncertain links unchanged. The action picker cannot assign a reading.
+
+If a shot has its own dialogue or voiceover and no screenplay links,
+its words still belong to that shot. Read leaves it out of **Link shot**
+and **Shot for this line** so a new link cannot hide the words. Choose
+another view for the action. To change the spoken line itself, open
+the shot and choose **Edit line**.
 If two script blocks share the same ID, you can inspect
 the shot but can’t confirm the link here.
 
