@@ -9,7 +9,8 @@ function frames(n: number) {
 }
 
 /** Only preview intervals. The separate apply action owns the edit. */
-export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, preview, compare, play, playing, slotButtons }: {
+export const ReturnSlotPreview = memo(function ReturnSlotPreview({ shotName, review, preview, compare, play, playing, slotButtons }: {
+  shotName: (id: string) => string;
   review: Review; preview: SlotPreview | null; compare: (value: SlotPreview | null, last?: boolean) => void;
   play: () => void; playing: boolean;
   slotButtons?: Map<string, HTMLButtonElement>;
@@ -22,7 +23,7 @@ export const ReturnSlotPreview = memo(function ReturnSlotPreview({ review, previ
     const active = preview?.clipId === clipId ? preview : null;
     const start = active?.start ?? suggestedIn;
     const cue = review.info?.hasAudio ? returnCueSlip(slot, dialogue) : null;
-    const heading = shotId + " · scene frames " + sceneStart + "–" + (sceneStart + duration - 1);
+    const heading = shotName(shotId) + " · scene frames " + sceneStart + "–" + (sceneStart + duration - 1);
     return <div key={clipId} role="group" aria-label={heading} style={{ marginBlock: 8 }}>
       <strong>{heading}</strong>
       <p>Measured picture · {frames(Math.max(0, sourceEnd - sourceIn))} available · {frames(duration)} needed</p>

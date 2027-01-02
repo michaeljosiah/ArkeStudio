@@ -6,6 +6,7 @@ import {
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { shotLabel } from "../lib/selectors.js";
 import { pictureSeekSec } from "../lib/cut-playback.js";
 import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
 import { Button } from "./ui.js";
@@ -24,7 +25,7 @@ function edgeLabel(edge?: "cut" | "plan" | "take") {
 
 type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
-function OriginalTiming({ review }: { review: Review }) {
+function OriginalTiming({ review, shotName }: { review: Review; shotName: (id: string) => string }) {
   const { slots, cuts, mapping, dialogue, info, fps } = review;
   if (slots.length < 2 && !dialogue.cues.length) return null;
   // Pair only the complete scan with its verified segments. An extra or
@@ -37,13 +38,13 @@ function OriginalTiming({ review }: { review: Review }) {
     <summary>Timing before trims</summary>
     <p>Take Score → original file · Frames from zero at {fps} fps</p>
     {slots.slice(1).map(({ clipId, shotId, takeStart }, i) => <p key={clipId}>
-      Cut to {shotId} · {paired ? compare(takeStart, cuts[i]!) : takeStart + " · No confirmed match"}
+      Cut to {shotName(shotId)} · {paired ? compare(takeStart, cuts[i]!) : takeStart + " · No confirmed match"}
     </p>)}
     {dialogue.cues.map(({ speaker }, i) => {
       const line = lines?.length === dialogue.cues.length ? lines[i] : undefined;
       return <p key={i}>Line {i + 1} · {speaker} · {line?.master ? <>
         First spoken frame {compare(line.master.firstWordFrame, line.firstWordFrame)} · Last spoken frame {compare(line.master.lastWordEnd - 1, line.lastWordEnd - 1)}
-      </> : "Word comparison unavailable"}</p>;
+      </> : info?.hasAudio === false && !dialogue.heard.length ? "Silent file" : "Word comparison unavailable"}</p>;
     })}
     {!!dialogue.cues.length && <p>Names follow the script. Check the speaker and visible movement separately.</p>}
   </details>;
@@ -53,6 +54,7 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, pictureOffset, seek
   review: Review; frame: number; guideFrame: number; sourceIn: number | null; pictureOffset: number; seek: (at: number) => void;
 }) {
   const { cues, heard, differences, unavailable } = review.dialogue;
+  const silent = review.info?.hasAudio === false && !heard.length;
   // Only guide positions follow the picture trim. Transcript words
   // already use source frames and must keep their measured positions.
   const sourceCues = pictureOffset ? cues.map(cue => ({ ...cue,
@@ -76,9 +78,10 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, pictureOffset, seek
     </>;
   };
   return <section aria-label="Return dialogue">
-    <strong>Dialogue · source frames</strong>
-    {unavailable && <p>{unavailable} Word comparison unavailable.</p>}
-    {!unavailable && <p>{differences.length ? "Check the highlighted words." : heard.some(word => word.probability < .5)
+    <strong>{silent ? "Approved cues" : "Dialogue"} · source frames</strong>
+    {silent ? <p>This file is silent. Compare the picture with the approved sound.</p>
+      : unavailable ? <p>{unavailable} Word comparison unavailable.</p>
+      : <p>{differences.length ? "Check the highlighted words." : heard.some(word => word.probability < .5)
       ? "Review the uncertain words in the local transcript." : heard.length
       ? "The transcript follows the approved words in order." : "No words expected or detected in the checked sound."}</p>}
     {sourceCues.map(({ speaker, text, startFrame, endFrame, firstWordFrame, lastWordEnd, wholeReading, master }, i) =>
@@ -116,9 +119,9 @@ function ReturnSpeech({ review, frame, guideFrame, sourceIn, pictureOffset, seek
         </div>
       </details>
     </>}
-    {differences.length > 0 && <ul>{differences.map(({ frame: at, text, kind }, i) =>
+    {!silent && differences.length > 0 && <ul>{differences.map(({ frame: at, text, kind }, i) =>
       <li key={i}>{jump(kind === "extra" ? at : at + pictureOffset, kind === "extra" ? "Extra word" : "Missing from cue")} <mark>{text}</mark></li>)}</ul>}
-    <p>Speaker identity is unverified. A cue can include leading silence. Listening leaves the Cut unchanged.</p>
+    {!silent && <p>Speaker identity is unverified. A cue can include leading silence. Listening leaves the Cut unchanged.</p>}
   </section>;
 }
 
@@ -158,6 +161,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   cursor: number; setCursor: (frame: number) => void;
 }) {
   const slug = world?.meta.slug;
+  const source = world?.productions?.find(item => item.meta.id === review.decision.request.productionId);
+  const shotName = useCallback((id: string) => shotLabel(source, id, "Shot"), [source]);
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -454,9 +459,9 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       setSound(null);
       setMixFailed(true);
     }} />}
-    <label>Source frame {frame}{planned && <> · {comparedShot && "Approved "}{planned.shotId} · {review.revisedSync ? "Original scene" : "Scene"} frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
+    <label>Source frame {frame}{planned && <> · {comparedShot && "Approved "}{shotName(planned.shotId)} · {review.revisedSync ? "Original scene" : "Scene"} frame {planned.sceneFrame}</>}{mapped && " · Slot preview"}
       {review.revisedSync && interval && <> · Revised scene frame {interval.sceneStart + frame - interval.sourceIn}</>}
-      {comparedShot && <> · {group ? "Proposed" : "On Cut"} {comparedShot.shotId}</>}
+      {comparedShot && <> · {group ? "Proposed" : "On Cut"} {shotName(comparedShot.shotId)}</>}
       <input type="range" min={0} max={length - 1} step={1} value={frame} style={{ width: "100%", margin: 0 }}
         aria-label="Return frame at Cut speed" onChange={event => step(event.currentTarget.valueAsNumber)} />
     </label>
@@ -474,7 +479,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       <Button size="sm" disabled={frame === 0} onClick={() => step(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => step(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart + pictureOffset >= length}
-        onClick={() => jump(slot.takeStart + pictureOffset)}>{slot.shotId} · {slot.takeStart + pictureOffset}</Button>)}
+        onClick={() => jump(slot.takeStart + pictureOffset)}>{shotName(slot.shotId)} · {slot.takeStart + pictureOffset}</Button>)}
       {review.cuts?.map((at, i) => <Button key={i} size="sm" variant="outline" disabled={at >= length}
         onClick={() => jump(at)}>Detected · {at}</Button>)}
     </div>
@@ -483,8 +488,8 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
       A background clip is too short for the full dip. The dialogue preview keeps the original dip for this line.
       Compare with the approved sound.
     </p>)}
-    <OriginalTiming review={review} />
-    {placed && <p>The Cut uses {placed.shotId} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
+    <OriginalTiming shotName={shotName} review={review} />
+    {placed && <p>The Cut uses {shotName(placed.shotId)} from source frames {placed.takeStart}–{placed.takeEnd - 1}.
       {" "}Both cuts stay in place.</p>}
     {placedGroup && <p>The Cut uses source frames {placedGroup.sourceIn}–{placedGroup.sourceEnd - 1}.
       {!placedGroup.moves.length && " The approved cuts stay in place."}</p>}
@@ -501,7 +506,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
     {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
     {syncInterrupted && <p role="status">The voice and picture didn’t play together throughout. Watch the passage again.</p>}
     {!failed && review.revisedSync && passages.length > 0 && <p>Watch with master uses the revised animatic. Check each passage against the new mix.</p>}
-    {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel passages={passages} voiceIds={voiceIds}
+    {!failed && productionId && passages.length > 0 && <ReturnSyncReviewPanel shotName={shotName} passages={passages} voiceIds={voiceIds}
       frame={group || (mapped && mapped.takeStart !== placed?.takeStart) ? null : frame}
       worldId={world.meta.worldId} productionId={productionId} seek={seekPassage} watch={playPassage} watched={syncKey} playing={playing || preparing}
       repairs={({ interval, latest }) => {
@@ -521,9 +526,9 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
             onClick={() => retakeButton.current?.focus()}>Go to retake</Button>}
         </div>;
       }} />}
-    {!failed && <ReturnConformPreview proposals={proposals} active={group?.id ?? null} playing={playing}
+    {!failed && <ReturnConformPreview shotName={shotName} proposals={proposals} active={group?.id ?? null} playing={playing}
       compare={compareGroup} play={playGroup} close={closeGroup} />}
-    {!failed && <ReturnSlotPreview review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} slotButtons={slotButtons.current} />}
+    {!failed && <ReturnSlotPreview shotName={shotName} review={review} preview={mapped ? preview : null} compare={compare} play={playSlot} playing={playing} slotButtons={slotButtons.current} />}
     {!failed && !review.conform && <ReturnConformAction world={world} review={review} groupId={group?.id ?? mapped?.clipId}
       sourceInFrame={mapped?.takeStart} firstWord={preview?.origin === "First word"} disabled={playing || preparing} />}
     <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} retakeButton={retakeButton}

@@ -2010,7 +2010,17 @@ question. In the disposable copy, use the returned silent wide shot,
 reopen and compare frame 24 against the retained drawing. Undo, reopen and
 check the approval, selected readings and original mix again. Both movies
 also pass through the export and transcript checks above. The profile for
-manual testing has no approval.
+manual testing has no approval unless you request a simulated return.
+
+For the [returned-take walkthrough](../make-your-first-dialogue-scene.md#review-a-simulated-return),
+run `node --import tsx scripts/film-supper/rehearse.mts --review-return`.
+This implies `--check-words`. Add `--masters` for the 114-frame opening.
+The newly generated **Supper · Offline return** profile keeps the practice
+approval and one completed simulated job. The script closes the world before
+copying it for the switch, Undo and two export checks. Open the printed
+profile on the original drawings. Verify both readings are selected, the
+opening return is available for review and accepting it keeps approval.
+Never treat this local footage or the simulated price as live evidence.
 
 ### Source frames at a fractional rate
 

@@ -874,8 +874,9 @@ exports. Its sibling `readings.mts` uses the local performance, selection and
 placement commands. With `--check-words` or `--masters`, `cut.mts` also checks the approval,
 retained media and Take Score across replacement and Undo. `return.mts` runs
 the opening shot through the coordinator queue, Take arrival and review
-with a local double for pricing and footage. These edits run in a temporary
-copy so the practice profile opens on the drawings.
+with a local double for pricing and footage. With `--review-return`, the
+fresh practice profile keeps the simulated approval and returned wide shot.
+The switch, Undo and trim checks always run in a temporary copy.
 
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticWithSlots` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. For an empty
