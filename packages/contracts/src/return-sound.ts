@@ -98,7 +98,10 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
   if (!timing?.lines.length || timing.lines.length !== lines.length) return null;
   // The complete pass must play from the same frame as its picture.
   // With measured words, compare any remaining differences after that trim.
-  const shift = !slot && timing.measured && review.tailSlip ? review.tailSlip : timing.shift ?? 0;
+  const group = !slot && timing.measured && review.tailSlip && windows?.length === slots.length
+    ? returnGroupSlip(windows, review.tailSlip, request.sound === "checked-return-or-master" &&
+      review.conform?.sourceIn !== review.tailSlip ? dialogue : undefined) : null;
+  const shift = group?.sourceIn ?? timing.shift ?? 0;
   const aligned = timing.lines.every(line => line.master && line.lastWordEnd === line.master.lastWordEnd + shift);
   let slip = 0;
   if (slot) {
@@ -114,10 +117,11 @@ export function returnDialogueAudition(review: NonNullable<ReturnType<typeof top
     }
     if (!cue.shift && (slots.length < 2 || review.findings.length || request.sound !== "checked-return-or-master")) return null;
     slip = cue.shift;
-  } else if (shift > 0 && (aligned || (timing.measured && (slots.length === 1 || review.tailSlip === shift))) &&
-    range.sourceEnd + shift <= sourceFrames &&
-    windows?.length === slots.length && (slots.length > 1 && review.tailSlip === shift ? returnGroupSlip(windows, shift)
-      : windows.every(item => previewReturnSlot(item, item.plannedIn + shift)))) {
+  } else if (group) {
+    if (group.sourceEnd <= sourceFrames) slip = group.sourceIn;
+  } else if (shift > 0 && (aligned || (timing.measured && slots.length === 1)) &&
+    range.sourceEnd + shift <= sourceFrames && windows?.length === slots.length &&
+    windows.every(item => previewReturnSlot(item, item.plannedIn + shift))) {
     slip = shift;
   }
   const sourceIn = range.sourceIn + slip;

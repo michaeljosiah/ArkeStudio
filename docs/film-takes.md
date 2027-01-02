@@ -1727,6 +1727,13 @@ only offers this trim when the last shot has the spare frames and
 each measured cut is within the allowance on the order. Earlier
 filings keep their original limits.
 
+Now suppose the same movie cuts at 69 and 144, but both readings
+start only three frames late. With **Use picture and checked dialogue**,
+Studio can start at source frame 3. The reaction starts at 66 and the
+last shot at 141. Both voices stay on cue. If both speakers were on
+time, the movie can start at frame 0. Compare both cuts and listen
+before placing the take. A saved edit keeps the trim you chose.
+
 If a reaction changes the pause as well as the cut, check the new
 picture frame above **Review pause change**. Listen to both sides of
 the reply before confirming. **Cancel** leaves both changes out.

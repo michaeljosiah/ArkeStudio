@@ -1539,8 +1539,10 @@ against the ordered tail in whole frames. Earlier cuts can shift
 either way. Only a late final cut needs spare frames. `takes/arrival.ts`
 reserves that delay in a new final segment. The plan, cost
 shares and existing segments stay intact.
-`returnGroupSlip` trims the first picture and keeps the last cut on
-time. `mapGroup` follows the transitions between them. Any moved cut
+`returnGroupSlip` uses the measured final cut for a camera trim.
+For checked dialogue, it can use less of that tail when every measured
+reading needs the same shorter trim and every word fits. `mapGroup`
+follows the transitions between the chosen frames. Any moved cut
 requires comparison and prevents automatic placement. `placedReturnConform`
 checks the actual segments again. `returnGuideCheck` verifies the recorded
 guides for both audition and placement. `return-voices.ts` compares both

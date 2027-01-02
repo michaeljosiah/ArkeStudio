@@ -705,13 +705,13 @@ export function deliveryProbe(store: WorldStore, encode = false) {
 
 /** The three patterns have no visible speakers. Check the full scene on the episode clock. */
 export async function checkThreeShotExport(store: WorldStore, review: NonNullable<ReturnType<typeof topviewReturnReview>>,
-  start: number, plan: RenderPlan, trim = 0) {
+  start: number, plan: RenderPlan, trim = 0, duration = 216) {
   const { productionId, coordinator, deliver } = deliveryProbe(store, true);
   for (const { interval } of returnSyncIntervals(review)) {
     await reviewReturnSync(store, { kind: "review-return-sync", worldId: store.worldId, productionId,
       requestId: ulid(), previousId: null, interval, decision: { kind: "offscreen" } });
   }
-  const duration = 216 - trim;
+  assert.ok(trim + duration <= 216);
   const result = await deliver(start, start + duration);
   await coordinator["changeLog"].drain();
   assert.ok(result?.status === "done" && result.output, result?.error ?? "Expected a three-shot export");

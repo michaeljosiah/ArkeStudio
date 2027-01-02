@@ -1493,6 +1493,14 @@ cut at 138. Reject automatic placement and a final segment ending
 at 210. Shorten the reply by two frames and check the longer closing
 pause needs confirmation. Place the original group, reopen, Undo and Redo. Decode all
 210 frames against movie frames 6–215 and check both audio channels.
+
+Repeat the 69 and 144 case with both readings three frames late.
+Expect cuts at 66 and 141. Decode frames 3–212. With both voices
+on time, expect cuts at 69 and 144 and frames 0–209. The 210-frame
+scene and its neighbours must keep their outside edges in both cases.
+Recheck a saved six-frame trim with new word timings and verify the
+picture still uses the saved edit.
+
 `return-mapping.test.ts` checks both directions of the interior move,
 short coverage, a missing tail frame, fractional cuts and extra cuts.
 In the monitor, compare the approved drawing, proposed shot and saved
