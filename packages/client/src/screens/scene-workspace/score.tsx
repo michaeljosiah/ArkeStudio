@@ -197,7 +197,7 @@ export function SceneScoreRead({
           add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
       </Suspense>}
       {coverage && scene.script && canEditScreenplay(production, scene) && <Suspense fallback={null}>
-        <ScreenplayTools key={`${newLine}:${scene.version}`} blocks={scene.script.blocks} characters={characters} write={write} />
+        <ScreenplayTools key={`${newLine}:${scene.version}`} production={production} scene={scene} blocks={scene.script.blocks} characters={characters} write={write} />
       </Suspense>}
       {!!coverage?.size && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
       {!!coverage?.size && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>

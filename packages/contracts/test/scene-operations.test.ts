@@ -74,6 +74,67 @@ const legacy = (ids: string[]): Scene =>
 
 const graph = (ids: string[]): GraphScene => migrateLegacyScene(legacy(ids));
 
+it("joins adjacent lines by ID without assigning either shot or recording to new words (#3818)", () => {
+  const scene = graph(["sh_12", "sh_13"]);
+  const first = { id: "blk_ask", kind: "dialogue" as const, speaker: "ade", text: "Wait." };
+  const second = { ...first, id: "blk_again" };
+  const reply = { ...first, id: "blk_reply", speaker: "ife" };
+  scene.script = { blocks: [first, second, reply] };
+  const shots = orderedShots(scene);
+  const link = { blockId: first.id, textDigest: `sha256:${sha256Hex(first.text)}` };
+  shots[0]!.covers = [link];
+  shots[1]!.covers = [link, { ...link, blockId: reply.id }];
+  const world = { productions: [{ meta: { id: "pilot", medium: "video", kind: "film" }, performances: [
+    { target: { sceneId: scene.id, blockId: first.id } }, { target: { sceneId: "sc_elsewhere", blockId: second.id } },
+  ] }] } as unknown as WorldBundle;
+  const join = { kind: "join-script-blocks" as const, blockId: first.id, nextBlockId: second.id };
+  assert.deepEqual(SceneCommandSchema.parse(join), join);
+  assert.ok(!SceneCommandSchema.safeParse({ ...join, text: "Say something else" }).success);
+  assert.ok(ModelWorldChatActionSchema.safeParse({ kind: "production-scene-command", productionId: "pilot",
+    sceneId: scene.id, command: join, checkReceiptIds: [newId("check")] }).success);
+  const original = structuredClone(scene);
+  const apply = () => sceneCommandCandidate(world, "pilot", scene, join);
+  const next = apply();
+  assert.deepEqual(scene, original);
+  assert.deepEqual(next, { ...original, script: { blocks: [{ ...first, text: "Wait. Wait." }, reply] } });
+  assert.deepEqual([...scoreCoverage(next)].map(([key, links]) => [key, links.map(link => link.status)]), [
+    [first.id, ["changed", "changed"]], [reply.id, ["fresh"]],
+  ]);
+  assert.throws(() => sceneCommandCandidate(world, "pilot", next, join), SceneOperationRefused);
+  for (const change of [{ speaker: "ife" }, { kind: "action" as const }, { id: "blk_added-echo" }, { text: "  " }]) {
+    const other = { ...second, ...change };
+    scene.script.blocks = [first, other, reply];
+    assert.throws(() => sceneCommandCandidate(world, "pilot", scene, { ...join, nextBlockId: other.id }), SceneOperationRefused);
+  }
+  scene.script.blocks = [first, reply, second];
+  assert.throws(apply, SceneOperationRefused);
+  scene.script.blocks = [first, second, { ...reply, id: second.id }];
+  assert.throws(apply, SceneOperationRefused);
+  scene.script.blocks = [first, { ...second, text: "w".repeat(16_000) }];
+  assert.throws(apply, SceneOperationRefused);
+  scene.script.blocks = [first, second, reply];
+  scene.score = { lines: { [first.id]: { playing: "Quietly" } } };
+  assert.deepEqual(apply().score, scene.score);
+  scene.score = { lines: { [second.id]: { pauseSec: 1 } } };
+  assert.throws(apply, SceneOperationRefused);
+  scene.score = { beats: [{ id: "bt_reply", from: second.id }] };
+  assert.throws(apply, SceneOperationRefused);
+  scene.score = { spots: [{ id: "sp_door", takeId: "tk_door", atSec: 1, lane: "effect", followWord: second.id, by: "person" }] };
+  assert.throws(apply, SceneOperationRefused);
+  scene.score = { spots: [{ id: "sp_line", takeId: "tk_next", atSec: 1, lane: "line", blockId: second.id, by: "arke" }] };
+  assert.throws(apply, SceneOperationRefused);
+  scene.score = { sound: { cues: [{ blockId: second.id, text: "Door closes" }] } };
+  assert.throws(apply, SceneOperationRefused);
+  scene.score = { setUps: [{ letter: "A", camera: "Wide", lines: [second.id] }] };
+  assert.throws(apply, SceneOperationRefused);
+  delete scene.score;
+  shots[1]!.covers.push({ ...link, blockId: second.id });
+  assert.throws(apply, SceneOperationRefused);
+  shots[1]!.covers.pop();
+  world.productions[0]!.performances[1]!.target.sceneId = scene.id;
+  assert.throws(apply, SceneOperationRefused);
+});
+
 it("splits only the named line, keeping both old citations for review and the next reading current (#3818)", () => {
   const scene = graph(["sh_12", "sh_13"]);
   const first = { id: "blk_added-ask", kind: "dialogue" as const, speaker: "ade", text: "Wait.  Look at @ife." };

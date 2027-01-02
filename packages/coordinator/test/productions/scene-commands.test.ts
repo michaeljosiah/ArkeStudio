@@ -69,7 +69,7 @@ async function worldPrint(dir: string): Promise<string> {
 const shotIds = (record: SceneRecord): string[] => orderedShots(record).map((shot) => shot.id);
 
 describe("manual beat lines (#1384)", () => {
-  it("splits one action, reopens the two parts and refuses a stale repeat without writing (#3818)", async () => {
+  it("splits and rejoins an action, restoring the cited words and refusing stale repeats (#3818)", async () => {
     const dir = await makeTempWorld();
     const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
     const raw = JSON.parse(await readFile(path, "utf8"));
@@ -95,6 +95,19 @@ describe("manual beat lines (#1384)", () => {
     assert.deepEqual(scene.script?.blocks, [{ ...action, text: "She waits." }, { ...action, id, text: "The tide turns." }]);
     assert.deepEqual(orderedShots(scene), raw.shots);
     assert.deepEqual([...scoreCoverage(scene).values()].map(links => links.map(link => link.status)), [["changed"], []]);
+    const rejoin = { ...split, baseVersion: scene.version,
+      command: sceneCommandFrom({ kind: "join-script-blocks", blockId: action.id, nextBlockId: id }) };
+    await applySceneCommand(reopened, rejoin);
+    const saved = await worldPrint(dir);
+    await assert.rejects(applySceneCommand(reopened, rejoin), SceneVersionMoved);
+    await assert.rejects(applySceneCommand(reopened, { ...rejoin, baseVersion: scene.version + 1 }), SceneOperationRefused);
+    assert.equal(await worldPrint(dir), saved);
+    await reopened.reload();
+    const restored = reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === SCENE_ID)!;
+    assert.equal(restored.version, raw.version + 2);
+    assert.deepEqual(restored.script?.blocks, [action]);
+    assert.deepEqual(orderedShots(restored), raw.shots);
+    assert.equal(scoreCoverage(restored).get(action.id)?.[0]?.status, "fresh");
   });
 
   it("reopens a reordered conversation with unchanged coverage and refuses a stale move (#3818)", async () => {

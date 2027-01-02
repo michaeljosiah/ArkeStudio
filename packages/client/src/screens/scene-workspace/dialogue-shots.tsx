@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SceneRecord, ScoreCoverageLink, ScriptBlock, WorldBundle } from "@arke-studio/contracts";
+import { screenplayJoin, type ProductionBundle, type SceneRecord, type ScoreCoverageLink, type ScriptBlock, type WorldBundle } from "@arke-studio/contracts";
 import { useGlobalChat } from "../../components/global-chat-context.js";
 import { Button, Select } from "../../components/ui.js";
 import { conversationProps } from "../../lib/global-chat.js";
@@ -50,15 +50,44 @@ function SplitLine({ blocks, characters, write, cancel }: Editing & { cancel: ()
   </section>;
 }
 
+type Screenplay = Editing & { production: ProductionBundle; scene: SceneRecord };
+
+function JoinLines({ blocks, characters, write, production, scene, cancel }: Screenplay & { cancel: () => void }) {
+  const [id, setId] = useState("");
+  const joined = id ? screenplayJoin(production, scene, id) : null;
+  return <section className="fy-score__exchange" aria-label="Join lines">
+    <label>Join with the next line
+      <Select label="Join with the next line" value={id} disabled={!write} onChange={event => setId(event.currentTarget.value)}>
+        <option value="">Choose the first line…</option>
+        <BlockOptions blocks={blocks.slice(0, -1)} characters={characters} />
+      </Select>
+    </label>
+    {joined && <section role="status">
+      {joined.problem ?? <>
+        <p>{joined.text}</p>
+        <p>Check the first line’s shot links and reading after saving. The Cut and recordings stay in place.</p>
+      </>}
+    </section>}
+    <div>
+      <Button size="sm" variant="outline" disabled={!write || !joined?.nextBlockId}
+        onClick={() => joined?.nextBlockId && write?.({ kind: "join-script-blocks", blockId: id, nextBlockId: joined.nextBlockId })}>Save join</Button>
+      <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
+    </div>
+  </section>;
+}
+
 /** Positions are for display. A move names the two saved blocks, even when their words match. */
-export function ScreenplayTools({ blocks, characters, write }: Editing) {
-  const [splitting, setSplitting] = useState(false);
+export function ScreenplayTools(props: Screenplay) {
+  const { blocks, characters, write } = props;
+  const [edit, setEdit] = useState<"split" | "join" | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [before, setBefore] = useState("");
-  if (splitting) return <SplitLine blocks={blocks} characters={characters} write={write} cancel={() => setSplitting(false)} />;
+  if (edit === "split") return <SplitLine {...props} cancel={() => setEdit(null)} />;
+  if (edit === "join") return <JoinLines {...props} cancel={() => setEdit(null)} />;
   if (moving === null) return <>
     {blocks.length > 1 && <Button size="sm" variant="ghost" disabled={!write} onClick={() => setMoving("")}>Reorder screenplay</Button>}
-    <Button size="sm" variant="ghost" disabled={!write} onClick={() => setSplitting(true)}>Split line</Button>
+    <Button size="sm" variant="ghost" disabled={!write} onClick={() => setEdit("split")}>Split line</Button>
+    {blocks.length > 1 && <Button size="sm" variant="ghost" disabled={!write} onClick={() => setEdit("join")}>Join lines</Button>}
   </>;
   const from = blocks.findIndex(block => block.id === moving);
   const target = before === "end" ? blocks.length : blocks.findIndex(block => block.id === before);

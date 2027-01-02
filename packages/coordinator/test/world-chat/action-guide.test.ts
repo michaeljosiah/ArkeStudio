@@ -362,6 +362,7 @@ describe("the action guide", () => {
     const guide = renderActionGuide(["world", "production"], HUGE).text;
     assert.equal(guide.match(/split-script-block \{kind: "split-script-block", blockId: string, firstLine: string\}/g)?.length, 1);
     assert.match(guide, /commands\?: array<command>/);
+    assert.equal(guide.match(/join-script-blocks \{kind: "join-script-blocks", blockId: string, nextBlockId: string\}/g)?.length, 1);
     const detail = describeAction("production-scene-command")!;
     assert.ok("fields" in detail && detail.fields.filter(field => field.includes("split-script-block")).length === 2);
   });

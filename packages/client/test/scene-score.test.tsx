@@ -343,6 +343,45 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("previews a join by ID, explains protected lines, and requires confirmation on the current revision (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    const [action, first, reply] = scene.script!.blocks;
+    reply!.id = "blk_more";
+    reply!.text = "Do you hear it?";
+    const commands = captureCommands();
+    const { m, button } = await openLineEntry(state);
+    const panel = () => q(m, 'section[aria-label="Join lines"]');
+    const pick = async (value: string) => act(async () => {
+      const field = panel()!.querySelector("select")!;
+      Object.defineProperty(field, "value", { configurable: true, value });
+      field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("Join lines"));
+    await pick(action!.id);
+    assert.match(panel()!.textContent!, /same speaker/);
+    assert.ok(button("Save join").disabled);
+    await pick(first!.id);
+    assert.match(panel()!.textContent!, /The verse, under the water\. Do you hear it\?/);
+    await click(panel()!.querySelectorAll("button")[1]!);
+    assert.equal(panel(), null);
+    await click(button("Join lines"));
+    await pick(first!.id);
+    const updated = structuredClone(state);
+    const current = updated.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!;
+    current.version++;
+    await act(async () => __setStateForTest(updated));
+    assert.equal(panel(), null);
+    assert.deepEqual(commands(), []);
+    await click(button("Join lines"));
+    await pick(first!.id);
+    await click(button("Save join"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, current.version);
+    assert.deepEqual(commands()[0]!.command, { kind: "join-script-blocks", blockId: first!.id, nextBlockId: reply!.id });
+  });
+
   it("previews both parts of a saved line and sends only a confirmed split on the current revision (#3818)", async () => {
     const state = withScript();
     const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
