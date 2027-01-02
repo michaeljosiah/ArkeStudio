@@ -1839,10 +1839,12 @@ also covers a shorter fragment, unrelated words and a scripted repeat.
 
 The **Production Chat film** jobs run returns with two and three shots
 on Windows and Linux with FFmpeg and FFprobe installed. From
-`packages/coordinator`, repeat that step with
+`packages/coordinator`, run the two groups separately. Node applies the
+four-minute timeout to the whole file, including every FFmpeg decode.
 
 ```sh
-node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides|keeps both readings on cue" test/productions/topview-dialogue.test.ts
+node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides" test/productions/topview-dialogue.test.ts
+node --import tsx --test --test-timeout=240000 --test-name-pattern="keeps both readings on cue" test/productions/topview-dialogue.test.ts
 ```
 
 Check that both native subtests ran. When shortening the two-shot
