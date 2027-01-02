@@ -1164,7 +1164,7 @@ export function ProductionConversationBody({
   const authorLocation = modelEntry ? (modelProviderInfo(modelEntry).local ? "local" : "cloud")
       : ["claude", "codex"].includes(state?.app.harnessInfo?.generation ?? "") ? "cloud" : "model";
   const languageUnavailableReason = missing && !languageModelId && productionId
-    ? "Your saved model is unavailable. Choose another model for this chat."
+    ? "Your saved model is no longer available. Choose another model for this chat."
     : languageChoiceReason(state, effectiveLanguageModelId);
   // The effort belongs to a model, so it is kept by the model's reference: this chat's own choice,
   // else what the production kept for that model. Nothing is sent for a model nobody named: the
