@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import {
-  DEFAULT_SHOT_SEC, animaticPictures, captureAnimaticRange, characterLabels, cutFrames, effectiveFraming, framingClause, orderedShots,
-  performanceLineKey, pickableArtifacts, productionAspect, productionFrameRate, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
+  DEFAULT_SHOT_SEC, animaticPictures, basePictureTrack, captureAnimaticRange, characterLabels, clipTakeClock, cutFrames,
+  effectiveFraming, framingClause, orderedShots, pictureSourceSec,
+  performanceLineKey, pickableArtifacts, productionAspect, resolvePerformanceLine, sceneSoundBoard, sceneUnderLook,
   scoreCoverage, sha256Hex, stagePlayblastIsStale, stageSourceFingerprintInput,
   type ProductionBundle, type SceneRecord, type SceneScore, type ScoreLine, type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { artifactsForProduction } from "../../lib/artifact-view.js";
-import { useFilmstrip } from "../../lib/filmstrip.js";
+import { pictureSeekSec } from "../../lib/cut-playback.js";
+import { useFilmstripFrame } from "../../lib/filmstrip.js";
 import { reviewableTakesForShot } from "../../lib/selectors.js";
 import { takeMediaView } from "../../lib/take-presentation.js";
 import { shotPicturePath } from "./boards.js";
@@ -18,12 +20,9 @@ function Picture({ src, title }: { src: string | null; title: string }) {
   return src && !failed ? <img src={src} alt={title} onError={() => fail(true)} /> : <p>Picture unavailable</p>;
 }
 
-// A single filmstrip column samples the middle of the first used source frame.
-// The shared movie's poster could belong to a different shot.
-function MoviePicture({ src, title, inSec, fps, poster }: {
-  src: string; title: string; inSec: number; fps: number; poster: string | null;
-}) {
-  const [frame] = useFilmstrip({ src, inSec, durationSec: 1 / fps, widthPx: 384, heightPx: 216 });
+// Reuse the viewer's seek time. A shared poster could belong to a different shot.
+function MoviePicture({ src, title, atSec, poster }: { src: string; title: string; atSec: number; poster: string | null }) {
+  const frame = useFilmstripFrame(src, atSec, 216);
   return <Picture key={frame ? "frame" : poster} src={frame ?? poster} title={title} />;
 }
 
@@ -130,13 +129,21 @@ export function DirectionSheet({ world, production, scene, score, proposed, sele
         const media = takeMediaView(production, take);
         if (!media) return still(null);
         // The Cut clock already includes the segment start, selection trim and clip offset.
-        const inSec = clip ? clip.clock?.inSec : (take.segment?.inSec ?? 0) + (selection?.trimInSec ?? 0);
+        let inSec = clip ? clip.clock?.inSec : (take.segment?.inSec ?? 0) + (selection?.trimInSec ?? 0);
+        if (clip && timeline && inSec === undefined) {
+          // Reverse playback has no forward sound clock. Read the window, then its last sample.
+          const row = basePictureTrack(timeline)?.clips.find(item => item.id === clip.clipId);
+          if (row?.reverse) {
+            const window = clipTakeClock({ ...row, reverse: undefined }, production, timeline.frameRate);
+            if (window) inSec = pictureSourceSec({ ...row, sourceInSec: window.inSec, endFrame: row.startFrame + row.durationFrames },
+              row.startFrame, timeline.frameRate);
+          }
+        }
         if (!media.isVideo) return still(media.posterPath);
-        if (inSec === undefined || (take.segment && inSec >= take.segment.outSec)) return still(null);
+        if (inSec === undefined) return still(null);
         const poster = !take.segment && !inSec ? mediaUrl(world.meta.slug, media.posterPath) : null;
-        const measured = production.takeMediaInfo[take.segment?.passTakeId ?? take.id]?.mediaInfo.frameRate;
-        return <MoviePicture src={mediaUrl(world.meta.slug, media.sourcePath)} inSec={inSec}
-          fps={measured || productionFrameRate(production.meta)} poster={poster} title={title} />;
+        const atSec = pictureSeekSec(inSec, take.segment?.outSec ?? Infinity);
+        return <MoviePicture src={mediaUrl(world.meta.slug, media.sourcePath)} atSec={atSec} poster={poster} title={title} />;
       };
       const gap = !capture.ok && capture.pictureGaps?.find(slot => slot.shotId === shot.id);
       const setup = score.setUps.find(item => item.letter === score.setUpOf.get(shot.id));

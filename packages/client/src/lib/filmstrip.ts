@@ -112,7 +112,7 @@ function supported(): boolean {
 }
 
 function frameKey(src: string, timeSec: number, heightPx: number): string {
-  return `${src}#${timeSec.toFixed(2)}#${heightPx}`;
+  return `${src}#${timeSec.toFixed(6)}#${heightPx}`;
 }
 
 function notify(src: string): void {
@@ -173,7 +173,7 @@ function sourceFor(src: string): Source | null {
 }
 
 async function seekTo(video: HTMLVideoElement, timeSec: number): Promise<void> {
-  if (Math.abs(video.currentTime - timeSec) < 0.01 && video.readyState >= 2) return;
+  if (Math.abs(video.currentTime - timeSec) < 1e-6 && video.readyState >= 2) return;
   await new Promise<void>((resolve, reject) => {
     const done = () => { cleanup(); resolve(); };
     const fail = () => { cleanup(); reject(new Error("seek")); };
@@ -282,10 +282,18 @@ export function useFilmstrip(args: {
 }): Array<string | null> {
   const { src, inSec, durationSec, widthPx } = args;
   const heightPx = args.heightPx ?? FILMSTRIP_HEIGHT_PX;
+  const count = src === null || !supported() ? 0 : Math.min(MAX_FRAMES, filmstripFrameCount(widthPx, heightPx));
+  return useFrames(src, filmstripTimes(inSec, durationSec, count), heightPx);
+}
+
+/** A single Viewer seek. Rounding it to a strip column can cross a cut. */
+export function useFilmstripFrame(src: string, timeSec: number, heightPx: number): string | null {
+  return useFrames(src, supported() ? [timeSec] : [], heightPx)[0] ?? null;
+}
+
+function useFrames(src: string | null, times: number[], heightPx: number): Array<string | null> {
   const [, bump] = useState(0);
   const claims = useRef(new Set<string>());
-  const count = src === null || !supported() ? 0 : Math.min(MAX_FRAMES, filmstripFrameCount(widthPx, heightPx));
-  const times = filmstripTimes(inSec, durationSec, count);
   const keys = src === null ? [] : times.map((timeSec) => frameKey(src, timeSec, heightPx));
   const signature = keys.join("|");
   // The render reads the cache and nothing more; the asking happens in the effect, after the

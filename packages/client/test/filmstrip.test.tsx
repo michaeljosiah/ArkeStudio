@@ -67,6 +67,8 @@ it("prints the frame each shot uses from a shared movie, including trims and a c
   const pass = production.takes[0]!;
   pass.coversShots = ["sh_12", "sh_13"];
   production.meta.frameRate = 24;
+  production.takeMediaInfo[pass.id] = { sourceHash: "sha256:" + "a".repeat(64), probedAt: "2026-09-01T01:02:03Z",
+    mediaInfo: { durationSec: 12, frameRate: 30, hasAudio: true } };
   for (const [i, shot] of pass.coversShots.entries()) {
     const id = "tk_01J8F0000000000000000000C" + i;
     production.takes.push({ ...pass, id, coversShots: [shot], media: undefined,
@@ -81,13 +83,14 @@ it("prints the frame each shot uses from a shared movie, including trims and a c
   const pictures = () => [...container.querySelectorAll("section img")].map(image => image.getAttribute("src"));
   try {
     await sheet();
-    assert.deepEqual(seeks, [.1, 5.02]);
+    const frames = () => seeks.map(sec => Math.floor(sec * 30));
+    assert.deepEqual(frames(), [2, 150], "two Cut frames at 24 fps fall inside source frame 2 at 30 fps");
     const first = pictures();
     assert.equal(first.length, 2);
     assert.notEqual(first[0], first[1]);
     production.selections.sh_12!.trimInSec = 0;
     await sheet();
-    assert.deepEqual(seeks, [.1, 5.02, .02]);
+    assert.deepEqual(frames(), [2, 150, 0]);
     assert.notEqual(pictures()[0], first[0]);
     assert.equal(pictures()[1], first[1]);
     // Even an untrimmed, separate movie can be missing its poster.
@@ -96,8 +99,16 @@ it("prints the frame each shot uses from a shared movie, including trims and a c
     production.selections.sh_12!.acceptedTakeId = production.takes.at(-1)!.id;
     await sheet();
     assert.match(pictures()[0]!, /^data:image\/jpeg/);
-    assert.equal(seeks.at(-1), .02);
+    assert.equal(frames().at(-1), 0);
     production.selections.sh_12!.acceptedTakeId = segment;
+    const clip = production.timeline.timeline.tracks[0]!.clips[0]!;
+    clip.durationFrames = 24;
+    clip.sourceInFrames = 1;
+    clip.reverse = true;
+    clip.speed = 2;
+    await sheet();
+    assert.equal(pictures().length, 2);
+    assert.equal(frames().at(-1), 60, "the first picture plays the last of 24 frames at double speed, with a one-frame trim");
     production.takes = production.takes.filter(take => take !== pass);
     await sheet();
     assert.deepEqual(pictures(), []);

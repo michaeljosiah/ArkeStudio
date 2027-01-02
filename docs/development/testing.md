@@ -1758,6 +1758,11 @@ practice clip and check that its opening frame still appears. With the
 shared movie missing, check for **Picture unavailable** on its segments.
 Printing must leave selections and timing intact.
 
+Repeat with a 30 fps movie on a 24 fps Cut. A trim of two Cut frames
+still lands inside movie frame 2. For a reversed clip, compare Sheet
+with the first picture played by the Viewer, including any speed change.
+Run `node --import tsx --test test/frame-scan.test.tsx` for the Cut scan.
+
 ### Dialogue across a picture cut
 
 For **Export scene**, run the client’s `cut-scenes` and `exports` tests and

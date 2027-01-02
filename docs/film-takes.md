@@ -285,7 +285,8 @@ start and end times to see when the room goes quiet. Opening Sheet pauses
 **Sound → Watch**.
 
 When several shots come from one movie, each shot shows the first
-frame it uses, including any trim. For a repeated shot, the picture
+frame it uses, including any trim. For a shot that plays backwards,
+look for the last frame of the chosen section. For a repeated shot, the picture
 comes from its first appearance on the Cut. If you see **Picture
 unavailable**, give the movie a moment to load before printing. If the
 picture stays blank, check that the movie opens in the Library.

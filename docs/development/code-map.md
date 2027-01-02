@@ -742,9 +742,11 @@ In a film or episode, `scene-workspace/workspace.tsx` keeps the current
 Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
 uses that same Score, `sceneSoundBoard` for scene times and spots, and
 the Library’s `reviewableTakesForShot` numbering. For a movie,
-`takeMediaView` locates the backing file and `useFilmstrip`
-samples one picture at the first clip’s source time from the Sound
-board. Without a Cut, use the selection trim and segment start.
+`takeMediaView` locates the backing file and `useFilmstripFrame`
+decodes one picture in the filmstrip cache at the Viewer’s
+seek time. Use the Sound board’s clip clock for forward playback.
+For reverse, use `pictureSourceSec` on the same source window. Without
+a Cut, use the selection trim and segment start.
 Print styles apply only to the open report. Test picture changes in
 `filmstrip.test.tsx` and navigation and drafts in `scene-score-direct.test.tsx`.
 
