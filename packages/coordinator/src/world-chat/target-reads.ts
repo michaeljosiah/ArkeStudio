@@ -76,7 +76,7 @@ import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSamp
 import { effectReadRows } from "./effect-proposal-reads.js";
 import { placePlanReadRows, placePlanTargetId } from "./place-plan-read.js";
 import { sceneSoundRows, sceneSoundTargetId } from "./scene-sound-read.js";
-import { animaticRows, animaticTargetId } from "./animatic-read.js";
+import { animaticRows, animaticTargetId, takeScoreTarget } from "./animatic-read.js";
 import { InspectTakeSchema, topviewReturnReview, ulid } from "@arke-studio/contracts";
 import type { inspectTakeScore } from "../productions/take-request.js";
 export { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
@@ -1704,13 +1704,17 @@ export class WorldChatTargetReads {
         if (!this.deps.inspectTake) throw new Error("Open the scene in Studio to prepare a Take Score.");
         const result = await this.deps.inspectTake(message);
         // Keep the exact prompt, media, paths and authorizations on the director's screen.
-        readTarget = target("scenes", message.productionId + ":" + message.sceneId + ":take-score");
+        const scene = message.productionId + ":" + message.sceneId;
+        const prepared = result.ok ? takeScoreTarget(result.request) : null;
+        readTarget = target("scenes", prepared ?? scene + ":take-score");
         const value = result.ok ? {
           status: "prepared", provider: result.request.provider, model: result.request.model,
           duration: result.request.duration, resolution: result.request.resolution, sound: result.request.sound,
           pictures: result.request.inputImages.length, recordings: result.request.inputAudios.length,
           estimatedCredits: result.request.estimate.totalHundredths / 100, liveQuote: false, sent: false,
-          review: "In Takes, build this group and review the exact request before checking its live price.",
+          review: !prepared ? "Open Takes and select this group to review the request." :
+            message.retakeFor ? "Review the retake from the original return." :
+            "Choose Review Take Score on this reply to check the exact request in Takes before getting a live price.",
         } : { status: "blocked", reason: result.reason };
         rows = [{ key: "take-score", value }];
         revisionOrDigest = result.ok ? result.digest : productionReadFence(rows);

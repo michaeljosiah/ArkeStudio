@@ -499,6 +499,7 @@ export function projectWorkspace(
       role: m.role,
       text: m.text,
       attachmentIds: m.attachmentIds,
+      ...(loaded.filmReviews?.[m.id] && { filmReview: loaded.filmReviews[m.id] }),
       // Not a look at the world, so not a check the person is shown beside the reply. Reading a
       // craft skill is reading Arke's own notes, not inspecting a frame: shown with a tick, it
       // would claim a check nobody made. Its versioned receipt is still kept.

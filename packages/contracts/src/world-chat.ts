@@ -66,6 +66,7 @@ import {
   ConversationActionUndoLinkSchema,
 } from "./arke-actions.js";
 import { ArkeReadTargetSchema } from "./arke-reads.js";
+import { InspectTakeSchema } from "./take-request.js";
 import { ProductionPlanRequestSchema, ProductionPlanCardSchema } from "./production-readiness.js";
 import { ModelWorldChatActionSchema, editorProposalActionCount, type ModelWorldChatAction } from "./world-chat-actions.js";
 
@@ -419,6 +420,20 @@ export const CheckToolSchema = z.enum([
   /** Advisory checks carry no action evidence or target fields. */
   "extension-check",
 ]);
+
+// Local review destinations from successful reads. No prompt, file paths, quote or approval.
+const filmScene = { productionId: SlugSchema, sceneId: SceneIdSchema };
+export const ChatTakeScoreSchema = InspectTakeSchema.pick({
+  productionId: true, sceneId: true, approvalId: true, clipIds: true, resolution: true, sound: true,
+}).required().extend({ kind: z.literal("score"), digest: Sha256Schema });
+export type ChatTakeScore = z.infer<typeof ChatTakeScoreSchema>;
+export const FilmReviewLinkSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("takes"), ...filmScene }).strict(),
+  z.object({ kind: z.literal("animatic"), ...filmScene }).strict(),
+  z.object({ kind: z.literal("return"), ...filmScene, shotId: ShotIdSchema, takeId: TakeIdSchema }).strict(),
+  ChatTakeScoreSchema,
+]);
+export type FilmReviewLink = z.infer<typeof FilmReviewLinkSchema>;
 
 /** One coordinator-owned observation. The model never writes these; it only cites them. */
 export const WorldChatCheckReceiptSchema = z
@@ -1669,6 +1684,7 @@ export const WorldChatLoadedSchema = z
      * How many chapters of the story a setup adapts each reply read in full, keyed by the reply
      * (SPEC-057 R-5). The reply's receipt says "18 of 18 chapters", or a partial read says so.
      */
+    filmReviews: z.record(MessageIdSchema, FilmReviewLinkSchema).optional(),
     sourceReads: z.record(MessageIdSchema, z.object({ productionId: z.string().min(1).max(200), chapters: z.number().int().min(1) }).strict()).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),
     id: ConversationIdSchema,
@@ -2056,6 +2072,7 @@ export type WorldChatPoint = z.infer<typeof WorldChatPointSchema>;
 export const WorldChatTranscriptMessageSchema = z
   .object({
     preparingActions: z.array(PreparingConversationActionSchema).optional(),
+    filmReview: FilmReviewLinkSchema.optional(),
     productionPlan: ProductionPlanCardSchema.optional(),
     id: MessageIdSchema,
     /** Present on current projections so a durable card can remain beside the turn that made it. */

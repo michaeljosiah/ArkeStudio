@@ -28,8 +28,11 @@ import { deliveryProbe } from "./dialogue-return.js";
 import { checkTopviewRestart } from "./topview-restart.js";
 import { newId, SceneSchema, stageSourceFingerprintInput, STAGE_CAMERA_EVALUATOR_VERSION } from "@arke-studio/contracts";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
+import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
+import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
+import { WorldChatCheckReceiptSchema } from "@arke-studio/contracts";
 import { WorldChatTargetReads } from "../../src/world-chat/target-reads.js";
-import { animaticFence, animaticRows } from "../../src/world-chat/animatic-read.js";
+import { animaticFence, animaticRows, filmReviewLink } from "../../src/world-chat/animatic-read.js";
 import { currentWorldObservation } from "../../src/world-chat/actions.js";
 import { assembleScene } from "./assemble.js";
 import { toneWav } from "./music-world.js";
@@ -844,14 +847,23 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   const plan = await inspectTakeScore(store, inspection);
   if (!plan.ok) throw new Error(plan.reason);
   assert.equal(plan.request.estimate.totalHundredths, 200);
-  const filmLease = new QueryLeaseRegistry(() => store.worldId).mint({ worldId: store.worldId, conversationId: newId("cv"), runId: newId("run") });
-  const chatReads = new WorldChatTargetReads({ inspectTake: message => inspectTakeScore(store, message) });
+  const leases = new QueryLeaseRegistry(() => store.worldId);
+  const filmLease = leases.mint({ worldId: store.worldId, conversationId: newId("cv"), runId: newId("run"), productionId: "saltlight" });
+  const chatReads = new WorldChatRetrieval({ leases, getBundle: () => store.getBundle(), getIndex: () => null,
+    attachments: new WorldChatAttachmentStore(store.dir), findAttachment: async () => null,
+    inspectTake: message => inspectTakeScore(store, message) });
   const args = { productionId: "saltlight", sceneId: "sc_04", approvalId: saved.requestId, resolution: 720, clipIds: inspection.clipIds };
-  const prepared = await chatReads.call(filmLease, store.getBundle(), "prepare_take_score", args);
-  assert.equal(prepared.result.observedRevisionOrDigest, plan.digest);
+  const prepared = await chatReads.call(filmLease.token, "prepare_take_score", args);
+  const receipt = WorldChatCheckReceiptSchema.parse(prepared.receipt);
+  assert.equal(receipt.observedRevisionOrDigest, plan.digest);
+  assert.deepEqual(filmReviewLink(receipt), { kind: "score", ...args, sound: plan.request.sound, digest: plan.digest });
+  assert.doesNotMatch(JSON.stringify(receipt), /gate\.png|scene\.png|prompt|artifacts\//);
+  assert.equal(filmReviewLink({ ...receipt, observedRevisionOrDigest: "changed" }), undefined);
+  assert.deepEqual(filmReviewLink({ ...receipt, target: { requirement: "scenes", id: "saltlight:sc_04:take-score" } }),
+    { kind: "takes", productionId: "saltlight", sceneId: "sc_04" });
   assert.match(JSON.stringify(prepared.result), /"estimatedCredits":2,"liveQuote":false,"sent":false/);
   assert.doesNotMatch(JSON.stringify(prepared.result), /gate\.png|scene\.png|prompt|artifacts\//);
-  await assert.rejects(chatReads.call(filmLease, store.getBundle(), "prepare_take_score", { ...args, approve: true }));
+  await assert.rejects(chatReads.call(filmLease.token, "prepare_take_score", { ...args, approve: true }));
   assert.equal(plan.request.estimate.balance, null);
   assert.equal(plan.request.inputImages[0]?.digest, sha256(drawing));
   assert.equal(plan.request.inputImages[0]?.bindings[0]?.path, copy);
@@ -952,10 +964,11 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(arrived[0]!.references[0], copy);
     const returned = topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!;
     const returnedArgs = { productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12", takeId: arrived[0]!.id };
-    const reviewRead = await chatReads.call(filmLease, store.getBundle(), "get_returned_take_review", returnedArgs);
+    const reviewRead = await chatReads.call(filmLease.token, "get_returned_take_review", returnedArgs);
+    assert.deepEqual(filmReviewLink(reviewRead.receipt), { kind: "return", ...returnedArgs });
     assert.match(JSON.stringify(reviewRead.result), /"requestedFrames":/);
     assert.doesNotMatch(JSON.stringify(reviewRead.result), /sourcePath|prompt|artifacts\//);
-    await assert.rejects(chatReads.call(filmLease, store.getBundle(), "get_returned_take_review", { ...returnedArgs, accept: true }));
+    await assert.rejects(chatReads.call(filmLease.token, "get_returned_take_review", { ...returnedArgs, accept: true }));
     assert.deepEqual(returned.remake?.request, plan.request);
     assert.equal((await service.run({ ...check, resolution: 1080 })).kind, "refused", "the draft digest cannot quote another size");
     assert.equal((await service.run({ ...check, resolution: 1080, digest: hd.digest })).kind, "quote");

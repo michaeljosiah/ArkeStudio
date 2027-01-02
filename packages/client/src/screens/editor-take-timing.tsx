@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import {
-  canSuggestTake, isStagePicture, takeCueTimes, topviewSentTake,
+  canSuggestTake, ChatTakeScoreSchema, isStagePicture, takeCueTimes, topviewSentTake,
   animaticDecision, approvedTakeRange, latestAnimatic, captureAnimaticRange, happyWanDuration, productionFrameRate, suggestTakeGroups, takeGuideIssue, takeTiming,
-  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ArtifactSidecar, type ProductionBundle, type SceneStretch, type TimelineClipCommand,
+  finalSceneForReview, planPictureCut, sceneFootageIssue, type AnimaticRange, type ChatTakeScore, type ArtifactSidecar, type ProductionBundle, type SceneStretch, type TimelineClipCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { takesForShot } from "../lib/selectors.js";
@@ -40,6 +40,9 @@ type Props = {
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
 export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onPlaceReadings, onCommands, sceneTab, ...review }: Props) {
+  const { state, key } = useLocation();
+  const opened = sceneTab === "Takes" && state?.worldId === review.worldId ? ChatTakeScoreSchema.safeParse(state.chatScore).data : undefined;
+  const chatScore = opened?.productionId === production.meta.id && opened.sceneId === sceneId ? opened : undefined;
   const [open, setOpen] = useState(!!sceneTab);
   const [watch, setWatch] = useState<string | null>(null);
   // Keep the last local comparison for each ordered group while this
@@ -60,6 +63,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
   const current = useMemo(() => approval && capture?.ok && decision
     ? approvedTakeRange(production, artifacts, capture.range, approval, decision) : null,
     [approval, artifacts, capture, decision, production]);
+  const prepared = current && chatScore?.approvalId === approval?.requestId ? chatScore : undefined;
   const gap = useMemo(() => approval && capture?.ok ? sceneFootageIssue(production, capture.range) : null,
     [approval, capture, production]);
   const final = useMemo(() => approval && !gap && capture?.ok ? finalSceneForReview(production, artifacts, capture.range) : null,
@@ -71,6 +75,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
     <div className="fy-taketiming">
       {!sceneTab && <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>}
       {!sceneTab && open && <p><Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}?film=${current ? "Takes" : "Animatic"}`}>Open full scene workflow</Link></p>}
+      {chatScore && !prepared && <p role="alert">The animatic changed since Arke prepared this take. Review the scene before building a new Take Score.</p>}
       {sceneTab === "Takes" && !current && <p>Watch and approve this scene in Animatic before building a Take Score.</p>}
       {onPlaceReadings && !watching && <Button size="sm" variant="primary" disabled={review.disabled}
         onClick={() => { review.pauseCut(); onPlaceReadings(); }}>Place selected readings</Button>}
@@ -127,7 +132,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
         }}>Review scene layout</Button>
       </div>}
       {capture && !(sceneTab === "Animatic" && capture.ok) && (capture.ok
-        ? <Group key={(current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
+        ? <Group initial={prepared} key={(prepared ? key : "") + (current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
             range={capture.range} onSeek={onSeek}
             rehearsal={slots => <Suspense fallback={null}><DrawingRehearsal key={slots.map(slot => slot.clipId).join("/")} production={production}
               artifacts={artifacts} range={capture.range} slots={slots} worldId={review.worldId} urlFor={review.urlFor}
@@ -135,6 +140,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
             production={production} worldId={review.worldId} references={current?.range ?? capture.range} reviewed={final?.ok === true && final.reviewed}
             request={(ids, hasDialogue) => current && approval && <TakeRequestPanel
               key={JSON.stringify([review.worldId, production.meta.id, approval.requestId, ids])} record={approval} hasDialogue={hasDialogue}
+              prepared={prepared && JSON.stringify(ids) === JSON.stringify(prepared.clipIds) ? prepared : undefined}
               clipIds={ids} drafts={drafts} worldId={review.worldId} disabled={review.disabled} urlFor={review.urlFor}
               cut={{ slots: capture.range.slots, onSeek }} />}
             readLabels={readLabels} />
@@ -204,7 +210,8 @@ function workingPicture(production: ProductionBundle, scene: string, slot: Anima
     action: "Watch in Takes", path: "generate?" + new URLSearchParams({ scene, shot, take: take.id }) };
 }
 
-function Group({ range, references, onSeek, request, rehearsal, readLabels, production, worldId, reviewed }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
+function Group({ range, references, onSeek, request, rehearsal, readLabels, production, worldId, reviewed, initial }: Pick<Props, "onSeek" | "readLabels" | "production" | "worldId"> & {
+  initial?: ChatTakeScore | undefined;
   range: AnimaticRange; references: AnimaticRange; reviewed: boolean; request: (ids: string[], hasDialogue: boolean) => React.ReactNode;
   rehearsal: (slots: AnimaticRange["slots"]) => React.ReactNode;
 }) {
@@ -215,6 +222,7 @@ function Group({ range, references, onSeek, request, rehearsal, readLabels, prod
   const timingOnly = useMemo(() => new Set(references.slots.filter(slot => !slot.finalStill && !canSuggestTake(slot))
     .map(slot => slot.clipId)), [references]);
   const [selection, setSelection] = useState(() => {
+    if (initial) return new Set(initial.clipIds);
     const first = slots.findIndex(slot => !slot.finalStill);
     const preview = groups[0]?.slots ?? slots.slice(first, first + 2).filter(slot => !slot.finalStill);
     return new Set(preview.map(slot => slot.clipId));

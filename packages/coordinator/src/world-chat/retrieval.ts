@@ -233,7 +233,8 @@ export class WorldChatRetrieval {
       return {
         result: read.result,
         receipt: receipt(read.status, {
-          querySummary: summarise(read.result.target.id),
+          querySummary: toolName === "prepare_take_score" ? "the Take Score" : toolName === "get_scene_animatic" ? "the animatic" :
+            toolName === "get_returned_take_review" ? "the returned take" : summarise(read.result.target.id),
           searchedCount: read.result.total,
           target: read.result.target,
           observedRevisionOrDigest: read.result.observedRevisionOrDigest,
