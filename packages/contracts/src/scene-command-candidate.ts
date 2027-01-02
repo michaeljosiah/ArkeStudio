@@ -11,8 +11,10 @@ import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 import { canEditScreenplay, hasShotOnlyLine, isAddedBlock } from "./arke-score.js";
 import { sha256Hex } from "./sha256.js";
+import { pickableSheets } from "./world.js";
 
 export type SemanticSceneCommand =
+  | { kind: "edit-unlinked-block"; blockId: string; text: string; speaker?: string }
   | { kind: "join-script-blocks"; blockId: string; nextBlockId: string }
   | { kind: "split-script-block"; blockId: string; firstLine: string }
   | { kind: "move-script-block"; blockId: string; before: string | null }
@@ -119,6 +121,7 @@ export function screenplayJoin(production: ProductionBundle, scene: SceneRecord,
  * Caller supplies the complete production snapshot, including preceding dry-run commands. */
 export function sceneCommandCandidate(bundle: WorldBundle, productionId: string, record: SceneRecord, command: SemanticSceneCommand, newShotId: NewShotId = nextShotIdIn): GraphScene {
   switch (command.kind) {
+    case "edit-unlinked-block":
     case "join-script-blocks":
     case "split-script-block":
     case "move-script-block": {
@@ -131,6 +134,18 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       const from = blocks.findIndex(block => block.id === command.blockId);
       if (from < 0) throw new SceneOperationRefused(["This line is no longer in the scene."]);
       const line = blocks[from]!;
+      if (command.kind === "edit-unlinked-block") {
+        if (orderedShots(record).some(shot => shot.covers?.some(link => link.blockId === line.id))) {
+          throw new SceneOperationRefused(["This line has a shot now. Review its coverage before editing."]);
+        }
+        const { speaker, text } = command;
+        if (line.kind === "dialogue" ? !speaker || !pickableSheets(bundle.sheets, productionId)
+          .some(sheet => sheet.id === speaker && sheet.type === "character" && !sheet.retired) : speaker || line.speaker) {
+          throw new SceneOperationRefused(["Choose an available speaker for dialogue and leave actions without a speaker."]);
+        }
+        blocks[from] = { ...line, text, ...(speaker ? { speaker } : {}) };
+        return editScene({ ...record, script: { blocks } }, {});
+      }
       if (command.kind === "join-script-blocks") {
         const joined = screenplayJoin(production, record, line.id);
         if (joined.problem !== undefined) throw new SceneOperationRefused([joined.problem]);

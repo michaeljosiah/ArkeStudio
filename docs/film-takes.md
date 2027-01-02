@@ -58,9 +58,10 @@ at “Look” to give the second instruction its own picture.
 
 Both parts keep the same speaker for dialogue. The original shots still
 point to the first part. Check each one before choosing **Still covers
-this line**. Choose **Link shot** on the second part when you know which
-picture fits. The original recording stays on the Cut. Listen to each new
-line and check the timing before approving the scene again.
+this line**. On the second part, you can change the speaker or edit
+the words before choosing **Link shot**. The original recording stays
+on the Cut. Listen to each new line and check the timing before
+approving the scene again.
 
 To combine a line with the one immediately after it, choose **Join lines**.
 Pick the first line, read the combined words, then choose **Save join**.
@@ -116,7 +117,7 @@ Choose a shot number under an action or line of dialogue to inspect that shot.
 Two views of one line share the same words. **No linked shot** means the
 line has no camera view assigned to it.
 
-For dialogue with **No linked shot**, use **Link a shot…** under the line.
+To add a picture to a line, use **Link a shot…** under the words.
 Check the shot number and title, then choose **Link shot**. If one shot
 lists the same line twice, choose that shot and **Keep one link to this
 line**. You can now choose a missing speaker. A second character saying
@@ -152,11 +153,12 @@ angle of that line. **Cancel** leaves it alone.
 
 The words stay as written. Any shot that needed a coverage check still
 needs one. Review the reading for the new speaker before approving the
-scene again. Earlier recordings stay available. If the line has no shot
-or an ambiguous link, repair the link first. If Studio warns about spaces
-or length, check the original script before changing the speaker.
+scene again. Earlier recordings stay available. In a film or episode,
+you can choose a speaker while the line still says **No linked shot**.
+Repair an ambiguous link first. If Studio warns about spaces or length,
+check the original script before changing the speaker.
 
-### Rewrite one covered line
+### Rewrite one line
 
 Under **Shot coverage**, choose **Edit action** or **Edit dialogue**.
 You’ll see the original words, including any @handles. Use the writing
@@ -164,9 +166,10 @@ editor’s keyboard shortcuts and slash menu. If a line could lose text
 in the editor, Studio opens the plain source instead. For dialogue,
 choose a speaker first.
 
-Choose **Save words** once for the whole line. Review each linked shot
-again and check the reading against the new words. Saving leaves the
-previous recordings and picture choices in place.
+Choose **Save words** once for the whole line. An unlinked line stays
+unlinked until you choose its shot. Review any linked shots again and
+check the reading against the new words. Saving leaves the previous
+recordings and picture choices in place.
 
 Closing coverage or leaving the scene keeps unsaved words in this
 window. Return to the line and open **Shot coverage** to continue.

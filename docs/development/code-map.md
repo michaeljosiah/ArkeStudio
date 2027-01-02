@@ -806,7 +806,7 @@ even with a shot selected. Only Send asks Arke. Proposal review still uses
 the normal scene command path. Exercise the picker in `scene-score.test.tsx`
 and conversation history in `global-chat.test.ts`.
 
-`scene-workspace/score-words.tsx` edits a covered block or adds one to a
+`scene-workspace/score-words.tsx` edits a saved block or adds one to a
 saved shot in Read. `screenplayEntryShots` in contracts (`arke-score.ts`)
 also gates the link from `editor-animatic-review.tsx`. It protects existing
 shot dialogue and rejects ambiguous or dangling references. Omit `blockId`
@@ -816,8 +816,12 @@ in `scene-score.test.tsx` and `cut-scenes.test.tsx` cover both entry points.
 Longer documents keep the usual delay. The editor checks whether the text
 can round-trip before opening, falling back to source when needed.
 Drafts stay in memory by world, production, scene and block, with one
-separate draft for the next line in the scene. Explicit save
-uses the original scene version and the same `set-beat-line` command.
+separate draft for the next line in the scene. Explicit save uses the
+original scene version. Linked lines and new entries use `set-beat-line`.
+For a saved film or episode block with no shot, `edit-unlinked-block`
+uses the block ID alone. Preview and save require unique block IDs, no
+citations on that block and an available character for dialogue. Neither
+operation makes a link, changes the line kind or replaces a reading.
 
 Read, shot Direction and the Take Score use `takeShotCast` in contracts
 `take-direction.ts` to identify the planned on-screen cast per angle.

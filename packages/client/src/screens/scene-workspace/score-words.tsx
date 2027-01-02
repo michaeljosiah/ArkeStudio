@@ -24,12 +24,17 @@ type Draft = {
 // Unsaved words survive closing coverage or navigating away in this window. Never send on unmount.
 const drafts = new Map<string, Draft>();
 
+export function editLine(blockId: string, shotId: string | undefined, text: string, speaker?: string) {
+  const words = { blockId, text, ...(speaker ? { speaker } : {}) };
+  return shotId ? { kind: "set-beat-line" as const, shotId, ...words } : { kind: "edit-unlinked-block" as const, ...words };
+}
+
 export function ScoreWords({ address, block, shotId, add, version, write, refusalVersion }: {
   address: string;
   version: number;
   write: SceneWriter["write"] | undefined;
   refusalVersion: number;
-} & ({ block: ScriptBlock; shotId: string; add?: never } | { add: Entry; block?: never; shotId?: never })) {
+} & ({ block: ScriptBlock; shotId: string | undefined; add?: never } | { add: Entry; block?: never; shotId?: never })) {
   const [draft, setDraft] = useState(() => drafts.get(address));
   const live = useRef(draft);
   const editor = useRef<Editor | null>(null);
@@ -90,8 +95,8 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
       setSent("unfinished");
       return;
     }
-    const accepted = write?.({ kind: "set-beat-line", shotId: current.shotId, text: current.text,
-      ...(block ? { blockId: block.id } : {}), ...(current.speaker ? { speaker: current.speaker } : {}) });
+    const accepted = write?.(block ? editLine(block.id, current.shotId, current.text, current.speaker)
+      : { kind: "set-beat-line", shotId: current.shotId, text: current.text, ...(current.speaker ? { speaker: current.speaker } : {}) });
     if (accepted && add) {
       live.current = { ...current, beforeAdd: new Set(add.blocks.keys()) };
       drafts.set(address, live.current);
@@ -125,7 +130,8 @@ export function ScoreWords({ address, block, shotId, add, version, write, refusa
     {stale ? <p role="status">The scene changed. Copy any words you need before discarding this draft.</p>
       : <p role="status">{problem(draft) ?? (sent === "unfinished" ? "Finish the current block before saving."
         : sent !== undefined && !pending ? "The line was not saved. Your draft is here."
-        : pending ? "Saving…" : add ? "Save to link these words to the shot." : "Review the linked shots after a rewrite.")}</p>}
+        : pending ? "Saving…" : add ? "Save to link these words to the shot."
+        : shotId ? "Review the linked shots after a rewrite." : "You can link a shot later.")}</p>}
     <div>
       <Button size="sm" variant="outline" disabled={!write || pending || stale || !!problem(draft) || draft.text === block?.text}
         onClick={save}>Save words</Button>

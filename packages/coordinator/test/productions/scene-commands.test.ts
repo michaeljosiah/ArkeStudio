@@ -172,6 +172,38 @@ describe("manual beat lines (#1384)", () => {
     assert.equal(saved.version, before.version + 1);
   });
 
+  it("reopens a rewrite and speaker choice before linking the new line to any shot (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const block = { id: "blk_call", kind: "dialogue", text: "Call @maren-kest." };
+    const action = { id: "blk_hold", kind: "action", text: "Hold." };
+    raw.shots[0].covers = [{ blockId: action.id, textDigest: sha256(action.text) }];
+    await writeFile(path, JSON.stringify({ ...raw, script: { blocks: [action, block] } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const speaker = "maren-kest";
+    const edit = { kind: "edit-unlinked-block" as const, blockId: block.id, text: block.text, speaker };
+    const input = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID, baseVersion: raw.version };
+    try {
+      await applySceneCommand(store, { ...input, command: sceneCommandFrom(edit) });
+      const saved = await sceneOnDisk(store);
+      assert.deepEqual(saved.script?.blocks, [action, { ...block, speaker }]);
+      const stable = await worldPrint(dir);
+      await assert.rejects(applySceneCommand(store, { ...input, command: edit }), SceneVersionMoved);
+      await assert.rejects(applySceneCommand(store, { ...input, baseVersion: saved.version,
+        command: { kind: "edit-unlinked-block", blockId: action.id, text: "Go." } }), /has a shot/);
+      assert.equal(await worldPrint(dir), stable);
+      await applySceneCommand(store, { ...input, baseVersion: saved.version, command: { ...edit, text: "Wait." } });
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const scene = await sceneOnDisk(reopened);
+    assert.equal(scene.version, raw.version + 2);
+    assert.deepEqual(scene.script?.blocks, [action, { ...block, speaker, text: "Wait." }]);
+    assert.deepEqual(orderedShots(scene), raw.shots);
+    assert.deepEqual([...scoreCoverage(scene).values()].map(links => links.map(link => link.status)), [["fresh"], []]);
+  });
+
   it("reopens a repaired line with the chosen speaker and leaves the other shots intact (#3818)", async () => {
     const dir = await makeTempWorld();
     const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);

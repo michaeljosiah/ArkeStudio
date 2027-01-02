@@ -120,6 +120,7 @@ export function SceneScoreRead({
   const saved = !proposed && !newShotIds.size;
   const entryShots = useMemo(() => saved ? screenplayEntryShots(production, scene) : [], [saved, production, scene]);
   const canReview = saved && (!!scene.script?.blocks.length || !!entryShots.length);
+  const editable = canReview && showCoverage && canEditScreenplay(production, scene);
   const newLine = `${world.meta.worldId}/${production.meta.id}/${scene.id}/new`;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
   const blocks = useMemo(() => new Map(coverage ? scene.script?.blocks.map(block => [block.id, block]) : []), [coverage, scene]);
@@ -158,7 +159,8 @@ export function SceneScoreRead({
   };
   const line = (entry: ScoreLine) => {
     const links = entry.blockId ? coverage?.get(entry.blockId) : undefined;
-    const block = entry.blockId && links?.length && links.every(link => link.status !== "ambiguous") ? blocks.get(entry.blockId) : undefined;
+    const block = entry.blockId && links && (links.length || editable) && links.every(link => link.status !== "ambiguous")
+      ? blocks.get(entry.blockId) : undefined;
     const address = `${world.meta.worldId}/${production.meta.id}/${scene.id}/${entry.blockId}`;
     const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
@@ -196,7 +198,7 @@ export function SceneScoreRead({
         <ScoreWords key={newLine} address={newLine}
           add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
       </Suspense>}
-      {coverage && scene.script && canEditScreenplay(production, scene) && <Suspense fallback={null}>
+      {editable && scene.script && <Suspense fallback={null}>
         <ScreenplayTools key={`${newLine}:${scene.version}`} production={production} scene={scene} blocks={scene.script.blocks} characters={characters} write={write} />
       </Suspense>}
       {!!coverage?.size && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
