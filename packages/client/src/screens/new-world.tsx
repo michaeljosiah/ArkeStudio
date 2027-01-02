@@ -18,7 +18,7 @@ import {
   generateGenesisImage, decideGenesisImage, generateLookPreview, beginFoundingBuild,
   genesisAttachFiles, hostCanAttach, attachHostFiles, attachHostText,
 } from "../lib/store.js";
-import { languageChoiceReason, harnessModelsNeedAWord, HarnessModelStatus } from "../components/harness-models.js";
+import { writingAgentModel, languageChoiceReason, harnessModelsNeedAWord, HarnessModelStatus } from "../components/harness-models.js";
 import { AppChrome } from "../components/chrome.js";
 import { ArtStyleGrid, ArtStyleWords } from "../components/art-style-picker.js";
 import { seedFrom } from "../lib/art-styles.js";
@@ -208,7 +208,8 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
   const drafts = useGenesis();
   const g = drafts[genesisId];
   const [writingModel, setWritingModel] = useState<string | undefined>(g?.writingModel);
-  const writingModelReason = languageChoiceReason(state, writingModel, true);
+  const selectedWriter = writingModel ?? writingAgentModel(state, "world-author");
+  const writingModelReason = languageChoiceReason(state, selectedWriter, true);
   useEffect(() => {
     if (g?.rejectedChat === undefined) return;
     const text = takeRejectedGenesisChat(genesisId);
@@ -802,7 +803,7 @@ function NewWorldDraft({ draftId }: { draftId: string }) {
                     onDictate={(text) => setMessage((prev) => (prev ? `${prev} ${text}` : text))}
                     // A world that does not exist yet has nowhere to remember a model, so the chip
                     // picks for this conversation only, and letting go of it is the author's default.
-                    modelControl={<ModelChip state={state} value={writingModel ?? state?.app.agents.find(agent => agent.name === "world-author")?.model ?? state?.app.agents.find(agent => agent.name === "story-writer")?.model ?? undefined} set={writingModel !== undefined}
+                    modelControl={<ModelChip state={state} value={selectedWriter} set={writingModel !== undefined}
                       onPick={setWritingModel} needsTools unsetLabel="Use the default"
                       disabled={chatRunning || buildPressed || !!g?.founding} />}
                     {...(hostCanAttach()

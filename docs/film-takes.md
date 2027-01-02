@@ -20,6 +20,13 @@ Bench take when you want to enlarge the frames you already have.
    To revisit questions from setup, open **Develop** and choose
    **What it understood → From production setup**.
 
+If the saved writing model is unavailable after changing harnesses,
+choose a model beside the message box. Your New World draft stays in
+the box until you send it. In Production Chat, the replacement lasts
+for that open chat while the saved model is missing. **Use the saved
+choice** clears the replacement. Other chats and agent settings keep
+their own choices.
+
 ## Rehearse one scene
 
 Open a film or episode scene and choose **Film workflow**. **Exit film view**

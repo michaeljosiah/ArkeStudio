@@ -25,7 +25,7 @@ import { useReadReplies } from "../components/read-replies.js";
 import { ProductionSetupOutline } from "../components/production-setup-outline.js";
 import { FilmTargetCard, ProductionTargetCard } from "../components/production-target-card.js";
 import { Button } from "../components/ui.js";
-import { HarnessModelStatus, harnessModelsNeedAWord, languageChoiceReason } from "../components/harness-models.js";
+import { HarnessModelStatus, harnessModelsNeedAWord, languageChoiceReason, writingAgentModel } from "../components/harness-models.js";
 import { ModelChip } from "../components/model-chip.js";
 import { ModelsCard, PRODUCTION_MODEL_CAPABILITIES, withModelChoice } from "../components/models-card.js";
 import { AudioDramaPlanCard, NARRATOR_LABEL, pilotAsk, pilotChapters } from "../components/audio-drama-plan-card.js";
@@ -98,7 +98,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
   const opened = useRef<string | null>(null);
   useEffect(() => { if (setupId) presentation?.owner.reportConversation(presentation.key, setupId); }, [presentation?.owner, presentation?.key, setupId]);
   useEffect(() => { if (presentation?.inPanel) setTab("outline"); }, [presentation?.inPanel]);
-  const inheritedModel = state?.app.agents.find(agent => agent.name === "world-builder")?.model;
+  const inheritedModel = writingAgentModel(state, "world-builder");
   const unavailable = languageChoiceReason(state, modelId || inheritedModel);
   const progress = useWorldChatProgress(setupId ?? undefined, workspace?.runStartedAt ?? null);
   const running = workspace?.runStatus === "running" || pending === "send" || pending === "retry";

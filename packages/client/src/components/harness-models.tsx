@@ -73,6 +73,12 @@ export function languageChoiceReason(
   return reason ? `${harnessModelLabel(state, model)} ${reason.startsWith("cannot") ? "" : "is "}${reason}.` : undefined;
 }
 
+/** The two writing roles borrow the story writer's model until given their own (#2419). */
+export function writingAgentModel(state: ClientState | null, name: "world-author" | "world-builder") {
+  return state?.app.agents.find(agent => agent.name === name)?.model
+    ?? state?.app.agents.find(agent => agent.name === "story-writer")?.model;
+}
+
 export function HarnessModelOptions({
   state,
   selected,
