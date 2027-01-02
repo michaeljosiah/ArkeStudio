@@ -108,6 +108,10 @@ export type SceneDefaultsPatch = { [Field in keyof ShotFraming]?: string | null 
 /** One bounded scene mutation. Arbitrary graph replacement is deliberately absent. */
 export const SceneCommandSchema = z.discriminatedUnion("kind", [
   z.object({
+    kind: z.literal("split-script-block"), blockId: ScriptBlockSchema.shape.id,
+    firstLine: z.string().min(1).max(16_000).describe("The exact first part of the saved line, ending just before a space between words."),
+  }).strict(),
+  z.object({
     kind: z.literal("move-script-block"), blockId: ScriptBlockSchema.shape.id,
     before: ScriptBlockSchema.shape.id.nullable().describe("The block to put it before, or null for the end of the scene."),
   }).strict(),

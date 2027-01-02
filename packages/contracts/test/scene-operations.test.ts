@@ -74,6 +74,44 @@ const legacy = (ids: string[]): Scene =>
 
 const graph = (ids: string[]): GraphScene => migrateLegacyScene(legacy(ids));
 
+it("splits only the named line, keeping both old citations for review and the next reading current (#3818)", () => {
+  const scene = graph(["sh_12", "sh_13"]);
+  const first = { id: "blk_added-ask", kind: "dialogue" as const, speaker: "ade", text: "Wait.  Look at @ife." };
+  const reply = { ...first, id: "blk_reply", speaker: "ife" };
+  scene.script = { blocks: [first, reply] };
+  const link = { blockId: first.id, textDigest: `sha256:${sha256Hex(first.text)}` };
+  const shots = orderedShots(scene);
+  shots[0]!.covers = [link];
+  shots[1]!.covers = [link, { ...link, blockId: reply.id }];
+  const world = { productions: [{ meta: { id: "pilot", medium: "video", kind: "series" } }] } as WorldBundle;
+  const original = structuredClone(scene);
+  const split = { kind: "split-script-block" as const, blockId: first.id, firstLine: "Wait." };
+  assert.deepEqual(SceneCommandSchema.parse(split), split);
+  assert.ok(ModelWorldChatActionSchema.safeParse({ kind: "production-scene-command", productionId: "pilot",
+    sceneId: scene.id, command: split, checkReceiptIds: [newId("check")] }).success);
+  assert.ok(!SceneCommandSchema.safeParse({ ...split, secondLine: "Replace the rest" }).success);
+  const next = sceneCommandCandidate(world, "pilot", scene, split);
+  const id = next.script!.blocks[1]!.id;
+  assert.match(id, /^blk_added-split-/);
+  assert.deepEqual(scene, original);
+  assert.deepEqual(next, { ...original, script: { blocks: [
+    { ...first, text: "Wait." }, { ...first, id, text: "Look at @ife." }, reply,
+  ] } });
+  assert.deepEqual(sceneCommandCandidate(world, "pilot", original, split), next);
+  assert.deepEqual([...scoreCoverage(next)].map(([key, links]) => [key, links.map(link => link.status)]), [
+    [first.id, ["changed", "changed"]], [id, []], [reply.id, ["fresh"]],
+  ]);
+  const approval = { productionId: "pilot", snapshot: JSON.stringify({ sceneId: scene.id, productionId: "pilot", script: original.script }) };
+  assert.deepEqual(animaticScriptChanges(approval, next)?.map(change => change.reasons), [["Words"], ["Added"]]);
+  for (const firstLine of ["", "Wait", "Wait. ", "Wait.  Look at @if", "Different.", first.text]) {
+    assert.throws(() => sceneCommandCandidate(world, "pilot", scene, { ...split, firstLine }), SceneOperationRefused);
+  }
+  shots[0]!.covers.push({ ...link, blockId: id });
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene, split), SceneOperationRefused);
+  original.script!.blocks.push({ ...first });
+  assert.throws(() => sceneCommandCandidate(world, "pilot", original, split), SceneOperationRefused);
+});
+
 it("moves the second identical line ahead of the first without relinking either reading (#3818)", () => {
   const scene = graph(["sh_12", "sh_13"]);
   const first = { id: "blk_question", kind: "dialogue" as const, speaker: "ade", text: "You knew." };

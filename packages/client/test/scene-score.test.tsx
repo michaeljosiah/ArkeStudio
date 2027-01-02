@@ -343,6 +343,51 @@ describe("the Score tab", () => {
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
   });
 
+  it("previews both parts of a saved line and sends only a confirmed split on the current revision (#3818)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;
+    production.meta.kind = "series";
+    const [action, first, reply] = production.scenes[0]!.script!.blocks;
+    action!.text = "Silence.";
+    first!.text = reply!.text = "Wait.  Wait. Listen.";
+    const commands = captureCommands();
+    const { m, button } = await openLineEntry(state);
+    const panel = () => q(m, 'section[aria-label="Split line"]');
+    const pick = async (label: string, value: string) => act(async () => {
+      const field = panel()!.querySelector(`select[aria-label="${label}"]`)!;
+      Object.defineProperty(field, "value", { configurable: true, value });
+      field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("Split line"));
+    await pick("Line to split", action!.id);
+    assert.match(panel()!.textContent!, /at least two words/);
+    assert.ok(button("Save split").disabled);
+    await pick("Line to split", first!.id);
+    await pick("Start the second line at", "7");
+    assert.match(panel()!.textContent!, /1 · Wait\.2 · Wait\. Listen\./);
+    await pick("Line to split", reply!.id);
+    assert.ok(button("Save split").disabled);
+    await click(panel()!.querySelectorAll("button")[1]!);
+    assert.equal(panel(), null);
+    await click(button("Split line"));
+    await pick("Line to split", first!.id);
+    await pick("Start the second line at", "7");
+    const updated = structuredClone(state);
+    const current = updated.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0]!;
+    current.version++;
+    await act(async () => __setStateForTest(updated));
+    assert.equal(panel(), null);
+    await click(button("Split line"));
+    await pick("Line to split", reply!.id);
+    await pick("Start the second line at", "13");
+    assert.match(panel()!.textContent!, /1 · Wait\.  Wait\.2 · Listen\./);
+    assert.deepEqual(commands(), []);
+    await click(button("Save split"));
+    assert.equal(commands().length, 1);
+    assert.equal(commands()[0]!.baseVersion, current.version);
+    assert.deepEqual(commands()[0]!.command, { kind: "split-script-block", blockId: reply!.id, firstLine: "Wait.  Wait." });
+  });
+
   it("previews script order, cancels, and moves only the selected line on the current revision (#3818)", async () => {
     const state = withScript();
     const production = state.world!.productions.find(item => item.meta.id === "saltlight")!;

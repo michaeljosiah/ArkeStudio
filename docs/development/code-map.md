@@ -768,12 +768,15 @@ the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
 Read loads `LineCoverage` in `coverage-repairs.tsx` when Shot coverage
-opens. `ReorderScreenplay` in `dialogue-shots.tsx` uses the same block
+opens. `ScreenplayTools` in `dialogue-shots.tsx` uses the same block
 labels as the conversation picker. `move-script-block` names one block
 and its destination by ID. A null destination means the end of the scene.
-Contracts `scene-command-candidate.ts` checks `canReorderScreenplay` and
-changes only the order of the existing blocks. The normal versioned scene
-writer commits it. The proposal card and animatic comparison share
+`split-script-block` names the block and the exact words to keep on its
+first line. Contracts `scene-command-candidate.ts` checks `canEditScreenplay`
+and derives the second part from the saved text. Preview and save assign
+the same new ID. Citations keep their original IDs and text digests for
+review (SPEC-023 R-13, SPEC-069 R-52). The normal versioned scene writer
+commits either edit. The proposal card and animatic comparison share
 `screenplayChanges` in `animatic-approval.ts`. They compare surviving
 block IDs so inserting a line does not count as reordering the others.
 

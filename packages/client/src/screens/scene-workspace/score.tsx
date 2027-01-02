@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
-  canReorderScreenplay,
+  canEditScreenplay,
   characterLabels,
   openingFinding,
   narrationFindings,
@@ -32,7 +32,7 @@ import type { SceneWriter } from "./scene-writer.js";
 const LineCoverage = lazy(() => import("./coverage-repairs.js").then(module => ({ default: module.LineCoverage })));
 const ScoreWords = lazy(() => import("./score-words.js").then(module => ({ default: module.ScoreWords })));
 const DialogueShots = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.DialogueShots })));
-const ReorderScreenplay = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.ReorderScreenplay })));
+const ScreenplayTools = lazy(() => import("./dialogue-shots.js").then(module => ({ default: module.ScreenplayTools })));
 
 /*
  * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
@@ -196,8 +196,8 @@ export function SceneScoreRead({
         <ScoreWords key={newLine} address={newLine}
           add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
       </Suspense>}
-      {coverage && scene.script && canReorderScreenplay(production, scene) && <Suspense fallback={null}>
-        <ReorderScreenplay key={`${newLine}:${scene.version}`} blocks={scene.script.blocks} characters={characters} write={write} />
+      {coverage && scene.script && canEditScreenplay(production, scene) && <Suspense fallback={null}>
+        <ScreenplayTools key={`${newLine}:${scene.version}`} blocks={scene.script.blocks} characters={characters} write={write} />
       </Suspense>}
       {!!coverage?.size && <Button size="sm" variant="ghost" aria-expanded={planning} onClick={() => setPlanning(!planning)}>Suggest dialogue shots</Button>}
       {!!coverage?.size && planning && <Suspense fallback={<p>Opening the screenplay…</p>}>
