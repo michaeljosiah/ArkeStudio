@@ -849,6 +849,7 @@ export function SceneWorkspace({
               newShotIds={newShotIds}
               beatIndex={directBeat}
               onBeat={setDirectBeat}
+              refusalVersion={refusalVersion}
               locked={scoreProposed || sceneFile === undefined || commandPending}
               proposed={scoreProposed}
               onScore={(patch) => write({ kind: "set-score", score: patch })}

@@ -1,5 +1,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  applyScorePatch,
+  canonicalJson,
   characterLabels,
   cutFrames,
   orderedShots,
@@ -24,6 +26,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { Armchair, Ban, Car, ChevronLeft, ChevronRight, Eye, Film, Hand, Lamp, Lock, Pulse, Quote, Shirt, Sparkle, Speaker, Waves } from "../../components/icons.js";
+import { Button } from "../../components/ui.js";
 import { mediaUrl } from "../../lib/media.js";
 import { shotPicturePath } from "./boards.js";
 import { SheetPicture, sceneCast } from "./cast-picker.js";
@@ -194,7 +197,7 @@ const STAVES: ReadonlyArray<readonly [keyof Pick<ScoreStaves, "playing" | "body"
 ];
 
 export function SceneScoreDirect({
-  world, production, scene, score, artifacts, newShotIds, beatIndex, onBeat, locked, onScore, proposed = false, onScoreBeat,
+  world, production, scene, score, artifacts, newShotIds, beatIndex, onBeat, locked, refusalVersion, onScore, proposed = false, onScoreBeat,
 }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -204,6 +207,7 @@ export function SceneScoreDirect({
   newShotIds: ReadonlySet<string>;
   beatIndex: number;
   onBeat: (index: number) => void;
+  refusalVersion: number;
   locked: boolean;
   /** Writes a patch to the scene's Score; false where the page cannot write now. */
   onScore: (patch: ScorePatch) => boolean;
@@ -226,6 +230,19 @@ export function SceneScoreDirect({
   }), [beat, shotsById, score.setUpOf, scene.score?.sound, production, scene.id, proposed, world.artifacts]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [intentOpen, setIntentOpen] = useState(false);
+  const [undo, setUndo] = useState<{ owner: string; version: number; expected: string; reverse: ScorePatch }>();
+  const owner = canonicalJson([world.meta.worldId, production.meta.id, scene.id, production.sceneFiles[scene.id] ?? null, refusalVersion]);
+  // Sheet keeps Direct mounted. Offer one inverse patch only when the saved revision agrees.
+  const save = (patch: ScorePatch, reverse: ScorePatch) => {
+    if (!onScore(patch)) return;
+    try {
+      const next = applyScorePatch(scene.score, patch, (scene.script?.blocks ?? []).map(block => block.id));
+      setUndo({ owner, version: scene.version + 1, expected: canonicalJson(next ?? null), reverse });
+    } catch {
+      // The scene writer reports invalid edits. Never offer to undo a refused change.
+      setUndo(undefined);
+    }
+  };
   if (beat === undefined || clock === null) return null;
   const chosenLine = beat.lines.find((line) => line.key === chosen) ?? beat.lines.find((line) => line.kind === "dialogue") ?? beat.lines[0];
   // Who is in the beat: whoever speaks in it or is cited by its shots, in the header's order.
@@ -248,7 +265,10 @@ export function SceneScoreDirect({
   const writable = beat.id !== undefined || beat.lines.some((line) => line.blockId !== undefined);
   const writeBeat = (change: ScoreBeatChange) => {
     const patch = scoreBeatPatch(scene, score, index, change);
-    return patch === null ? false : onScore(patch);
+    if (!patch?.beats) return;
+    const beats = beat.id ? { [beat.id]: { intent: beat.intent ?? null } }
+      : Object.fromEntries(Object.keys(patch.beats).map(id => [id, null]));
+    save(patch, { beats });
   };
   const tempo = beat.tempo;
   const nots = beat.nots ?? [];
@@ -260,6 +280,10 @@ export function SceneScoreDirect({
   return (
     <section className="fy-score fy-score--direct" aria-label="Score" data-testid="scene-score" data-view="direct" data-proposed={proposed || undefined}>
       <header className="fy-score__dhead">
+        {undo && !proposed && !locked && undo.owner === owner && scene.version === undo.version &&
+          canonicalJson(scene.score ?? null) === undo.expected && (
+          <div><Button size="sm" onClick={() => { if (onScore(undo.reverse)) setUndo(undefined); }}>Undo direction edit</Button></div>
+        )}
         <div className="fy-score__headline">
           <button type="button" className="fy-score__step" aria-label="Beat before" disabled={index === 0} onClick={() => { setChosen(null); onBeat(index - 1); }}><ChevronLeft size={14} /></button>
           <span className="fy-score__num">{beat.number}</span>
@@ -353,7 +377,10 @@ export function SceneScoreDirect({
                     value={chosenLine.staves?.[key]}
                     placeholder="—"
                     disabled={locked || chosenLine.blockId === undefined}
-                    onSave={(next) => { if (chosenLine.blockId !== undefined) onScore({ lines: { [chosenLine.blockId]: { [key]: next } } }); }}
+                    onSave={(next) => {
+                      const id = chosenLine.blockId;
+                      if (id) save({ lines: { [id]: { [key]: next } } }, { lines: { [id]: { [key]: chosenLine.staves?.[key] ?? null } } });
+                    }}
                   />
                 </dd>
               </div>

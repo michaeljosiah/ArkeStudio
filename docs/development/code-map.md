@@ -738,6 +738,13 @@ request with no proposed changes. Contracts `film-direction.ts` describes
 the hold. Coordinator `world-chat/target-tool-catalog.ts` tells the assistant
 to check current links first and explain when the existing coverage works.
 
+For the last note or intent saved in Direct, `score-direct.tsx` offers
+one inverse `set-score` patch. The saved scene must match the expected
+Score, version, world, production and scene. A refusal clears eligibility.
+The existing `scene-writer.ts` checks the version and proposal state on
+the next write. Undoing a first intent also removes the beats that
+`scoreBeatPatch` recorded from the boards in that edit.
+
 In a film or episode, `scene-workspace/workspace.tsx` keeps the current
 Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
 uses that same Score, `sceneSoundBoard` for scene times and spots, and
