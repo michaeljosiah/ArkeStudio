@@ -357,6 +357,14 @@ describe("the action guide", () => {
     assert.equal(renderActionGuide(["world", "production"], 595_000).mode, "full");
     assert.equal(renderActionGuide(["world", "production"], 70_000).mode, "compact");
   });
+
+  it("shows the scene command choices once for single and batched edits (#3818)", () => {
+    const guide = renderActionGuide(["world", "production"], HUGE).text;
+    assert.equal(guide.match(/split-script-block \{kind: "split-script-block", blockId: string, firstLine: string\}/g)?.length, 1);
+    assert.match(guide, /commands\?: array<command>/);
+    const detail = describeAction("production-scene-command")!;
+    assert.ok("fields" in detail && detail.fields.filter(field => field.includes("split-script-block")).length === 2);
+  });
 });
 
 describe("describe_action", () => {

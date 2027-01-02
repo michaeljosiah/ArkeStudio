@@ -185,11 +185,16 @@ function fullEntry(entry: ActionGuideEntry): string {
   if (entry.unavailable !== null) {
     return `${head}\n  ${entry.description}\n  Unavailable: ${entry.unavailable} Do not prepare it; say so instead.`;
   }
+  // Both scene fields use ChatSceneCommandSchema. Print its alternatives once in the
+  // turn, keeping the complete expansion of both fields available to describe_action.
+  const fields = entry.kind === "production-scene-command"
+    ? entry.fields.map(field => field.startsWith("commands?: array<") ? "commands?: array<command>" : field)
+    : entry.fields;
   return [
     head,
     `  ${entry.description}`,
     ...(reads ? [`  ${reads}`] : []),
-    `  fields: ${entry.fields.join("; ") || "none"}`,
+    `  fields: ${fields.join("; ") || "none"}`,
     `  example: ${JSON.stringify(entry.example)}`,
   ].join("\n");
 }

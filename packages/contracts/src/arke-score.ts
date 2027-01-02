@@ -270,10 +270,10 @@ function filmScreenplay(production: ProductionBundle) {
   return !production.spine && shape.medium === "video" && (shape.kind === "film" || shape.isEpisodic);
 }
 
-/** A screenplay can be ordered before it has a single shot. Never guess between repeated IDs. */
-export function canReorderScreenplay(production: ProductionBundle, scene: SceneRecord) {
+/** Saved lines can be split or moved before the first shot. Never guess between repeated IDs. */
+export function canEditScreenplay(production: ProductionBundle, scene: SceneRecord) {
   const blocks = scene.script?.blocks ?? [];
-  return filmScreenplay(production) && blocks.length > 1 && new Set(blocks.map(block => block.id)).size === blocks.length;
+  return filmScreenplay(production) && blocks.length > 0 && new Set(blocks.map(block => block.id)).size === blocks.length;
 }
 
 /** A first script replaces the Score's shot-based reading. Never hide a

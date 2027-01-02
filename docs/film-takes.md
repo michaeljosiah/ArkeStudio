@@ -37,6 +37,17 @@ the original timing. Return to **Animatic** to compare the new order
 with the approved script and listen before approving it. To put the
 line back, move it before its original neighbour or to the end.
 
+To break a saved action or speech into two lines, choose **Split line**.
+Pick the line and the first word of the second part. Check both parts
+before choosing **Save split**. For example, split “Wait. Look again.”
+at “Look” to give the second instruction its own picture.
+
+Both parts keep the same speaker for dialogue. The original shots still
+point to the first part. Check each one before choosing **Still covers
+this line**. Choose **Link shot** on the second part when you know which
+picture fits. The original recording stays on the Cut. Listen to each new
+line and check the timing before approving the scene again.
+
 Saving words leaves the Cut and the imported recording in place. Return
 to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
 to the guide first. If it shares a track with other scenes, choose **Set

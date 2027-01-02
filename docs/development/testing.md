@@ -264,6 +264,14 @@ the order against the approval and check the shot links, recordings,
 Cut and selections. The old Take Score must be unavailable while the
 order differs. Move the reply back and compare the audio inputs and cues.
 
+In the same suites, give the question two angles. Choose **Split line**,
+preview a break between two words, then cancel. Save once and reopen.
+Check that both shots still cite the first part and show **Text changed**.
+The second part needs a shot and keeps the speaker. Compare the approved
+script for one change of words and one addition. Check the reply still
+uses its recording, the Cut is unchanged and the old Take Score is held.
+Repeat with an action, a stale scene and two speakers using identical words.
+
 Move a boundary by six frames and check both intervals and the film seek.
 Check a changed image at the same path, a trim, a split and an older
 snapshot. An earlier scene moving the whole range should show no picture

@@ -69,6 +69,34 @@ async function worldPrint(dir: string): Promise<string> {
 const shotIds = (record: SceneRecord): string[] => orderedShots(record).map((shot) => shot.id);
 
 describe("manual beat lines (#1384)", () => {
+  it("splits one action, reopens the two parts and refuses a stale repeat without writing (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const action = { id: "blk_hold", kind: "action", text: "She waits. The tide turns." };
+    raw.shots[0].covers = [{ blockId: action.id, textDigest: sha256(action.text) }];
+    await writeFile(path, JSON.stringify({ ...raw, script: { blocks: [action] } }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const split = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID, baseVersion: raw.version,
+      command: sceneCommandFrom({ kind: "split-script-block", blockId: action.id, firstLine: "She waits." }) };
+    try {
+      await applySceneCommand(store, split);
+      const stable = await worldPrint(dir);
+      await assert.rejects(applySceneCommand(store, split), SceneVersionMoved);
+      await assert.rejects(applySceneCommand(store, { ...split, baseVersion: raw.version + 1 }), SceneOperationRefused);
+      assert.equal(await worldPrint(dir), stable);
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const scene = reopened.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === SCENE_ID)!;
+    assert.equal(scene.version, raw.version + 1);
+    const id = scene.script!.blocks[1]!.id;
+    assert.match(id, /^blk_split-/);
+    assert.deepEqual(scene.script?.blocks, [{ ...action, text: "She waits." }, { ...action, id, text: "The tide turns." }]);
+    assert.deepEqual(orderedShots(scene), raw.shots);
+    assert.deepEqual([...scoreCoverage(scene).values()].map(links => links.map(link => link.status)), [["changed"], []]);
+  });
+
   it("reopens a reordered conversation with unchanged coverage and refuses a stale move (#3818)", async () => {
     const dir = await makeTempWorld();
     const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);

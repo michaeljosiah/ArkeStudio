@@ -15,12 +15,51 @@ function BlockOptions({ blocks, characters, moving }: Script & { moving?: number
   ));
 }
 
+type Editing = Script & { write: SceneWriter["write"] | undefined };
+
+function SplitLine({ blocks, characters, write, cancel }: Editing & { cancel: () => void }) {
+  const [id, setId] = useState("");
+  const [start, setStart] = useState(0);
+  const text = blocks.find(block => block.id === id)?.text ?? "";
+  const words = Array.from(text.matchAll(/\S+/gu)).slice(1).filter(word => word.index <= 16_001);
+  const firstLine = text.slice(0, start).trimEnd();
+  return <section className="fy-score__exchange" aria-label="Split line">
+    <label>Line to split
+      <Select label="Line to split" value={id} disabled={!write}
+        onChange={event => { setId(event.currentTarget.value); setStart(0); }}>
+        <option value="">Choose a line…</option>
+        <BlockOptions blocks={blocks} characters={characters} />
+      </Select>
+    </label>
+    {words.length > 0 ? <label>Start the second line at
+      <Select label="Start the second line at" value={start} disabled={!write} onChange={event => setStart(Number(event.currentTarget.value))}>
+        <option value={0}>Choose a word…</option>
+        {words.map(({ index }, i) => <option key={index} value={index}>{i + 2} · {text.slice(index, index + 40)}</option>)}
+      </Select>
+    </label> : id && <p>Choose a line with at least two words.</p>}
+    {start > 0 && <section role="status">
+      <p>1 · {firstLine}</p>
+      <p>2 · {text.slice(start)}</p>
+      <p>Check any shot links on the first line. Link a shot to the second. The Cut and recordings stay in place.</p>
+    </section>}
+    <div>
+      <Button size="sm" variant="outline" disabled={!write || !start}
+        onClick={() => start && write?.({ kind: "split-script-block", blockId: id, firstLine })}>Save split</Button>
+      <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
+    </div>
+  </section>;
+}
+
 /** Positions are for display. A move names the two saved blocks, even when their words match. */
-export function ReorderScreenplay({ blocks, characters, write }: Script & { write: SceneWriter["write"] | undefined }) {
+export function ScreenplayTools({ blocks, characters, write }: Editing) {
+  const [splitting, setSplitting] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
   const [before, setBefore] = useState("");
-  if (moving === null) return <Button size="sm" variant="ghost" disabled={!write}
-    onClick={() => setMoving("")}>Reorder screenplay</Button>;
+  if (splitting) return <SplitLine blocks={blocks} characters={characters} write={write} cancel={() => setSplitting(false)} />;
+  if (moving === null) return <>
+    {blocks.length > 1 && <Button size="sm" variant="ghost" disabled={!write} onClick={() => setMoving("")}>Reorder screenplay</Button>}
+    <Button size="sm" variant="ghost" disabled={!write} onClick={() => setSplitting(true)}>Split line</Button>
+  </>;
   const from = blocks.findIndex(block => block.id === moving);
   const target = before === "end" ? blocks.length : blocks.findIndex(block => block.id === before);
   const position = target > from ? target - 1 : target;
