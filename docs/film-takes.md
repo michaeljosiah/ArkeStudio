@@ -1740,6 +1740,13 @@ last shot at 141. Both voices stay on cue. If both speakers were on
 time, the movie can start at frame 0. Compare both cuts and listen
 before placing the take. A saved edit keeps the trim you chose.
 
+What if the pictures cut on time and both actors start three frames
+late? With three spare frames in the final shot, Studio can start the
+movie at frame 3. The voices return to their cues, but both cuts move
+earlier, from 72 and 138 to 69 and 135. Compare the reaction and the
+start of the last shot before you decide. If you prefer the original
+cuts, leave the take out of the Cut.
+
 If a reaction changes the pause as well as the cut, check the new
 picture frame above **Review pause change**. Listen to both sides of
 the reply before confirming. **Cancel** leaves both changes out.

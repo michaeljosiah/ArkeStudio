@@ -113,10 +113,12 @@ function comparePass(production: ProductionBundle, source: Take, request: TakeRe
   // Existing filings can end at the planned frame. Keep their original
   // mapping even when a new pass would reserve more of the ordered tail.
   const end = slots.at(-1)?.filed?.outSec;
+  const reserved = returnTailFrames(request, scan, "file");
+  const extra = end && reserved > tail && Math.abs(end * fps - request.durationFrames - reserved) < 1e-6;
   const uniform = tail && cuts?.every((frame, i) => frame === pieces[i + 1]!.takeStart + tail);
-  const tailSlip = uniform || (end && Math.abs(end * fps - request.durationFrames - tail) < 1e-6) ? tail : 0;
+  const tailSlip = uniform || extra || (end && Math.abs(end * fps - request.durationFrames - tail) < 1e-6) ? tail : 0;
   return { slots, cuts, onlyMovedCuts: !findings.length, findings: [...findings, ...movedCuts].sort((a, b) => a.frame - b.frame),
-    scan, tailSlip };
+    scan, tailSlip, ...(extra && { filedTail: reserved }) };
 }
 
 /** R-32, R-35. A mix edit can reopen the approval without changing which
@@ -128,7 +130,7 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
   if (state?.status !== "ready" || !source.mediaHash || measured?.sourceHash !== source.mediaHash ||
     !measured.mediaInfo.hasVideo || request.frameRate !== state.timeline.frameRate) return null;
   const { durationSec } = measured.mediaInfo;
-  const { slots, scan, tailSlip } = comparison ?? comparePass(production, source, request, undefined, durationSec);
+  const { slots, scan, tailSlip, filedTail = tailSlip } = comparison ?? comparePass(production, source, request, undefined, durationSec);
   if (!scan || scan.cuts.length !== slots.length - 1) return null;
   const { windows } = returnWindows(slots, scan, request.frameRate, durationSec);
   // A reply may have its own file or be one segment of a longer pass.
@@ -150,15 +152,15 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
   // Keep the exact camera-based trim of an older edit. A different
   // trim must still match the checked words and the filed picture.
   const start = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === slots[0]?.clipId)?.sourceInFrames;
-  const checked = tailSlip && start !== tailSlip && measured.mediaInfo.hasAudio && request.sound === "checked-return-or-master";
-  const proposal = tailSlip ? returnGroupSlip(windows, tailSlip, checked ? returnDialogue(production, source, request, slots) : undefined)
-    : returnConforms(windows)[0];
-  if (!proposal || proposal.sourceIn !== (tailSlip ? start : 0) || proposal.slots.length !== slots.length) return null;
+  const checked = filedTail && start !== tailSlip && measured.mediaInfo.hasAudio && request.sound === "checked-return-or-master";
+  const proposal = filedTail ? returnGroupSlip(windows, tailSlip,
+    checked ? returnDialogue(production, source, request, slots) : undefined, filedTail) : returnConforms(windows)[0];
+  if (!proposal || proposal.sourceIn !== (filedTail ? start : 0) || proposal.slots.length !== slots.length) return null;
   for (const [i, part] of proposal.slots.entries()) {
     const { filed, segmentId } = slots[i]!;
     const selected = production.selections[part.shotId];
     const skip = i === 0 ? proposal.sourceIn : 0;
-    const end = i === slots.length - 1 ? slots[i]!.takeEnd + tailSlip : part.takeEnd;
+    const end = i === slots.length - 1 ? slots[i]!.takeEnd + filedTail : part.takeEnd;
     const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart, skip);
     if (!clip || clip.audio !== "mute" || clip.startFrame !== sceneStart + part.sceneStart ||
       !filed || !segmentId || selected?.acceptedTakeId !== segmentId || selected.trimInSec ||
@@ -226,7 +228,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       !request.inputVideos?.[0]?.bindings.some(item => item.role === "camera" && item.shotId === slot.shotId && item.path === piece.picture)) return null;
     if (frames < request.durationFrames || !pass.scan || Math.abs(pass.scan.durationSec - durationSec) > .025) return null;
     const shifted = Math.abs(slot.sourceInSec * request.frameRate - piece.takeStart) > 1e-6;
-    if (pass.findings.length || (pass.slots.length === 1 && shifted)) {
+    // A speech trim can move every working cut even if the scan matched the order.
+    if (pass.findings.length || conforms.has(source.id) || (shifted && (pass.slots.length === 1 || pass.filedTail))) {
       // Verify the actual selected frames, including an isolated reply.
       // Keep the unplaced short neighbour on its previous picture.
       if (!conforms.has(source.id)) {
@@ -240,7 +243,8 @@ export function approvedTakeRange(production: ProductionBundle, artifacts: reado
       if (!conforms.get(source.id)!.slots.some(item => item.clipId === slot.clipId)) return null;
     } else if (shifted ||
       (take.segment ? piece.segmentId !== take.id || !piece.filed ||
-        Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd) > 1e-6 : pass.slots.length !== 1)) return null;
+        Math.abs(piece.filed.outSec * request.frameRate - piece.takeEnd -
+          (piece === pass.slots.at(-1) ? pass.filedTail ?? 0 : 0)) > 1e-6 : pass.slots.length !== 1)) return null;
     const strip = returnPicture(source, range.productionId, request.frameRate, durationSec, production.findingReviews, request);
     // An open report on already placed footage must not prevent its own
     // review or retake. Keep every other replacement and the edit checked.

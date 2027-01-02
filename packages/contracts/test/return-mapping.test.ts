@@ -48,6 +48,21 @@ it("uses only the ordered, measured tail when all picture cuts agree (#3827)", (
   assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sceneStart: 109 } : w), 6), null);
 });
 
+it("reserves only ordered, complete frames for checked speech when the camera lands on time (#3827)", () => {
+  const pieces = [slot("a", 0, 48, 12), slot("b", 48, 96, 60)];
+  const order = { pieces, frameRate: 24, durationFrames: 96, tailFrames: 6, sound: "checked-return-or-master" } as const;
+  assert.equal(returnTailFrames(order, scan(104, 48)), 0, "no camera trim");
+  assert.equal(returnTailFrames(order, scan(104, 48), "file"), 6);
+  assert.equal(returnTailFrames(order, scan(99.75, 48), "file"), 3);
+  assert.equal(returnTailFrames(order, scan(102, 51), "file"), 6);
+  assert.equal(returnTailFrames({ ...order, sound: "local-master" }, scan(102, 51), "file"), 3);
+  for (const other of [null, scan(102), scan(102, 47), scan(102, 48.1), scan(102, 48, 97), scan(95, 48)]) {
+    assert.equal(returnTailFrames(order, other, "file"), 0);
+  }
+  const gap = [pieces[0]!, { ...pieces[1]!, sceneStart: 61 }];
+  assert.equal(returnTailFrames({ ...order, pieces: gap }, scan(102, 48), "file"), 0);
+});
+
 it("uses only the part of a late cut's tail needed by every measured voice (#3827)", () => {
   const pieces = [slot("a", 0, 48, 12, 0, 54), slot("b", 48, 96, 60, 54, 102)];
   const { windows } = returnWindows(pieces, scan(102, 54), 24, 102 / 24);
@@ -62,12 +77,17 @@ it("uses only the part of a late cut's tail needed by every measured voice (#382
       [[12, start, 54], [66 - start, 54, 96 + start]]);
     assert.deepEqual(edit?.lines?.map(line => line.delta), [0, 0]);
   }
+  const aligned = returnWindows([slot("a", 0, 48, 12), slot("b", 48, 96, 60, 48, 102)], scan(102, 48), 24, 102 / 24);
+  assert.equal(returnGroupSlip(aligned.windows, 0, voices(3), 6)?.sourceIn, 3);
+  assert.equal(returnGroupSlip(aligned.windows, 0, voices(3), 2)?.sourceIn, 0, "the file owns only two spare frames");
+  assert.equal(returnGroupSlip(aligned.windows, 0, voices(7), 8)?.sourceIn, 0, "the measured file ends first");
   const uncertain = voices(3), partial = voices(3), clipped = voices(3);
   uncertain.heard[1]!.probability = .49;
   delete partial.cues[0]!.master;
   clipped.cues[1]!.lastWordEnd = 81;
   for (const words of [voices(-1), voices(7), voices(3, 2), uncertain, partial, clipped]) {
     assert.equal(returnGroupSlip(windows, 6, words)?.sourceIn, 6);
+    assert.equal(returnGroupSlip(aligned.windows, 0, words, 6)?.sourceIn, 0);
   }
 });
 

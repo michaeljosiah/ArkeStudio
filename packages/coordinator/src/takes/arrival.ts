@@ -482,7 +482,7 @@ export async function recordTakesFromJob(
       // segment can own the measured frames after the planned end.
       const tail = request && scan && bounds.length === request.pieces.length &&
         bounds.every((bound, i) => !i || (bound.cut.in === "cut" && bound.inSec === scan.cuts[i - 1]))
-        ? returnTailFrames(request, scan) / request.frameRate : 0;
+        ? returnTailFrames(request, scan, "file") / request.frameRate : 0;
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;
