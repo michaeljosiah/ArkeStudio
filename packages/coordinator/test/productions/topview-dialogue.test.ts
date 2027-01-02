@@ -423,7 +423,8 @@ it("keeps Episode 2 scene 5 independent across eight episodes when the earlier e
   assert.match(plan.request.prompt, /<<<Image2>>> composition for shot 13 \(\[3\.000–6\.000s\]\), face for .* \(shot 12 \[0\.000–3\.000s\]\)/);
   assert.match(plan.request.prompt, /wardrobe for .* \(shot 12 \[0\.000–3\.000s\]\)/);
   assert.match(plan.request.prompt, /<<<Audio2>>> guide for .* \(shot 13 \[3\.000–6\.000s\]\)/);
-  assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13/);
+  assert.match(plan.request.prompt, /Maren Kest at the window\./);
+  assert.doesNotMatch(plan.request.prompt, /sh_12|sh_13|@maren-kest/);
   assert.doesNotMatch(plan.request.prompt, /A reflection on the water/);
   assert.match(plan.request.prompt, /Only in the water.*\n.*speaks off screen/);
   // The second board doubles as the visible speaker's face. The room,

@@ -1023,6 +1023,9 @@ the original recordings and the selected voices alone.
    **Listener** describes the reaction. Check the shot numbers when a
    line crosses a cut. A shot with a manual video prompt uses that text
    instead of the automatic acting notes. Check it in **Generation prompt**.
+   Studio uses names for @mentions in automatic shot descriptions. If two
+   cast members share a name, their handles distinguish them. Your shot
+   description and any manual video prompt keep the words you entered.
    Under **Sound in this take**, a sound shorter than a millisecond
    shows six decimal places. The first interval is on the take clock.
    **From** tells you where to start in the original recording.

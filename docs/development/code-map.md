@@ -1233,6 +1233,8 @@ the saved order. The measured return may have a different length.
 keep the master in review. The compiler uses the same check through
 `canRequestDialogue` before building an order with spoken dialogue.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices.
+It uses `namedMentions` for automatic shot descriptions with the same
+cast labels as the references. Manual video prompts bypass this step.
 `directTake` checks each selected shot against every slot of the approved
 scene before pricing. A split Picture clip retains the same shot ID and
 cannot be switched independently by `returnPictureEdits`. Leave rehearsal
