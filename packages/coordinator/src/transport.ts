@@ -566,6 +566,11 @@ export class Transport {
     this.connections.clear();
     await Promise.allSettled(this.initialisations);
     await new Promise<void>((resolve) => wss.close(() => resolve()));
-    if (http) await new Promise<void>((resolve) => http.close(() => resolve()));
+    if (http) await new Promise<void>(resolve => {
+      http.close(() => resolve());
+      // A video preview can leave a speculative HTTP connection with no request.
+      // Stop accepting first, then release those sockets. WebSockets drained above.
+      http.closeAllConnections();
+    });
   }
 }

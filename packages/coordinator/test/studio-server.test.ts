@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { createConnection } from "node:net";
 import { it } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -172,6 +173,18 @@ function application(overrides: Partial<StudioServerApplication> = {}): StudioSe
   return { getSnapshot: () => emptyClientState(), attachTransport() {}, registerSecret() {},
     async start() {}, async stop(connectionsClosed) { await connectionsClosed; }, ...overrides };
 }
+
+it("closes a speculative media connection when leaving a returned take (#3815)", { timeout: 5000 }, async t => {
+  const server = new StudioServer(application());
+  const { port } = await server.start();
+  // Chromium can open a second connection before asking for the next video range.
+  const preview = createConnection(port, "127.0.0.1");
+  t.after(async () => { preview.destroy(); await server.stop(); });
+  await once(preview, "connect");
+  const closed = once(preview, "close");
+  await server.stop();
+  await closed;
+});
 
 it("shutdown during initialization waits for startup and never opens admission afterward", async () => {
   let release!: () => void;
