@@ -25,6 +25,11 @@ Bench take when you want to enlarge the frames you already have.
 Open a film or episode scene and choose **Film workflow**. **Exit film view**
 returns to the usual scene tools. Both views use the same scene and Cut.
 
+Even before layout, ask Arke “Who is off screen and which pictures are
+missing for this scene?” Check the named people against the intended shot.
+A reaction can leave the speaker out of view. The reference reminders
+help you prepare an order and do not prevent rehearsal.
+
 1. In **Screenplay**, link the lines to shots. If the speaker should be visible,
    choose **Show** beside that line or use @ in the shot description.
    Plain names alone leave the speaker off screen. Keep reaction shots as they are.

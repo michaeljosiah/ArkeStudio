@@ -74,6 +74,33 @@ function pictureStrip(flashAt?: number, changeAt?: number) {
   };
 }
 
+it("lists the cast and room repairs in Production Chat before layout, without sharing the script or files (#3829)", async t => {
+  const store = await WorldStore.open(await makeTempWorld());
+  t.after(() => store.close());
+  const bundle = structuredClone(store.getBundle());
+  const scene = bundle.productions.find(p => p.meta.id === "saltlight")!.scenes.find(s => s.id === "sc_04")!;
+  assert.ok("shots" in scene);
+  const shot = scene.shots[0]!;
+  shot.description = "Maren Kest waits with the unopened letter.";
+  const lease = new QueryLeaseRegistry(() => store.worldId).mint({ worldId: store.worldId, conversationId: newId("cv"), runId: newId("run") });
+  const read = async (page = {}) => (await new WorldChatTargetReads().call(lease, bundle, "get_scene_animatic",
+    { productionId: "saltlight", sceneId: scene.id, ...page })).result;
+  const before = await read();
+  const advice = JSON.stringify(before.items);
+  assert.match(advice, /"status":"unavailable"/);
+  assert.match(advice, /Maren Kest is named but off screen/);
+  assert.match(advice, /body reference, costume/);
+  assert.match(advice, /room picture/);
+  assert.doesNotMatch(advice, /unopened letter|head-front|\.png|references\//);
+  const page = await read({ limit: 1 });
+  assert.ok(page.nextCursor);
+  bundle.referenceKits = [];
+  await assert.rejects(read({ cursor: page.nextCursor, limit: 1 }), /changed|cursor/i);
+  assert.match(JSON.stringify((await read()).items), /main photo, body reference, costume/);
+  shot.description = "@maren-kest waits.";
+  assert.doesNotMatch(JSON.stringify((await read()).items), /named but off screen/);
+});
+
 it("keeps the chosen Stage picture and both approvals across reopen, Undo and Redo (#3822, #3823)", async t => {
   const dir = await makeTempWorld();
   const root = join(dir, "productions", "saltlight");
