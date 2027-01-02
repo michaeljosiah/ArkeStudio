@@ -1270,7 +1270,8 @@ has changed, compare the footage yourself in **Take diagnostics**.
 
 When every check passes, one edit replaces the drawings or blockout.
 The Take Score determines whether you hear the checked dialogue or the
-original recordings.
+original recordings. If the picture cuts and speech are on time,
+Studio leaves any spare frames out of the edit.
 
 If the checked dialogue and every picture cut arrive equally late,
 Studio can start the movie later using spare frames included in the

@@ -1517,6 +1517,12 @@ decoded picture and both channels. Require review for each moved cut.
 An old final segment ending at frame 210 must never supply the spare
 frames, even if the original movie runs longer.
 
+For automatic placement, order two shots with six spare frames and
+enable **Put this take on the working Cut if all checks pass**. When
+the picture cut and both lines are on time, wait for the visual checks,
+then verify one edit starting at frame 0. Undo and repeat the checks.
+The drawings must stay in place.
+
 `return-mapping.test.ts` checks both directions of the interior move,
 short coverage, a missing tail frame, fractional cuts and extra cuts.
 In the monitor, compare the approved drawing, proposed shot and saved

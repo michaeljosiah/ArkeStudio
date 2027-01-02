@@ -419,7 +419,9 @@ export function topviewReturnReview(production: ProductionBundle, take: Take, sh
   const moved: string[] = [];
   if (!unresolved && end !== null) {
     if (start !== piece.takeStart) moved.push(`Start moved ${frames(start - piece.takeStart)} ${start < piece.takeStart ? "earlier" : "later"}.`);
-    if (take.segment && end !== piece.takeEnd) moved.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
+    // With on-time cuts the last segment can own unused frames beyond the edit.
+    const spare = piece.takeEnd === request.durationFrames && !comparison.tailSlip ? comparison.filedTail ?? 0 : 0;
+    if (take.segment && end !== piece.takeEnd + spare) moved.push(`End moved ${frames(end - piece.takeEnd)} ${end < piece.takeEnd ? "earlier" : "later"}.`);
     if (info?.hasVideo) {
       const available = coverageFrames(take.segment, fps, info.durationSec);
       if (available < wanted) issues.push(`Short by ${frames(wanted - available)} at the planned speed.`);
