@@ -755,6 +755,12 @@ scene. If it crosses a boundary, follows a picture, supplies another
 clip’s sound or sits on a track with level rides, review it in the Cut.
 Only mute a whole track if you want to silence every clip on it.
 
+If a line has no shot yet, choose **Open dialogue 2 in Read** in
+**Take Score timing**. The number counts spoken lines in this scene.
+The link goes to that occurrence even if someone repeats the words.
+Under the line, choose a shot and confirm **Link shot**. Return to the
+Cut to prepare the reading. You can do this before the drawings arrive.
+
 When a line has no recording, look for the speaker, shot and line number
 in **Take Score timing**. On a phone, open **Details** first. If the same
 words occur twice, choose the line you want. Another angle covering that

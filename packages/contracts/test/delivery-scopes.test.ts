@@ -366,6 +366,21 @@ it("offers screenplay entry only on unambiguous film and episode shots (#3818)",
   assert.deepEqual(screenplayEntryShots(film, page), []);
 });
 
+it("locates an unlinked reply by dialogue order and never offers a recording for it (#3819)", () => {
+  const page = scene("sc_a", 1, [{ id: "sh_1" }]);
+  const value = production({ scenes: [page] });
+  const speaker = { id: "ife", type: "character" as const };
+  const line = { kind: "dialogue" as const, id: "blk_ask", text: "Wait.", speaker: speaker.id };
+  page.script = { blocks: [line, { kind: "action", id: "blk_bell", text: "The bell rings." }, { ...line, id: "blk_reply" }] };
+  page.shots[0]!.covers = [{ blockId: line.id, textDigest: "sha256:" + sha256Hex(line.text) }];
+  const plan = () => filmReadingPlan(value, page, [speaker]);
+  assert.deepEqual([...plan().unlinked], [["blk_reply", { number: 2, text: line.text }]]);
+  assert.deepEqual([...plan().missing.keys()], ["sc_a/sh_1/blk_ask"]);
+  assert.equal(filmReadingPlan({ ...value, meta: { ...value.meta, kind: "music-video" } }, page, [speaker]).unlinked.size, 0);
+  page.script.blocks.push({ ...line, id: "blk_reply" });
+  assert.equal(plan().unlinked.size, 0, "never navigate to a repeated block ID");
+});
+
 it("keeps a retake on one current angle and a first reading on its own occurrence (#3819)", () => {
   const page = scene("sc_a", 1, [{ id: "sh_1" }, { id: "sh_2" }]);
   const value = production({ scenes: [page] });

@@ -50,6 +50,7 @@ export interface AnimaticIssue {
   endFrame: number;
   shotId?: string;
   missingLine?: string;
+  unlinkedBlockId?: string;
   words?: { performanceId: string; expectedHash: string; expectedTextHash: string; transcript?: string };
 }
 
@@ -138,7 +139,8 @@ export function animaticDecision(production: ProductionBundle, range: AnimaticRa
       // Identical words can occur twice in one shot. Use the same occurrence as the reading picker.
       const missingLine = !read && shotId && line.speaker && line.text?.trim()
         ? performanceLineKey({ sceneId: scene.id, shotId, blockId: line.blockId }) : undefined;
-      issues.push({ ...placement, reason, ...(missingLine && { missingLine }) });
+      issues.push({ ...placement, reason, ...(missingLine && { missingLine }),
+        ...(!shotId && line.blockId && { unlinkedBlockId: line.blockId }) });
       continue;
     }
     reads.add(read.id);

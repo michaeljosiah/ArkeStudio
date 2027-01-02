@@ -1268,6 +1268,39 @@ async function openVerseTiming(size: number) {
   await click(find(".fy-taketiming button"));
 }
 
+for (const size of [1360, 390]) it(`opens only the unlinked reply from timing before and after pictures arrive at ${size}px (#3819)`, async t => {
+  width = dom.window.innerWidth = size;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04", state => {
+    const page = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    for (const shot of page.shots) { delete shot.audio; delete shot.covers; }
+    page.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", text: "Wait.", speaker: "maren-kest" })) };
+    page.shots[0]!.covers = [{ blockId: "blk_one", textDigest: "sha256:" + sha256Hex("Wait.") }];
+  });
+  const drawn = structuredClone(mounted!);
+  const empty = structuredClone(drawn);
+  delete empty.world!.productions[0]!.selections.sh_12;
+  await act(async () => __setStateForTest(empty));
+  sent = [];
+  await openVerseTiming(size);
+  const check = () => {
+    const links = all('[aria-label="Animatic checks"] a').filter(link => link.textContent === "Open dialogue 2 in Read");
+    assert.equal(links.length, 1, find(".fy-taketiming").textContent!);
+    assert.match(links[0]!.getAttribute("href")!, /saltlight\/scenes\/sc_04\?view=score&block=blk_two$/);
+    const repair = links[0]!.closest("li")!;
+    assert.match(repair.textContent!, /Link “Wait.” to a shot/);
+    assert.doesNotMatch(repair.textContent!, /Record a line|Generate a line/);
+    assert.equal(all('[aria-label="Animatic checks"] button').filter(el => el.textContent === "Record a line").length, 1);
+    assert.doesNotMatch(find(".fy-taketiming").textContent!, /Approve animatic|Build Take Score/);
+  };
+  check();
+  await act(async () => __setStateForTest(drawn));
+  check();
+  assert.deepEqual(sent, []);
+});
+
 for (const size of [1360, 390]) it(`starts with dialogue before either picture exists at ${size}px (#3819, #3823)`, async t => {
   width = dom.window.innerWidth = size;
   t.after(() => { width = dom.window.innerWidth = 1360; });
