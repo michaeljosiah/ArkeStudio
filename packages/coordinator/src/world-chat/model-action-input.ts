@@ -29,6 +29,15 @@ function validateModelTurn(result: WorldChatTurnResult, context: z.RefinementCtx
   try { turnActionGroups(result.actions); }
   catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["actions"], message: String((error as Error).message) }); }
   for (const [index, action] of result.actions.entries()) {
+    // A whole script stages the scene file. A command card on that same base goes stale as soon as either lands.
+    if (action.kind === "production-scene" && action.change.operation === "replace-script") {
+      const { sceneId } = action.change;
+      if (result.actions.some(other => other.kind === "production-scene-command" &&
+        other.productionId === action.productionId && other.sceneId === sceneId)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ["actions", index],
+          message: `replace-script conflicts with production-scene-command on ${sceneId}. For a blank scene use one command card with edit-scene, insert-shot and set-beat-line. Otherwise replace the script alone and reread after approval.` });
+      }
+    }
     const checked = ModelWorldChatActionInputSchema.safeParse(action);
     if (!checked.success) for (const issue of checked.error.issues) {
       context.addIssue({ ...issue, path: ["actions", index, ...issue.path] });

@@ -102,6 +102,7 @@ import {
 import { chapterDraftingBrief } from "../../src/world-chat/chapter-brief.js";
 import { projectHumanDecisions } from "../../src/world-chat/human-decisions.js";
 import { sequenceTurnActions } from "../../src/world-chat/action-sequencing.js";
+import { describeEntryContext } from "../../src/world-chat/entry-context.js";
 import { ACTION_GUIDE_ENTRIES, describeAction } from "../../src/world-chat/action-guide.js";
 import { parseTurnResult, preparationProblem } from "../../src/world-chat/turn-result.js";
 import { applyPlacePlanChange, readPlacePlan } from "../../src/references/place-plan.js";
@@ -5262,6 +5263,53 @@ describe("turn-local scene action sequencing (#1417)", () => {
     assert.equal((await decide(w.lifecycle, w.log, cards[1]!)).status, "completed");
     assert.equal(orderedShots(scene(w)).find(shot => shot.id === newShot.id)!.promptOverride?.text, "Low angle, looking up at the bell.");
     assert.equal(scene(w).version, before.version + 2);
+  });
+  it("previews the first screenplay, cast and four linked shots on one scene card (#3829)", async () => {
+    const entry = { ...context, sceneId: "sc_07" };
+    const w = await setup(entry, {}, async dir => {
+      const path = join(dir, "productions", PRODUCTION);
+      const meta = join(path, "production.json");
+      await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, "utf8")), kind: "film" }));
+      await writeFile(join(path, "scenes", "07-the-crossing.json"), JSON.stringify({
+        id: entry.sceneId, number: 7, slug: "the-crossing", title: "The crossing", status: "draft", version: 1, shots: [],
+      }));
+    });
+    const current = () => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!.scenes.find(s => s.id === entry.sceneId)!;
+    assert.match(describeEntryContext(entry, w.store.getBundle()), /one card.*insert-shot.*set-beat-line.*ref:door/);
+    const receipt = currentReceipt(w.store, "scenes", `${PRODUCTION}:${entry.sceneId}`);
+    const common = { kind: "production-scene-command", productionId: PRODUCTION, sceneId: entry.sceneId, checkReceiptIds: [receipt.id] };
+    const cast = { "bray-half-hitch": {}, "maren-kest": {} };
+    const shots = [
+      ["door", "The kiosk shutters drop."],
+      ["question", "One more crossing?", "bray-half-hitch"],
+      ["answer", "Just one.", "maren-kest"],
+      ["bell", "The bell rings."],
+    ] as const;
+    const actions = [{ ...common, command: { kind: "edit-scene", cast } },
+      ...shots.flatMap(([ref, text, speaker], index) => [
+        { ...common, ref, command: { kind: "insert-shot", at: index ? { after: "ref:" + shots[index - 1]![0] } : { atStart: true },
+          shot: { title: ref, description: speaker ? "Close on @" + speaker : text, durationSec: 4 } } },
+        { ...common, command: { kind: "set-beat-line", shotId: "ref:" + ref, text, speaker } },
+      ])];
+    const parsed = parseTurnResult(JSON.stringify({ reply: "Review the crossing.", candidateOperations: [], groupOperations: [], actions }), true);
+    assert.ok(parsed.ok);
+    const input = turn(w.conversationId, entry, { receipts: [receipt], actions: parsed.value.actions });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, input);
+    assert.equal(prepared.length, 1);
+    await appendTurn(w.log, input, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions[0]!;
+    assert.equal(orderedShots(current()).length, 0);
+    const preview = card.shown.productionPreview;
+    assert.ok(preview?.kind === "scene");
+    assert.deepEqual(preview.after.cast, cast);
+    assert.deepEqual(preview.after.script!.blocks.map(b => [b.text, b.speaker]), shots.map(([, text, speaker]) => [text, speaker]));
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const saved = current();
+    assert.equal(saved.version, 2);
+    assert.deepEqual(saved.cast, cast);
+    assert.deepEqual(saved.script, preview.after.script);
+    assert.deepEqual(orderedShots(saved).map(shot => shot.covers?.[0]?.blockId), saved.script!.blocks.map(block => block.id));
   });
   async function planExchange(plan: "letter" | "hold" = "letter") {
     const w = await setup(context);

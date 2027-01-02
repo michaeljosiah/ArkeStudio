@@ -30,7 +30,8 @@ export function pauseComparison(master: number, words: number) {
 
 /** Compare the proposed footage to the drawing at the same approved
  * scene frame. No selection, timeline command or approval lives here. */
-export const ReturnConformPreview = memo(function ReturnConformPreview({ proposals, active, playing, compare, play, close }: {
+export const ReturnConformPreview = memo(function ReturnConformPreview({ shotName, proposals, active, playing, compare, play, close }: {
+  shotName: (id: string) => string;
   proposals: ReturnConform[]; active: string | null; playing: boolean;
   compare: (proposal: ReturnConform, sceneFrame: number) => void;
   play: (proposal: ReturnConform) => void; close: () => void;
@@ -45,10 +46,10 @@ export const ReturnConformPreview = memo(function ReturnConformPreview({ proposa
     {proposals.map(proposal => {
       const { id, slots, sceneStart, duration, moves, lines } = proposal;
       return <div key={id} style={{ marginBlock: 8 }}>
-        <strong>{slots.map(slot => slot.shotId).join(" · ")} · scene frames {sceneStart}–{sceneStart + duration - 1}</strong>
+        <strong>{slots.map(slot => shotName(slot.shotId)).join(" · ")} · scene frames {sceneStart}–{sceneStart + duration - 1}</strong>
         {shifted && <p>Start at source frame {proposal.sourceIn} to line up the cuts. Check sync with the masters before delivery.</p>}
         {moves.map(slot => <div key={slot.clipId} style={{ marginBlock: 6 }}>
-          <p>{slot.shotId} would start {change(slot.sceneStart - slot.approvedStart)}.</p>
+          <p>{shotName(slot.shotId)} would start {change(slot.sceneStart - slot.approvedStart)}.</p>
           <Button size="sm" variant="outline" onClick={() => compare(proposal, slot.approvedStart)}>Approved cut · {slot.approvedStart}</Button>{" "}
           <Button size="sm" variant="outline" onClick={() => compare(proposal, slot.sceneStart)}>Proposed cut · {slot.sceneStart}</Button>
         </div>)}

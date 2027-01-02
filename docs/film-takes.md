@@ -38,8 +38,12 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    layout choose **Review layout with reads**.
 3. In **Animatic**, review the drawing brief for each missing picture. Check the
    room picture and each visible character’s main photo, body reference and
-   costume before approval. A full-length Costume look can serve as both body
-   and costume when you choose it for both. Watch the scene and approve it.
+   costume before approval. Open a name under **Before ordering a take** to
+   work on that reference. If you chose an image model for the film, the
+   picker starts there. Check the model and price before generating.
+   In **More looks**, one full-length Costume look can serve as the body
+   reference and the costume. Choose it for both, then use **Back to animatic**
+   to watch the scene and approve it.
 4. Ask Arke to prepare a take, for example “Prepare shots 2 and 3 at 480p.
    Keep the voices local.” Choose **Review Take Score** under the reply.
    **Takes** opens the selected shots and checks the files again. If the score
@@ -49,8 +53,20 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    Use **Review animatic** or **Review returned take** on a status reply to
    open the scene or compare the footage.
    If this profile can’t unlock a saved key, enter it in Settings on this device.
-   Open a returned take to compare it with the order. A verified matching
-   replacement keeps the approved drawings. Other edits need review.
+   Compare the return with the order and play it with the approved sound.
+   You can ask Arke “Prepare a card to accept Take 2 for shot 1.” Check
+   the current selection and candidate before approving. The card says
+   what Arke inspected. A matching replacement keeps the approved
+   drawings. Other edits need review.
+
+In an empty scene, try asking Arke “Write a four-shot scene at the kiosk.
+Give each of the two characters one line. Put the cast, shots and linked
+screenplay on one card.” Review the words, speakers and pictures together
+before approving. For a full rewrite of an existing script, approve the
+script first so Arke can read the new version before changing shots.
+
+To try the review without a provider account, [open a simulated return in
+the practice film](make-your-first-dialogue-scene.md#review-a-simulated-return).
 
 If a scene card goes stale, **Draft a fresh request** puts a follow-up in
 the composer. Review it before sending. The old card remains unapplied.

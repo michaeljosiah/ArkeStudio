@@ -17,7 +17,7 @@ import { sha256 } from "../../packages/coordinator/src/world/text-files.js";
 import { until } from "../../packages/coordinator/test/wait.js";
 import { supperPicture } from "./pictures.mjs";
 
-/** Only called inside the disposable copy. The fake account, wallet, submission
+/** Only called in the generated practice world. The fake account, wallet, submission
  * and media response have no connection to any configured service. */
 export async function practiceReturn(store: WorldStore, clipId: string, media: { ffmpeg: string; ffprobe: string }, firstCut: number) {
   const production = () => store.getBundle().productions[0]!;

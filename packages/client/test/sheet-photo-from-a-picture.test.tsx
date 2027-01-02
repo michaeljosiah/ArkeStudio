@@ -4,9 +4,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { ONE_IMAGE_ONLY, type ClientMessage, type ClientState } from "@arke-studio/contracts";
+import { ONE_IMAGE_ONLY, type ClientMessage, type ClientState, type ManifestModel } from "@arke-studio/contracts";
 import { __applyEventForTest, __characterSheetAcceptanceForTest, __mainPhotoAcceptanceForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
-import { CharacterReferenceScreen, ReplaceMainPhotoScreen } from "../src/screens/character-reference.js";
+import { CharacterLooksScreen, CharacterReferenceScreen, ReplaceMainPhotoScreen } from "../src/screens/character-reference.js";
+import { LocationReferenceScreen } from "../src/screens/location-reference.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 /**
@@ -59,6 +60,8 @@ async function mount(path: string, state: ClientState = FIXTURE_STATE): Promise<
   await act(async () => root!.render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
+        <Route path="/w/:worldId/locations/:sheetId/reference" element={<LocationReferenceScreen />} />
+        <Route path="/w/:worldId/cast/:sheetId/looks" element={<CharacterLooksScreen />} />
         <Route path="/w/:worldId/cast/:sheetId/kit" element={<CharacterReferenceScreen />} />
         <Route path="/w/:worldId/cast/:sheetId/main-photo" element={<ReplaceMainPhotoScreen />} />
       </Routes>
@@ -159,6 +162,79 @@ describe("a file dropped on the Reference tab (issue 3146)", () => {
     __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send() {} });
     await act(async () => __setStateForTest({ ...FIXTURE_STATE, worlds: [FIXTURE_STATE.worlds[0]!, OTHER] }, { connection: "open" }));
     assert.equal(reactProps(cards()[0]!)["onDrop"], undefined, "not a drop target");
+  });
+});
+
+describe("pictures requested from the animatic", () => {
+  const fromFilm = "?attach=scene:saltlight:sc_04&film=Animatic";
+  const kit = `/w/${WORLD}/cast/maren-kest/kit`;
+  function pictureChoices() {
+    const state = structuredClone(FIXTURE_STATE);
+    const model = (id: string, displayName: string): ManifestModel => ({
+      id, displayName, provider: "fal", capability: "image",
+      accepts: { referenceImages: 3, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: { tiers: { "1K": "1K" } }, pricing: { kind: "perImage", microUsdPerImage: id === "film" ? 0 : 80_000 },
+    });
+    state.app.manifest!.models = [model("world", "World model"), model("film", "Film model")];
+    state.app.providers = [{ id: "fal", configured: true, validation: "valid", probes: [{ capability: "image", available: true }], fault: null }];
+    state.world!.meta.models = { image: "world" };
+    state.world!.productions[0]!.meta.models = { image: "film" };
+    return state;
+  }
+  const picker = () => document.body.querySelector<HTMLButtonElement>(".fy-dispatchbar__pill")!;
+  it("uses the film choice for a missing photo and sends only the reviewed model", async () => {
+    const state = pictureChoices();
+    state.world!.referenceKits = [];
+    const sent = await mount(kit + fromFilm, state);
+    await act(async () => button("Create").click());
+    assert.match(picker().textContent!, /Film model/);
+    assert.equal(sent.some(m => m.kind === "generate-main-photo"), false);
+    await act(async () => button("Generate previews").click());
+    assert.equal(sent.find(m => m.kind === "generate-main-photo")?.modelId, "film");
+    assert.equal(state.world!.meta.models?.image, "world");
+  });
+
+  it("keeps the scene on More looks and honours an explicit model change", async () => {
+    const sent = await mount(kit + fromFilm, pictureChoices());
+    await act(async () => button("More looks").click());
+    assert.equal(container.querySelector("a.fy-linkbtn")?.getAttribute("href"), `/w/${WORLD}/p/saltlight/scenes/sc_04?film=Animatic`);
+    await act(async () => button("Explore more looks").click());
+    assert.match(picker().textContent!, /Film model/);
+    await act(async () => picker().click());
+    const other = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item => item.textContent?.includes("World model"));
+    assert.ok(other);
+    await act(async () => other.click());
+    assert.match(picker().textContent!, /World model/);
+    await act(async () => reactProps(document.body.querySelector(".fy-gendialog__prompt")!)["onChange"]!({ target: { value: "Full length, black coat." } }));
+    assert.equal(button("Explore").disabled, false);
+    await act(async () => button("Explore").click());
+    assert.equal(sent.find(m => m.kind === "generate-character-looks")?.modelId, "world");
+  });
+
+  it("opens the room with the same model and a link back to the animatic", async () => {
+    await mount(`/w/${WORLD}/locations/the-vigil/reference` + fromFilm, pictureChoices());
+    assert.equal(container.querySelector("a.fy-linkbtn")?.getAttribute("href"), `/w/${WORLD}/p/saltlight/scenes/sc_04?film=Animatic`);
+    await act(async () => button("Generate").click());
+    assert.match(picker().textContent!, /Film model/);
+  });
+
+  for (const missing of [false, true]) {
+    it(`waits for another choice when the film model is ${missing ? "missing" : "disabled"}`, async () => {
+      const state = pictureChoices();
+      if (missing) state.app.manifest!.models = state.app.manifest!.models.filter(m => m.id !== "film");
+      else state.app.models = { disabled: ["film"] };
+      const sent = await mount(kit + fromFilm, state);
+      await act(async () => button("Replace").click());
+      assert.equal(button("Generate previews").disabled, true);
+      assert.equal(sent.some(m => m.kind === "generate-main-photo"), false);
+    });
+  }
+
+  it("keeps the world choice outside the film and ignores a missing scene", async () => {
+    await mount(kit + "?attach=scene:saltlight:missing&film=Animatic", pictureChoices());
+    assert.equal(container.textContent?.includes("Back to animatic"), false);
+    await act(async () => button("Replace").click());
+    assert.match(picker().textContent!, /World model/);
   });
 });
 

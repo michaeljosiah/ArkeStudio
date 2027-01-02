@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { dependencyOrder, groupApprovalEligible, proposedBatchWords, type ConversationActionCard } from "@arke-studio/contracts";
 import { ChapterWordCounts } from "./chapter-word-counts.js";
 import { approveConversationGroup, type GroupApprovalResult } from "../lib/conversation-group-approval.js";
-import { conversationGroupApprovalPort } from "../lib/store.js";
+import { takeReviewLabels } from "./take-comparison-card.js";
+import { conversationGroupApprovalPort, useWorld } from "../lib/store.js";
 import { ConversationPermissionCard } from "./conversation.js";
 import { Button } from "./ui.js";
 
@@ -23,12 +24,15 @@ function numberRuns(numbers: readonly number[]): string {
  * a card the list leaves out (Earlier actions keeps only what is unsettled) by its title. One that
  * nothing here can name is left out; its id is no name.
  */
-function waitsFor(action: ConversationActionCard, ordered: readonly ConversationActionCard[], known: readonly ConversationActionCard[]): string | undefined {
+function waitsFor(action: ConversationActionCard, ordered: readonly ConversationActionCard[], known: readonly ConversationActionCard[], world: ReturnType<typeof useWorld>): string | undefined {
   const numbers = new Set<number>(), titles: string[] = [];
   for (const id of action.dependencies) {
     const at = ordered.findIndex(one => one.actionId === id);
     if (at >= 0) numbers.add(at + 1);
-    else titles.push(known.find(one => one.actionId === id)?.shown.title ?? "");
+    else {
+      const earlier = known.find(one => one.actionId === id);
+      if (earlier) titles.push(takeReviewLabels(earlier, world)?.title ?? earlier.shown.title);
+    }
   }
   const named = [numberRuns([...numbers].sort((a, b) => a - b)), ...titles].filter(Boolean);
   return named.length ? `After ${named.join(" · ")}` : undefined;
@@ -43,6 +47,7 @@ export function ConversationActionGroup({ actions, conversationSeq, known = acti
   const [result, setResult] = useState<GroupApprovalResult | null>(null);
   const gesture = useRef<AbortController | null>(null);
   useEffect(() => () => gesture.current?.abort(), []);
+  const world = useWorld();
   const ordered = dependencyOrder(actions);
   const eligible = ordered.filter(action => action.status === "pending" && groupApprovalEligible(action));
   const individual = ordered.filter(action => action.status === "pending" && !groupApprovalEligible(action));
@@ -69,7 +74,7 @@ export function ConversationActionGroup({ actions, conversationSeq, known = acti
     {/* The card is all a row holds, so the list's number sits on its title. A "Requires …" line
         above the card took the number and read as the title (issue 3143). */}
     <ol className="fy-actiongroup__sequence">{ordered.map(action => <li key={action.actionId}>
-      <ConversationPermissionCard action={action} conversationSeq={conversationSeq} after={waitsFor(action, ordered, known)} />
+      <ConversationPermissionCard action={action} conversationSeq={conversationSeq} after={waitsFor(action, ordered, known, world)} />
     </li>)}</ol>
   </section>;
 }

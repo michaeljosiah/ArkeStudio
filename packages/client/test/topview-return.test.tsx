@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { shotLabel } from "../src/lib/selectors.js";
 import { it } from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -82,6 +83,23 @@ function returnedPass(hasAudio = true) {
   return { production, world, segment, first, review, probe, scan, path, take, decision };
 }
 
+it("uses scene numbers and explains approved sound on a silent return (#3827)", () => {
+  const { production, world, review } = returnedPass(false);
+  const scene = production.scenes.find(item => item.id === "sc_04")!;
+  if (!("shots" in scene)) throw new Error("Expected shot fixture");
+  scene.shots.find(item => item.id === "sh_13")!.number = 37;
+  const current = review();
+  current.dialogue = compareReturnWords([
+    { performanceId: "a", speaker: "Mira", text: "Wait", startFrame: 8, endFrame: 26, wholeReading: true },
+  ], []);
+  const { document } = parseHTML(renderToStaticMarkup(<ReturnMonitor world={world} review={current} />));
+  const text = document.querySelector("section")!.textContent!;
+  assert.match(text, /Source frame 50 · Shot 37 · Scene frame 120/);
+  assert.match(text, /Cut to Shot 37/);
+  assert.match(text, /This file is silent.*approved sound/);
+  assert.doesNotMatch(text, /sh_13|Shot 13|Word comparison unavailable|Speaker identity is unverified|Missing from cue/);
+});
+
 it("compares original cuts and spoken frames independently of missing or uncertain evidence (#3816)", () => {
   const { world, review, first, segment, scan } = returnedPass();
   first.segment!.outSec = segment.segment!.inSec = scan.cuts[0] = 56 / 24;
@@ -96,7 +114,7 @@ it("compares original cuts and spoken frames independently of missing or uncerta
     const { document } = parseHTML(renderToStaticMarkup(<ReturnMonitor world={world} review={current} />));
     return Array.from(document.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "Timing before trims")!.textContent!;
   };
-  assert.match(read(), /Cut to sh_13 · 50 → 56 · 6 frames late/);
+  assert.match(read(), /Cut to Shot 13 · 50 → 56 · 6 frames late/);
   assert.match(read(), /Ife · First spoken frame 12 → 18 · 6 frames late · Last spoken frame 31 → 30 · 1 frame early/);
   assert.match(read(), /Ade · Word comparison unavailable/, "no fallback to the cue edge");
   current.dialogue.heard[1]!.probability = .3;
@@ -104,7 +122,7 @@ it("compares original cuts and spoken frames independently of missing or uncerta
   assert.match(read(), /50 → 56/);
   current.dialogue.heard[1]!.probability = .9;
   current.cuts!.unshift(30);
-  assert.match(read(), /Cut to sh_13 · 50 · No confirmed match/);
+  assert.match(read(), /Cut to Shot 13 · 50 · No confirmed match/);
   assert.match(read(), /12 → 18/);
   current.cuts!.shift();
   current.mapping = null;
@@ -543,12 +561,12 @@ it("keeps rejection alone and lets the director reject one segment with a review
       number={2} shotId="sh_13" onClose={() => { closed++; }} />));
     await act(async () => document.querySelector<HTMLButtonElement>(".fy-reject-take__citations button:last-child")!.click());
     await click("Review restoration");
-    assert.match(document.body.textContent!, /Reject for sh_13/);
+    assert.match(document.body.textContent!, /Reject for Shot 13/);
     assert.match(document.body.textContent!, /Later independent takes will stay on the Cut/);
     const rows = Array.from(document.querySelectorAll("li"), row => row.textContent);
     assert.ok(rows.every(item => !item?.includes("sh_06")));
-    assert.ok(rows.includes("sh_12 · Cut frames 420–523 → 420–515 · Current take from source frame 0"));
-    assert.ok(rows.includes("sh_13 · Cut frames 524–659 → 516–659 · Current take from source frame 58"));
+    assert.ok(rows.includes("Shot 12 · Cut frames 420–523 → 420–515 · Current take from source frame 0"));
+    assert.ok(rows.includes("Shot 13 · Cut frames 524–659 → 516–659 · Current take from source frame 58"));
     await click("Back");
     await click("Review restoration");
     await act(async () => __connectionStatusForTest("closed"));
@@ -627,9 +645,9 @@ it("shows the affected shots and masters before a single fenced restoration (#38
     await act(async () => root.render(<ReturnRestoration worldId={world.meta.worldId} production={production}
       takeId={segment.id} shotId="sh_13" />));
     await click("Review restoration");
-    assert.match(container.textContent!, /sh_12 · Previous picture/);
+    assert.match(container.textContent!, /Shot 12 · Previous picture/);
     assert.match(container.textContent!, /trim 0.25 s · Restore continuity frame/);
-    const reply = Array.from(container.querySelectorAll("li")).find(row => row.textContent?.startsWith("sh_13 · Cut frames"));
+    const reply = Array.from(container.querySelectorAll("li")).find(row => row.textContent?.startsWith("Shot 13 · Cut frames"));
     assert.match(reply!.textContent!, /Current take from source frame 58 · Previous take from source frame 6$/);
     assert.match(container.textContent!, /later mix settings will stay in place/);
     assert.match(container.textContent!, /Restore master dialogue · Maren · Cut frame 300 · Restore approved timing/);
@@ -1100,7 +1118,7 @@ it("scrubs the whole return against pinned pictures, skipping the intervening sc
   scan.cuts = [12 / 24, 50 / 24, 140 / 24];
   assert.deepEqual(review().findings, [{ frame: 12, message: "Unmatched cut" }, { frame: 140, message: "Cut in the tail" }]);
   const html = renderToStaticMarkup(<TopviewReturn world={world} production={production} take={segment} shotId="sh_13" />);
-  assert.match(html, /Source frame 50 · sh_13 · Scene frame 120/);
+  assert.match(html, /Source frame 50 · Shot 13 · Scene frame 120/);
   assert.match(html, /Planned cuts 1 · Detected in the file 3/);
   assert.match(html, /Return frame at Cut speed/);
   assert.ok(html.includes(path));
@@ -1507,12 +1525,12 @@ it("tries one crossing line in the retained scene mix without changing the Cut o
     await act(async () => button("Try return dialogue in mix · Start at source frame 4")!.click());
     expectPictureFrame(video, 4);
     assert.equal(video.muted, true);
-    assert.match(container.textContent!, /Source frame 4 · sh_12 · Scene frame 24/);
+    assert.match(container.textContent!, /Source frame 4 · Shot 12 · Scene frame 24/);
     assert.match(container.textContent!, /Picture and voice start at source frame 4/);
-    assert.match(container.textContent!, /Cut to sh_13 · 50 → 54 · 4 frames late/);
+    assert.match(container.textContent!, /Cut to Shot 13 · 50 → 54 · 4 frames late/);
     assert.match(container.textContent!, /First spoken frame 12 → 16 · 4 frames late · Last spoken frame 53 → 57 · 4 frames late/);
     await act(async () => button("Pause return")!.click());
-    assert.match(container.textContent!, /Source frame 4 · sh_12 · Scene frame 28/);
+    assert.match(container.textContent!, /Source frame 4 · Shot 12 · Scene frame 28/);
     assert.deepEqual(sent, []);
     assert.deepEqual(production, before);
   } finally {
@@ -1596,13 +1614,13 @@ it("hears a reply one second early on its approved frame without playing the ski
     await click(listen);
     expectPictureFrame(video, 26);
     assert.equal(video.muted, true);
-    assert.match(container.textContent!, /Source frame 26 · sh_13 · Scene frame 120 · Slot preview/);
+    assert.match(container.textContent!, /Source frame 26 · Shot 13 · Scene frame 120 · Slot preview/);
     const advance = (frame: number) => act(async () => {
       video.currentTime = frame / 24;
       video.dispatchEvent(new window.Event("timeupdate"));
     });
     await advance(44);
-    assert.match(container.textContent!, /Source frame 44 · sh_13 · Scene frame 138 · Slot preview/);
+    assert.match(container.textContent!, /Source frame 44 · Shot 13 · Scene frame 138 · Slot preview/);
     await advance(109);
     assert.ok(paused);
     expectPictureFrame(video, 108);
@@ -1638,11 +1656,11 @@ it("hears a reply one second early on its approved frame without playing the ski
     placed.conform = returnSlotConform(current.mapping.windows[1]!, preview.start)!;
     placed.remake!.speech = [{ performanceId: "reply", start: 138, end: 175 }];
     await act(async () => root.render(<ReturnMonitor world={world} review={placed} />));
-    assert.match(container.textContent!, /The Cut uses sh_13 from source frames 26–108/);
+    assert.match(container.textContent!, /The Cut uses Shot 13 from source frames 26–108/);
     assert.deepEqual(returnSyncIntervals(placed).map(({ interval }) =>
       [interval.takeId, interval.sourceIn, interval.sourceEnd]), [[segment.id, 38, 86]]);
     await click("Go to frame 38");
-    assert.match(container.textContent!, /Source frame 38 · sh_13 · Scene frame 132/);
+    assert.match(container.textContent!, /Source frame 38 · Shot 13 · Scene frame 132/);
     for (let i = 0; i < 6; i++) await click("Next frame");
     await click("Mark first");
     assert.match(container.textContent!, /First visible frame 44Master 44 · same frameBefore trim · Master 68 · 24 frames early/);
@@ -1682,12 +1700,12 @@ it("previews a manual source interval at the approved scene slot and restores th
     Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
     video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
     video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
-    assert.match(container.textContent!, /sh_13 · scene frames 120–202/);
+    assert.match(container.textContent!, /Shot 13 · scene frames 120–202/);
     await click("Preview slot");
     assert.equal(button("Use earlier frame")!.disabled, true);
     await click("Use later frame");
     assert.match(container.textContent!, /Manual source frames 51–133/);
-    assert.match(container.textContent!, /Source frame 51 · sh_13 · Scene frame 120 · Slot preview/);
+    assert.match(container.textContent!, /Source frame 51 · Shot 13 · Scene frame 120 · Slot preview/);
     await click("Play with approved sound");
     expectPictureFrame(video, 51);
     assert.equal(video.muted, true);
@@ -1719,7 +1737,7 @@ it("previews a manual source interval at the approved scene slot and restores th
     ]);
     const audible = { ...current, dialogue, info: { ...current.info!, hasAudio: true } };
     await act(async () => root.render(<ReturnMonitor world={world} review={audible} />));
-    await click("sh_12 · 0");
+    await click("Shot 12 · 0");
     await click("Play with approved sound");
     assert.ok(video.muted);
     assert.match(container.textContent!, /Through source frame 49/);
@@ -1731,7 +1749,7 @@ it("previews a manual source interval at the approved scene slot and restores th
     assert.doesNotMatch(container.textContent!, /Approved mix/);
     await click("Pause return");
     assert.equal(video.muted, true);
-    await click("sh_13 · 50");
+    await click("Shot 13 · 50");
     assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
     await click("Compare first word at cue");
     expectPictureFrame(video, 55);
@@ -1838,11 +1856,11 @@ for (const cut of [40, 50, 56]) it(cut === 56
     assert.equal(sent.length, 0);
     if (skip) {
       assert.match(container.textContent!, /Use source frames 6–138 for scene frames 0–132/);
-      assert.match(container.textContent!, /Cut to sh_13 · 50 → 56 · 6 frames late/);
+      assert.match(container.textContent!, /Cut to Shot 13 · 50 → 56 · 6 frames late/);
       assert.match(container.textContent!, /Ife · Word comparison unavailable/);
-      await act(async () => button("sh_13 · 56")!.click());
+      await act(async () => button("Shot 13 · 56")!.click());
       expectPictureFrame(video, 56);
-      assert.match(container.textContent!, /Source frame 56 · sh_13 · Scene frame 50/);
+      assert.match(container.textContent!, /Source frame 56 · Shot 13 · Scene frame 50/);
       await act(async () => button("Cue · 66")!.click());
       expectPictureFrame(video, 66);
       assert.match(container.textContent!, /Scene frame 60/);
@@ -1881,7 +1899,7 @@ for (const cut of [40, 50, 56]) it(cut === 56
         assert.match(container.textContent!, /The Cut uses source frames 6–138/);
         await act(async () => button("Detected · 56")!.click());
         expectPictureFrame(video, 56);
-        assert.match(container.textContent!, /Source frame 56 · sh_13 · Scene frame 50/);
+        assert.match(container.textContent!, /Source frame 56 · Shot 13 · Scene frame 50/);
         assert.equal(use(), undefined);
       }
       return;
@@ -1981,16 +1999,16 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
     video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
     video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
-    assert.match(container.textContent!, /sh_13 would start 15 frames earlier/);
+    assert.match(container.textContent!, /Shot 13 would start 15 frames earlier/);
     assert.match(container.textContent!, /Guide gap 68 frames · Word gap 74 frames · 6 frames longer/);
     await click("Proposed cut · 35");
     expectPictureFrame(video, 40);
-    assert.match(container.textContent!, /Source frame 40 · Approved sh_12 · Scene frame 35 · Proposed sh_13/);
+    assert.match(container.textContent!, /Source frame 40 · Approved Shot 12 · Scene frame 35 · Proposed Shot 13/);
     await click("Previous frame");
-    assert.match(container.textContent!, /Scene frame 34 · Proposed sh_12/);
+    assert.match(container.textContent!, /Scene frame 34 · Proposed Shot 12/);
     await click("Approved cut · 50");
     expectPictureFrame(video, 55);
-    assert.match(container.textContent!, /Approved sh_13 · Scene frame 50 · Proposed sh_13/);
+    assert.match(container.textContent!, /Approved Shot 13 · Scene frame 50 · Proposed Shot 13/);
     await click("Ade · first word 90");
     expectPictureFrame(video, 95);
     assert.match(container.textContent!, /In cue/);
@@ -2004,7 +2022,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     await act(async () => { video.currentTime = 138 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
     assert.equal(paused, true);
     expectPictureFrame(video, 137);
-    assert.match(container.textContent!, /Scene frame 132 · Proposed sh_13/);
+    assert.match(container.textContent!, /Scene frame 132 · Proposed Shot 13/);
     await click("Return to approved plan");
     expectPictureFrame(video, 0);
     assert.doesNotMatch(container.textContent!, /Return to approved plan/);
@@ -2012,7 +2030,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     measured.cues[0]!.master = { firstWordFrame: 14, lastWordEnd: 20 };
     measured.cues[1]!.master = { firstWordFrame: 92, lastWordEnd: 99 };
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, dialogue: measured }} />));
-    assert.match(container.textContent!, /sh_13 would start 13 frames earlier/);
+    assert.match(container.textContent!, /Shot 13 would start 13 frames earlier/);
     assert.match(container.textContent!, /Master 92 · on cue/);
     assert.match(container.textContent!, /Master pause 72 frames · Return pause 74 frames · 2 frames longer/);
     await click("Proposed cut · 37");
@@ -2041,7 +2059,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
       await act(async () => root.render(<ReturnMonitor world={world} review={preview} />));
       await click("Proposed cut · " + scene);
       expectPictureFrame(video, source);
-      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${scene} · Proposed sh_13`));
+      assert.ok(container.textContent!.includes(`Approved Shot 12 · Scene frame ${scene} · Proposed Shot 13`));
       await click("Cue · 18");
       expectPictureFrame(video, 18);
       await click("First word · 17");
@@ -2051,7 +2069,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
       assert.ok(conform);
       await act(async () => root.render(<ReturnMonitor world={world} review={{ ...preview, conform }} />));
       await click("Detected · " + source);
-      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${scene} · On Cut sh_13`));
+      assert.ok(container.textContent!.includes(`Approved Shot 12 · Scene frame ${scene} · On Cut Shot 13`));
       assert.doesNotMatch(container.textContent!, /The approved cuts stay in place/);
     }
     // The two readings can agree with each other and disagree with the last cut.
@@ -2085,7 +2103,7 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
       await click("Return to approved plan");
       await act(async () => root.render(<ReturnMonitor world={world} review={{ ...preview, conform }} />));
       await click("Detected · " + firstCut);
-      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${firstCut - delay} · On Cut sh_13`));
+      assert.ok(container.textContent!.includes(`Approved Shot 12 · Scene frame ${firstCut - delay} · On Cut Shot 13`));
     }
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
@@ -2123,7 +2141,7 @@ it("saves only the reviewed voice and frames and requires another watch after re
   const button = (label: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === label);
   const click = (label: string) => act(async () => button(label)!.click());
   let frame = -1, watched: string | null = null;
-  const render = (voiceIds?: ReadonlySet<string>) => act(async () => root.render(<ReturnSyncReviewPanel worldId={world.meta.worldId}
+  const render = (voiceIds?: ReadonlySet<string>) => act(async () => root.render(<ReturnSyncReviewPanel shotName={shotId => shotLabel(production, shotId, "Shot")} worldId={world.meta.worldId}
     voiceIds={voiceIds ?? null}
     productionId={production.meta.id} playing={false} passages={returnSyncIntervals(current, production.returnSyncReviews)}
     frame={frame} watched={watched} seek={at => { frame = at; }} watch={item => { watched = canonicalJson([item.interval, null]); }} />));

@@ -31,6 +31,7 @@ for (const path of [python, espeak, model]) {
 const run = (args: string[], input?: Buffer) => execFileSync(ffmpeg, ["-v", "error", "-nostdin", ...args],
   { input, windowsHide: true, timeout: 90000, maxBuffer: 24 * 1024 * 1024 });
 const masters = process.argv.includes("--masters");
+const reviewReturn = process.argv.includes("--review-return");
 const { fps, shots, lengths, cues, lines } = supperScene(72);
 // Keep the full question in its own shot for the approval exercise.
 // Both edits still have six frames of headroom on the listener.
@@ -50,7 +51,7 @@ const world = join(profile, "worlds/supper"), film = join(world, "productions", 
 const media = join(world, "artifacts");
 for (const dir of [media, join(world, "characters"), join(film, "scenes")]) await mkdir(dir, { recursive: true });
 const save = (path: string, data: unknown) => writeFile(path, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
-await save(join(world, "world.json"), { worldId: ulid(), slug: "supper", name: "Supper · Practice", schemaVersion: SUPPORTED_SCHEMA_VERSION,
+await save(join(world, "world.json"), { worldId: ulid(), slug: "supper", name: reviewReturn ? "Supper · Offline return" : "Supper · Practice", schemaVersion: SUPPORTED_SCHEMA_VERSION,
   canonRevision: 0, nextCanonId: 1, created: at, updated: at });
 await save(join(film, "production.json"), { id: productionId, format: "video", medium: "video", kind: "film",
   frameRate: fps, aspect: "16:9", title: "The Letter", status: "in-progress", created: at, updated: at });
@@ -115,7 +116,7 @@ sys.stdout.buffer.write(voice.synthesize(sys.argv[4], sys.argv[5], float(sys.arg
 `;
 const recordings = new Map<string, Buffer>();
 let latch: string;
-const check = masters || process.argv.includes("--check-words");
+const check = reviewReturn || masters || process.argv.includes("--check-words");
 const originals: Buffer[] = [];
 for (const [i, [name, start, end]] of cues.entries()) {
   const line = lines.find(item => item.cue === i);
@@ -217,7 +218,11 @@ await rehearseCut(world, firstCut, { ffmpeg, ffprobe }, (plan, copy, cut) => {
   verify(path, cut);
   if (check) checkWords(path);
   console.log("Verified 228 pictures and three sound cues", path);
-});
+}, reviewReturn);
+if (reviewReturn) {
+  console.log("Simulated return ready. No live order or spend. Open Supper · Offline return → The Letter → Supper → Film workflow → Takes.");
+  console.log("Practice profile", profile);
+}
 
 function hear(input: Buffer) {
   const helper = join(resources, "speech/alignment/Arke.LocalAlignment.exe");

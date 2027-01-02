@@ -10,7 +10,7 @@ import { TimelineCardHistory } from "./timeline-card-history.js";
 import { ProductionCardBody } from "./production-card-body.js";
 import { GenerationReferences, GenerationResults, GenerationStoryboard } from "./generation-card-body.js";
 import { ProductionExportReceipt } from "./production-export-card.js";
-import { TakeComparisonCard } from "./take-comparison-card.js";
+import { TakeComparisonCard, takeReviewLabels } from "./take-comparison-card.js";
 import { ConversationActionGroup } from "./conversation-action-group.js";
 import { ChapterWordCounts } from "./chapter-word-counts.js";
 import { shortDateTime, sizeMb } from "../lib/format.js";
@@ -378,6 +378,8 @@ export function ConversationPermissionCard({
   after?: string | undefined;
 }) {
   const { state } = useStore();
+  const review = takeReviewLabels(action, state?.world);
+  const title = review?.title ?? action.shown.title;
   const navigate = useNavigate();
   const card = useRef<HTMLElement>(null);
   const request = useRef<string | null>(null);
@@ -436,12 +438,12 @@ export function ConversationPermissionCard({
       setProposalReviewNeeded(answer.disposition === "refused" && answer.reason === "validation-refused");
       setAnnouncement(
         answer.disposition === "recorded"
-          ? `${action.shown.title}: ${answer.decision === "approve" ? "approved" : "denied"}.`
-          : answer.detail ?? `${action.shown.title} could not be decided.`,
+          ? `${title}: ${answer.decision === "approve" ? "approved" : "denied"}.`
+          : answer.detail ?? `${title} could not be decided.`,
       );
       requestAnimationFrame(() => card.current?.focus());
     }),
-    [action.actionId, action.shown.title],
+    [action.actionId, title],
   );
 
   function send(decision: "approve" | "deny", seq: number) {
@@ -469,7 +471,7 @@ export function ConversationPermissionCard({
     send(decision, conversationSeq);
   };
 
-  const body = <ConversationActionBody action={action} supported={supported} terminal={terminal} />;
+  const body = <ConversationActionBody action={action} review={review} supported={supported} terminal={terminal} />;
   const comicDraft = action.actionKind === "world-chat-production-comic-script";
   const comicMake = action.actionKind === "world-chat-production-comic-make";
   const comicCard = comicMake || action.actionKind === "world-chat-production-comic-mode" || action.actionKind === "world-chat-production-comic-export";
@@ -507,11 +509,11 @@ export function ConversationPermissionCard({
       data-action-id={action.actionId}
       data-status={action.status}
       data-expired={expired || undefined}
-      aria-label={`${action.shown.title}, ${expired ? "Expired" : ACTION_STATUS[action.status]}`}
+      aria-label={`${title}, ${expired ? "Expired" : ACTION_STATUS[action.status]}`}
     >
       <div className="fy-actioncard__head">
         <div>
-          <h3>{action.shown.title}</h3>
+          <h3>{title}</h3>
         </div>
         <span className="fy-actioncard__status">{recorded && action.status === "pending" ? (recorded === "deny" ? ACTION_STATUS.denied : "Starting…") : comicDraft && action.status === "pending" ? "Waiting in Pages" : expired ? "Expired" : ACTION_STATUS[action.status]}</span>
       </div>
@@ -583,7 +585,7 @@ export function ConversationPermissionCard({
             {busy ? "Deciding…" : "Approve"}
           </Button>)}
           {refresh && action.status === "stale" && needsProductionPreview && <Button
-            disabled={busy} onClick={() => refresh(action.shown.title)}>Draft a fresh request</Button>}
+            disabled={busy} onClick={() => refresh(title)}>Draft a fresh request</Button>}
           {action.availableDecisions.includes("deny") && <Button
             variant="ghost"
             disabled={busy || !action.availableDecisions.includes("deny")}
@@ -691,7 +693,7 @@ function GenerationBody({ action, body, terminal }: { action: ConversationAction
   </div>;
 }
 
-function ConversationActionBody({ action, supported, terminal }: { action: ConversationActionCard; supported: boolean; terminal: boolean }) {
+function ConversationActionBody({ action, review, supported, terminal }: { action: ConversationActionCard; review: ReturnType<typeof takeReviewLabels>; supported: boolean; terminal: boolean }) {
   const body = action.shown.body;
   if (!supported) return null;
   if (action.shown.productionPreview) return <><ProductionCardBody preview={action.shown.productionPreview} action={action} />
@@ -730,19 +732,21 @@ function ConversationActionBody({ action, supported, terminal }: { action: Conve
         {body.blockers.map((line) => <p key={line} className="fy-actioncard__notice">{line}</p>)}
         <p>Undo {body.undoAvailable ? "available" : "not available"}</p>
       </div>;
-    case "take-review":
+    case "take-review": {
+      const history = review?.history ?? body.reviewHistory ?? [];
       return <div className="fy-actioncard__body">
         <TakeComparisonCard action={action} />
         <p>{body.mediaKind} · {body.destination}</p>
         {body.scene && <p>Scene: {body.scene}</p>}
         {body.shot && <p>Shot: {body.shot}</p>}
-        {body.currentSelection && <p>Current selection: {body.currentSelection}</p>}
+        {body.currentSelection && <p>Current selection: {review?.currentSelection ?? body.currentSelection}</p>}
         {body.reason && <p>{body.reason}</p>}
         {body.rejectionCitation && (
           <p>Cites {body.rejectionCitation.sheet} · {body.rejectionCitation.field}{body.rejectionCitation.note ? ` · ${body.rejectionCitation.note}` : ""}</p>
         )}
-        {(body.reviewHistory ?? []).length > 0 && <><strong>Review history</strong><ul>{(body.reviewHistory ?? []).map((line) => <li key={line}>{line}</li>)}</ul></>}
+        {history.length > 0 && <><strong>Review history</strong><ul>{history.map((line) => <li key={line}>{line}</li>)}</ul></>}
       </div>;
+    }
     case "host-action":
       return <div className="fy-actioncard__body"><strong>{body.action}</strong><p>{body.effect}</p></div>;
     case "setting":

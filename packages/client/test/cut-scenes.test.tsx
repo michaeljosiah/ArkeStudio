@@ -112,6 +112,8 @@ it("keeps the film rehearsal and returned takes on the scene, with no automatic 
   assert.ok(find('.fy-film-review[aria-label="Performances"]'));
   await click(button("Animatic"));
   assert.ok(button("Watch animatic"));
+  const castLink = find('.fy-take-prep a[href*="/cast/maren-kest/"]');
+  assert.ok(castLink?.getAttribute("href")?.endsWith("/looks?attach=scene:saltlight:sc_04&film=Animatic"));
   await click(button("Takes"));
   assert.ok(find('nav[aria-label="Returned takes"]'));
   assert.equal(sent.filter(msg => msg.kind === "inspect-take-score" || msg.kind === "approve-animatic").length, 0);
