@@ -142,7 +142,14 @@ it("keeps the film rehearsal and returned takes on the scene, with no automatic 
   assert.equal(sent.filter(msg => msg.kind === "inspect-take-score" || msg.kind === "approve-animatic").length, 0);
 });
 
-it("opens a shot in the saved animatic at its scene frame, without moving the Cut (#3822)", async () => {
+it("opens a shot in the saved animatic at its scene frame, without moving the Cut (#3822)", async t => {
+  const oldRequest = globalThis.requestAnimationFrame, oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.requestAnimationFrame = oldRequest;
+    globalThis.cancelAnimationFrame = oldCancel;
+  });
   await mount("/scenes/sc_04?film=Animatic", state => {
     const production = state.world!.productions[0]!;
     const page = production.scenes.find(item => item.id === "sc_04")!;
@@ -157,6 +164,11 @@ it("opens a shot in the saved animatic at its scene frame, without moving the Cu
   await click(strip[1]!);
   assert.equal(find('[aria-label="Frame in saved scene"]').getAttribute("aria-valuetext"), "Scene frame 96 · Cut frame 516");
   assert.match(find(".fy-saved-scene .fy-cutviewer").textContent!, /Shot 13/);
+  const control = (name: string) => all(".fy-saved-scene button").find(item => item.textContent === name)!;
+  await click(control("Restart"));
+  await click(control("Play"));
+  assert.equal(find('[aria-label="Frame in saved scene"]').getAttribute("aria-valuetext"), "Scene frame 0 · Cut frame 420");
+  await click(control("Pause"));
   assert.deepEqual(sent, []);
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   animaticLayers, basePictureTrack, buildAnimaticPreview, cueAtSec, defaultExportPreset, orderedTrackClips,
   timelineUsesCompositor, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type RenderPlan, type SceneStretch,
@@ -48,7 +48,12 @@ export default function SavedScenePreview(props: Props) {
 export function SavedScenePlayer({ plan, range, production, artifacts, timeline, slug, worldId, startAt = 0, close }: Props & { plan: RenderPlan }) {
   const transport = useCutTransport(plan.totalSec);
   const { playing, setPlaying, seek, timeRef, discontinuityRef } = transport;
-  useEffect(() => { if (startAt) seek(startAt); }, [startAt, seek]);
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (openedAt.current === startAt) return;
+    openedAt.current = startAt;
+    seek(startAt);
+  }, [startAt, seek]);
   const urlFor = useCallback((path: string) => mediaUrl(slug, path), [slug]);
   const [missing, setMissing] = useState(false);
   usePlanAudio({ plan, playing, timeRef, discontinuityRef, urlFor, onMediaError: () => {
