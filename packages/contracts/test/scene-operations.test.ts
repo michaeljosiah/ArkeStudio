@@ -119,9 +119,9 @@ it("joins adjacent lines by ID without assigning either shot or recording to new
   assert.throws(apply, SceneOperationRefused);
   scene.score = { beats: [{ id: "bt_reply", from: second.id }] };
   assert.throws(apply, SceneOperationRefused);
-  scene.score = { spots: [{ id: "sp_door", takeId: "tk_door", atSec: 1, lane: "effect", followWord: second.id }] };
+  scene.score = { spots: [{ id: "sp_door", takeId: "tk_door", atSec: 1, lane: "effect", followWord: second.id, by: "person" }] };
   assert.throws(apply, SceneOperationRefused);
-  scene.score = { spots: [{ id: "sp_line", takeId: "tk_next", atSec: 1, lane: "line", blockId: second.id }] };
+  scene.score = { spots: [{ id: "sp_line", takeId: "tk_next", atSec: 1, lane: "line", blockId: second.id, by: "arke" }] };
   assert.throws(apply, SceneOperationRefused);
   scene.score = { sound: { cues: [{ blockId: second.id, text: "Door closes" }] } };
   assert.throws(apply, SceneOperationRefused);
