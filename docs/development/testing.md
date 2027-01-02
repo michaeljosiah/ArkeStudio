@@ -1737,6 +1737,17 @@ at frame 66 after Undo, Redo and reopen. Compare Direct, Sound, the chat
 readout and the saved audio plan with the reviewed Take Score. A request
 starting at frame 72 must start that guide at sample 12,000.
 
+### Undoing a direction note
+
+Run `node --import tsx --test test/scene-score-direct.test.tsx` from
+`packages/client`. Change a Playing note in Direct and press Enter.
+Check it in Sheet and in print. Return to Direct at 390 pixels, choose
+**Undo direction edit** by keyboard and check the prior words in both
+views after the next save. Reopen and compare the previous Score, Cut,
+selections and approvals. Repeat for a cleared note and the first beat
+intent on an unscored scene. A refused edit, a different saved note
+or a later revision must never offer Undo for the old change.
+
 ### Printing scene direction
 
 From `packages/client`, run

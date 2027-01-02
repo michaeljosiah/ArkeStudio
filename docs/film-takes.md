@@ -267,6 +267,18 @@ Studio checks the words in the name and the links in this scene. It can
 miss a paraphrase or a detail shown without words. If an earlier scene
 already made the point, you can leave the suggestion and approve as usual.
 
+## Undo a direction note
+
+In **Score → Direct**, change the beat’s intent or a line’s Playing,
+Body, Eyes or Listener note. Press Enter to save, or Escape to leave
+the old words in place. You can read and print the saved change in
+**Sheet**, then return to **Direct** and choose **Undo direction edit**.
+
+Undo restores the previous wording, including a note you cleared.
+It applies to your last saved edit while Direct is open. Leaving Direct
+for another editor or reloading closes that option. A newer scene edit
+also clears it. Check the current words before making another change.
+
 ## Print the scene’s direction
 
 In a film or series scene, open **Score → Sheet**. Read the shots in

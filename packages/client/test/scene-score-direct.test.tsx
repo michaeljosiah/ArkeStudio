@@ -5,12 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import {
-  applyTimelineCommands, DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
+  applyScorePatch, applyTimelineCommands, DialogueTimingIntentSchema, MEASURED_WORD_TIMING_ENGINE, performanceLineKey, seedStoryPictureTimeline, sha256Hex, STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput,
   type ClientMessage, type ClientState, type PerformanceRecord, type SceneRecord,
 } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -431,6 +431,74 @@ describe("the Score's Direct view", () => {
     assert.equal(q(m, ".fy-score__detailact")?.textContent, "The lamps flare and settle.");
     assert.equal(all(m, ".fy-score__stave dt").map((dt) => dt.textContent).includes("Playing"), false, "an action is not played to anyone");
   });
+
+  for (const edit of ["playing", "clear", "intent", "first intent"] as const) {
+    it("undoes a saved direction edit after reading Sheet · " + edit + " (#3833)", async () => {
+      const state = scored(edit === "first intent" ? undefined : SCORE);
+      const sent: ClientMessage[] = [];
+      __setBridgeForTest(capture(sent));
+      const m = await mount(structuredClone(state));
+      const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+      const before = structuredClone(scene.score);
+      const switchTo = (label: string) => click(byText(m, '[aria-label="Score view"] button', label));
+      const undo = () => byText(m, "button", "Undo direction edit");
+      const writes = () => sent.filter(row => row.kind === "scene-command");
+      const publish = async () => {
+        const save = writes().at(-1)!;
+        assert.equal(save.baseVersion, scene.version);
+        assert.ok(save.command.kind === "set-score");
+        scene.score = applyScorePatch(scene.score, save.command.score, scene.script!.blocks.map(block => block.id));
+        scene.version++;
+        await act(async () => __setStateForTest(structuredClone(state)));
+      };
+      await switchTo("Direct");
+      const field = edit.includes("intent") ? "intent" : "stave";
+      const selector = ".fy-score__" + field;
+      const prior = q(m, selector + "text")!.textContent;
+      await click(q(m, selector + "text")!);
+      await blurWith(q(m, selector + "edit")!, edit === "clear" ? "" : "Hold back the answer.");
+      assert.ok(!undo(), "there is no saved change yet");
+      await publish();
+      assert.ok(undo());
+      await switchTo("Sheet");
+      const report = () => q(m, 'article[aria-label="Direction sheet"]')!;
+      assert.equal(report().textContent!.includes("Hold back the answer."), edit !== "clear");
+      assert.equal(report().textContent!.includes("to deny it"), field === "intent" && !!before);
+      assert.equal(report().querySelectorAll("button").length, 1, "only Print report");
+      await switchTo("Direct");
+      assert.equal(writes().length, 1);
+      await click(undo());
+      assert.equal(writes().length, 2);
+      await publish();
+      assert.deepEqual(scene.score, before);
+      assert.ok(!undo());
+      assert.equal(q(m, selector + "text")!.textContent, prior);
+      await switchTo("Sheet");
+      assert.doesNotMatch(report().textContent!, /Hold back the answer/);
+      assert.equal(report().textContent!.includes("to deny it"), !!before);
+      assert.equal(writes().length, 2);
+    });
+  }
+
+  for (const mismatch of ["refused", "different note", "newer version"]) {
+    it("withholds direction Undo on a " + mismatch + " response (#3833)", async () => {
+      const state = scored(structuredClone(SCORE));
+      const sent: ClientMessage[] = [];
+      __setBridgeForTest(capture(sent));
+      const m = await mount(structuredClone(state));
+      await click(byText(m, '[aria-label="Score view"] button', "Direct"));
+      await click(q(m, ".fy-score__stavetext")!);
+      await blurWith(q(m, ".fy-score__staveedit")!, "Stay still.");
+      const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+      if (mismatch === "refused") await act(async () => __applyEventForTest({ type: "scene.write-refused", at: "2026-11-04T12:00:00Z",
+        worldId: FIXTURE_WORLD_ID, productionId: "saltlight", sceneFile: "04-the-verse-rises", reason: "Scene moved." }));
+      scene.score!.lines!.blk_verse!.playing = mismatch === "different note" ? "Turn." : "Stay still.";
+      scene.version += mismatch === "newer version" ? 2 : 1;
+      await act(async () => __setStateForTest(state));
+      assert.ok(!byText(m, "button", "Undo direction edit"));
+      assert.equal(sent.filter(row => row.kind === "scene-command").length, 1);
+    });
+  }
 
   it("writes a stave to the scene's Score, null to clear", async () => {
     const sent: ClientMessage[] = [];
