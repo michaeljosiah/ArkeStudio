@@ -1740,7 +1740,7 @@ starting at frame 72 must start that guide at sample 12,000.
 ### Printing scene direction
 
 From `packages/client`, run
-`node --import tsx --test test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
+`node --import tsx --test test/filmstrip.test.tsx test/scene-score.test.tsx test/scene-score-direct.test.tsx test/score-sound.test.tsx`.
 In a film scene, start a note under **Score → Direct**. With the cursor still in
 the field, click **Sheet**. Check the saved note, scene version, selected
 shot and silence. Open **Print report** at desktop and phone widths.
@@ -1748,6 +1748,15 @@ Preview the pages without the app controls, chat, provider fields or
 unfinished note. Return to Direct and check the draft and selection.
 Finish the edit and confirm the new wording appears on Sheet. Undo and
 check both views. Change the chosen recording and check its length.
+
+Place three shots from a single movie at 24 fps with cuts at source
+frames 72 and 142. Trim two frames off the start. Match the pictures
+in Sheet and the saved PDF to frames 2, 72 and 142 of the movie.
+Check that the Cut still changes shots at 70 and 140. Undo the trim
+and check the first picture again. Remove a poster from an untrimmed
+practice clip and check that its opening frame still appears. With the
+shared movie missing, check for **Picture unavailable** on its segments.
+Printing must leave selections and timing intact.
 
 ### Dialogue across a picture cut
 

@@ -741,9 +741,12 @@ to check current links first and explain when the existing coverage works.
 In a film or episode, `scene-workspace/workspace.tsx` keeps the current
 Score editor mounted while Sheet is open. The read-only `score-sheet.tsx`
 uses that same Score, `sceneSoundBoard` for scene times and spots, and
-the Library’s `reviewableTakesForShot` numbering. It shows planned
-lengths without a Cut. Its print styles apply only to the open report.
-Test navigation and draft recovery in `scene-score-direct.test.tsx`.
+the Library’s `reviewableTakesForShot` numbering. For a movie,
+`takeMediaView` locates the backing file and `useFilmstrip`
+samples one picture at the first clip’s source time from the Sound
+board. Without a Cut, use the selection trim and segment start.
+Print styles apply only to the open report. Test picture changes in
+`filmstrip.test.tsx` and navigation and drafts in `scene-score-direct.test.tsx`.
 
 In Score → Read, client `scene-workspace/score.tsx` asks contracts
 `arke-score.ts` for `scoreCoverage` on demand. It checks each shot’s citation
