@@ -2054,6 +2054,28 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
       assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${scene} · On Cut sh_13`));
       assert.doesNotMatch(container.textContent!, /The approved cuts stay in place/);
     }
+    // The two readings can agree with each other and disagree with the last cut.
+    late.dialogue = measured;
+    assert.equal(returnPictureProposals(late)[0]?.sourceIn, 6, "a muted order keeps its camera trim");
+    late.decision.request.sound = "checked-return-or-master";
+    for (const delay of [3, 0]) {
+      const preview = structuredClone(late);
+      for (const cue of preview.dialogue.cues) {
+        cue.firstWordFrame = cue.master!.firstWordFrame + delay;
+        cue.lastWordEnd = cue.master!.lastWordEnd + delay;
+      }
+      const [conform] = returnPictureProposals(preview);
+      assert.equal(conform?.sourceIn, delay);
+      await act(async () => root.render(<ReturnMonitor world={world} review={preview} />));
+      await click("Proposed cut · " + (106 - delay));
+      expectPictureFrame(video, 106);
+      await click("Ife · first word 14");
+      expectPictureFrame(video, 14 + delay);
+      await click("Return to approved plan");
+      await act(async () => root.render(<ReturnMonitor world={world} review={{ ...preview, conform }} />));
+      await click("Detected · 47");
+      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${47 - delay} · On Cut sh_13`));
+    }
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
     assert.deepEqual(production, before);

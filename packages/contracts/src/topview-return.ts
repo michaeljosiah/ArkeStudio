@@ -13,6 +13,7 @@ import { measuredReturnPicture, returnPicture, topviewCutScan } from "./return-p
 import { beforePictureConform, filedReturnSlots, returnSlotClip } from "./return-picture-edit.js";
 import type { Take } from "./take.js";
 import type { TakeRequest } from "./take-request.js";
+import { basePictureTrack } from "./timeline.js";
 import { captureAnimaticRange, takeTiming, type AnimaticRange } from "./take-timing.js";
 import { TopviewDecisionSchema } from "./topview.js";
 
@@ -146,17 +147,23 @@ export function placedReturnConform(production: ProductionBundle, source: Take, 
     if (clip?.audio !== "mute" || clip.startFrame !== sceneStart + slot.sceneStart) return null;
     return returnSlotConform(window, cue.start);
   }
-  const proposal = tailSlip ? returnGroupSlip(windows, tailSlip) : returnConforms(windows)[0];
-  if (!proposal || proposal.sourceIn !== tailSlip || proposal.slots.length !== slots.length) return null;
+  // Keep the exact camera-based trim of an older edit. A different
+  // trim must still match the checked words and the filed picture.
+  const start = basePictureTrack(state.timeline)?.clips.find(clip => clip.id === slots[0]?.clipId)?.sourceInFrames;
+  const checked = tailSlip && start !== tailSlip && measured.mediaInfo.hasAudio && request.sound === "checked-return-or-master";
+  const proposal = tailSlip ? returnGroupSlip(windows, tailSlip, checked ? returnDialogue(production, source, request, slots) : undefined)
+    : returnConforms(windows)[0];
+  if (!proposal || proposal.sourceIn !== (tailSlip ? start : 0) || proposal.slots.length !== slots.length) return null;
   for (const [i, part] of proposal.slots.entries()) {
     const { filed, segmentId } = slots[i]!;
     const selected = production.selections[part.shotId];
-    const skip = i === 0 ? tailSlip : 0;
+    const skip = i === 0 ? proposal.sourceIn : 0;
+    const end = i === slots.length - 1 ? slots[i]!.takeEnd + tailSlip : part.takeEnd;
     const clip = returnSlotClip(state.timeline, part.shotId, part.clipId, part.takeEnd - part.takeStart, skip);
     if (!clip || clip.audio !== "mute" || clip.startFrame !== sceneStart + part.sceneStart ||
       !filed || !segmentId || selected?.acceptedTakeId !== segmentId || selected.trimInSec ||
       Math.abs(filed.inSec * request.frameRate + skip - part.takeStart) > 1e-6 ||
-      Math.abs(filed.outSec * request.frameRate - part.takeEnd) > 1e-6) return null;
+      Math.abs(filed.outSec * request.frameRate - end) > 1e-6) return null;
   }
   return proposal;
 }

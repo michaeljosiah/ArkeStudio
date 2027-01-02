@@ -117,7 +117,9 @@ type Review = NonNullable<ReturnType<typeof topviewReturnReview>>;
 
 /** R-32–35. Check the same complete run for either sound choice. A
  * measured tail only counts if the last filed segment actually owns it. */
-export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" | "cuts" | "findings" | "fps" | "info" | "dialogue" | "tailSlip">): ReturnConform[] {
+export function returnPictureProposals(review: Pick<Review,
+  "mapping" | "slots" | "cuts" | "findings" | "fps" | "info" | "dialogue" | "tailSlip"> &
+  Partial<Pick<Review, "decision" | "conform">>): ReturnConform[] {
   const { slots, cuts, mapping, fps, tailSlip } = review;
   if (!mapping || mapping.reason) return [];
   // A different delivery of the words cannot move a cut that already
@@ -125,13 +127,16 @@ export function returnPictureProposals(review: Pick<Review, "mapping" | "slots" 
   const moved = tailSlip ? [] : returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined);
   if (moved.length || (!tailSlip && review.findings.length) || cuts?.length !== slots.length - 1 ||
     mapping.windows.length !== slots.length) return moved;
-  const group = returnGroupSlip(mapping.windows, tailSlip);
+  const checked = review.info?.hasAudio && review.decision?.request.sound === "checked-return-or-master";
+  const group = returnGroupSlip(mapping.windows, tailSlip,
+    checked && review.conform?.sourceIn !== tailSlip ? review.dialogue : undefined);
   if (!group) return [];
   for (const [i, part] of group.slots.entries()) {
     const { filed } = slots[i]!;
-    const skip = i === 0 ? tailSlip : 0;
+    const skip = i === 0 ? group.sourceIn : 0;
+    const end = i === slots.length - 1 ? slots[i]!.takeEnd + tailSlip : part.takeEnd;
     if (!filed || Math.abs(filed.inSec * fps + skip - part.takeStart) > 1e-6 ||
-      Math.abs(filed.outSec * fps - part.takeEnd) > 1e-6) return [];
+      Math.abs(filed.outSec * fps - end) > 1e-6) return [];
   }
   return [group];
 }

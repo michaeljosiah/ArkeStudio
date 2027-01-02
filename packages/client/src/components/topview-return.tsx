@@ -194,7 +194,7 @@ function MonitorPlayback({ world, review, onPlay, cursor, setCursor }: MonitorPr
   const frame = Math.min(cursor, Math.max(0, length - 1));
   const [preview, showPreview] = useState<SlotPreview | null>(null);
   const placed = review.conform?.slots.length === 1 ? review.conform.slots[0] : undefined;
-  const placedGroup = !placed && review.conform?.sourceIn ? review.conform : null;
+  const placedGroup = !placed && review.conform ? review.conform : null;
   const [compared, showGroup] = useState<ReturnConform | null>(null);
   const proposals = useMemo(() => returnPictureProposals(review), [review]);
   const group = compared && proposals.find(item => item.id === compared.id && JSON.stringify(item) === JSON.stringify(compared));

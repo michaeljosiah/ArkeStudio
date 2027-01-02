@@ -9,7 +9,7 @@ import {
   mutedDialogueGuides, newAudioTrack, orderedShots, sceneScore, sceneSoundBoard, scoreClock, soundBoardRead,
   animaticDecision, captureAnimaticRange, castCompositionMatches, directTake, episodeTimelineRange, happyWanBody, latestAnimatic, storyTimelineFingerprint,
   assembleSceneWithReads, sceneAssemblyDigest, MEASURED_WORD_TIMING_ENGINE, PerformanceWordCheckSchema, returnDialogue, returnLineGaps, type DomainEvent,
-  filmReturnWarning, performanceWords, returnDialogueAudition, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals, returnVoiceChange,
+  filmReturnWarning, performanceWords, placedReturnConform, returnDialogueAudition, returnPictureAndVoices, returnPictureChange, returnRestoration, returnSyncIntervals, returnVoiceChange,
   TopviewCheckSchema, TopviewDecisionSchema, topviewBudget, topviewReturnReview, ulid, type ClientMessage, type Job, type LedgerEntry, type Take,
 } from "@arke-studio/contracts";
 import { ProviderRequestRejectedError, SHIPPED_MANIFEST } from "@arke-studio/providers";
@@ -2151,7 +2151,9 @@ for (const replyTiming of ["aligned", "short", "early"]) it(replyTiming === "ear
   }
 });
 
-for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at ${firstCut} and 144 in Episode 2 scene 5 (#3827)`, { skip: !hasMediaTools }, async t => {
+for (const [firstCut, delay] of [[75, 6], [69, 6], [69, 3], [69, 0]] as const) it(
+  `keeps both readings on cue across cuts at ${firstCut} and 144 with voices ${delay} frames late in Episode 2 scene 5 (#3827)`,
+  { skip: !hasMediaTools }, async t => {
   const fixture = await dialogue(t, { series: true, insert: true, replySec: 2.75 });
   const { store, production, base, sceneId, cut, recordings, dir } = fixture;
   const { jobs, service, quote } = await quotedDialogue(fixture);
@@ -2161,22 +2163,24 @@ for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at $
   const input = jobs[0]!, incoming = input.landing!.dir;
   await mkdir(join(dir, incoming), { recursive: true });
   const movie = incoming + "/take.mp4";
-  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, firstCut / 24, [750, 3750], 6));
+  const ms = delay * 1000 / 24;
+  await writeFile(join(dir, movie), await dialogueReturn(dir, recordings, 24, firstCut / 24, [500 + ms, 3500 + ms], 6));
   const job = { ...input, id: "jb_" + ulid(), status: "succeeded", createdAt: store.now(), landedFiles: [movie] } as Job;
   const [pass, ...segments] = await fileDialogue(store, job, { actualMicroUsd: 200000, actualSource: "provider-reported" });
   assert.ok(pass && segments.length === 3);
   const review = () => topviewReturnReview(production(), pass, "sh_13", fixture.store.getBundle().artifacts)!;
   assert.deepEqual(review().cuts, [firstCut, 144]);
   assert.equal(segments[2]!.segment!.outSec * 24, 216);
-  await checkSegmentWords(store, segments, await measureMasters(fixture), 24, 96);
+  await checkSegmentWords(store, segments, await measureMasters(fixture), 18 + delay, 90 + delay);
   const before = structuredClone(production());
   const { artifacts } = store.getBundle();
-  assert.equal(returnDialogueAudition(review())?.sourceIn, 6);
+  assert.equal(returnDialogueAudition(review())?.sourceIn, delay);
   const pair = returnPictureAndVoices(production(), artifacts, pass.id);
   assert.ok(pair);
   assert.deepEqual(pair.checked.pauses, []);
-  const workingCut = firstCut - 6;
-  assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]), [[72, workingCut]]);
+  const workingCut = firstCut - delay, lastCut = 144 - delay;
+  assert.deepEqual(pair.proposal.moves.map(move => [move.approvedStart, move.sceneStart]),
+    [[72, workingCut], ...(lastCut === 138 ? [] : [[138, lastCut]])]);
   assert.equal(checkedWorkingReturn(production(), pass, store.getBundle()), null);
   assert.deepEqual(returnPictureChange(production(), review(), pair.proposal.id)?.proposal, pair.proposal);
   const shorter = structuredClone(before);
@@ -2187,7 +2191,7 @@ for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at $
   assert.notEqual(changed.expectedDigest, pair.expectedDigest);
   const prior = structuredClone(before);
   prior.takes.find(take => take.id === segments[2]!.id)!.segment!.outSec = 210 / 24;
-  assert.equal(returnPictureAndVoices(prior, artifacts, pass.id), null, "never borrow unfiled tail frames");
+  if (delay) assert.equal(returnPictureAndVoices(prior, artifacts, pass.id), null, "never borrow unfiled tail frames");
   await applyReturnConform(store, { ...base, kind: "apply-return-conform", sourceId: pass.id, requestId: ulid(),
     groupId: pair.groupId, sound: "picture-and-take", expectedDigest: pair.expectedDigest });
   await fixture.reopen();
@@ -2195,8 +2199,18 @@ for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at $
   if (!placed.ok) throw new Error(placed.reason);
   const start = cut.range.startFrame;
   assert.deepEqual(placed.range.slots.map(s => [s.startFrame - start, s.endFrame - start, s.sourceInSec * 24]),
-    [[0, workingCut, 6], [workingCut, 138, firstCut], [138, 210, 144]]);
-  assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [18, 90]);
+    [[0, workingCut, delay], [workingCut, lastCut, firstCut], [lastCut, 210, 144]]);
+  assert.deepEqual(placed.range.plan.audio.filter(a => a.role === "dialogue").map(a => a.sourceInSec * 24), [12 + delay, 84 + delay]);
+  assert.equal(returnDialogueAudition(review())?.sourceIn, delay);
+  if (delay === 6) {
+    // Rechecking the words cannot rewrite an older camera-aligned edit.
+    const older = structuredClone(production());
+    for (const segment of segments) for (const word of older.takeChecks![segment.id]!.returnSpeech!.words) {
+      word.startSec -= 3 / 24;
+      word.endSec -= 3 / 24;
+    }
+    assert.equal(placedReturnConform(older, pass, request, start)?.sourceIn, 6);
+  }
   assert.equal(filmReturnWarning(production(), placed.range.plan, artifacts), null);
   assert.deepEqual(production().animaticApprovals, before.animaticApprovals);
   const reply = segments[1]!;
@@ -2211,7 +2225,7 @@ for (const firstCut of [75, 69]) it(`keeps both readings on cue across cuts at $
   await applyHumanTimelineCommand(fixture.store, base.productionId, { kind: "redo", baseRevision: restored.range.plan.revision });
   assert.equal(production().takes.find(item => item.id === pass.id)?.cost.actualMicroUsd, 200000);
   assert.equal(jobs.length, 1);
-  await checkThreeShotExport(fixture.store, review(), start, placed.range.plan, 6);
+  await checkThreeShotExport(fixture.store, review(), start, placed.range.plan, delay, 210);
 });
 
 it("keeps dialogue between two moved cuts in Episode 2 scene 5 (#3827)", { skip: !hasMediaTools }, async t => {

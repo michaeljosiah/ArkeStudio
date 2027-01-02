@@ -48,6 +48,29 @@ it("uses only the ordered, measured tail when all picture cuts agree (#3827)", (
   assert.equal(returnGroupSlip(windows.map((w, i) => i === 2 ? { ...w, sceneStart: 109 } : w), 6), null);
 });
 
+it("uses only the part of a late cut's tail needed by every measured voice (#3827)", () => {
+  const pieces = [slot("a", 0, 48, 12, 0, 54), slot("b", 48, 96, 60, 54, 102)];
+  const { windows } = returnWindows(pieces, scan(102, 54), 24, 102 / 24);
+  const voices = (a: number, b = a) => {
+    const dialogue = compareReturnWords([guide(12), guide(65, "Yes")], [word(12 + a), word(65 + b, "Yes")]);
+    for (const cue of dialogue.cues) cue.master = { firstWordFrame: cue.startFrame, lastWordEnd: cue.startFrame + 6 };
+    return dialogue;
+  };
+  for (let start = 0; start < 6; start++) {
+    const edit = returnGroupSlip(windows, 6, voices(start));
+    assert.deepEqual(edit?.slots.map(s => [s.sceneStart, s.takeStart, s.takeEnd]),
+      [[12, start, 54], [66 - start, 54, 96 + start]]);
+    assert.deepEqual(edit?.lines?.map(line => line.delta), [0, 0]);
+  }
+  const uncertain = voices(3), partial = voices(3), clipped = voices(3);
+  uncertain.heard[1]!.probability = .49;
+  delete partial.cues[0]!.master;
+  clipped.cues[1]!.lastWordEnd = 81;
+  for (const words of [voices(-1), voices(7), voices(3, 2), uncertain, partial, clipped]) {
+    assert.equal(returnGroupSlip(windows, 6, words)?.sourceIn, 6);
+  }
+});
+
 it("keeps the last late cut when an earlier transition is early, on time or late (#3827)", () => {
   for (const [first, last] of [[54, 103], [55, 102], [48, 102], [45, 102], [40, 104]] as const) {
     const shift = last - 96;
