@@ -975,9 +975,10 @@ async function checkTailSlip(store: WorldStore, pass: Take, first: Take, withPin
   strip.durationSec = 3;
   speech.endSec = 3;
   production.takeMediaInfo[source.id]!.mediaInfo.durationSec = 3;
+  // The native scan already kept the frame just before the cut at 72.
   strip.samples = strip.samples.filter(sample => sample.at < 3);
-  strip.samples.push({ at: 3 - 1 / 24 });
-  source.params.topviewPicture = strip;
+  assert.equal(Math.round(strip.samples.at(-1)!.at * 24), 71);
+  source.params.topviewPicture = ReturnPictureSchema.parse(strip);
   source.params.topviewCuts = { ...scan, durationSec: 3 };
   const move = (18 + 6) / 24 - speech.words[0]!.startSec;
   for (const word of speech.words) { word.startSec += move; word.endSec += move; }

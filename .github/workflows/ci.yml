@@ -210,6 +210,10 @@ jobs:
         env:
           ARKE_PRODUCTION_ACCEPTANCE_DIR: ${{ runner.temp }}/arke-production-acceptance
         run: node --import tsx --test --test-timeout=240000 test/world-chat/production-acceptance.test.ts
+      # The coordinator shards can skip native returns when FFmpeg is unavailable.
+      - name: Check dialogue and picture across returned cuts
+        working-directory: packages/coordinator
+        run: node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides|keeps both readings on cue" test/productions/topview-dialogue.test.ts
       - name: Retain cards, spend and exported media
         if: always()
         uses: actions/upload-artifact@v4

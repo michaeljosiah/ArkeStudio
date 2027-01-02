@@ -1775,8 +1775,21 @@ with that sound should be available. Recheck the clean exchange and
 expect the pause comparison to return. `test/audio/transcript-comparison.test.ts`
 also covers a shorter fragment, unrelated words and a scripted repeat.
 
-Confirm that the native subtest ran. Rejecting speech in a separated
-effect blocks approval. The two-shot return uses a transcript double.
+The **Production Chat film** jobs run returns with two and three shots
+on Windows and Linux with FFmpeg and FFprobe installed. From
+`packages/coordinator`, repeat that step with
+
+```sh
+node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides|keeps both readings on cue" test/productions/topview-dialogue.test.ts
+```
+
+Check that both native subtests ran. When shortening the two-shot
+movie to its first three seconds, keep frame 71 from the measured
+strip exactly once. A duplicate makes the strip invalid before the
+six-frame pause change can be reviewed.
+
+Rejecting speech in a separated effect blocks approval. The two-shot
+return uses a transcript double.
 A repeated line rules out the returned voice. With the master active,
 a timed exception with a reason clears its interval. Reopening it must
 hold that interval again before encoding. This checks local review and
