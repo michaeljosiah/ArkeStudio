@@ -19,8 +19,10 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
   const reads = new Map<string, { read: PerformanceRecord; label: string; frames: number; order: number }[]>();
   const minimumFrames = new Map<string, number>();
   const blocks = new Set<string>();
+  let alreadyPlaced = false;
   for (const [key, selection] of Object.entries(production.performanceReview.selections)) {
-    if (selection.target.sceneId !== sceneId || !selection.performanceId || onCut.has(selection.performanceId)) continue;
+    if (selection.target.sceneId !== sceneId || !selection.performanceId) continue;
+    if (onCut.has(selection.performanceId)) { alreadyPlaced = true; continue; }
     const read = production.performances.find(item => item.id === selection.performanceId);
     if (!read || read.target.productionId !== production.meta.id || read.target.sceneId !== sceneId || performanceLineKey(read.target) !== key ||
       production.performanceReview.reviews.findLast(item => item.performanceId === read.id)?.decision !== "accept") {
@@ -44,7 +46,7 @@ export function assembleSceneWithReads(input: Pick<Parameters<typeof assembleSce
     reads.set(shotId, lines);
     minimumFrames.set(shotId, (minimumFrames.get(shotId) ?? 0) + frames);
   }
-  if (!reads.size) return { refused: "Select a reading for this scene first." };
+  if (!reads.size) return { refused: alreadyPlaced ? "The selected readings are already on the Cut." : "Select a reading for this scene first." };
   if (timeline.tracks.some(track => track.solo)) return { refused: "Clear Solo to review the new dialogue in the mix." };
   const plan: SceneAssembly | { refused: string } = existing
     ? { commands: [], notes: [], placed: [], gaps: [] }
