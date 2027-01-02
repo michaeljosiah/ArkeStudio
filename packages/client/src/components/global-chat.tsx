@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { chatKey, chatSubjectKey, chatTitle, chatSurfaceForPage, conversationProps, createdSetupCarriesOn, createGlobalChatController, type GlobalChatController, type ChatSurface } from "../lib/global-chat.js";
@@ -8,7 +8,7 @@ import { FOLD_QUERY, useMediaQuery, usePhone } from "../lib/media-query.js";
 import { useKeyboardInset } from "../lib/keyboard-inset.js";
 import { ProductionConversationBody, type ProductionConversationProps } from "./conversation.js";
 import { byPendingConsequence, HistoryRail, RowMenuPanel, WorldChatView } from "../screens/world-chat.js";
-import { ProductionSetupView } from "../screens/production-setup.js";
+import { Loading } from "./loading.js";
 import { useClientRender } from "./production-studio-context.js";
 import { ConversationPresentationContext, GlobalChatContext, useGlobalChat } from "./global-chat-context.js";
 import { PageSheet } from "./page-sheet.js";
@@ -18,6 +18,9 @@ import { ProductionStudioCanvas } from "./production-studio-canvas.js";
 import { RouteErrorBoundary } from "./route-error-boundary.js";
 import { setWorldChatInitiative, subscribeProductionSetupResults, subscribeWorldChatCreateResults } from "../lib/store.js";
 import { StudioAssistantProvider } from "./studio-assistant.js";
+
+// Share the setup route's chunk without loading it for every chat.
+const ProductionSetupView = lazy(() => import("../screens/production-setup.js").then(m => ({ default: m.ProductionSetupView })));
 
 function afterPaint(action: () => void): () => void {
   if (typeof requestAnimationFrame === "function" && typeof cancelAnimationFrame === "function") {
@@ -280,7 +283,9 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       <RouteErrorBoundary key={selected.key}>
       {selected.kind === "world" ? <WorldChatView key={selected.key} embedded={{ worldId: selected.worldId, conversationId: selected.conversationId,
         onConversationChange: id => owner.reportConversation(selected.key, id) }} /> : selected.kind === "setup" && selected.entry.kind === "production-setup"
-        ? <ProductionSetupView key={selected.key} embedded={{ worldId: selected.worldId, setupId: selected.entry.setupId }} />
+        ? <Suspense fallback={<Loading inline label="Production setup" />}>
+          <ProductionSetupView key={selected.key} embedded={{ worldId: selected.worldId, setupId: selected.entry.setupId }} />
+        </Suspense>
         : <ProductionConversationBody key={selected.key} {...(selected.props ?? conversationProps(selected.worldId, selected.entry))} />}
       </RouteErrorBoundary>
     </ConversationPresentationContext.Provider>, bodyHost)}
