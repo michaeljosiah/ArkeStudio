@@ -79,6 +79,42 @@ async function mount(address: string, prepare?: (state: ClientState) => void) {
 }
 afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; dom.document.body.replaceChildren(); __setBridgeForTest(null); __connectionStatusForTest("closed"); });
 
+it("seeks from a film repair without changing the phone's whole-film scope (#3833)", async t => {
+  width = dom.window.innerWidth = 390;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04&atFrame=659");
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:27:11");
+  assert.equal(find("[data-testid=scene-notice]"), null);
+});
+
+it("opens the unlinked reply from Performances even after Storyboard (#3833)", async () => {
+  await mount("/scenes/sc_04?film=Storyboard", state => {
+    const page = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    for (const shot of page.shots) { delete shot.audio; delete shot.covers; }
+    page.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", text: "Wait.", speaker: "maren-kest" })) };
+  });
+  await click(all(".fy-sw__tabs button").find(button => button.textContent === "Performances")!);
+  await click(all('[aria-label="Animatic checks"] a').find(link => link.textContent === "Open dialogue 2 in Read")!);
+  assert.ok(find('[data-score-block="blk_two"][tabindex="-1"]'));
+  assert.equal(find('[data-score-block="blk_one"][tabindex="-1"]'), null);
+});
+
+it("keeps the film rehearsal and returned takes on the scene, with no automatic order (#3833)", async () => {
+  await mount("/scenes/sc_04?view=score");
+  const button = (label: string) => all("button").find(item => item.textContent === label)!;
+  await click(button("Film workflow"));
+  assert.deepEqual(all(".fy-sw__tabs [role=radio]").map(el => el.textContent).filter(name => name !== "Blocking"),
+    ["Screenplay", "Performances", "Storyboard", "Direction", "Animatic", "Takes"]);
+  await click(button("Performances"));
+  assert.ok(find('.fy-film-review[aria-label="Performances"]'));
+  await click(button("Animatic"));
+  assert.ok(button("Watch animatic"));
+  await click(button("Takes"));
+  assert.ok(find('nav[aria-label="Returned takes"]'));
+  assert.equal(sent.filter(msg => msg.kind === "inspect-take-score" || msg.kind === "approve-animatic").length, 0);
+});
+
 it("titles the whole film as a picker, and keeps Import media to its icon (293a)", async () => {
   await mount("/cut");
   assert.equal(find(".fy-cutpick h1").textContent, "The cut");
@@ -381,7 +417,7 @@ for (const size of [1360, 860, 390]) it(`offers a measured layout for a new scen
   await click(offer()!);
   assert.deepEqual([...sent], []);
   assert.match(find('[role="dialog"]').textContent!, /5 · The ebb/);
-  assert.match(find('[role="dialog"]').textContent!, /maren-kest · Listen\. · frames 1608–1715/);
+  assert.match(find('[role="dialog"]').textContent!, /Maren Kest · Listen\. · frames 1608–1715/);
   assert.match(find('[role="dialog"]').textContent!, /hold 12 extra frames for dialogue/);
   await click(all('[role="dialog"] button').find(item => item.textContent === "Apply layout")!);
   assert.equal(sent.length, 1);
@@ -860,9 +896,9 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(rightsBox());
   await previewLoaded(dom.document, "audio");
   const picture = find('[aria-label="Take Score request"] img').closest("figure")!;
-  assert.match(picture.textContent!, /body · Mira · Look standing · sh_12.*wardrobe · Mira · Look coat · sh_12/);
+  assert.match(picture.textContent!, /body · Mira · Body reference · Shot 12.*wardrobe · Mira · Costume · Shot 12/);
   const prop = picture.querySelector("details")!;
-  assert.match(prop.querySelector("summary")!.textContent!, /Lamp · Open.*sh_12.*Prop IDs/);
+  assert.match(prop.querySelector("summary")!.textContent!, /Lamp · Open.*Shot 12.*Prop IDs/);
   assert.ok(prop.textContent!.includes(propState.stateId) && prop.textContent!.includes("lamp-open"));
   assert.match(find('[aria-label="Take Score request"]').textContent!, /Manual video prompt.*mira changed from v1 to v2.*before pricing/);
   const legacy = structuredClone(request);
@@ -879,7 +915,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   const confirm = () => change('input[name="referenceRights"]', { checked: true });
   assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!, /1.25 s of silence at the end/);
   assert.match(find('[aria-label="Take Score request"] audio').closest("figure")!.textContent!,
-    /Recorded for sh_11 · Plays over sh_12 · Take picture frames 0–47, 48–95/);
+    /Recorded for (Shot 11|another shot) · Plays over Shot 12 · Take picture frames 0–47, 48–95/);
   assert.match(find('input[name="referenceRights"]').closest("label")!.textContent!, /keep the silence in Audio1/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Image1 · shot 12.*Mira · face/);
   assert.match(find('[aria-label="Topview approval"]').textContent!, /Reader · speaker’s main photo/);
@@ -2078,6 +2114,7 @@ for (const size of [1360, 390]) it(`draws only the requested missing shot from t
     const page = production.scenes.find(item => item.id === "sc_04")!;
     if (!("shots" in page)) throw new Error("Expected shot fixture");
     page.shots = page.shots.filter(shot => shot.number >= 12);
+    page.shots.find(shot => shot.number === 13)!.description = "Two people waiting at the ferry kiosk.";
     delete production.selections.sh_12;
     delete production.selections.sh_13;
   });
@@ -2105,7 +2142,9 @@ for (const size of [1360, 390]) it(`draws only the requested missing shot from t
   await click(draw);
   const button = (label: string) => all(".fy-swgen button").find(item => item.textContent === label)!;
   assert.match(find(".fy-swgen h2").textContent!, /Draw shot 13/);
-  assert.ok(button("Review prompt and price").hasAttribute("disabled"));
+  assert.equal((props(find('[aria-label="Shot blocking"]')) as { value: string }).value, "Two people waiting at the ferry kiosk.");
+  assert.ok(!button("Review prompt and price").hasAttribute("disabled"));
+  assert.deepEqual(sent, [], "opening the draft does not request a quote");
   await click(button("Cancel"));
   assert.equal(find(".fy-swgen"), null);
   await click(draw);

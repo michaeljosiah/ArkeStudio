@@ -90,6 +90,9 @@ const DirectionSheet = preloadable(() => import("./score-sheet.js").then((m) => 
  */
 /** The scene page's tabs (turn 292 put the Score first). */
 type SceneView = "score" | "storyboard" | "flow" | "plan" | "preview";
+const FilmReview = lazy(() => import("./film-review.js"));
+const filmTabs = ["Screenplay", "Performances", "Blocking", "Storyboard", "Direction", "Animatic", "Takes"] as const;
+type FilmTab = typeof filmTabs[number];
 
 // Optional tool controls load with this part of the scene; they are not launch requirements.
 const ToolProgress = lazy(() => import("../tool-progress.js").then(module => ({ default: module.ToolProgress })));
@@ -117,6 +120,12 @@ export function SceneWorkspace({
   const fold = useMediaQuery(FOLD_QUERY);
   const [view, setView] = useState<SceneView>(() => {
     const asked = searchParams.get("view");
+    const film = searchParams.get("film");
+    if (!production.spine && (productionShape(production.meta).kind === "film" || productionShape(production.meta).isEpisodic)) {
+      if (film === "Screenplay" || film === "Direction") return "score";
+      if (film === "Storyboard") return "storyboard";
+      if (film === "Blocking") return "plan";
+    }
     if (asked === "preview" || asked === "storyboard") return asked;
     if (productionShape(production.meta).playsAsBeats) return "storyboard";
     return asked === "score" ? "score" : rememberedSceneView();
@@ -125,16 +134,6 @@ export function SceneWorkspace({
     setView(next);
     if (next === "score" || next === "storyboard") rememberSceneView(next);
   };
-  useEffect(() => {
-    // Read once, then taken out of the address: a Back to this entry must not reopen Preview.
-    if (!["preview", "score", "storyboard"].includes(searchParams.get("view") ?? "")) return;
-    const params = new URLSearchParams(searchParams);
-    params.delete("view");
-    params.delete("beat");
-    params.delete("block");
-    setSearchParams(params, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   // Full screen (SPEC-044 R-37, R-38): session state like the put-away, never written. The view
   // stays where it is in the tree and the page around it steps aside by CSS, so Flow's positions
   // and zoom and the Stage's draft survive the move without a remount.
@@ -293,8 +292,24 @@ export function SceneWorkspace({
   // Read is the screenplay, Direct one beat on its clock (turn 292b); a beat chosen in Read opens there.
   // A shot's beat chip opens its beat here, on its clock: `?view=score&beat=9`, read once as the view is.
   const askedBeat = Number.parseInt(searchParams.get("beat") ?? "", 10);
-  const [scoreView, setScoreView] = useState<"read" | "direct" | "sound">(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
+  const [scoreView, setScoreView] = useState<"read" | "direct" | "sound">(() => (searchParams.get("film") === "Direction" || Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
   const [directBeat, setDirectBeat] = useState(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? askedBeat - 1 : 0));
+  const [initialBlock, setInitialBlock] = useState(() => searchParams.get("view") === "score" ? searchParams.get("block") : null);
+  // A repair link can target the scene already on screen. Consume it once, including its line or beat.
+  useEffect(() => {
+    const requested = searchParams.get("view");
+    if (requested !== "score" && requested !== "storyboard" && requested !== "preview") return;
+    setView(requested === "score" && productionShape(production.meta).playsAsBeats ? "storyboard" : requested);
+    const direct = Number.isInteger(askedBeat) && askedBeat > 0;
+    setScoreView(direct ? "direct" : "read");
+    if (direct) setDirectBeat(askedBeat - 1);
+    setInitialBlock(requested === "score" ? searchParams.get("block") : null);
+    const params = new URLSearchParams(searchParams);
+    params.delete("view");
+    params.delete("beat");
+    params.delete("block");
+    setSearchParams(params, { replace: true });
+  }, [searchParams, askedBeat, production.meta, setSearchParams]);
   const stagedBoards =
     JSON.stringify(scene.boards) !== JSON.stringify(workingScene.boards) ||
     JSON.stringify(acceptedBoardPack) !== JSON.stringify(boardPack);
@@ -308,9 +323,24 @@ export function SceneWorkspace({
   // repair, even when no line in the scene can be voiced yet (codex round 5).
   const { playsAsBeats, kind, isEpisodic } = productionShape(production.meta);
   const canPrint = !production.spine && (kind === "film" || isEpisodic);
+  const filmTab = canPrint && filmTabs.find(tab => tab === searchParams.get("film"));
+  const reviewTab = filmTab === "Takes" || filmTab === "Animatic" || filmTab === "Performances" ? filmTab : null;
+  const openFilmTab = (tab?: FilmTab) => {
+    setSearchParams(params => {
+      if (tab) params.set("film", tab);
+      else params.delete("film");
+      return params;
+    }, { replace: true });
+    if (tab === "Screenplay" || tab === "Direction") {
+      chooseView("score");
+      setScoreView(tab === "Direction" ? "direct" : "read");
+      setSheetOpen(false);
+    } else if (tab === "Storyboard") chooseView("storyboard");
+    else if (tab === "Blocking") chooseView("plan");
+  };
   const [sheetOpen, setSheetOpen] = useState<false | "open" | "editing">(false);
   const heldEditor = useRef<HTMLElement | null>(null);
-  const showingSheet = canPrint && sheetOpen && view === "score" && score.beats.length > 0;
+  const showingSheet = !reviewTab && canPrint && sheetOpen && view === "score" && score.beats.length > 0;
   const holdingEdit = showingSheet && sheetOpen === "editing";
   useEffect(() => {
     setSheetOpen(false);
@@ -627,6 +657,8 @@ export function SceneWorkspace({
                 />
               </h1>
               <div className="fy-sw__actions">
+                {canPrint && <Button size="sm" variant="outline" disabled={holdingEdit}
+                  onClick={() => openFilmTab(filmTab ? undefined : "Screenplay")}>{filmTab ? "Exit film view" : "Film workflow"}</Button>}
                 {/* Set a scene up here, then edit it in the Cut (design turn 293f): the Cut opens on this scene. */}
                 {!playsAsBeats && production.spine === null && (
                   <Button variant="outline" size="sm" className="fy-sw__opencut" onClick={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${scene.id}`)}>
@@ -707,7 +739,7 @@ export function SceneWorkspace({
             for something nobody did.
           */}
           <div className="fy-sw__toolbar">
-            <div className="fy-sw__tabs" role="radiogroup" aria-label="View" onKeyDown={(event) => {
+            <div className="fy-sw__tabs" data-film={filmTab || undefined} role="radiogroup" aria-label="View" onKeyDown={(event) => {
               if (event.altKey || event.ctrlKey || event.metaKey) return;
               const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
               if (!backward && event.key !== "ArrowRight" && event.key !== "ArrowDown") return;
@@ -719,7 +751,11 @@ export function SceneWorkspace({
               next.focus();
               next.click();
             }}>
-              {/* A visual novel has no motion to lay out, so Flow is a film's (turn 174). */}
+              {filmTab ? filmTabs.filter(tab => tab !== "Blocking" || hasPlan).map(tab =>
+                <button key={tab} role="radio" type="button" aria-checked={filmTab === tab} disabled={holdingEdit && tab !== filmTab}
+                  tabIndex={filmTab === tab ? 0 : -1} className="fy-sw__tab" data-on={filmTab === tab ? "true" : undefined}
+                  onClick={() => openFilmTab(tab)}>{tab}</button>
+              ) : <>
               {/* The Score is a film's first tab (turn 292); a visual novel reads as its beats. */}
               {(["score", "storyboard", "flow", "plan", "preview"] as const).filter((candidate) => (candidate !== "score" || !playsAsBeats) && (candidate !== "flow" || !(playsAsBeats || phone)) && (candidate !== "plan" || hasPlan)).map((candidate) => (
                 <button
@@ -735,7 +771,7 @@ export function SceneWorkspace({
                 >
                   {candidate === "score" ? "Score" : candidate === "storyboard" ? (playsAsBeats ? "Beats" : "Storyboard") : candidate === "flow" ? "Flow" : candidate === "plan" ? "Plan" : "Preview"}
                 </button>
-              ))}
+              ))}</>}
             </div>
             <span className="fy-sw__spacer" />
             {view === "plan" && scene.inherits?.location && (world.placePlans.some(plan => plan.sheetId === scene.inherits?.location) || scene.blocking?.sets?.length) ?
@@ -816,7 +852,7 @@ export function SceneWorkspace({
               </div>
             </details>
           </div>
-          {canPrint && scoreSwitch}
+          {canPrint && (!filmTab || filmTab === "Direction") && scoreSwitch}
           {holdingEdit && <p role="status">
             Sheet shows saved wording. Return to {scoreView === "direct" ? "Direct" : scoreView === "sound" ? "Sound" : "Read"} to finish your edit.
           </p>}
@@ -833,7 +869,10 @@ export function SceneWorkspace({
             />
           )}
 
-          {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
+          {reviewTab ? <Suspense fallback={<p>Opening {reviewTab}…</p>}>
+            <FilmReview key={scene.id + reviewTab} world={world} production={production} scene={scene}
+              tab={reviewTab} onTab={openFilmTab} disabled={connection !== "open" || commandPending || staged !== undefined} />
+          </Suspense> : view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
             <Suspense fallback={null}>
               <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline} suspended={showingSheet}
                 locked={scoreProposed || sceneFile === undefined || commandPending} proposed={proposedSpots} refusalVersion={refusalVersion}
@@ -858,7 +897,7 @@ export function SceneWorkspace({
             /></Suspense>
           ) : view === "score" && (score.beats.length > 0 || shots.length === 0) ? (
             <SceneScoreRead
-              initialBlock={searchParams.get("view") === "score" ? searchParams.get("block") : null}
+              key={initialBlock ?? "screenplay"} initialBlock={initialBlock}
               start={score.beats.length ? undefined : {
                 books,
                 locked: staged !== undefined || sceneFile === undefined || commandPending,
@@ -1017,7 +1056,10 @@ export function SceneWorkspace({
                   setSubject({ kind: "shot", shotId: lastShotSubject.current as never });
                 }
               },
-              prompts: focused === undefined
+              prompts: reviewTab === "Takes" ? ["Prepare a Take Score estimate at 480p", "Check the returned takes for this scene"]
+                : reviewTab === "Animatic" ? ["What needs fixing before I approve?", "Check continuity between shots"]
+                : reviewTab === "Performances" ? ["Which lines still need readings?", "Check who speaks on screen"]
+                : focused === undefined
                 // A scene begins Untitled (R-37), and the dock is where it gets a name (R-38).
                 ? [...(scene.title === "Untitled" ? ["Name this scene"] : []), "What is missing from this scene?", playsAsBeats ? "Which beats need a picture?" : "Which shots need a frame?"]
                 : [`Tighten shot ${focused.number}`, `What does shot ${focused.number} need?`],

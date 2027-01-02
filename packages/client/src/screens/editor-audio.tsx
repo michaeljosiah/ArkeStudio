@@ -124,11 +124,17 @@ export function dialogueLabels(timeline: ProductionTimeline | null, production: 
   const reads = new Map(production.performances.map(read => [read.id, read]));
   const names = new Map(sheets.map(sheet => [sheet.id, sheet.name]));
   for (const track of timeline.tracks) for (const { id, source } of track.clips) {
-    if (source.kind !== "performance" || source.label !== "Performance " + source.performanceId) continue;
+    if (source.kind !== "performance") continue;
     const read = reads.get(source.performanceId);
     if (!read || read.provenance.outputHash !== source.sourceHash || read.target.shotId !== source.shotId ||
       read.target.productionId !== production.meta.id) continue;
-    const speaker = names.get(read.target.speakerSheetId) ?? read.target.speakerSheetId;
+    const speaker = names.get(read.target.speakerSheetId) ?? "Speaker";
+    const prefix = read.target.speakerSheetId + " · ";
+    if (source.label.startsWith(prefix)) {
+      labels.set(id, speaker + " · " + source.label.slice(prefix.length));
+      continue;
+    }
+    if (source.label !== "Performance " + source.performanceId) continue;
     const words = read.kind === "generated-tts" ? read.authoredText
       : read.transcript?.status === "compared" && read.transcript.audioHash === source.sourceHash ? read.transcript.observedText : "";
     const line = words.trim().replace(/\s+/g, " ");

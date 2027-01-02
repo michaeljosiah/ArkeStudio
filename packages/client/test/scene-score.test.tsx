@@ -636,6 +636,20 @@ describe("the Score tab", () => {
     assert.equal(commands().length, 0);
   });
 
+  it("offers an explicit in-frame choice without changing plain names until asked (#3818)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    const shot = scene.shots[0]!, block = scene.script!.blocks[1]!;
+    shot.description = "Maren Kest looks at the water.";
+    shot.covers![1] = { blockId: block.id, textDigest: `sha256:${sha256Hex(block.text)}` };
+    const commands = captureCommands();
+    const m = await mount(state);
+    await click(all(m, ".fy-score button").find(button => button.textContent === "Shot coverage")!);
+    assert.equal(commands().length, 0);
+    await click(all(m, ".fy-score button").find(button => button.textContent?.startsWith("Show Maren"))!);
+    assert.match(JSON.stringify(commands()), /Maren Kest looks at the water\. @maren-kest/);
+  });
+
   it("asks for the speaker when a current line names a missing character (#3818)", async () => {
     const state = withScript();
     const scene = state.world!.productions.find(item => item.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;

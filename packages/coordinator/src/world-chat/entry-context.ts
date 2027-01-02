@@ -453,7 +453,8 @@ function describeShape(production: ProductionBundle | undefined, writesTheSeason
      */
     bits.push(FILM_DIRECTION_CRAFT);
     if ((shape.kind === "film" || shape.isEpisodic) && !production.spine) {
-      bits.push("For an animatic, Take Score or final scene review, read get_scene_animatic for that scene. Explain any repair on the Cut. The director reviews the animatic and inspects, prices and approves each exact request in Take Score timing. Never substitute a separate generation card for that decision. Only the director can confirm final review.");
+      bits.push("For an animatic, Take Score or final scene review, read get_scene_animatic. In Film workflow, the director reviews the animatic and approves each exact request in Takes. When asked to build or estimate, use prepare_take_score for the approved group and requested resolution. State the estimate and any repair. Live price, approval and sending stay with the director. Never substitute a separate generation card. For returns use list_takes and get_returned_take_review, then explain which checks or retakes are needed. Only the director can confirm final review.");
+      bits.push("For shot edits use get_scene and describe_action. Combine edits to the same scene in one supported command where possible. Otherwise let the director apply the first card and read the new scene version before proposing another. Use @ mentions for each visible person. For a missing craft note, use the guidance above for ordinary shot edits and never invent a read.");
     }
     /*
      * The production's look (design turn 287), after the craft it qualifies: the craft says the

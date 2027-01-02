@@ -8,7 +8,7 @@ export function TakeDialogueFeedbackPanel({ worldId, production, take, shotId, e
   worldId: string; production: ProductionBundle; take: Take; shotId: string; embedded?: boolean;
   sheetOpen?: boolean; onPlay?: (video: HTMLVideoElement) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!embedded && !!sheetOpen && take.provider === "topview");
   const allowed = allowedDialogueFeedback(take, shotId);
   const [tags, setTags] = useState<TakeDialogueFeedback["tags"]>([]), [note, setNote] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false), pending = useRef<string | null>(null);
@@ -19,7 +19,7 @@ export function TakeDialogueFeedbackPanel({ worldId, production, take, shotId, e
   const feedback = production.feedback ?? [];
   const aggregates = aggregateDialogueFeedback(production.takes, feedback);
   const Container = embedded ? "div" : "details";
-  return <Container style={{ padding: 12, overflowWrap: "anywhere" }}
+  return <Container {...(!embedded && { open: expanded })} style={{ padding: 12, overflowWrap: "anywhere" }}
     onToggle={event => { if (event.target === event.currentTarget && !embedded) setExpanded((event.currentTarget as HTMLDetailsElement).open); }}>
     {!embedded && <summary>Take diagnostics</summary>}
     {take.provider === "topview" && (embedded ? sheetOpen : expanded) && <TopviewReturn production={production} take={take} shotId={shotId} onPlay={onPlay}

@@ -461,7 +461,9 @@ it("keep selects: accepts, selects the line and makes the read the character's v
     const heard = rendered.plan.audio.filter(sound => sound.startSec < at + 1 && sound.endSec > at);
     assert.equal(heard.filter(item => item.path.includes(record.id)).length, 1);
     assert.ok(heard.every(item => !item.path.includes("/takes/")), "no embedded voice doubles the master");
-    await assert.rejects(apply(), /not laid out|changed/);
+    const placed = structuredClone(saved());
+    await assert.rejects(apply(), /selected readings are already on the Cut/);
+    assert.deepEqual(saved(), placed);
     await applyTimelineCommand(store, id, { kind: "undo", baseRevision: saved().revision });
     assert.deepEqual(saved().tracks, before.tracks);
     assert.equal(current().performanceReview.selections[performanceLineKey(record.target)]!.performanceId, record.id);

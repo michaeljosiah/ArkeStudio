@@ -77,6 +77,8 @@ import { effectReadRows } from "./effect-proposal-reads.js";
 import { placePlanReadRows, placePlanTargetId } from "./place-plan-read.js";
 import { sceneSoundRows, sceneSoundTargetId } from "./scene-sound-read.js";
 import { animaticRows, animaticTargetId } from "./animatic-read.js";
+import { InspectTakeSchema, topviewReturnReview, ulid } from "@arke-studio/contracts";
+import type { inspectTakeScore } from "../productions/take-request.js";
 export { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { sha256 } from "../world/text-files.js";
 import { productionTakeImageSources } from "./production-take-images.js";
@@ -134,6 +136,7 @@ export interface ArkeExportReadRecord {
 }
 
 export interface TargetReadDeps {
+  readonly inspectTake?: (message: Parameters<typeof inspectTakeScore>[1]) => ReturnType<typeof inspectTakeScore>;
   readonly getCutRepeatRows?: (lease: QueryLease, productionId: string, revision: number, block: number, pictureFingerprint?: string) => Promise<ProductionReadRow[]>;
   /** Changes on a scan that can affect the timeline projection. Mutable callers omit it. */
   readonly timelineReadGeneration?: () => object | undefined;
@@ -1692,6 +1695,42 @@ export class WorldChatTargetReads {
             ]
           : [];
         revisionOrDigest = sceneFence(productionOf(bundle, productionId), sceneId);
+        break;
+      }
+      case "prepare_take_score": {
+        assertArgs(args, ["productionId", "sceneId", "approvalId", "clipIds", "resolution", "sound", "retakeFor"]);
+        const { cursor: _cursor, limit: _limit, ...input } = args;
+        const message = InspectTakeSchema.parse({ ...input, kind: "inspect-take-score", worldId: lease.worldId, requestId: ulid() });
+        if (!this.deps.inspectTake) throw new Error("Open the scene in Studio to prepare a Take Score.");
+        const result = await this.deps.inspectTake(message);
+        // Keep the exact prompt, media, paths and authorizations on the director's screen.
+        readTarget = target("scenes", message.productionId + ":" + message.sceneId + ":take-score");
+        const value = result.ok ? {
+          status: "prepared", provider: result.request.provider, model: result.request.model,
+          duration: result.request.duration, resolution: result.request.resolution, sound: result.request.sound,
+          pictures: result.request.inputImages.length, recordings: result.request.inputAudios.length,
+          estimatedCredits: result.request.estimate.totalHundredths / 100, liveQuote: false, sent: false,
+          review: "In Takes, build this group and review the exact request before checking its live price.",
+        } : { status: "blocked", reason: result.reason };
+        rows = [{ key: "take-score", value }];
+        revisionOrDigest = result.ok ? result.digest : productionReadFence(rows);
+        break;
+      }
+      case "get_returned_take_review": {
+        assertArgs(args, ["productionId", "sceneId", "shotId", "takeId"]);
+        const productionId = requireString(args, "productionId"), sceneId = requireString(args, "sceneId");
+        const shotId = requireString(args, "shotId"), takeId = requireString(args, "takeId");
+        const production = productionOf(bundle, productionId);
+        const take = production?.takes.find(item => item.id === takeId);
+        const review = production && take && topviewReturnReview(production, take, shotId, bundle.artifacts);
+        readTarget = target("scenes", productionId + ":" + sceneId + ":return:" + takeId + ":" + shotId);
+        rows = review && review.decision.request.sceneId === sceneId ? [{ key: "return", value: {
+          takeId, shotId, requestedFrames: review.requestedFrames, sourceFrames: review.sourceFrames,
+          hasAudio: review.info?.hasAudio ?? null, dialogueCues: review.dialogue.cues.length,
+          issues: review.issues, changedScene: !!review.changedScene, sound: review.decision.request.sound,
+          review: "Open the returned take in Takes to compare picture and sound before placement.",
+        } }] : [];
+        revisionOrDigest = productionReadFence(rows);
         break;
       }
       case "get_scene_animatic": {

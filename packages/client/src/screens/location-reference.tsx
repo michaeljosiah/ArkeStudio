@@ -1,4 +1,4 @@
-import { resolveModel, worldModel } from "../components/dispatch-bar.js";
+import { productionModel, resolveModel, worldModel } from "../components/dispatch-bar.js";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
@@ -225,7 +225,6 @@ export function LocationReferenceScreen() {
   const [replacingEstablishing, setReplacingEstablishing] = useState(false);
   const [angle, setAngle] = useState("");
   const [typedAngleName, setAngleName] = useState<string | null>(null);
-  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>({});
   const [count, setCount] = useState(2);
   // What the new view is drawn from besides the place's own view (issue 3456), and whether its
   // picker has the dialog's frame.
@@ -241,6 +240,10 @@ export function LocationReferenceScreen() {
     const scene = scope === "scene" ? world?.productions.find((production) => production.meta.id === productionId)?.scenes.find((candidate) => candidate.id === sceneId) : undefined;
     return scene !== undefined && productionId !== undefined && sceneId !== undefined ? { productionId, sceneId, number: scene.number } : null;
   })();
+  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>(() => {
+    const modelId = productionModel(state, preset?.productionId, "image");
+    return modelId ? { modelId } : {};
+  });
   // A landed upload says itself — the candidate appears below. What it must not do is linger,
   // or the next press of Upload would find the slot already occupied and go quietly dead.
   useEffect(() => {

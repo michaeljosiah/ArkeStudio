@@ -1,0 +1,19 @@
+.fy-film-review { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 28px 0; font-size: var(--text-sm); }
+.fy-film-review > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.fy-film-review > header > div { margin-right: auto; }
+.fy-film-review h2 { font-size: var(--text-xl); margin: 0; }
+.fy-film-review p { line-height: 1.55; margin: 6px 0; }
+.fy-film-review .fy-taketiming { font-size: var(--text-sm); line-height: 1.5; }
+.fy-film-review .fy-taketiming :is(ul,ol) { list-style: none; padding: 0; }
+.fy-film-review .fy-taketiming li, .fy-film-review .fy-take-prep {
+  padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin: 8px 0;
+}
+.fy-film-review .fy-taketiming li :is(button,a) { margin: 4px 6px 0 0; }
+.fy-film-review .fy-taketiming audio { width: min(100%,480px); }
+.fy-film-review details { margin: 10px 0; }
+.fy-film-review summary { cursor: pointer; font-weight: 600; }
+.fy-film-review nav { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.fy-film-review a { color: var(--primary); }
+.fy-film-review figure { margin-inline: 0; }
+.fy-film-review .fy-taketiming button { white-space: normal; }
+.fy-film-review .fy-taketiming [aria-label="Shots in this take"] { display: flex; gap: 12px; flex-wrap: wrap; }

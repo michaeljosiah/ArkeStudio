@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
+  isWorldImagePath, namedWithoutCitation, shotPlaces, takeCastPictures, takeRoomPicture, takeShotCast,
   effectiveAudioRole, filmReadingPlan, sceneDialogueGuides, type RehearsalLine, type SceneRecord, type TimelineClipCommand, type WorldBundle,
   performanceClipFrames, productionFrameRate, type FrameRate,
   orderedShots, performanceLineKey, performanceWords, readingSelectionConflict, resolvePerformanceLine, sameVoiceAssignment, wordDifferences,
@@ -39,7 +40,42 @@ function DialogueGuide({ guide, disabled, onCommands }: {
   </div>;
 }
 
+/** Show the same reference choices before approval as the Take Score uses. */
+const TakePreparation = memo(function TakePreparation({ world, production, scene }: { world: WorldBundle; production: ProductionBundle; scene: SceneRecord }) {
+  const root = "/w/" + world.meta.worldId;
+  const issues = new Map<string, React.ReactNode>();
+  for (const shot of orderedShots(scene)) {
+    const edit = <Link to={root + "/p/" + production.meta.id + "/scenes/" + scene.id + "/shots/" + shot.id}>Edit shot {shot.number}</Link>;
+    const { visible } = takeShotCast(shot, world.sheets);
+    const names = namedWithoutCitation(shot.description, world.sheets, visible).filter(item => item.sheet.type === "character");
+    if (!shot.visualFacts && names.length) issues.set(shot.id, <>
+      {edit} · {names.map(item => item.name).join(", ")} {names.length === 1 ? "is" : "are"} named but off screen.
+      Use @ in the shot description to include anyone visible. Leave a voice off screen only if intended.
+    </>);
+    for (const id of shotPlaces(scene, shot, world.sheets)) {
+      const { file, place, view } = takeRoomPicture(world, production.meta.id, scene, shot, id);
+      if (view?.stale || !file || !isWorldImagePath(file)) issues.set("room:" + id, <>
+        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference?attach=scene:" + production.meta.id + ":" + scene.id}>{place?.name ?? "Location"}</Link>}
+        {" "}· Choose a {view?.stale ? "current room view" : "room picture"}.
+      </>);
+    }
+    for (const id of new Set([...visible, ...(!shot.visualFacts ? names.map(item => item.sheet.id) : [])])) {
+      const { face, body, wardrobe, sheet } = takeCastPictures(world, production.meta.id, scene.id, shot, id);
+      const needs = [!face && "main photo", !body && "body reference", !wardrobe && "costume"].filter(Boolean);
+      if (needs.length) issues.set("cast:" + id + ":" + needs.join(), <>
+        <Link to={root + "/cast/" + id + (face ? "/looks" : "/kit")}>{sheet?.name ?? "Cast member"}</Link>
+        {" "}· If visible, add {needs.join(", ")}. {(!body || !wardrobe) && "One full-length Costume look can be both the body reference and the film costume."}
+      </>);
+    }
+  }
+  return issues.size ? <section className="fy-take-prep" aria-label="Before ordering a take">
+    <strong>Before ordering a take</strong>
+    {Array.from(issues, ([key, item]) => <p key={key}>{item}</p>)}
+  </section> : null;
+});
+
 type ReviewProps = {
+  performancesOnly?: boolean;
   production: ProductionBundle;
   range: AnimaticRange | null;
   missingPictures?: boolean;
@@ -58,7 +94,7 @@ type ReviewProps = {
   urlFor: (path: string) => string | null;
 };
 
-export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision: played, current, mixRevision, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands }: ReviewProps) {
+export function AnimaticReview({ production, range, missingPictures, incompleteAudio, decision: played, current, mixRevision, sceneId, worldId, disabled, sceneFrame, playing, pauseCut, urlFor, onSeek, onCommands, performancesOnly }: ReviewProps) {
   const decision = mixRevision?.decision ?? played;
   const pauses = (current ?? mixRevision)?.pauses;
   const history = production.animaticApprovals?.filter(item => item.sceneId === sceneId) ?? [];
@@ -137,7 +173,8 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
     };
   }, [production, range, scene]);
   return <section className="fy-taketiming__review" aria-label="Animatic approval">
-    <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>
+    {performancesOnly ? <p>Record, import or generate each line. Listen before choosing a reading. Place selected readings together when ready.</p> :
+      <strong>{current ? "Approved animatic" : latest ? "The scene has changed since approval" : "Review this scene"}</strong>}
     {temporary && temporary.length > 0 && <details>
       <summary>Temporary sound · {temporary.length} {temporary.length === 1 ? "clip" : "clips"}</summary>
       <p>These tracks play in the animatic. Replace or mute them, or clear Temporary track before delivery.</p>
@@ -147,6 +184,10 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
       </Button>)}
     </details>}
     {!!current?.replacements.size && <p>The Cut plays the selected footage. The Take Score keeps the approved picture references.</p>}
+    {!current && latest && range?.slots.some(slot => !slot.still && !slot.path.startsWith("artifacts/")) && <p>
+      Your approved version is saved. Only a verified return matching its Take Score can replace a drawing without a new review.
+      Compare the approved version below before approving this edit.
+    </p>}
     {mixRevision && <p>Final review uses the new mix and keeps the checked dialogue. New orders still need a matching animatic.</p>}
     {range && pauses?.map(({ clipId, approvedFrame, workingFrame, lastWord, changes }) =>
       <div key={`${clipId}:${approvedFrame}`} role="group" aria-label="Confirmed pause change">
@@ -235,14 +276,15 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
       const check = production.performanceWordChecks?.find(item => item.requestId === id);
       return check && <p key={id}>Kept despite “{check.comparison.observedText}” · {check.reason}</p>;
     })}
-    {latest && !current && <ScriptChanges record={latest} production={production} worldId={worldId} range={range} onSeek={onSeek} />}
+    {!performancesOnly && world && scene && <TakePreparation world={world} production={production} scene={scene} />}
+    {!performancesOnly && latest && !current && <ScriptChanges record={latest} production={production} worldId={worldId} range={range} onSeek={onSeek} />}
     {latest && !current && range && <PictureChanges record={latest} range={range} onSeek={onSeek} />}
     {latest && !current && range && <SoundChanges record={latest} range={range} onSeek={onSeek} />}
-    {latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
+    {!performancesOnly && latest && !current && <PendingTakes worldId={worldId} productionId={production.meta.id} sceneId={sceneId} range={range} />}
     <OtherReadings key={sceneId} production={production} sceneId={sceneId} worldId={worldId} disabled={disabled || busy}
       urlFor={urlFor} active={active} listen={listen} hold={hold} />
-    {scene && world && !!readings?.retakes.length && <details>
-      <summary>Retake a line</summary>
+    {scene && world && !!readings?.retakes.length && <details open={performancesOnly}>
+      <summary>{performancesOnly ? "Selected readings" : "Retake a line"}</summary>
       <p>A new reading goes to Other readings for review. The cast, selected reading and Cut stay as they are.</p>
       {active && <p>Close the audition before recording or requesting a quote.</p>}
       <ul>{readings.retakes.map(line => <li key={lineKey(line)}>
@@ -271,7 +313,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
         urlFor={urlFor} onSeek={onSeek} approve={approve} busy={busy} disabled={disabled} />
     </>}
     {message && <p role="status">{message}</p>}
-    {!!history.length && <select aria-label="Compare approved animatic" value={selected} onChange={event => select(event.target.value)}>
+    {!performancesOnly && !!history.length && <select aria-label="Compare approved animatic" value={selected} onChange={event => select(event.target.value)}>
       <option value="">Compare a previous approval…</option>
       {history.map((item, index) => <option key={item.requestId} value={item.requestId}>Version {index + 1} · {new Date(item.approvedAt).toLocaleString()}</option>)}
     </select>}
@@ -435,6 +477,9 @@ const ReadingActions = memo(function ReadingActions({ world, production, scene, 
     {review}{retake && <p>“{line.text}”</p>}{" "}
     <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>{retake ? "Record again" : "Record a line"}</Button>
     {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>{retake ? "Generate again" : "Generate a line"}</Button>}
+    {!model && <p>{sheet.voice ? "This voice is unavailable." : "To generate a line, assign a voice first."}{" "}
+      <Link to={`/w/${world.meta.worldId}/cast/${sheet.id}/voice`}>{sheet.voice ? "Check" : "Choose"} {sheet.name}’s voice</Link>
+    </p>}
     {open === "record" && <RecordLineSheet {...props} />}
     {open === "generate" && model && <GenerateLineSheet {...props} model={model} />}
   </div>;
@@ -456,7 +501,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     if (result.worldId !== worldId || result.requestId !== pending.current) return;
     pending.current = null;
     setBusy(false);
-    setNotice(result.status === "reviewed" ? "Reading selected. Review placement in Cut → Library → Audio. The edit is unchanged."
+    setNotice(result.status === "reviewed" ? "Reading selected. Choose Place selected readings to add it to the Cut. To replace an existing line, open Library → Audio."
       : result.reason ?? result.status);
   }), [worldId]);
   const scene = production.scenes.find(item => item.id === sceneId);
@@ -498,7 +543,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
     const source = read.kind === "scratch" ? "Recording" : read.kind === "generated-tts" ? "Generated voice" : "Converted voice";
     return [<li key={read.id}>
       {readingPosition(scene, shot, target.blockId)} · {speaker} · “{line.text}”
-      <p>{source} · {new Date(read.createdAt).toLocaleString()} · {read.id.slice(-6)}</p>
+      <p>{source} · {new Date(read.createdAt).toLocaleString()}</p>
       <p>Whole recording · {recordingLength(read.provenance.outputTechnical.durationSec, rate)}
         {selected && <><br />Selected recording · {recordingLength(recordings.get(selected)?.provenance.outputTechnical.durationSec, rate)}</>}
       </p>
@@ -514,10 +559,10 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
         ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => listen(read.id)}>Hear reading</Button>
         : <>
           <Audition key={JSON.stringify([read.provenance.outputHash, target.authoredTextHash, selectionHash, reviewHash, words.status])}
-            label="Alternate reading" hash={read.provenance.outputHash}
+            label="Alternate reading" startOnLoad hash={read.provenance.outputHash}
             url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
             {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
-              <p>Listen through. Check that the line is spoken once, in order. Choosing changes only the selected reading for this line.</p>
+              <p role="status">{heard ? "Ready to choose. Check that the line was spoken once, in order." : "Play the full reading at normal speed to enable Choose for this line."}</p>
               <Button size="sm" disabled={disabled || busy || !heard}
                 onClick={() => choose(read.id, target.authoredTextHash, heard,
                   words.status === "exception" ? words.check.requestId : undefined)}>Choose for this line</Button>
@@ -529,7 +574,7 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
   });
   return <>
     {notice && <p role="status">{notice}</p>}
-    {!!items.length && <details onToggle={event => {
+    {!!items.length && <details open={items.length <= 2} onToggle={event => {
       if (!event.currentTarget.open && active.startsWith("pf_")) listen("");
     }}>
       <summary>Other readings ({items.length})</summary>

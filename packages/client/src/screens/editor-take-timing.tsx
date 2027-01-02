@@ -17,6 +17,7 @@ const SavedScenePreview = lazy(() => import("./scene-workspace/saved-scene-previ
 const DrawingRehearsal = lazy(() => import("./editor-drawing-rehearsal.js"));
 
 type Props = {
+  sceneTab?: "Animatic" | "Takes";
   previewError: string | null;
   stretch: SceneStretch | null;
   slug: string | undefined;
@@ -33,12 +34,13 @@ type Props = {
   onSeek: (seconds: number) => void;
   onInspectPicture: (clipId: string) => void;
   onReviewLayout: () => void;
+  onPlaceReadings?: (() => void) | undefined;
   onCommands: (commands: TimelineClipCommand[], label: string) => void;
 };
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onCommands, ...review }: Props) {
-  const [open, setOpen] = useState(false);
+export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onPlaceReadings, onCommands, sceneTab, ...review }: Props) {
+  const [open, setOpen] = useState(!!sceneTab);
   const [watch, setWatch] = useState<string | null>(null);
   // Keep the last local comparison for each ordered group while this
   // scene stays open. An approval change still unmounts the price form.
@@ -67,7 +69,11 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
   useEffect(() => { if (!watching && !watchingScene) setWatch(null); }, [watching, watchingScene]);
   return (
     <div className="fy-taketiming">
-      <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
+      {!sceneTab && <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>}
+      {!sceneTab && open && <p><Link to={`/w/${review.worldId}/p/${production.meta.id}/scenes/${sceneId}?film=${current ? "Takes" : "Animatic"}`}>Open full scene workflow</Link></p>}
+      {sceneTab === "Takes" && !current && <p>Watch and approve this scene in Animatic before building a Take Score.</p>}
+      {onPlaceReadings && !watching && <Button size="sm" variant="primary" disabled={review.disabled}
+        onClick={() => { review.pauseCut(); onPlaceReadings(); }}>Place selected readings</Button>}
       {player && capture?.ok && !watching && <>
         <p>The whole film needs repair. You can still review this scene.</p>
         <Button size="sm" onClick={() => { review.pauseCut(); setWatch("scene"); }}>Watch saved Cut</Button>
@@ -120,7 +126,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
           onReviewLayout();
         }}>Review scene layout</Button>
       </div>}
-      {capture && (capture.ok
+      {capture && !(sceneTab === "Animatic" && capture.ok) && (capture.ok
         ? <Group key={(current?.range ?? capture.range).slots.map(slot => slot.clipId + (slot.finalStill ? ":still" : canSuggestTake(slot) ? "" : ":footage")).join("/")}
             range={capture.range} onSeek={onSeek}
             rehearsal={slots => <Suspense fallback={null}><DrawingRehearsal key={slots.map(slot => slot.clipId).join("/")} production={production}

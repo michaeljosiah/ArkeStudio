@@ -213,7 +213,7 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   if (!scene) throw new TimelineCommandRefused(`${sceneId} is not a scene of this production`);
   const artifacts = store.getBundle().artifacts;
   const timeline = assemblyTimeline(production, artifacts);
-  // Only a reviewed first layout includes readings. Ordinary Lay out stays picture-led.
+  // A reviewed layout can also add missing readings to existing shots without a ripple.
   const plan = assemblyDigest && !again ? assembleSceneWithReads : assembleSceneCommands;
   const assembly = plan({ production, timeline, sceneId, artifacts, again });
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);

@@ -227,7 +227,23 @@ function GenerateFramesDialogOpen({
   const playsAsBeats = shape.playsAsBeats;
   const canSketch = shotId !== undefined && shape.medium === "video" && shape.dispatchCapability === "video";
   const [sketch, setSketch] = useState(false);
-  const [blocking, setBlocking] = useState("");
+  const [blocking, setBlocking] = useState(() => {
+    if (!pencilOnly) return "";
+    const shot = sceneShots.find(item => item.id === shotId);
+    if (!shot) return "";
+    // Begin with the shot action, never a generation prompt or the cast's reference files.
+    let text = shot.description.replace(/@([a-z0-9][a-z0-9-]*)/g, (_, id: string) => {
+      const sheet = world.sheets.find(item => item.id === id);
+      return sheet?.type === "location" ? "the setting" : sheet?.type === "character" ? "a figure" : "an object";
+    });
+    for (const { name, sheet } of namedWithoutCitation(text, world.sheets)) {
+      if (sheet.type === "character") {
+        const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(" ", "\\s+");
+        text = text.replace(new RegExp("(?<![\\p{L}\\p{N}])" + word + "(?![\\p{L}\\p{N}])", "gu"), "a figure");
+      }
+    }
+    return text.slice(0, 1500);
+  });
   const [pencilLayout, setPencilLayout] = useState<string>();
   const drawing = pencilOnly || (canSketch && sketch);
   const shots = shotId === undefined

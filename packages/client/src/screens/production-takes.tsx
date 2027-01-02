@@ -161,7 +161,8 @@ export function TakesView({
   const compact = useCompact();
   const [dock, setDock] = useSceneDock();
   const [reject, setReject] = useState<Take | null>(null);
-  const [diagnostics, setDiagnostics] = useState(false);
+  const [diagnostics, setDiagnostics] = useState(() => !!requestedTake && !!production?.takes.some(take =>
+    take.id === requestedTake && take.provider === "topview" && !!askedFor && take.coversShots.includes(askedFor)));
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
   const [showAllScenes, setShowAllScenes] = useState(false);

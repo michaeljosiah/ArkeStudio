@@ -126,6 +126,26 @@ function measuredScene() {
   return { value, page, read, base, propose };
 }
 
+it("adds selected readings after laying out Picture without rebuilding the edit (#3822)", () => {
+  const { value, read, base, propose } = measuredScene();
+  const laid = assemble(value, base, "sc_two");
+  const existing = applyTimelineCommands(laid, [{ kind: "set-clip-audio", clipId: "cl_sh-1", audio: "keep" }]);
+  const tooLong = propose(existing);
+  assert.ok("refused" in tooLong && /longer|fit/.test(tooLong.refused));
+  read.provenance.outputTechnical.durationSec = 2;
+  const plan = propose(existing);
+  if ("refused" in plan) assert.fail(plan.refused);
+  assert.ok(plan.commands.every(command => command.kind !== "ripple"));
+  const next = applyTimelineCommands(existing, plan.commands);
+  const pictures = next.tracks.find(track => track.kind === "picture")!;
+  assert.deepEqual(pictures.clips, existing.tracks.find(track => track.kind === "picture")!.clips.map(clip =>
+    clip.id === "cl_sh-3" ? { ...clip, audio: "mute" } : clip));
+  assert.deepEqual(next.tracks.flatMap(track => track.clips.filter(clip => clip.source.kind === "performance")
+    .map(clip => [clip.startFrame, clip.durationFrames])), [[100, 50]]);
+  assert.ok("refused" in propose(next));
+  assert.deepEqual(undoTimelineHistory(next).tracks, existing.tracks);
+});
+
 it("fits a full measured reading in the first layout without shortening holds, doubling sound or editing the script (#3822)", () => {
   const { value, page, read, base, propose } = measuredScene();
   const result = propose();
