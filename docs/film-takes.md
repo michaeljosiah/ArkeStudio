@@ -62,6 +62,16 @@ this line**. Choose **Link shot** on the second part when you know which
 picture fits. The original recording stays on the Cut. Listen to each new
 line and check the timing before approving the scene again.
 
+To combine a line with the one immediately after it, choose **Join lines**.
+Pick the first line, read the combined words, then choose **Save join**.
+You can join two actions or two lines from the same speaker. The join puts
+one space between them. Keep an added line separate from the source.
+
+The first line keeps its shot links. Check them and listen to the reading
+again if the words changed. If the second line has a shot, direction, beat,
+sound cue or recording of its own, Studio explains why the lines must stay
+separate. Cancel leaves both lines as they were.
+
 Saving words leaves the Cut and the imported recording in place. Return
 to **Cut → Animatic → Take Score timing** to prepare the readings. Listen
 to the guide first. If it shares a track with other scenes, choose **Set

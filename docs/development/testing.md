@@ -272,6 +272,14 @@ script for one change of words and one addition. Check the reply still
 uses its recording, the Cut is unchanged and the old Take Score is held.
 Repeat with an action, a stale scene and two speakers using identical words.
 
+Choose **Join lines** and select the first part. Cancel, then reopen the
+preview and save. Reopen the world. Restoring the exact cited words makes
+the original shot links current again. Check that different words still
+need review and that the reply retains its recording. A different speaker,
+a non-adjacent ID or a second line with its own shot, sound or direction
+must leave the scene unchanged. Compare the Production Chat preview with
+the saved script and check that repeating a stale command writes nothing.
+
 Move a boundary by six frames and check both intervals and the film seek.
 Check a changed image at the same path, a trim, a split and an older
 snapshot. An earlier scene moving the whole range should show no picture

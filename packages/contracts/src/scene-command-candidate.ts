@@ -5,7 +5,7 @@ import { stageProblems, resolvedShotStaging, stagingRetimed } from "./staging.js
 import { stageReframed } from "./stage-framing.js";
 import { effectiveFraming, ScriptBlockSchema } from "./scene.js";
 import type { SceneBlocking, SceneCastMember, Shot, ShotStageEdit } from "./scene.js";
-import type { WorldBundle } from "./client-state.js";
+import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { stampScreenSources } from "./screen-adaptation.js";
 import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
@@ -13,6 +13,7 @@ import { canEditScreenplay, isAddedBlock } from "./arke-score.js";
 import { sha256Hex } from "./sha256.js";
 
 export type SemanticSceneCommand =
+  | { kind: "join-script-blocks"; blockId: string; nextBlockId: string }
   | { kind: "split-script-block"; blockId: string; firstLine: string }
   | { kind: "move-script-block"; blockId: string; before: string | null }
   | { kind: "set-beat-line"; shotId: string; blockId?: string; text: string; speaker?: string; textDigest: string }
@@ -80,10 +81,45 @@ function refuseUnseenView(bundle: WorldBundle, record: SceneRecord, description:
  */
 export type NewShotId = (taken: readonly string[]) => string;
 
+/** SPEC-069 R-52. Joining keeps the first ID. A second line with its own
+ * work cannot disappear or silently give that work to different words. */
+export function screenplayJoin(production: ProductionBundle, scene: SceneRecord, blockId: string) {
+  const blocks = scene.script?.blocks ?? [];
+  const index = blocks.findIndex(block => block.id === blockId);
+  const first = blocks[index], next = blocks[index + 1];
+  if (!first || !next || !canEditScreenplay(production, scene)) {
+    return { problem: "Choose a line with another line after it." };
+  }
+  if (first.kind !== next.kind || first.speaker !== next.speaker ||
+    (first.kind === "dialogue" ? !first.speaker : !!first.speaker)) {
+    return { problem: "Choose two actions or two lines from the same speaker." };
+  }
+  if (isAddedBlock(first.id) !== isAddedBlock(next.id)) {
+    return { problem: "Keep an added line separate from the source." };
+  }
+  const id = next.id, score = scene.score;
+  if (orderedShots(scene).some(shot => shot.covers?.some(link => link.blockId === id))) {
+    return { problem: "The second line has its own shot links. Keep the lines separate to preserve them." };
+  }
+  if (score?.lines?.[id] || score?.beats?.some(beat => beat.from === id) || score?.setUps?.some(view => view.lines?.includes(id)) ||
+    score?.sound?.cues?.some(cue => cue.blockId === id) || score?.spots?.some(spot => spot.blockId === id || spot.followWord === id)) {
+    return { problem: "The second line has its own direction, beat or sound cue. Keep the lines separate." };
+  }
+  if (production.performances.some(read => read.target.sceneId === scene.id && read.target.blockId === id)) {
+    return { problem: "The second line has a recording. Keep the lines separate to preserve it." };
+  }
+  const text = `${first.text.trimEnd()} ${next.text.trimStart()}`;
+  if (!first.text.trim() || !next.text.trim() || text.length > 16_000) {
+    return { problem: "Choose two non-empty lines that fit in 16,000 characters." };
+  }
+  return { text, nextBlockId: id };
+}
+
 /** The same graph candidate for a preview and the locked scene authority (SPEC-051 R-15/R-16).
  * Caller supplies the complete production snapshot, including preceding dry-run commands. */
 export function sceneCommandCandidate(bundle: WorldBundle, productionId: string, record: SceneRecord, command: SemanticSceneCommand, newShotId: NewShotId = nextShotIdIn): GraphScene {
   switch (command.kind) {
+    case "join-script-blocks":
     case "split-script-block":
     case "move-script-block": {
       const production = bundle.productions.find(p => p.meta.id === productionId);
@@ -95,6 +131,15 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       const from = blocks.findIndex(block => block.id === command.blockId);
       if (from < 0) throw new SceneOperationRefused(["This line is no longer in the scene."]);
       const line = blocks[from]!;
+      if (command.kind === "join-script-blocks") {
+        const joined = screenplayJoin(production, record, line.id);
+        if (joined.problem !== undefined) throw new SceneOperationRefused([joined.problem]);
+        if (joined.nextBlockId !== command.nextBlockId) {
+          throw new SceneOperationRefused(["The next line changed. Review the two lines again."]);
+        }
+        blocks.splice(from, 2, { ...line, text: joined.text });
+        return editScene({ ...record, script: { blocks } }, {});
+      }
       if (command.kind === "split-script-block") {
         const { firstLine } = command;
         const rest = line.text.slice(firstLine.length);

@@ -774,9 +774,12 @@ and its destination by ID. A null destination means the end of the scene.
 `split-script-block` names the block and the exact words to keep on its
 first line. Contracts `scene-command-candidate.ts` checks `canEditScreenplay`
 and derives the second part from the saved text. Preview and save assign
-the same new ID. Citations keep their original IDs and text digests for
-review (SPEC-023 R-13, SPEC-069 R-52). The normal versioned scene writer
-commits either edit. The proposal card and animatic comparison share
+the same new ID. `join-script-blocks` names both neighbours. Read and the
+scene command share `screenplayJoin` in `scene-command-candidate.ts`. Keep the first ID
+and refuse to remove a line that carries its own shot, Score work or
+recording. Citations keep their original IDs and text digests for review
+(SPEC-023 R-13, SPEC-069 R-52). The versioned scene writer commits the
+edit. The proposal card and animatic comparison share
 `screenplayChanges` in `animatic-approval.ts`. They compare surviving
 block IDs so inserting a line does not count as reordering the others.
 
