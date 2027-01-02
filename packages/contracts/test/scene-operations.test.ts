@@ -74,6 +74,35 @@ const legacy = (ids: string[]): Scene =>
 
 const graph = (ids: string[]): GraphScene => migrateLegacyScene(legacy(ids));
 
+it("edits only the unlinked screenplay block, even when another speaker says the same words (#3818)", () => {
+  const scene = graph(["sh_12"]);
+  const first = { id: "blk_ask", kind: "dialogue" as const, speaker: "ade", text: "Wait." };
+  const reply = { ...first, id: "blk_reply", speaker: "ife" };
+  scene.script = { blocks: [first, reply] };
+  orderedShots(scene)[0]!.covers = [{ blockId: first.id, textDigest: `sha256:${sha256Hex(first.text)}` }];
+  const production = { meta: { id: "pilot", medium: "video", kind: "film" } };
+  const world = { productions: [production], sheets: [{ id: "ife", type: "character" },
+    { id: "ade", type: "character", retired: true }] } as unknown as WorldBundle;
+  const edit = { kind: "edit-unlinked-block" as const, blockId: reply.id, speaker: "ife", text: "Wait here." };
+  assert.deepEqual(SceneCommandSchema.parse(edit), edit);
+  for (const extra of [{ shotId: "sh_12" }, { text: " " }, { text: "x".repeat(16_001) }, { text: " Wait." }]) {
+    assert.equal(SceneCommandSchema.safeParse({ ...edit, ...extra }).success, false);
+  }
+  const saved = sceneCommandCandidate(world, "pilot", scene, edit);
+  assert.deepEqual(saved.script!.blocks, [first, { ...reply, text: "Wait here." }]);
+  assert.deepEqual(orderedShots(saved), orderedShots(scene));
+  for (const change of [{ blockId: first.id }, { blockId: "blk_gone" }, { speaker: "ade" }, { speaker: "unknown" }]) {
+    assert.throws(() => sceneCommandCandidate(world, "pilot", scene, { ...edit, ...change }), SceneOperationRefused);
+  }
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene,
+    { kind: edit.kind, blockId: edit.blockId, text: edit.text }), SceneOperationRefused);
+  production.meta.kind = "visual-novel";
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene, edit), SceneOperationRefused);
+  production.meta.kind = "film";
+  scene.script.blocks.push({ ...reply });
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene, edit), SceneOperationRefused);
+});
+
 it("joins adjacent lines by ID without assigning either shot or recording to new words (#3818)", () => {
   const scene = graph(["sh_12", "sh_13"]);
   const first = { id: "blk_ask", kind: "dialogue" as const, speaker: "ade", text: "Wait." };

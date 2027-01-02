@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { actionLinkChoices, dialogueLinkChoices, takeShotCast, type ProductionBundle, type SceneRecord, type ScoreCoverageLink, type ScoreLine, type ScriptBlock, type WorldBundle } from "@arke-studio/contracts";
 import { Button, Select } from "../../components/ui.js";
 import type { SceneWriter } from "./scene-writer.js";
-import { ScoreWords } from "./score-words.js";
+import { editLine, ScoreWords } from "./score-words.js";
 
 export function LineCoverage({ world, scene, production, entry, links, block, address, characters, knownSpeaker,
   write, refusalVersion, onOpenShot }: {
@@ -36,16 +36,16 @@ export function LineCoverage({ world, scene, production, entry, links, block, ad
         </> : null}
       </div>
     ))}
-    {block?.kind === "dialogue" && links[0] ? (
-      <LineSpeaker key={`speaker:${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
+    {block?.kind === "dialogue" ? (
+      <LineSpeaker key={`speaker:${scene.id}:${scene.version}`} block={block} shotId={links[0]?.shot.id} characters={characters} write={write} />
     ) : null}
-    {block && links[0] && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
-      <ScoreWords key={address} address={address} block={block} shotId={links[0].shot.id} version={scene.version}
+    {block && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
+      <ScoreWords key={address} address={address} block={block} shotId={links[0]?.shot.id} version={scene.version}
         write={write} refusalVersion={refusalVersion} />
     ) : null}
     {entry.blockId ? (
       <LinkShot key={`shot:${scene.id}:${scene.version}`} production={production} scene={scene}
-        blockId={entry.blockId} kind={entry.kind} another={block?.kind === "dialogue"} write={write} />
+        blockId={entry.blockId} kind={entry.kind} another={links.length > 0 && block?.kind === "dialogue"} write={write} />
     ) : null}
   </>;
 }
@@ -91,7 +91,7 @@ function LinkShot({ production, scene, blockId, kind, another, write }: {
 /** One speaker per script block, however many shots cover it. Never save the display text with mentions expanded. */
 function LineSpeaker({ block, shotId, characters, write }: {
   block: ScriptBlock;
-  shotId: string;
+  shotId: string | undefined;
   characters: ReadonlyMap<string, string>;
   write: SceneWriter["write"] | undefined;
 }) {
@@ -104,7 +104,7 @@ function LineSpeaker({ block, shotId, characters, write }: {
       {current ? "Change speaker" : "Choose speaker"}
     </Button></div>
   );
-  // set-beat-line trims the text and limits its length. A speaker repair must never change a word.
+  // A speaker repair must never trim or truncate the original words.
   const exact = block.text.trim() === block.text && block.text.length <= 16_000;
   const speaker = choice !== block.speaker && characters.has(choice) ? choice : "";
   return (
@@ -118,7 +118,7 @@ function LineSpeaker({ block, shotId, characters, write }: {
           ))}
         </Select>
         <Button size="sm" variant="outline" disabled={!write || !speaker}
-          onClick={() => speaker && write?.({ kind: "set-beat-line", shotId, blockId: block.id, text: block.text, speaker })}>
+          onClick={() => speaker && write?.(editLine(block.id, shotId, block.text, speaker))}>
           Save speaker
         </Button>
       </> : <p>Check the line length and surrounding spaces in the script before changing the speaker.</p>}
