@@ -20,6 +20,32 @@ Bench take when you want to enlarge the frames you already have.
    To revisit questions from setup, open **Develop** and choose
    **What it understood → From production setup**.
 
+## Rehearse one scene
+
+Open a film or episode scene and choose **Film workflow**. **Exit film view**
+returns to the usual scene tools. Both views use the same scene and Cut.
+
+1. In **Screenplay**, link the lines to shots. If the speaker should be visible,
+   choose **Show** beside that line or use @ in the shot description.
+   Plain names alone leave the speaker off screen. Keep reaction shots as they are.
+2. In **Performances**, record, import or generate each line. For generation,
+   choose the character’s voice first. Check the words, hear the whole reading
+   and choose it. If the shots are already on the Cut, choose **Place selected
+   readings → Add to Dialogue**. This keeps the picture timings. For a first
+   layout choose **Review layout with reads**.
+3. In **Animatic**, review the drawing brief for each missing picture. Check the
+   room picture and each visible character’s main photo, body reference and
+   costume before approval. A full-length Costume look can serve as both body
+   and costume when you choose it for both. Watch the scene and approve it.
+4. In **Takes**, ask Arke to estimate a group or check a return. Review the
+   exact request yourself before checking the live price or sending anything.
+   If this profile can’t unlock a saved key, enter it in Settings on this device.
+   Open a returned take to compare it with the order. A verified matching
+   replacement keeps the approved drawings. Other edits need review.
+
+If a scene card goes stale, **Draft a fresh request** puts a follow-up in
+the composer. Review it before sending. The old card remains unapplied.
+
 ## Write before choosing shots
 
 In an empty film or episode scene, open **Score → Read**. Under

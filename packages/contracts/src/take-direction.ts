@@ -24,6 +24,19 @@ export function takeCastPictures(world: WorldBundle, productionId: string, scene
     lookIds: { body: body?.id, wardrobe: costume?.id } };
 }
 
+export function takeRoomPicture(world: WorldBundle, productionId: string, scene: ProductionBundle["scenes"][number], shot: Shot, id: string) {
+  const choice = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
+  const view = choice?.location.id === id ? choice : undefined;
+  const kit = world.referenceKits.find(item => item.sheetId === id);
+  const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
+  // Keep the choice that supplied the photo. Two views or plates can share its bytes.
+  const chosen = view?.view;
+  const plate = chosen ? undefined : scopedLookFor(kit ?? null, { productionId, sceneId: scene.id });
+  const angle = chosen ?? (kit && !plate ? orderedLocationViews(kit)[0] : undefined);
+  const file = plate?.file ?? angle?.file ?? (kit && mainPhotoFor(kit)?.file);
+  return { view, place, file, chosen, plate, angle };
+}
+
 const presentation = {
   "face-front": "face toward camera",
   "face-three-quarter": "three-quarter view of the face",
@@ -170,19 +183,12 @@ export function directTake(world: WorldBundle, production: ProductionBundle, ran
     } else if (isStagePicture(piece)) {
       problems.add(`Shot ${shot.number} uses a Stage blockout. Choose its camera reference or approve a drawing for this image route.`);
     } else add("composition", "shot " + shot.number, piece.still ? piece.path : null);
-    const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
     for (const id of places) {
-      if (view?.location.id === id && view.stale) {
+      const { view, place, file, chosen, plate, angle } = takeRoomPicture(world, production.meta.id, scene, shot, id);
+      if (view?.stale) {
         problems.add(shotViewRefusal({ shotId, number: shot.number, place: view.location.name, view: view.name, problem: view.stale }));
         continue;
       }
-      const kit = world.referenceKits.find(item => item.sheetId === id);
-      const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
-      // Keep the choice that supplied the photo. Two views or plates can share its bytes.
-      const chosen = view?.location.id === id ? view.view : undefined;
-      const plate = chosen ? undefined : scopedLookFor(kit ?? null, { productionId: production.meta.id, sceneId: scene.id });
-      const angle = chosen ?? (kit && !plate ? orderedLocationViews(kit)[0] : undefined);
-      const file = plate?.file ?? angle?.file ?? (kit && mainPhotoFor(kit)?.file);
       add("room", (place?.name ?? id) + (chosen ? " · " + chosen.name : ""),
         place && file ? `references/${id}/${file}` : null,
         plate ? { lookId: plate.id } : angle ? { viewId: angle.id } : undefined);

@@ -81,7 +81,7 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
         {cut && slot ? <div className="fy-taketiming__piece">
           <Button size="sm" variant="ghost" onClick={() => cut.onSeek(slot.startFrame / score.frameRate)}>Go to shot {slot.number}</Button>
           <Link to={`/w/${worldId}/p/${score.productionId}/scenes/${score.sceneId}/shots/${slot.shotId}`}>Edit shot {slot.number}</Link>
-        </div> : <strong>{piece.shotId}</strong>}
+        </div> : <strong>Shot {index + 1} in take</strong>}
         <p>Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frames {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</p>
         {cut && slot && <p>Cut frames {slot.startFrame}–{slot.endFrame - 1}</p>}
         {(opens || ends || notes?.jump) && <div className="fy-taketiming__positions">
@@ -136,11 +136,17 @@ function ScoreTiming({ score, worldId, cut, sent }: { score: TakeRequest; worldI
   </>;
 }
 
-function ReferenceUse({ score, binding }: { score: TakeRequest; binding: TakeBinding }) {
-  const shot = binding.role === "guide" ? "Recorded for " + binding.shotId : binding.shotId;
-  const room = binding.role !== "room" ? "" : binding.viewId ? " · View " + binding.viewId : binding.lookId ? " · Plate " + binding.lookId : "";
-  const look = (binding.role === "body" || binding.role === "wardrobe") && binding.lookId ? " · Look " + binding.lookId : "";
-  const playback = binding.playsIn ? " · Plays over " + binding.playsIn.join(", ") : "";
+function ReferenceUse({ score, binding, shots }: { score: TakeRequest; binding: TakeBinding; shots?: readonly { id: string; number: number }[] }) {
+  const shotName = (id: string) => {
+    const shot = shots?.find(item => item.id === id);
+    if (shot) return "Shot " + shot.number;
+    const index = score.pieces.findIndex(piece => piece.shotId === id);
+    return index < 0 ? "another shot" : "Shot " + (index + 1) + " in take";
+  };
+  const shot = (binding.role === "guide" ? "Recorded for " : "") + shotName(binding.shotId);
+  const room = binding.role !== "room" ? "" : binding.viewId ? " · View" : binding.lookId ? " · Plate" : "";
+  const look = binding.role === "wardrobe" ? " · Costume" : binding.role === "body" ? " · Body reference" : "";
+  const playback = binding.playsIn ? " · Plays over " + binding.playsIn.map(shotName).join(", ") : "";
   const frames = takeReferencePieces(score.pieces, binding).map(piece => piece.takeStart + "–" + (piece.takeEnd - 1));
   const picture = frames.length ? " · Take picture frames " + frames.join(", ") : "";
   const label = `${binding.role} · ${binding.subject}${room}${look} · ${shot}${playback}${picture}`;
@@ -177,7 +183,7 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
   const matches = castCompositionMatches(score);
   return <details aria-label="Sent Take Score" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
     <summary>Sent Take Score · {score.provider} {score.model}</summary>
-    <p>Scene {score.sceneId} · {score.resolution}p · {score.aspectRatio} · {score.frameRate} fps · {score.duration} s</p>
+    <p>{score.resolution}p · {score.aspectRatio} · {score.frameRate} fps · {score.duration} s</p>
     <p>Approved {approvedAt} · Quoted {creditText(quote.payableMicros)} credits
       {approval.budgetMicros !== undefined && <> · Budget {creditText(approval.budgetMicros)} credits</>}
     </p>
@@ -212,6 +218,8 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
   cut?: Cut;
 }) {
   const route = useTakeRoute();
+  const page = useStoreSelector(store => store.state?.world?.productions.find(item => item.meta.id === record.productionId)
+    ?.scenes.find(item => item.id === record.sceneId));
   const sizes = takeSizes(route?.resolutions ?? [480, 720, 1080], remake?.resolution);
   // Remakes and retakes may already have footage on the Cut. Only the
   // original scene approval names the reference for the requested slots.
@@ -339,7 +347,7 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
       <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
         {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
       </details>
-      <p>Scene {score.sceneId} · {score.frameRate} fps</p>
+      <p>{page && <>Scene {page.number} · {page.title} · </>}{score.frameRate} fps</p>
       <ScoreTiming score={score} worldId={worldId} cut={cut} />
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {takeMediaInputs(score).map(item => {
@@ -351,7 +359,7 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
               {item.boundarySilence.trailingSec >= 1 && <>{item.boundarySilence.trailingSec.toFixed(2)} s of silence at the end. </>}
               Listen to the full guide before keeping the pause.
             </p>}
-            {item.bindings.map((binding, i) => <ReferenceUse key={i} score={score} binding={binding} />)}
+            {item.bindings.map((binding, i) => <ReferenceUse key={i} score={score} binding={binding} shots={page && "shots" in page ? page.shots : undefined} />)}
             <details><summary>Source files and digest</summary>
               {item.bindings.map((binding, i) => <p key={i}>{binding.path}</p>)}{item.digest}
             </details>

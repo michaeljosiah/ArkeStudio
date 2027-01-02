@@ -1458,6 +1458,12 @@ function CutEditorScreen() {
   // A sync review names a passage in scene time. Recheck it on arrival so
   // moving an earlier scene is safe and an old link cannot select a new edit.
   const syncRequest = searchParams.get("syncReview");
+  const atFrame = searchParams.get("atFrame");
+  useEffect(() => {
+    if (!atFrame || !/^\d+$/.test(atFrame) || !openStretch || Number(atFrame) < openStretch.startFrame || Number(atFrame) >= openStretch.endFrame) return;
+    transport.seek(Number(atFrame) / frameRate);
+    setSearchParams(params => { params.delete("atFrame"); return params; }, { replace: true });
+  }, [atFrame, openStretch, frameRate, transport, setSearchParams]);
   useEffect(() => {
     if (!syncRequest || !production || !worldArtifacts || !pictureTrack) return;
     const reviews = production.returnSyncReviews;
@@ -1582,6 +1588,16 @@ function CutEditorScreen() {
     return candidates.filter(scene => !scene.stretch && scene.shots && selected.has(scene.sceneId));
   }, [animatic, production, openScene, compact, openEpisode, scenes]);
   const showReadLayouts = compact && readLayouts.length > 0 && !selectedTimed && !selectedTransition;
+  const pendingReads = useMemo(() => {
+    const pending = new Set<string>();
+    if (!inspectingAnimatic || !production || !editableTimeline) return pending;
+    const placed = new Set(editableTimeline.tracks.flatMap(track => track.clips.flatMap(({ source }) =>
+      source.kind === "performance" ? [source.performanceId] : [])));
+    for (const { target, performanceId } of Object.values(production.performanceReview.selections)) {
+      if (performanceId && !placed.has(performanceId)) pending.add(target.sceneId);
+    }
+    return pending;
+  }, [inspectingAnimatic, production, editableTimeline]);
   let notice: React.ReactNode = null;
   if (openScene !== null && openScene.stretch === null) {
     // The scene opened is set up but not on the timeline: its shots wait as ghosts below (293e).
@@ -1800,6 +1816,8 @@ function CutEditorScreen() {
     slug={slug} pauseCut={() => transport.setPlaying(false)}
     onInspectPicture={id => { selectPicture(id); if (phone) setRightOpen(true); }}
     onReviewLayout={() => setReviewLayout({ sceneId: timingScene.sceneId, again: true })}
+    onPlaceReadings={stretch && pendingReads.has(timingScene.sceneId)
+      ? () => setReviewLayout({ sceneId: timingScene.sceneId, again: false }) : undefined}
     playing={transport.playing}
     onCommands={sendCommands}
     sceneId={timingScene.sceneId} worldId={worldId!} urlFor={urlFor} sceneFrame={sceneFrame}
@@ -2452,8 +2470,12 @@ function CutEditorScreen() {
         />
         {reviewLayout && production && editableTimeline && worldArtifacts && <SceneLayoutReview
           production={production} timeline={editableTimeline} sceneId={reviewLayout.sceneId} artifacts={worldArtifacts} again={reviewLayout.again}
+          addReadings={!!stretch && timingScene?.sceneId === reviewLayout.sceneId && pendingReads.has(reviewLayout.sceneId)}
+          onReadings={() => setReviewLayout({ sceneId: reviewLayout.sceneId, again: false })}
+          key={String(reviewLayout.again)}
           disabled={commandsDisabled || !inspectingAnimatic || (reviewLayout.again ? timingScene?.sceneId !== reviewLayout.sceneId
-            : !readLayouts.some(scene => scene.sceneId === reviewLayout.sceneId))}
+            : !pendingReads.has(reviewLayout.sceneId) || (timingScene?.sceneId !== reviewLayout.sceneId &&
+              !readLayouts.some(scene => scene.sceneId === reviewLayout.sceneId)))}
           onClose={() => setReviewLayout(null)} onApply={digest => layOutScene(reviewLayout.sceneId, reviewLayout.again, digest)} />}
         <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
           {assemblyScene ? <>
@@ -2600,7 +2622,10 @@ function CutEditorScreen() {
               worldId={worldId}
               productionId={prodId}
               entry={{ kind: "cut", productionId: prodId ?? "" }}
-              dock={{ title: "Arke", subject: `${production?.meta.title ?? "production"} · production conversation`, ask: effectAsk ?? undefined, onAsk: setEffectAsk }}
+              dock={{ title: "Arke", subject: `${production?.meta.title ?? "production"} · production conversation`, ask: effectAsk ?? undefined, onAsk: setEffectAsk,
+                ...(openScene && production && !production.spine && (productionShape(production.meta).kind === "film" || productionShape(production.meta).isEpisodic)
+                  ? { prompts: [{ label: "Open film workflow", press: () => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}?film=Animatic`) },
+                    `Check the animatic for ${openScene.title}`, `Prepare a Take Score estimate for ${openScene.title} at 480p`] } : {}) }}
               openingNote="opening production conversation…"
               emptyLine={arkeEmptyLine(production?.editorRequests.length ?? 0)}
               placeholder="Ask Arke about this production…"

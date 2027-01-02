@@ -19,7 +19,8 @@ async function loadSound(url: string | null, expected: string | null, signal: Ab
   return { hash, blob: new Blob([bytes], { type }) };
 }
 
-export function Audition({ hash, url, label, children }: {
+export function Audition({ hash, url, label, children, startOnLoad }: {
+  startOnLoad?: boolean;
   hash: string | null; url: string | null; label: string; children: (heard: string | null) => ReactNode;
 }) {
   const [file, setFile] = useState<{ src: string; hash: string } | "failed" | null>(null);
@@ -47,7 +48,7 @@ export function Audition({ hash, url, label, children }: {
   if (file === "failed") return <p role="alert">Cannot verify or play this sound. Check the source file.</p>;
   const interrupt = () => { listening.current = false; setComplete(false); };
   return <>
-    <audio ref={player} controls aria-label={label} src={file.src}
+    <audio ref={player} controls autoPlay={startOnLoad} aria-label={label} src={file.src}
       onPlay={({ currentTarget: audio }) => {
         setComplete(false);
         if (audio.currentTime <= .01) listening.current = !audio.muted && audio.volume > 0 && audio.playbackRate === 1;

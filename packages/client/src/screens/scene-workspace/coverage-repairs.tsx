@@ -27,6 +27,15 @@ export function LineCoverage({ world, scene, production, entry, links, block, ad
           {!entry.speaker || !knownSpeaker ? "Check speaker"
             : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
         </span>}
+        {entry.kind === "dialogue" && status === "fresh" && entry.speaker && knownSpeaker && !shot.visualFacts &&
+          !takeShotCast(shot, world.sheets).visible.has(entry.speaker) && <p>
+            Plain names don’t put the speaker in frame. Leave off screen for a reaction shot or{" "}
+            <Button size="sm" variant="outline" disabled={!write}
+              onClick={() => write?.({ kind: "edit-shot", shotId: shot.id,
+                change: { description: [shot.description.trimEnd(), "@" + entry.speaker].filter(Boolean).join(" ") } })}>
+              Show {characters.get(entry.speaker)} in shot {shot.number}
+            </Button>
+          </p>}
         {status === "ambiguous" ? <span>Ambiguous link</span> : null}
         {confirm ? <>
           <span>Text changed</span>
