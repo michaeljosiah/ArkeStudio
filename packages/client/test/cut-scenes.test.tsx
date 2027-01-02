@@ -8,6 +8,8 @@ import { applyTimelineCommands, cutChecks, defaultEffectClip, redoTimelineHistor
 import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, performanceLineKey, sha256Hex,
   STAGE_CAMERA_EVALUATOR_VERSION, stageSourceFingerprintInput, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
+import { ConversationTranscript } from "../src/components/conversation.js";
+import { newId, WorldChatWorkspaceSchema } from "@arke-studio/contracts";
 import { emitEvent } from "../src/lib/store/events.js";
 import { emitForTest, playbackSnapshot, setAudioFactoryForTest } from "../src/lib/audio.js";
 import { happyWanEstimate, JobSchema, jobSummary, JobSummarySchema, takeRequestChanges, takeRequestMaterial, TakeRequestSchema, TimelineClipIdSchema } from "@arke-studio/contracts";
@@ -2408,6 +2410,65 @@ it("jumps to new sound on the film clock and shows only the changed mix settings
   await click(list.querySelector("button")!);
   assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:20:06");
   assert.deepEqual(sent, []);
+});
+
+it("opens Arke’s exact group in Takes and refuses a changed request before pricing (#3829)", async () => {
+  const { next, production, capture } = await mountApprovedScene(state => {
+    const drawing = rehearsalDrawing(state);
+    state.world!.productions[0]!.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: drawing.id };
+  });
+  const { worldId } = next.world!.meta;
+  const { requestId: approvalId } = production.animaticApprovals![0]!;
+  const { clipId, shotId, startFrame, endFrame } = capture.range.slots[1]!;
+  const durationFrames = endFrame - startFrame;
+  const proposal = { kind: "score", productionId: production.meta.id, sceneId: "sc_04", approvalId,
+    resolution: 480, sound: "local-master", clipIds: [clipId] } as const;
+  const request = TakeRequestSchema.parse({ approvalId, approvalDigest: production.animaticApprovals![0]!.digest,
+    productionId: production.meta.id, sceneId: proposal.sceneId, provider: "Topview", model: "HappyWan",
+    endpoint: "/v1/common_task/omni_reference/task/submit", omniReferenceTaskType: "auto", generatingCount: 1,
+    resolution: 480, aspectRatio: "16:9", frameRate: 24, durationFrames, ...happyWanEstimate(durationFrames, 24, 480),
+    prompt: "Only the reply.", sound: proposal.sound, inputImages: [], inputAudios: [],
+    pieces: [{ clipId, shotId, startFrame, endFrame, takeStart: 0, takeEnd: durationFrames, sceneStart: startFrame - capture.range.startFrame }] });
+  const digest = "sha256:" + sha256Hex(takeRequestMaterial(request));
+  for (const expected of [digest, "sha256:" + "a".repeat(64)]) {
+    const workspace = WorldChatWorkspaceSchema.parse({ conversationId: newId("cv"), status: "open", points: [], messages: [
+      { id: newId("msg"), role: "studio", createdAt: new Date().toISOString(), text: "The reply is ready for review.",
+        receipts: [], filmReview: { ...proposal, digest: expected } },
+    ] });
+    await act(async () => {
+      __setStateForTest(next);
+      root!.render(<MemoryRouter key={expected} initialEntries={["/w/" + worldId + "/p/saltlight/scenes/sc_04"]}>
+        <ConversationTranscript workspace={workspace} running={false} progress={null} failure={null} canRetry />
+        <App />
+      </MemoryRouter>);
+    });
+    sent = [];
+    await click(all("button").find(b => b.textContent === "Review Take Score · 480p")!);
+    const checks = sent.filter(m => m.kind === "inspect-take-score");
+    assert.equal(checks.length, 1);
+    const cmd = checks[0]!;
+    assert.deepEqual(cmd.clipIds, [clipId]);
+    assert.equal(cmd.resolution, 480);
+    assert.equal(cmd.sound, proposal.sound);
+    assert.equal(cmd.approvalId, approvalId);
+    await act(async () => emitEvent({ type: "take-score.result", at: new Date().toISOString(), worldId,
+      productionId: production.meta.id, requestId: cmd.requestId, result: { ok: true, request, digest } }));
+    const panel = find('[aria-label="Take Score request"]');
+    if (expected === digest) {
+      assert.match(panel.textContent!, /Only the reply/);
+      // Reopening the same reply after changing groups must restore its selection and recheck.
+      await act(async () => { all('[aria-label="Shots in this take"] input')[0]!.click(); });
+      await click(all("button").find(b => b.textContent === "Review Take Score · 480p")!);
+      const repeated = sent.filter(m => m.kind === "inspect-take-score");
+      assert.equal(repeated.length, 2);
+      assert.deepEqual(repeated[1]!.clipIds, [clipId]);
+      assert.notEqual(repeated[1]!.requestId, cmd.requestId);
+    } else {
+      assert.match(panel.textContent!, /changed since Arke/);
+      assert.doesNotMatch(panel.textContent!, /Only the reply|Check live price/);
+    }
+    assert.ok(sent.every(m => !/topview|approve|generate|quote/.test(m.kind)));
+  }
 });
 
 it("compares two drafts separately after scene reapproval without carrying over consent (#3824)", async () => {

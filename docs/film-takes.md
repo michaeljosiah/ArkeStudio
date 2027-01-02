@@ -37,8 +37,14 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    room picture and each visible character’s main photo, body reference and
    costume before approval. A full-length Costume look can serve as both body
    and costume when you choose it for both. Watch the scene and approve it.
-4. In **Takes**, ask Arke to estimate a group or check a return. Review the
-   exact request yourself before checking the live price or sending anything.
+4. Ask Arke to prepare a take, for example “Prepare shots 2 and 3 at 480p.
+   Keep the voices local.” Choose **Review Take Score** under the reply.
+   **Takes** opens the selected shots and checks the files again. If the score
+   has changed, rebuild it before checking the live price. **Open Takes**
+   on an older reply leaves the shot selection to you. Only you can approve
+   sending the displayed request.
+   Use **Review animatic** or **Review returned take** on a status reply to
+   open the scene or compare the footage.
    If this profile can’t unlock a saved key, enter it in Settings on this device.
    Open a returned take to compare it with the order. A verified matching
    replacement keeps the approved drawings. Other edits need review.

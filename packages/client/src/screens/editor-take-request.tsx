@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { castCompositionMatches, creditText, dialogueRequestIssue, isStagePicture, matchesSentTake, remakeDifference, takeCueTimes, takeMediaInputs, takeReferencePieces, takeRequestChanges, takeSizes, ulid, type AnimaticApproval, type AnimaticRange,
-  resolvePerformanceLine, sha256Hex, type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
+  resolvePerformanceLine, sha256Hex, type ChatTakeScore, type DomainEvent, type TakeBinding, type TakeRequest, type TopviewDecision, type TopviewQuote } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { send, useConnection, useStoreSelector } from "../lib/store.js";
@@ -208,7 +208,8 @@ export function SentTakeScore({ decision }: { decision: TopviewDecision }) {
 export type TakeDraft = Pick<TakeRequest, "resolution" | "sound"> & { request: TakeRequest | undefined; marked: string[] };
 
 /** A previous inspection can restore settings and warnings, never consent. */
-export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut, hasDialogue }: {
+export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, disabled, retake, remake, previousLikenesses, cut, hasDialogue, prepared }: {
+  prepared?: ChatTakeScore | undefined;
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
   drafts?: Map<string, TakeDraft>;
   retake?: { sourceId: string; resolution: TakeRequest["resolution"]; sound?: TakeRequest["sound"]; sent?: TopviewDecision };
@@ -236,9 +237,9 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
   const needsCamera = !!camera && !cameraClipId;
   const group = JSON.stringify(clipIds);
   const [draft] = useState(() => drafts?.get(group));
-  const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? draft?.resolution ?? 720;
+  const preferred = remake ? sizes.at(-1)! : retake?.resolution ?? prepared?.resolution ?? draft?.resolution ?? 720;
   const [resolution, setResolution] = useState(sizes.includes(preferred) ? preferred : sizes[0]!);
-  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? draft?.sound ?? "mute-return-keep-master");
+  const [sound, setSound] = useState<TakeRequest["sound"]>(remake?.sound ?? retake?.sound ?? prepared?.sound ?? draft?.sound ?? "mute-return-keep-master");
   const [result, show] = useState<Inspection | null>(null);
   const resetRemake = useCallback(() => { show(null); }, []);
   const sent = retake?.sent && matchesSentTake(retake.sent) ? retake.sent : undefined;
@@ -259,7 +260,7 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
   const [waiting, setWaiting] = useState(false);
   const locked = disabled || busy || waiting;
   const inspectionBlocked = locked || needsCamera;
-  const pending = useRef<string | null>(null);
+  const pending = useRef<{ id: string; expected?: string | undefined } | null>(null);
   useEffect(() => {
     if (disabled && pending.current) {
       pending.current = null;
@@ -268,18 +269,21 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
     }
   }, [disabled]);
   useEffect(() => onEvent("take-score.result", event => {
-    if (event.worldId !== worldId || event.productionId !== record.productionId || event.requestId !== pending.current) return;
+    if (event.worldId !== worldId || event.productionId !== record.productionId || event.requestId !== pending.current?.id) return;
+    const { expected } = pending.current;
     pending.current = null;
     setBusy(false);
-    show(event.result);
+    show(expected && event.result.ok && expected !== event.result.digest
+      ? { ok: false, reason: "The Take Score changed since Arke prepared it. Build a new score to review the changes." }
+      : event.result);
   }), [worldId, record.productionId]);
-  const inspect = (size: TakeRequest["resolution"], choice = sound) => {
+  const inspect = (size: TakeRequest["resolution"], choice = sound, expected?: string) => {
     if (pending.current || inspectionBlocked || !sizes.includes(size)) return;
     setResolution(size);
     setSound(choice);
     const retakeFor = retake?.sourceId ?? remake?.retakeFor;
     const requestId = ulid();
-    pending.current = requestId;
+    pending.current = { id: requestId, expected };
     setBusy(true);
     discard();
     if (send({ kind: "inspect-take-score", requestId, worldId, productionId: record.productionId, sceneId: record.sceneId,
@@ -289,6 +293,20 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
     pending.current = null;
     show({ ok: false, reason: "Reconnect to Studio to inspect this take." });
   };
+  // The reply opens a local inspection once. Pricing and consent always start fresh.
+  const opening = useRef(prepared);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const proposal = opening.current;
+    if (!proposal || inspectionBlocked) return;
+    opening.current = undefined;
+    panel.current?.scrollIntoView({ block: "start" });
+    if (!sizes.includes(proposal.resolution)) {
+      show({ ok: false, reason: "This resolution is no longer available. Choose a size and rebuild the Take Score." });
+      return;
+    }
+    inspect(proposal.resolution, proposal.sound, proposal.digest);
+  });
   const score = result?.ok && result.request;
   const difference = score && remake ? remakeDifference(remake, score) : null;
   const previews = useTakePreviews(score && !difference ? score : null, urlFor);
@@ -296,7 +314,7 @@ export function TakeRequestPanel({ record, clipIds, drafts, worldId, urlFor, dis
   const speechIssue = result?.ok && result.dialogueOverlap
     ? "The voices overlap. Keep the master sound or choose a take with separate lines."
     : score && dialogueRequestIssue(score);
-  return <section className="fy-taketiming__review" aria-label="Take Score request">
+  return <section ref={panel} className="fy-taketiming__review" aria-label="Take Score request">
     <strong>Take Score · Topview HappyWan</strong>
     <label>Resolution
       <select disabled={locked} value={resolution} onChange={event => {

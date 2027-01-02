@@ -19,6 +19,7 @@ import type {
   WorldChatSummary,
 } from "@arke-studio/contracts";
 import { chaptersReadWhole } from "./source-reads.js";
+import { filmReviewLink } from "./animatic-read.js";
 import { voiceBackgroundTerminal, voiceBackgroundTransition, type VoiceBackgroundOperation } from "@arke-studio/contracts";
 import { refusedChangeReason } from "./turn-result.js";
 import { CARD_WAITS_ON_EARLIER_CARD, MAX_AGENT_GRANTS, projectWorldChatInputQueue, unresolvedWorldChatInputs } from "@arke-studio/contracts";
@@ -116,6 +117,7 @@ export function foldConversation(
 
   const messages: WorldChatMessage[] = [];
   const productionPlans: NonNullable<WorldChatLoaded["productionPlans"]> = {};
+  const filmReviews: NonNullable<WorldChatLoaded["filmReviews"]> = {};
   const sourceReads: NonNullable<WorldChatLoaded["sourceReads"]> = {};
   const imageDisclosures = new Map<string, NonNullable<WorldChatLoaded["imageDisclosures"]>[number]>();
   const imageReceipts = new Map<string, NonNullable<WorldChatLoaded["imageReceipts"]>[number]>();
@@ -397,6 +399,10 @@ export function foldConversation(
         if (e.productionPlan) productionPlans[e.message.id] = e.productionPlan;
         if (e.productionSetup) productionSetup = e.productionSetup;
         {
+          for (const receipt of e.receipts) {
+            const link = filmReviewLink(receipt);
+            if (link) filmReviews[e.message.id] = link;
+          }
           // The chapters of the adapted story this reply read whole: a full get_chapter read's
           // target is `<story>:<chapter>`, and a section read (beats, plan) carries a third part.
           const source = e.productionSetup?.draft.source?.productionId;
@@ -786,6 +792,7 @@ export function foldConversation(
     ),
     hasMore: shown.length < windowed.length,
     ...(Object.keys(productionPlans).length ? { productionPlans: Object.fromEntries(shown.flatMap(m => productionPlans[m.id] ? [[m.id, productionPlans[m.id]!]] : [])) } : {}),
+    ...(Object.keys(filmReviews).length && { filmReviews: Object.fromEntries(shown.flatMap(m => filmReviews[m.id] ? [[m.id, filmReviews[m.id]!]] : [])) }),
     ...(Object.keys(sourceReads).length ? { sourceReads: Object.fromEntries(shown.flatMap(m => sourceReads[m.id] ? [[m.id, sourceReads[m.id]!]] : [])) } : {}),
     ...(inputQueue.revision > 0 ? { inputQueue: projectWorldChatInputQueue(inputQueue) } : {}),
     candidates: [...candidates.values()],

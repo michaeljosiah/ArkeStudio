@@ -168,6 +168,7 @@ export function ConversationTranscript({
         </div>
       )}
       {messages.map((m) => {
+        const review = m.role === "studio" && m.filmReview;
         const actions = m.role !== "studio" || m.turnId === undefined
           ? []
           : transcriptActions.filter((action) => action.turnId === m.turnId);
@@ -209,6 +210,16 @@ export function ConversationTranscript({
             did, to a file, already. The rail beside this transcript holds what is waiting for a
             yes; this is the opposite kind of thing, and it needs to look like it (master §4.5).
           */}
+          {review && worldId && !isRemoteSession() && <Button size="sm" variant="outline" onClick={() => {
+            const base = `/w/${worldId}/p/${review.productionId}`;
+            if (review.kind === "return") {
+              const query = new URLSearchParams({ scene: review.sceneId, shot: review.shotId, take: review.takeId });
+              void navigate(`${base}/generate?${query}`);
+            } else {
+              void navigate(`${base}/scenes/${review.sceneId}?film=${review.kind === "animatic" ? "Animatic" : "Takes"}`,
+                { state: review.kind === "score" ? { worldId, chatScore: review } : null });
+            }
+          }}>{review.kind === "return" ? "Review returned take" : review.kind === "score" ? `Review Take Score · ${review.resolution}p` : review.kind === "takes" ? "Open Takes" : "Review animatic"}</Button>}
           {m.productionPlan && <ProductionPlanCardView card={m.productionPlan} />}
           {m.bibleEdit && (
             <div className="fy-biblecard">

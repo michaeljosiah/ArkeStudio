@@ -111,6 +111,7 @@ import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { ConversationImages } from "../../src/world-chat/images.js";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
 import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
+import { projectWorkspace } from "../../src/world-chat/project.js";
 import { foldConversation } from "../../src/world-chat/fold.js";
 import { sheetCreationProseFields } from "../../src/world-chat/sheet-card.js";
 import { stageWorldChatProductionAuthoredAction } from "../../src/world-chat/production-authoring.js";
@@ -5212,6 +5213,9 @@ describe("turn-local scene action sequencing (#1417)", () => {
     const { result, receipt } = await retrieval.call(lease.token, "get_scene_animatic", args);
     assert.equal(receipt.complete, true);
     assert.equal(receipt.target?.id, "saltlight:sc_04:animatic");
+    await appendTurn(w.log, turn(w.conversationId, context, { receipts: [receipt] }), []);
+    const reply = projectWorkspace(await loaded(w.log), new Map()).messages.at(-1)!;
+    assert.deepEqual(reply.filmReview, { kind: "animatic", ...args });
     assert.match(JSON.stringify((result as ArkeTargetReadPage).items), /"status":"unavailable"/);
     await assert.rejects(retrieval.call(lease.token, "get_scene_animatic", { ...args, approve: true }));
     const edit = (check: WorldChatCheckReceipt) => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, {
