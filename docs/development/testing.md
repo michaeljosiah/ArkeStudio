@@ -442,6 +442,14 @@ moving figure, a different background and a flare. With native FFmpeg,
 one finding for frames 8–10 between samples and another for frame 35 alone
 even when the decoder prints its time as 1.458333 seconds.
 
+The native cut test puts a figure on frame 32 immediately before the
+camera changes at 33. Check that the measured cut lands at 33 and the
+strip holds only frame 32. In `takes/return-picture.test.ts`, vary the
+presentation times and put the change on either side. The local counter
+must see both frames. A clean angle change at a confirmed cut can show
+different people. In `productions/animatic-approval.test.ts`, file the
+same pass twice and check that both sides survive without another scan.
+
 To exercise the optional people check, set `ARKE_PEOPLE_PYTHON` on the
 host to the absolute path of a trusted local Python executable with NumPy
 and OpenCV (tested with 4.13.0 and its bundled classifiers). Studio
@@ -451,7 +459,10 @@ Unset the variable to disable the check. Existing strips stay unchanged.
 From `packages/coordinator`, with FFmpeg and FFprobe available, run
 `node --import tsx --test --test-name-pattern="local OpenCV" test/media/agent-media-tools.test.ts`.
 Check that the test runs. It only registers with the variable set.
-The portrait and model sheet from The Undersong appear at frame 12
+The portrait and model sheet from The Undersong also appear for one
+frame at 15 beside a camera change. Check that the face or body count
+is positive on that frame, between the usual samples at 12 and 18.
+In the longer appearance they enter at frame 12
 and disappear at frame 36. Expect separate face and body counts, with
 neither on the black endpoints. The ordinary strip tests use doubles
 for failure and cancellation. Client `topview-return.test.tsx` checks

@@ -4,6 +4,7 @@ import {
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { localPeopleCounter } from "../media/local-people.js";
 import { encodePng, solidImage } from "../references/png.js";
+import type { BoardCuts } from "./board-cuts.js";
 
 type Picture = { frames: Uint8Array[]; width: number; height: number; times?: number[] };
 export type PictureTools = Pick<AgentMediaTools, "probe" | "grayFrames"> & { countPeople?: ReturnType<typeof localPeopleCounter> };
@@ -49,13 +50,23 @@ function lightPulse(before: Uint8Array, peak: Uint8Array, after: Uint8Array): Re
  * between two strip samples. Include the actual onset in the strip as well.
  * A local jump in an otherwise settled shot calls for human inspection.
  * Luminance cannot establish what changed, who it was, or why. */
-export function scanReturnPicture(picture: Picture, durationSec: number, sourceHash: string): PictureScan | null {
+export function scanReturnPicture(picture: Picture, durationSec: number, sourceHash: string, cuts: readonly number[] = []): PictureScan | null {
   const { frames, times, width, height } = picture;
   if (!times || frames.length < 2 || frames.length > 60 * 240 || frames.length !== times.length || !(durationSec > 0 && durationSec <= 60) ||
     width < 1 || height < 1 || width > 128 || height > 128 ||
     frames.some((frame, i) => frame.length !== width * height || !Number.isFinite(times[i]) ||
       (i > 0 && (times[i]! <= times[i - 1]! || times[i]! - times[i - 1]! > .125)))) return null;
   const selected = new Set([0, frames.length - 1]);
+  // A measured cut names the first frame of the next view. Keep both
+  // neighbours even when neither falls on a quarter second (SPEC-069 R-68).
+  const boundaries = new Set([0, frames.length]);
+  for (const at of cuts) {
+    const first = times.findIndex(time => time >= at);
+    if (first < 1) continue;
+    boundaries.add(first);
+    selected.add(first - 1);
+    selected.add(first);
+  }
   // The frame already on screen at each quarter second, not the next one.
   for (let tick = .25, i = 0; tick < durationSec; tick += .25) {
     while (i + 1 < times.length && times[i + 1]! <= tick) i++;
@@ -63,6 +74,7 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
   }
   const findings = new Map<number, { finding: ReturnPictureFinding; endSec: number }>();
   const steps = frames.slice(1).map((frame, i) => difference(frames[i]!, frame));
+  const quiet = (index: number) => !boundaries.has(index + 1) && (steps[index]?.moving ?? 1) < .01;
   const restoredFrames = new Set<number>();
   for (let i = 1; i < frames.length; i++) {
     const step = steps[i - 1]!;
@@ -96,14 +108,14 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
     // At either edge only one side can be checked. Require two quiet
     // steps there and hold only the isolated first or last native frame.
     if (!finding && step.changed >= .035 && step.changed < .45) {
-      if (i === 1) {
-        if (steps.length >= 3 && steps[1]!.moving < .01 && steps[2]!.moving < .01) {
+      if (boundaries.has(i - 1)) {
+        if (!boundaries.has(i) && quiet(i) && quiet(i + 1) && !findings.has(i - 1)) {
           finding = "change";
-          start = 0;
-          end = 1;
+          start = i - 1;
+          end = i;
         }
-      } else if (i === steps.length) {
-        if (steps.length >= 3 && steps[i - 2]!.moving < .01 && steps[i - 3]!.moving < .01) finding = "change";
+      } else if (boundaries.has(i + 1)) {
+        if (!boundaries.has(i) && quiet(i - 2) && quiet(i - 3)) finding = "change";
       } else if (steps[i - 2]!.changed < .01 && steps[i]!.changed < .01) finding = "change";
     }
     if (finding) {
@@ -154,14 +166,16 @@ export function scanReturnPicture(picture: Picture, durationSec: number, sourceH
 /** Optional bounded local analysis. A failed decode must never lose a paid
  * take, and a missing strip can never be read as a clean check. */
 export async function measureReturnPicture(tools: PictureTools, file: string, sourceHash: string, signal: AbortSignal,
-  countPeople = tools.countPeople ?? localPeopleCounter()) {
+  measured: BoardCuts | null = null) {
   if (!tools.grayFrames || signal.aborted) return null;
   try {
     const { streams, durationSec } = await tools.probe(file, signal);
     const video = streams.find(stream => stream.kind === "video");
     if (!video || !durationSec || durationSec > 60) return null;
     const picture = await tools.grayFrames(file, video, 0, durationSec, { fps: null, times: true, edge: 112 }, signal);
-    const scan = signal.aborted ? null : scanReturnPicture(picture, durationSec, sourceHash);
+    const cuts = measured && Math.abs(measured.durationSec - durationSec) <= .025 ? measured.cuts : [];
+    const scan = signal.aborted ? null : scanReturnPicture(picture, durationSec, sourceHash, cuts);
+    const countPeople = tools.countPeople ?? localPeopleCounter();
     if (!scan || !countPeople) return scan;
     try {
       const times = picture.times!;

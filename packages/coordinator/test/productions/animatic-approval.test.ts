@@ -14,7 +14,7 @@ import { applyHumanTimelineCommand, applyTimelineCommand } from "../../src/produ
 import { acceptTake, setTrim } from "../../src/takes/review.js";
 import { clearShotFrame } from "../../src/takes/boundary.js";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
-import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
+import { happyWanBody, ReturnPictureSchema, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
 import { JobQueue, type DispatchClient, type EnqueueInput, type JobQueueOptions } from "../../src/queue/dispatcher.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -1117,7 +1117,8 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(scans, 1);
     assert.deepEqual(topviewCutScan(parts[0]!), { durationSec: 4, cuts: [0.4, 2] });
     assert.equal(parts[1]!.params.topviewCuts, undefined);
-    assert.ok(parts[0]!.params.topviewPicture);
+    const strip = ReturnPictureSchema.parse(parts[0]!.params.topviewPicture);
+    assert.deepEqual(strip.samples.filter(s => s.at > 1.75 && s.at <= 2).map(s => s.at), [47 / 24, 2]);
     assert.ok(parts.slice(1).every(item => !item.params.topviewPicture));
     const replay = await recordTakesFromJob(store, pass, null, {
       boardCuts: async () => { scans++; return null; },

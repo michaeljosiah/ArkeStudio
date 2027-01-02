@@ -226,10 +226,10 @@ async function measureArrival(file: string | null, options: TakeArrivalOptions):
 /** What an arrival reads from its clip, worked out before the gate. */
 interface PreparedArrival { identity: string; mediaHash: string | null; qc: TakeQc | null; poster: boolean; cuts: BoardCuts | null; picture: PictureScan | null }
 
-function pictureAtArrival(file: string, job: Job, hash: string | null, options: TakeArrivalOptions, signal: AbortSignal) {
+function pictureAtArrival(file: string, job: Job, hash: string | null, options: TakeArrivalOptions, signal: AbortSignal, cuts: BoardCuts | null) {
   if (job.provider !== "topview" || job.capability !== "video" || !hash || !options.pictureTools) return null;
   return measureReturnPicture(options.pictureTools, file, hash,
-    options.mediaSignal ? AbortSignal.any([signal, options.mediaSignal]) : signal);
+    options.mediaSignal ? AbortSignal.any([signal, options.mediaSignal]) : signal, cuts);
 }
 
 const fileIdentity = (s: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
@@ -262,7 +262,7 @@ async function prepareArrival(source: string, job: Job, options: TakeArrivalOpti
   const qc = await measureArrival(qcApplies(job) ? source : null, options);
   const poster = await writePosterFor(source, options.poster, options.onPosterUnavailable);
   const cuts = await measureBoardArrival(source, job, options, signal);
-  const picture = await pictureAtArrival(source, job, mediaHash, options, signal);
+  const picture = await pictureAtArrival(source, job, mediaHash, options, signal, cuts);
   return { identity: fileIdentity(before), mediaHash, qc, poster, cuts, picture };
 }
 
@@ -366,7 +366,7 @@ export async function recordTakesFromJob(
     // File one strip beside the source, never per segment. Keep the measured
     // findings and seek points even if writing the optional thumbnails fails.
     const picture = existingPrimary || mediaName.toLowerCase() === RETURN_STRIP_FILE ? null : ready ? ready.picture
-      : await pictureAtArrival(finalMedia, job, mediaHash, options, store.closingSignal);
+      : await pictureAtArrival(finalMedia, job, mediaHash, options, store.closingSignal, scan);
     if (picture) await atomicWriteFile(join(takeDir, RETURN_STRIP_FILE), picture.png).catch(() => {});
     const request = job.provider === "topview" ? TopviewDecisionSchema.parse(job.params.topviewDecision).request : null;
     const base = {
