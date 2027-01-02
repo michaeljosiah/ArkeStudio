@@ -133,7 +133,9 @@ when he answers in shot 4. Stop before live pricing or generation.
 1. Select **Supper** on the Picture lane. In **Inspector → Takes**, choose
    **Use** beside the sample clip. On a narrow screen choose
    **Trim → Choose take → Use**.
-   The first picture moves. The voices stay on Dialogue.
+   The first picture moves. The voices stay on Dialogue. If you approved
+   the drawing, this sample upload needs another review. A verified return
+   that matches the approved Take Score keeps the approval.
 2. Reopen the Cut. One of the four shots now has footage. Select **1 · Supper**,
    switch **Animatic** back on and open **Take Score timing**. If you saved
    the animatic, choose **Compare a previous approval… → Version 1** and

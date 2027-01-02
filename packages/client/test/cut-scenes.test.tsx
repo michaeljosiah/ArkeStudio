@@ -137,7 +137,27 @@ it("keeps the film rehearsal and returned takes on the scene, with no automatic 
   assert.ok(castLink?.getAttribute("href")?.endsWith("/looks?attach=scene:saltlight:sc_04&film=Animatic"));
   await click(button("Takes"));
   assert.ok(find('nav[aria-label="Returned takes"]'));
+  assert.equal(find('.fy-film-review [aria-label="Animatic approval"]'), null);
+  assert.ok(button("Open animatic"));
   assert.equal(sent.filter(msg => msg.kind === "inspect-take-score" || msg.kind === "approve-animatic").length, 0);
+});
+
+it("opens a shot in the saved animatic at its scene frame, without moving the Cut (#3822)", async () => {
+  await mount("/scenes/sc_04?film=Animatic", state => {
+    const production = state.world!.productions[0]!;
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    production.selections.sh_13 = { trimInSec: 0, startFrameArtifactId: rehearsalDrawing(state).id };
+  });
+  const strip = all('[aria-label="Watch from a shot"] button');
+  assert.match(strip[1]!.textContent!, /Shot 13/);
+  assert.ok(strip[1]!.querySelector("img"));
+  sent = [];
+  await click(strip[1]!);
+  assert.equal(find('[aria-label="Frame in saved scene"]').getAttribute("aria-valuetext"), "Scene frame 96 · Cut frame 516");
+  assert.match(find(".fy-saved-scene .fy-cutviewer").textContent!, /Shot 13/);
+  assert.deepEqual(sent, []);
 });
 
 it("titles the whole film as a picker, and keeps Import media to its icon (293a)", async () => {

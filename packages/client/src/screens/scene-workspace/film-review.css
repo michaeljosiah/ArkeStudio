@@ -1,3 +1,24 @@
+/* Keep the scene beside the open chat when both fit in a compact window. */
+@media (min-width: 960px) and (max-width: 1099px) {
+  body[data-global-chat-open="true"] .fy-prodwrap:has(.fy-sw__tabs[data-film]) { margin-right: var(--global-chat-width, 400px); }
+  [data-screen="scene-detail"]:has(.fy-sw__tabs[data-film]) .fy-sw__head { display: flex; flex-direction: column; gap: 6px; }
+}
+@media (max-width: 599px) {
+  [data-screen="scene-detail"] .fy-sw__tabs[data-film] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  [data-screen="scene-detail"] .fy-sw__tabs[data-film] .fy-sw__tab { padding-inline: 2px; white-space: normal; overflow-wrap: anywhere; }
+}
+@container (max-width: 650px) {
+  [data-screen="scene-detail"] .fy-sw__tabs[data-film] { flex-wrap: wrap; }
+  [data-screen="scene-detail"] .fy-sw__tabs[data-film] .fy-sw__tab { padding-inline: 7px; }
+  .fy-film-review > header > div { flex: 1 1 180px; }
+}
+.fy-film-strip { display: flex; gap: 6px; overflow-x: auto; padding: 3px 3px 8px; }
+.fy-film-strip button { flex: 1 0 116px; max-width: 200px; padding: 0 0 6px; background: var(--secondary); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; font: var(--type-meta); }
+.fy-film-strip button:is(:hover,:focus-visible) { outline: 2px solid var(--ring); }
+.fy-film-strip :is(img,span) { display: grid; place-items: center; object-fit: contain; background: var(--media-overlay-bg); color: var(--media-overlay-fg); width: 100%; aspect-ratio: 16 / 9; margin-bottom: 6px; }
+.fy-film-review nav a { border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; }
+.fy-film-review nav a:hover { background: var(--secondary); }
+.fy-film-review select { max-width: 100%; }
 .fy-film-review { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 28px 0; font-size: var(--text-sm); }
 .fy-film-review > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 .fy-film-review > header > div { margin-right: auto; }
@@ -12,7 +33,7 @@
 .fy-film-review .fy-taketiming audio { width: min(100%,480px); }
 .fy-film-review details { margin: 10px 0; }
 .fy-film-review summary { cursor: pointer; font-weight: 600; }
-.fy-film-review nav { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.fy-film-review nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
 .fy-film-review a { color: var(--primary); }
 .fy-film-review figure { margin-inline: 0; }
 .fy-film-review .fy-taketiming button { white-space: normal; }

@@ -52,7 +52,8 @@ help you prepare an order and do not prevent rehearsal.
    picker starts there. Check the model and price before generating.
    In **More looks**, one full-length Costume look can serve as the body
    reference and the costume. Choose it for both, then use **Back to animatic**
-   to watch the scene and approve it.
+   to watch the scene and approve it. Select a picture in the strip to start
+   at that shot, or choose **Watch animatic** to start at the beginning.
 4. Ask Arke to prepare a take, for example “Prepare shots 2 and 3 at 480p.
    Keep the voices local.” Choose **Review Take Score** under the reply.
    **Takes** opens the selected shots and checks the files again. If the score
