@@ -384,6 +384,23 @@ for (const stage of [false, true]) it("keeps existing approved footage when a re
   }
 });
 
+it("warns before using outside footage on an approved shot, without blocking the edit (#3823)", () => {
+  const pass = returnedPass();
+  const { production, world, take } = pass;
+  approveSilentScene(pass);
+  assert.ok(production.timeline?.status === "ready");
+  const clip = production.timeline.timeline.tracks.flatMap(track => track.clips).find(item => item.id === "cl_12")!;
+  const upload: Take = { ...take, id: "tk_" + ulid(), coversShots: ["sh_12"], model: "upload",
+    mediaHash: "sha256:" + "e".repeat(64), provider: "user", params: {} };
+  production.takes = [upload];
+  const picker = () => renderToStaticMarkup(<TakePicker production={production} artifacts={world.artifacts} clip={clip}
+    disabled={false} onCommands={() => {}} />);
+  assert.match(picker(), /reviewing the animatic again/);
+  assert.doesNotMatch(picker(), /disabled=""/);
+  production.animaticApprovals = [];
+  assert.doesNotMatch(picker(), /reviewing the animatic again/);
+});
+
 it("switches a Take Score picture and mutes it in the same Cut edit (#3828)", async () => {
   const pass = returnedPass();
   const { production, world, take, decision } = pass;

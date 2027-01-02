@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   animaticLayers, basePictureTrack, buildAnimaticPreview, cueAtSec, defaultExportPreset, orderedTrackClips,
   timelineUsesCompositor, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type RenderPlan, type SceneStretch,
@@ -19,6 +19,7 @@ interface Props {
   range: SceneStretch;
   worldId: string;
   slug: string;
+  startAt?: number;
   close: () => void;
 }
 
@@ -44,21 +45,33 @@ export default function SavedScenePreview(props: Props) {
   </CutDialog>;
 }
 
-export function SavedScenePlayer({ plan, range, production, artifacts, timeline, slug, worldId, close }: Props & { plan: RenderPlan }) {
+export function SavedScenePlayer({ plan, range, production, artifacts, timeline, slug, worldId, startAt = 0, close }: Props & { plan: RenderPlan }) {
   const transport = useCutTransport(plan.totalSec);
   const { playing, setPlaying, seek, timeRef, discontinuityRef } = transport;
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (openedAt.current === startAt) return;
+    openedAt.current = startAt;
+    seek(startAt);
+  }, [startAt, seek]);
   const urlFor = useCallback((path: string) => mediaUrl(slug, path), [slug]);
   const [missing, setMissing] = useState(false);
   usePlanAudio({ plan, playing, timeRef, discontinuityRef, urlFor, onMediaError: () => {
     setPlaying(false);
     setMissing(true);
   } });
-  const spans = useMemo(() => planSpans(plan), [plan]);
   const shots = useMemo(() => {
     const picture = basePictureTrack(timeline);
     const ids = new Set(range.clipIds);
     return picture ? orderedTrackClips(picture).filter(clip => ids.has(clip.id)) : [];
   }, [range, timeline]);
+  const spans = useMemo(() => planSpans(plan).map(span => {
+    if (!span.path) return span;
+    const start = range.startFrame + Math.round(span.startSec * plan.frameRate);
+    const end = range.startFrame + Math.round(span.endSec * plan.frameRate);
+    const clip = shots.find(item => item.startFrame <= start && end <= item.startFrame + item.durationFrames);
+    return clip?.source.kind === "shot" ? { ...span, label: "Shot " + clip.source.shotNumber } : span;
+  }), [plan, shots, range.startFrame]);
   const last = range.endFrame - range.startFrame - 1;
   const frame = Math.min(last, Math.floor(transport.time * plan.frameRate + 1e-7));
   const label = `Scene frame ${frame} · Cut frame ${frame + range.startFrame}`;

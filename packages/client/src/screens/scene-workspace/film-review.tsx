@@ -24,7 +24,7 @@ export default function FilmReview({ world, production, scene, tab, disabled, on
   const { worldId, slug } = world.meta;
   const { artifacts } = world;
   const [layout, setLayout] = useState<"readings" | "again" | null>(null);
-  const [watch, setWatch] = useState(false);
+  const [watch, setWatch] = useState<number | null>(null);
   const saved = production.timeline?.status === "ready" ? production.timeline.timeline : null;
   const timeline = useMemo(() => migrateLegacyCut(saved ?? seedFirstPictureTimeline(production), production, artifacts).timeline,
     [saved, production, artifacts]);
@@ -59,7 +59,7 @@ export default function FilmReview({ world, production, scene, tab, disabled, on
       {stretch ? "Place selected readings" : "Review layout with reads"}
     </Button>}
     {!stretch && !!shots.length && <Button disabled={locked} onClick={() => assemble()}>Lay out shots</Button>}
-    {tab === "Animatic" && stretch && saved && <Button disabled={!slug} onClick={() => setWatch(true)}>Watch animatic</Button>}
+    {tab === "Animatic" && stretch && saved && <Button variant="primary" disabled={!slug} onClick={() => setWatch(0)}>Watch animatic</Button>}
     {tab !== "Animatic" && <Button onClick={() => onTab("Animatic")}>Open animatic</Button>}
     {tab === "Animatic" && production.animaticApprovals?.some(item => item.sceneId === scene.id) &&
       <Button onClick={() => onTab("Takes")}>Review takes</Button>}
@@ -74,13 +74,13 @@ export default function FilmReview({ world, production, scene, tab, disabled, on
     </div> : !saved || !stretch ? <p>Lay out the shots on the Cut before watching the scene or preparing takes.</p> :
       <TakeTimingPreview {...review} sceneTab={tab} stretch={stretch} artifacts={artifacts} slug={slug}
         previewError={null} readLabels={dialogueLabels(timeline, production, world.sheets)}
-        pauseCut={() => setWatch(false)} onReviewLayout={() => setLayout("again")}
+        onWatchShot={setWatch} pauseCut={() => setWatch(null)} onReviewLayout={() => setLayout("again")}
         onInspectPicture={() => navigate(cut)}
         onCommands={(commands, label) => sendTimelineCommands(worldId, production.meta.id, commands, saved.revision, fence, label)} />}
     {layout && <SceneLayoutReview key={layout} production={production} timeline={timeline} sceneId={scene.id} artifacts={artifacts}
       disabled={locked} again={layout === "again"} addReadings={!!stretch && !!pending.length} onReadings={() => setLayout("readings")}
       onApply={assemble} onClose={() => setLayout(null)} />}
-    {watch && saved && stretch && <SavedScenePreview production={production} timeline={saved} artifacts={artifacts}
-      range={stretch} worldId={worldId} slug={slug} close={() => setWatch(false)} />}
+    {watch !== null && saved && stretch && <SavedScenePreview startAt={watch} production={production} timeline={saved} artifacts={artifacts}
+      range={stretch} worldId={worldId} slug={slug} close={() => setWatch(null)} />}
   </section>;
 }

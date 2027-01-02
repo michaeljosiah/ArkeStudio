@@ -10,6 +10,7 @@ import {
   detachAudioCommands,
   type ArtifactSidecar,
   formatFrames,
+  latestAnimatic,
   orderedShots,
   orderedTrackClips,
   returnPictureHold,
@@ -812,6 +813,8 @@ export function TakePicker({
   const { shotId } = clip.source;
   const current = production.selections[shotId]?.acceptedTakeId ?? null;
   const reviewable = reviewableTakesForShot(production, shotId);
+  const scene = production.animaticApprovals?.length ? production.scenes.find(item => orderedShots(item).some(shot => shot.id === shotId)) : null;
+  const approval = scene && latestAnimatic(production, scene.id);
   const candidates = production.takes.filter(
     (take) =>
       take.kind === "clip" &&
@@ -832,7 +835,10 @@ export function TakePicker({
         const hold = returnPictureHold(production, take, artifacts);
         // A checked voice can replace its master later. Never introduce
         // the whole soundtrack over the approved mix on this first switch.
-        const muted = topviewSentTake(production, take, shotId)?.piece.clipId === clip.id;
+        const sent = topviewSentTake(production, take, shotId);
+        const muted = sent?.piece.clipId === clip.id;
+        const outside = approval && !hold && !inUse && !approval.media.some(item => item.hash === take.mediaHash) &&
+          (!muted || sent.decision.request.approvalId !== approval.requestId);
         const select = () => {
           const commands: TimelineCommand[] = [{ kind: "switch-take", shotId, takeId: take.id }];
           if (muted && clip.audio !== "mute") commands.push({ kind: "set-clip-audio", clipId: clip.id, audio: "mute" });
@@ -859,6 +865,7 @@ export function TakePicker({
               {inUse ? "In use" : muted ? "Use muted" : "Use"}
             </button>
             {hold && <span className="fy-takepick__hold">{hold}</span>}
+            {outside && <span className="fy-takepick__hold">This take is outside the approved scene. Using it means reviewing the animatic again.</span>}
           </div>
         );
       })}

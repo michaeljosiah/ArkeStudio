@@ -900,7 +900,9 @@ film at every frame of a scene, episode and selected range (SPEC-069 R-19).
 spans from `pictureWindows` when a scene or episode starts late in the film.
 It corrects sub-nanosecond arithmetic error and preserves subframe sound cues.
 `scene-workspace/saved-scene-preview.tsx` plays the saved scene from
-Preview. It scopes the animatic render plan to the Picture stretch and
+Preview and the scene’s Animatic tab. The shot strip in `editor-take-timing.tsx`
+uses the saved Picture slots and subtracts the scene start before seeking.
+The player scopes the animatic render plan to the Picture stretch and
 uses the Cut viewer, transport and monitor mix. Shot buttons seek to
 the placed clips. The original Preview strip stays on authored timing.
 In Animatic, `cut-scenes.tsx` lists episode positions in season order, including

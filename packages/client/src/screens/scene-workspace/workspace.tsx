@@ -201,7 +201,7 @@ export function SceneWorkspace({
   const generateReturnFocus = useRef<HTMLElement>(null);
   // Arke can be put away (R-28). Local to the session rather than a setting: it is a gesture
   // about right now — "give me the width" — not a preference about how the app should be.
-  const [dock, setDock] = useSceneDock();
+  const [localDock, setDock] = useSceneDock();
   const globalChat = useGlobalChat();
   const [renameOpen, setRenameOpen] = useState(false);
   const phone = usePhone();
@@ -323,6 +323,8 @@ export function SceneWorkspace({
   // repair, even when no line in the scene can be voiced yet (codex round 5).
   const { playsAsBeats, kind, isEpisodic } = productionShape(production.meta);
   const canPrint = !production.spine && (kind === "film" || isEpisodic);
+  // Builder Chat already owns the conversation. Leave the scene its full width.
+  const dock = localDock && !(canPrint && globalChat);
   const filmTab = canPrint && filmTabs.find(tab => tab === searchParams.get("film"));
   const reviewTab = filmTab === "Takes" || filmTab === "Animatic" || filmTab === "Performances" ? filmTab : null;
   const openFilmTab = (tab?: FilmTab) => {
@@ -619,7 +621,7 @@ export function SceneWorkspace({
           {phone && <SceneBackRow context={`${production.meta.title} · Scenes`} title={`Scene ${scene.number} · ${scene.title}`} onBack={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/scenes`)}>
             <button type="button" onClick={() => setSynopsisOpen(true)}>Scene details</button>
             <button type="button" onClick={() => setShowBoards(!showBoards)}>{showBoards ? "Hide boards" : "Show boards"}</button>
-            <button type="button" onClick={() => setDock(true)}>Ask Arke</button>
+            <button type="button" onClick={talkToArke}>Ask Arke</button>
             <button type="button" disabled={locked} onClick={() => setRenameOpen(true)}>Rename</button>
           </SceneBackRow>}
           {renameOpen && <SceneRenameSheet title="Rename scene" value={scene.title} locked={locked} onClose={() => setRenameOpen(false)} onCommit={title => write({ kind: "edit-scene", title })} />}
@@ -665,7 +667,7 @@ export function SceneWorkspace({
                     <Film size={12} />Open in Cut
                   </Button>
                 )}
-                {selectedShot ? <section className="fy-sw__current" aria-label="Selected shot">
+                {reviewTab ? null : selectedShot ? <section className="fy-sw__current" aria-label="Selected shot">
                   {thumbnailSrc && <img src={thumbnailSrc} alt="" />}
                   <div><strong>Shot {selectedShot.number} · {selectedShot.title}</strong><span>{focusedFrame?.hasFrame ? "Frame filed" : "Frame missing"}</span></div>
                   {focusedFrame?.hasFrame
@@ -811,7 +813,7 @@ export function SceneWorkspace({
               <summary>Scene tools</summary>
               <div className="fy-sw__options-body">
                 <Button variant="outline" size="sm" onClick={() => setSceneReviewOpen((open) => !open)}>Review scene</Button>
-                {selectedShot && <Button variant="outline" size="sm" onClick={(event) => prepareFrames(event.currentTarget)}>Generate frames</Button>}
+                {(selectedShot || reviewTab) && <Button variant="outline" size="sm" onClick={(event) => prepareFrames(event.currentTarget)}>Generate frames</Button>}
                 {view === "score" && <span className="fy-score__meta" data-testid="score-data-line">{scoreDataLine(workingScene, score)}</span>}
                 <ProductionSpend production={production} sceneId={scene.id} />
                 {/* Boards pack shots into a clip's length; a visual novel renders no clips. */}

@@ -18,6 +18,7 @@ const DrawingRehearsal = lazy(() => import("./editor-drawing-rehearsal.js"));
 
 type Props = {
   sceneTab?: "Animatic" | "Takes";
+  onWatchShot?: (seconds: number) => void;
   previewError: string | null;
   stretch: SceneStretch | null;
   slug: string | undefined;
@@ -39,7 +40,7 @@ type Props = {
 };
 
 /** Avoid building another plan for every transport tick or a closed inspector. */
-export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onPlaceReadings, onCommands, sceneTab, ...review }: Props) {
+export function TakeTimingPreview({ production, sceneId, artifacts, previewError, stretch, readLabels, onSeek, onInspectPicture, onReviewLayout, onPlaceReadings, onCommands, sceneTab, onWatchShot, ...review }: Props) {
   const { state, key } = useLocation();
   const opened = sceneTab === "Takes" && state?.worldId === review.worldId ? ChatTakeScoreSchema.safeParse(state.chatScore).data : undefined;
   const chatScore = opened?.productionId === production.meta.id && opened.sceneId === sceneId ? opened : undefined;
@@ -87,7 +88,18 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
             worldId={review.worldId} close={() => setWatch(null)} />
         </Suspense>}
       </>}
-      {open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} onCommands={onCommands} range={capture?.ok ? capture.range : null}
+      {sceneTab === "Animatic" && onWatchShot && capture?.ok && !watching && <div className="fy-film-strip" role="group" aria-label="Watch from a shot">
+        {capture.range.slots.map(slot => {
+          const { plan, startFrame } = capture.range;
+          const image = slot.still && review.urlFor(slot.path);
+          return <button key={slot.clipId} type="button" disabled={!review.slug}
+            onClick={() => onWatchShot((slot.startFrame - startFrame) / plan.frameRate)}>
+            {image ? <img src={image} alt="" loading="lazy" /> : <span>{workingPicture(production, sceneId, slot).name}</span>}
+            Shot {slot.number} · {Number(((slot.endFrame - slot.startFrame) / plan.frameRate).toFixed(2))}s
+          </button>;
+        })}
+      </div>}
+      {sceneTab !== "Takes" && open && !watching && (!previewError || capture?.ok) && <AnimaticReview {...review} production={production} sceneId={sceneId} onSeek={onSeek} onCommands={onCommands} range={capture?.ok ? capture.range : null}
         missingPictures={!!capture && !capture.ok && !!capture.pictureGaps?.length}
         incompleteAudio={capture?.ok ? undefined : capture?.temporary}
         decision={current && !decision?.ok ? animaticDecision(production, current.range) : decision}
@@ -110,7 +122,7 @@ export function TakeTimingPreview({ production, sceneId, artifacts, previewError
         {gap?.measure && <SourceMeasurement worldId={review.worldId} production={production} artifacts={artifacts}
           source={{ kind: "take", takeId: gap.measure }} disabled={review.disabled} />}
       </div>}
-      {capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
+      {sceneTab !== "Takes" && capture?.ok && capture.range.slots.length > 1 && production.timeline?.status === "ready" &&
         <PictureCut key={production.timeline.timeline.revision} range={capture.range} production={production}
           artifacts={artifacts} disabled={review.disabled} onCommands={onCommands} />}
       {capture && !capture.ok && capture.layout && <div role="group" aria-label="Shot placement">
