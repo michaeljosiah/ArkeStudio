@@ -6,6 +6,20 @@ Use a **draft** to try the acting and timing. Choose **Make final** when you wan
 another performance at higher resolution. Choose **Upscale** on an eligible
 Bench take when you want to enlarge the frames you already have.
 
+## Start a film from an idea
+
+1. In your world, open **Productions → New production → Make a film**. On a
+   phone, use **New**. Describe a scene or an outline to your configured
+   writing model. Include any dialogue you want to keep.
+2. Check **Production so far** for the title, scenes and open questions.
+   On a phone, open it above the composer. You can press Space on the
+   button and Escape to return to the conversation.
+3. Choose **Review production**. When the outline is ready, choose
+   **Create production**. This saves the film without generating footage.
+4. Open a scene and choose **Score → Read** to check its screenplay.
+   To revisit questions from setup, open **Develop** and choose
+   **What it understood → From production setup**.
+
 ## Write a screenplay for shots you already have
 
 Open the film or episode scene and choose **Score → Read → Shot coverage**.

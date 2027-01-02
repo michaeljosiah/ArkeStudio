@@ -4102,11 +4102,19 @@ draft, focus and Send availability. No authoring message is submitted.
 ## Conversational video production setup
 
 After `npm run build`, run `node --import tsx apps/desktop/scripts/smoke-production-setup.mjs`
-from the repository root. It uses a real coordinator, the built client and sandboxed preload,
-a disposable fixture world, and a scripted writing harness. It checks keyboard tabs at a narrow
-width, composer reachability, reviewed creation, retained conversation/questions, and narrative
-and scene reopen. No paid model or media call is made. A desktop display is required; screenshots
-are retained at the printed temporary path for visual inspection.
+from the repository root with a desktop display. The test uses a real coordinator, the built
+client and sandboxed preload, a disposable fixture world and a scripted writing harness.
+It follows [the film setup route](../film-takes.md#start-a-film-from-an-idea) without a paid
+model or media call.
+
+- At 1,440 pixels the author can reach Send while the outline scrolls independently.
+- At 390 pixels Space opens **Production so far**. Escape returns focus to its button.
+- At 780 pixels both panels fit side by side. The same title and question survive resizing.
+  Space opens the review before the test chooses **Create production**.
+
+Check the screenshots at the printed temporary path. The test opens the saved outline in
+**What it understood**, checks the narrative and reloads **Score → Read** to verify the
+first screenplay action. It also checks the saved synopsis, a single writing turn and no media jobs.
 
 The focused domain suites are contracts `test/production-setup.test.ts`, coordinator
 `test/productions/setup.test.ts`, `setup-plan.test.ts`, `setup-run.test.ts`, and client
