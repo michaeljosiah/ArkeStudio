@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { ClientMessageSchema, OPENCODE_AVAILABILITY, type ClientMessage, type ClientState } from "@arke-studio/contracts";
+import { NewWorldScreen } from "../src/screens/new-world.js";
 import { WorldChatScreen } from "../src/screens/world-chat.js";
 import { AgentsPanel } from "../src/screens/agents.js";
 import { SettingsHarnessScreen, SettingsLayout } from "../src/screens/settings.js";
@@ -701,6 +702,60 @@ describe("round-64 harness regressions (#1154)", () => {
  * both.
  */
 describe("the model chip on a conversation page (turn 190e)", () => {
+  it("checks the inherited writer before sending a new world, keeping the draft for the chosen model (#3868)", async () => {
+    const state = modelState();
+    state.app.agents.push({ ...state.app.agents[0]!, name: "story-writer", model: "copilot/retired" });
+    await mount(state, <NewWorldScreen />, "/new?draft=gen-empty");
+    await say("Two people at a ferry kiosk.");
+    assert.equal(sent.some(m => m.kind === "genesis-chat"), false);
+    assert.match(container.querySelector(".fy-cx__reason")?.textContent ?? "", /copilot\/retired/);
+    await pickModel(OPUS);
+    assert.equal(container.querySelector(".fy-cx__reason"), null);
+    await act(async () => container.querySelector<HTMLButtonElement>(".fy-cx__send")!.click());
+    const first = sent.findLast(m => m.kind === "genesis-chat");
+    assert.ok(first?.kind === "genesis-chat");
+    assert.equal(first.modelId, OPUS);
+    assert.equal(first.text, "Two people at a ferry kiosk.");
+  });
+
+  for (const source of ["agent", "production"]) it(`keeps the replacement for a missing ${source} model in this conversation (#3868)`, async () => {
+    const state = modelState();
+    if (source === "agent") state.app.agents[0]!.model = "copilot/retired";
+    else state.world!.productions[0]!.meta.models = { llm: "copilot/retired" };
+    await mount(state, pageConversation());
+    await pickModel(CLAUDE);
+    await say("Write the scene.");
+    const first = sent.findLast(m => m.kind === "world-chat-send");
+    assert.ok(first?.kind === "world-chat-send" && first.modelId === CLAUDE);
+    await act(async () => __applyEventForTest({ at: "2026-09-13T00:00:01Z", type: "world-chat.send-result", conversationId: CV as never, requestId: first.requestId, admitted: true }));
+    await act(async () => __setStateForTest({ ...state, worldChat: workspaceAt(2) }));
+    assert.match(chip().textContent ?? "", /Sonnet/);
+    assert.equal(isSet(), true);
+    await say("Now add the shots.");
+    assert.deepEqual(sent.filter(m => m.kind === "world-chat-send").map(m => m.modelId), [CLAUDE, CLAUDE]);
+    assert.equal(sent.some(m => m.kind === "set-production-model" || m.kind === "set-agent-config"), false);
+  });
+
+  it("offers the scene dock a way out when its writer disappears, then defers to the restored writer (#3868)", async () => {
+    const state = modelState();
+    state.app.agents.push({ ...state.app.agents[0]!, name: "story-writer", model: "copilot/retired" });
+    await mount(state, <ProductionConversation worldId={state.world!.meta.worldId}
+      productionId="saltlight" entry={{ kind: "scene", productionId: "saltlight", sceneId: "sc_04" }}
+      placeholder="Ask about the scene" emptyLine="Start a scene"
+      dock={{ title: "Arke", subject: "Scene 4", conversationFirst: true, prompts: [] }} />);
+    assert.match(container.textContent!, /Choose another model for this chat/);
+    await pickModel(OPUS);
+    assert.equal(isSet(), true);
+    await chipPress(/Use the saved choice/);
+    assert.match(container.textContent!, /Choose another model for this chat/);
+    await pickModel(OPUS);
+    const restored = structuredClone(state);
+    restored.app.harnessModels.push({ id: "retired", provider: "copilot", displayName: "Writer" });
+    await act(async () => __setStateForTest(restored));
+    assert.doesNotMatch(container.textContent!, /Choose another model for this chat/);
+    assert.equal(container.querySelector(".fy-mchip__btn"), null, "the regular scene dock has no picker");
+  });
+
   it("spends a queued model choice only after its receipt and preserves a newer choice", async () => {
     const state = modelState(); state.worldChat!.runStatus = "running";
     await mount(state, pageConversation());

@@ -70,7 +70,7 @@ import {
   wrapUpWorldChat,
 } from "../lib/store.js";
 import { productionModel, productionVariants } from "./dispatch-bar.js";
-import { HarnessModelStatus, harnessModelsNeedAWord, languageChoiceReason } from "./harness-models.js";
+import { HarnessModelStatus, harnessModelsNeedAWord, languageChoiceReason, writingAgentModel } from "./harness-models.js";
 import { ModelChip } from "./model-chip.js";
 import { Working } from "./working.js";
 import { ConnectedProposalPanel } from "../domain/connected.js";
@@ -1051,7 +1051,8 @@ export function ProductionConversationBody({
   const [message, setMessage] = useConversationState("draft", "");
   /** A line said here stays in the box until it is taken, and comes back if it is not (issue 3442). */
   const line = useLineInFlight({ worldId, draft: message, setDraft: setMessage, connection, rejoins });
-  const [languageModelId, setLanguageModelId] = useConversationState<string | undefined>("languageModel", undefined);
+  const [turnModelId, setTurnModelId] = useConversationState<string | undefined>("languageModel", undefined);
+  const [replacement, setReplacement] = useConversationState<{ missing: string; id: string } | undefined>("modelReplacement", undefined);
   /** This chat's own effort per model, by the model's reference (design turn 195): chosen with the model, spent with it. */
   const [chatVariants, setChatVariants] = useConversationState<Readonly<Record<string, string>>>("variants", {});
   const [pendingRemember, setPendingRemember] = useConversationState<string | undefined>("pendingRemember", undefined);
@@ -1129,7 +1130,8 @@ export function ProductionConversationBody({
   useEffect(() => {
     if (presentation) return;
     setMessage("");
-    setLanguageModelId(undefined);
+    setTurnModelId(undefined);
+    setReplacement(undefined);
     setChatVariants({});
     setPendingRemember(undefined);
     setOpening(previous => { previous?.onAttached?.([]); return null; });
@@ -1143,20 +1145,27 @@ export function ProductionConversationBody({
     }
   }, [state?.app.health.harness.status, state?.app.harnessInfo?.generation]);
   const rememberedLanguageModel = productionModel(state, productionId, "llm");
+  const inheritedModel = writingAgentModel(state, "world-builder") ?? rememberedLanguageModel;
+  // Only a populated catalogue can confirm a missing default. Keep its replacement local to
+  // this conversation and stop using it if the saved model changes or returns (issue 3868).
+  const missing = inheritedModel && state?.app.harnessModelStatus?.status === "ready" && state.app.harnessModels?.length
+    && !findHarnessModel(inheritedModel, state.app.harnessModels, state.app.manifest?.models) ? inheritedModel : undefined;
+  const languageModelId = turnModelId ?? (replacement && replacement.missing === missing ? replacement.id : undefined);
   // Keep the chosen model visible until the authoritative save arrives, including legacy ids.
   useEffect(() => {
     if (pendingRemember !== undefined && pendingRemember === rememberedLanguageModel) {
-      if (languageModelId === pendingRemember) setLanguageModelId(undefined);
+      if (languageModelId === pendingRemember) setTurnModelId(undefined);
       setPendingRemember(undefined);
     }
   }, [languageModelId, rememberedLanguageModel, pendingRemember]);
-  const agentLanguageModel = state?.app.agents.find((agent) => agent.name === "world-builder")?.model;
-  const effectiveLanguageModelId = languageModelId ?? agentLanguageModel ?? rememberedLanguageModel;
+  const effectiveLanguageModelId = languageModelId ?? inheritedModel;
   const model = effectiveLanguageModelId ? findHarnessModel(effectiveLanguageModelId, state?.app.harnessModels ?? [], state?.app.manifest?.models) : undefined;
   const modelEntry = model ? harnessModelManifestEntry(model, state?.app.manifest?.models) : undefined;
   const authorLocation = modelEntry ? (modelProviderInfo(modelEntry).local ? "local" : "cloud")
       : ["claude", "codex"].includes(state?.app.harnessInfo?.generation ?? "") ? "cloud" : "model";
-  const languageUnavailableReason = languageChoiceReason(state, effectiveLanguageModelId);
+  const languageUnavailableReason = missing && !languageModelId && productionId
+    ? "Your saved model is no longer available. Choose another model for this chat."
+    : languageChoiceReason(state, effectiveLanguageModelId);
   // The effort belongs to a model, so it is kept by the model's reference: this chat's own choice,
   // else what the production kept for that model. Nothing is sent for a model nobody named: the
   // harness's default has no session pinned to it for an effort to apply to.
@@ -1165,7 +1174,7 @@ export function ProductionConversationBody({
   const chatVariant = effortRef !== undefined ? chatVariants[effortRef] : undefined;
   const effectiveVariant = chatVariant ?? keptVariant;
   const variantSet = chatVariant !== undefined && chatVariant !== keptVariant;
-  const modelSet = languageModelId !== undefined && languageModelId !== rememberedLanguageModel;
+  const modelSet = languageModelId !== undefined && (missing !== undefined || languageModelId !== rememberedLanguageModel);
   const thread = useMemo(() => {
     const wanted = JSON.parse(contextKey) as WorldChatContext;
     const rows = (state?.world?.conversations ?? []).filter((c) => sameContext(c.entryContext, wanted));
@@ -1246,7 +1255,7 @@ export function ProductionConversationBody({
       const requestId = sendWorldChat(worldId, opened, opening.text, [], opening.subject, opening.modelId, opening.replyOnly ?? false, undefined, opening.variant);
       if (requestId === null) return;
       opening.onSent?.(requestId, opened);
-      if (languageModelId === opening.modelId && chatVariant === opening.variant) { setLanguageModelId(undefined); setChatVariants({}); }
+      if (languageModelId === opening.modelId && chatVariant === opening.variant) { setTurnModelId(undefined); setChatVariants({}); }
     }
     setOpening(null);
   }, [opening, worldId, workspace?.conversationId, conversationId, connection, languageModelId, chatVariant, wait]);
@@ -1261,7 +1270,7 @@ export function ProductionConversationBody({
   const running = loaded?.runStatus === "running";
   const inputs = useConversationInputs(worldId, loaded, setMessage, (input, draft) => {
     if (languageModelId === input.modelId && chatVariant === input.variant) {
-      setLanguageModelId(undefined); setChatVariants({});
+      setTurnModelId(undefined); setChatVariants({});
     }
     const ask = dock?.ask;
     if (ask?.draft && input.text === `${ask.text.slice(0, ask.text.length - ask.line.length).trimEnd()} ${draft.trim()}` &&
@@ -1356,7 +1365,7 @@ export function ProductionConversationBody({
     // here would promote that default above the agent and run a different model.
     const requestId = sendWorldChat(worldId, conversationId, text, turnAttachments.map(attachment => attachment.id), about, languageModelId, replyOnly, again, chatVariant);
     if (requestId === null) return false;
-    setLanguageModelId(undefined);
+    setTurnModelId(undefined);
     setChatVariants({});
     onSent?.(requestId, conversationId);
     return true;
@@ -1596,19 +1605,22 @@ export function ProductionConversationBody({
   const sceneDock = dock?.conversationFirst === true && ["scene", "shot", "stage", "takes"].includes(context.kind);
   // The model is a chip in the composer's row, beside attach and voice, in a dock and on the page
   // alike (design turn 190e); the models' own status is said only while there is something to say
-  // about them. The scene dock has none (turn 143).
-  const modelChip = productionId && !sceneDock ? (
+  // about them. The scene dock only needs a picker to recover a missing model (issue 3868).
+  const modelChip = productionId && (!sceneDock || missing) ? (
     <ModelChip
       state={state}
       value={effectiveLanguageModelId}
       set={modelSet || variantSet}
-      onPick={(id) => setLanguageModelId(id)}
+      onPick={(id) => {
+        setReplacement(missing && id ? { missing, id } : undefined);
+        setTurnModelId(missing ? undefined : id);
+      }}
       variant={effectiveVariant}
       onVariant={(name) => {
         if (effortRef === undefined) return;
         setChatVariants((previous) => ({ ...previous, [effortRef]: name }));
         // A model nobody named has no session for an effort to apply to: choosing one names it.
-        if (effectiveLanguageModelId === undefined) setLanguageModelId(effortRef);
+        if (effectiveLanguageModelId === undefined) setTurnModelId(effortRef);
       }}
       // Every chat in this production stands in the picker's foot wherever the conversation can
       // remember a choice (design turn 195, rule 2; 195b): this chat's own model, or — with nothing
@@ -1624,7 +1636,7 @@ export function ProductionConversationBody({
           } }
         : {})}
       {...(rememberedLanguageModel !== undefined && worldId
-        ? { onClear: () => { setProductionModel(worldId, productionId, "llm", null); setLanguageModelId(undefined); setChatVariants({}); } }
+        ? { onClear: () => { setProductionModel(worldId, productionId, "llm", null); setReplacement(undefined); setTurnModelId(undefined); setChatVariants({}); } }
         : {})}
     />
   ) : null;
