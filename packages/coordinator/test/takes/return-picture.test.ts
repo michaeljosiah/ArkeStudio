@@ -187,7 +187,7 @@ it("shows both sides of a clean cut to the local people check without comparing 
   const counted: number[] = [];
   const tools = { ...toolsFor(picture), countPeople: async (_w: number, _h: number, frames: Uint8Array[]) =>
     frames.map(frame => {
-      const i = picture.frames.indexOf(frame);
+      const i = picture.frames.findIndex(candidate => candidate === frame);
       counted.push(i);
       return { faces: i >= 16 ? 1 : 0, bodies: 0 };
     }) };
