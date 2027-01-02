@@ -1,7 +1,7 @@
 .fy-film-review { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 28px 0; font-size: var(--text-sm); }
 .fy-film-review > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 .fy-film-review > header > div { margin-right: auto; }
-.fy-film-review h2 { font-size: 20px; margin: 0; }
+.fy-film-review h2 { font-size: var(--text-xl); margin: 0; }
 .fy-film-review p { line-height: 1.55; margin: 6px 0; }
 .fy-film-review .fy-taketiming { font-size: var(--text-sm); line-height: 1.5; }
 .fy-film-review .fy-taketiming :is(ul,ol) { list-style: none; padding: 0; }

@@ -79,6 +79,27 @@ async function mount(address: string, prepare?: (state: ClientState) => void) {
 }
 afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; dom.document.body.replaceChildren(); __setBridgeForTest(null); __connectionStatusForTest("closed"); });
 
+it("seeks from a film repair without changing the phone's whole-film scope (#3833)", async t => {
+  width = dom.window.innerWidth = 390;
+  t.after(() => { width = dom.window.innerWidth = 1360; });
+  await mount("/cut?scene=sc_04&atFrame=659");
+  assert.equal(find('[aria-label="Playhead"]').getAttribute("aria-valuetext"), "00:00:27:11");
+  assert.equal(find("[data-testid=scene-notice]"), null);
+});
+
+it("opens the unlinked reply from Performances even after Storyboard (#3833)", async () => {
+  await mount("/scenes/sc_04?film=Storyboard", state => {
+    const page = state.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page)) throw new Error("Expected a shot fixture");
+    for (const shot of page.shots) { delete shot.audio; delete shot.covers; }
+    page.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", text: "Wait.", speaker: "maren-kest" })) };
+  });
+  await click(all(".fy-sw__tabs button").find(button => button.textContent === "Performances")!);
+  await click(all('[aria-label="Animatic checks"] a').find(link => link.textContent === "Open dialogue 2 in Read")!);
+  assert.ok(find('[data-score-block="blk_two"][tabindex="-1"]'));
+  assert.equal(find('[data-score-block="blk_one"][tabindex="-1"]'), null);
+});
+
 it("keeps the film rehearsal and returned takes on the scene, with no automatic order (#3833)", async () => {
   await mount("/scenes/sc_04?view=score");
   const button = (label: string) => all("button").find(item => item.textContent === label)!;

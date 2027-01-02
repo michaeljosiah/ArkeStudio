@@ -1459,11 +1459,12 @@ function CutEditorScreen() {
   // moving an earlier scene is safe and an old link cannot select a new edit.
   const syncRequest = searchParams.get("syncReview");
   const atFrame = searchParams.get("atFrame");
+  const seekStretch = atFrame && scenes.find(scene => scene.sceneId === searchParams.get("scene"))?.stretch;
   useEffect(() => {
-    if (!atFrame || !/^\d+$/.test(atFrame) || !openStretch || Number(atFrame) < openStretch.startFrame || Number(atFrame) >= openStretch.endFrame) return;
+    if (!atFrame || !/^\d+$/.test(atFrame) || !seekStretch || Number(atFrame) < seekStretch.startFrame || Number(atFrame) >= seekStretch.endFrame) return;
     transport.seek(Number(atFrame) / frameRate);
     setSearchParams(params => { params.delete("atFrame"); return params; }, { replace: true });
-  }, [atFrame, openStretch, frameRate, transport, setSearchParams]);
+  }, [atFrame, seekStretch, frameRate, transport, setSearchParams]);
   useEffect(() => {
     if (!syncRequest || !production || !worldArtifacts || !pictureTrack) return;
     const reviews = production.returnSyncReviews;

@@ -32,10 +32,9 @@ export default function FilmReview({ world, production, scene, tab, disabled, on
   const cut = `/w/${worldId}/p/${production.meta.id}/cut?scene=${scene.id}`;
   const shots = orderedShots(scene);
   const returns = tab === "Takes" && shots.flatMap(shot => reviewableTakesForShot(production, shot.id)
-    .filter(take => take.kind === "clip" && take.completedAt)
-    .map((take, index) => <Link key={shot.id + take.id}
+    .flatMap((take, index) => take.kind !== "clip" || !take.completedAt ? [] : <Link key={shot.id + take.id}
       to={`/w/${worldId}/p/${production.meta.id}/generate?${new URLSearchParams({ scene: scene.id, shot: shot.id, take: take.id })}`}>
-      Shot {shot.number} · Take {index + 1}{production.selections[shot.id]?.acceptedTakeId === take.id ? " · Selected" : " · Review"}
+      Shot {shot.number} · Take {index + 1}{take.provider === "topview" && " · Topview return"}{production.selections[shot.id]?.acceptedTakeId === take.id ? " · Selected" : " · Review"}
     </Link>));
   const selected = Object.values(production.performanceReview.selections).filter(item => item.target.sceneId === scene.id && item.performanceId);
   const placed = new Set(timeline.tracks.flatMap(track => track.clips.flatMap(({ source }) =>

@@ -968,19 +968,19 @@ it("reads the same Sent Take Score from a segment or the original after the scen
     assert.equal(decision.request.dialogueCues!.at(-1)!.startFrame, 133, "keep the old sealed cue unchanged");
     assert.match(sent.textContent!, /Direction for shot 13.*Playing · Stay calm\..*Listener · Step back\./);
     assert.match(sent.textContent!, /Image1.*composition.*shot 13.*Take picture frames 50–132/);
-    assert.match(sent.textContent!, /room · Kitchen · Plate evening · sh_12.*room · Kitchen · View window · sh_13/);
+    assert.match(sent.textContent!, /room · Kitchen · Plate · Shot 1 in take.*room · Kitchen · View · Shot 2 in take/);
     assert.match(sent.textContent!, /Image1.*marked and kept a likeness/);
-    assert.match(sent.textContent!, /body · Ife · Look standing · sh_12.*wardrobe · Ife · Look coat · sh_12/);
+    assert.match(sent.textContent!, /body · Ife · Body reference · Shot 1 in take.*wardrobe · Ife · Costume · Shot 1 in take/);
     const uses = sent.querySelectorAll('[aria-label="Sent references"] details');
     assert.equal(uses.length, 2);
     for (const [i, state] of states.entries()) {
       const ids = uses[i]!;
-      assert.ok(ids.querySelector("summary")!.textContent!.includes("sh_" + (12 + i)));
+      assert.ok(ids.querySelector("summary")!.textContent!.includes("Shot " + (1 + i) + " in take"));
       for (const id of [propId, state.stateId, state.referenceId]) assert.ok(ids.textContent!.includes(id));
       assert.ok(!ids.textContent!.includes(states[1 - i]!.stateId));
     }
     assert.match(sent.textContent!, /Image1.*Video1 · 2\.083 s.*camera · shot 12.*Take picture frames 0–49.*Audio1/);
-    assert.match(sent.textContent!, /Recorded for sh_12 · Plays over sh_12, sh_13 · Take picture frames 0–49, 50–132/);
+    assert.match(sent.textContent!, /Recorded for Shot 1 in take · Plays over Shot 1 in take, Shot 2 in take · Take picture frames 0–49, 50–132/);
     assert.match(sent.textContent!, /Manual video prompt.*maren-kest changed from v2 to v3/);
     assert.doesNotMatch(sent.textContent!, /before pricing/);
     assert.ok(sent.textContent!.includes(decision.quote.digest));

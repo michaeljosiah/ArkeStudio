@@ -134,16 +134,6 @@ export function SceneWorkspace({
     setView(next);
     if (next === "score" || next === "storyboard") rememberSceneView(next);
   };
-  useEffect(() => {
-    // Read once, then taken out of the address: a Back to this entry must not reopen Preview.
-    if (!["preview", "score", "storyboard"].includes(searchParams.get("view") ?? "")) return;
-    const params = new URLSearchParams(searchParams);
-    params.delete("view");
-    params.delete("beat");
-    params.delete("block");
-    setSearchParams(params, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   // Full screen (SPEC-044 R-37, R-38): session state like the put-away, never written. The view
   // stays where it is in the tree and the page around it steps aside by CSS, so Flow's positions
   // and zoom and the Stage's draft survive the move without a remount.
@@ -304,6 +294,22 @@ export function SceneWorkspace({
   const askedBeat = Number.parseInt(searchParams.get("beat") ?? "", 10);
   const [scoreView, setScoreView] = useState<"read" | "direct" | "sound">(() => (searchParams.get("film") === "Direction" || Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
   const [directBeat, setDirectBeat] = useState(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? askedBeat - 1 : 0));
+  const [initialBlock, setInitialBlock] = useState(() => searchParams.get("view") === "score" ? searchParams.get("block") : null);
+  // A repair link can target the scene already on screen. Consume it once, including its line or beat.
+  useEffect(() => {
+    const requested = searchParams.get("view");
+    if (requested !== "score" && requested !== "storyboard" && requested !== "preview") return;
+    setView(requested === "score" && productionShape(production.meta).playsAsBeats ? "storyboard" : requested);
+    const direct = Number.isInteger(askedBeat) && askedBeat > 0;
+    setScoreView(direct ? "direct" : "read");
+    if (direct) setDirectBeat(askedBeat - 1);
+    setInitialBlock(requested === "score" ? searchParams.get("block") : null);
+    const params = new URLSearchParams(searchParams);
+    params.delete("view");
+    params.delete("beat");
+    params.delete("block");
+    setSearchParams(params, { replace: true });
+  }, [searchParams, askedBeat, production.meta, setSearchParams]);
   const stagedBoards =
     JSON.stringify(scene.boards) !== JSON.stringify(workingScene.boards) ||
     JSON.stringify(acceptedBoardPack) !== JSON.stringify(boardPack);
@@ -891,7 +897,7 @@ export function SceneWorkspace({
             /></Suspense>
           ) : view === "score" && (score.beats.length > 0 || shots.length === 0) ? (
             <SceneScoreRead
-              initialBlock={searchParams.get("view") === "score" ? searchParams.get("block") : null}
+              key={initialBlock ?? "screenplay"} initialBlock={initialBlock}
               start={score.beats.length ? undefined : {
                 books,
                 locked: staged !== undefined || sceneFile === undefined || commandPending,

@@ -55,7 +55,7 @@ const TakePreparation = memo(function TakePreparation({ world, production, scene
     for (const id of shotPlaces(scene, shot, world.sheets)) {
       const { file, place, view } = takeRoomPicture(world, production.meta.id, scene, shot, id);
       if (view?.stale || !file || !isWorldImagePath(file)) issues.set("room:" + id, <>
-        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference"}>{place?.name ?? "Location"}</Link>}
+        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference?attach=scene:" + production.meta.id + ":" + scene.id}>{place?.name ?? "Location"}</Link>}
         {" "}· Choose a {view?.stale ? "current room view" : "room picture"}.
       </>);
     }
