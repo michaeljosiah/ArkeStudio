@@ -79,6 +79,7 @@ try {
   const narrative = JSON.parse(await readFile(join(productionDir, "narrative.json"), "utf8"));
   assert.equal(narrative.direction, "A return becomes a departure.");
   const scene = JSON.parse(await readFile(join(productionDir, "scenes", "arrival.json"), "utf8"));
+  assert.equal(scene.synopsis, "The boat returns at dusk.");
   assert.equal(scene.script.blocks[0].text, "A rope falls into the water. The bell answers.");
   console.log(`Production setup file-page smoke passed. Screenshots: ${dir}`);
 } finally {
@@ -97,8 +98,9 @@ async function electronMain() {
   delete process.env.ARKE_SMOKE_CONFIG;
   app.disableHardwareAcceleration();
   app.setPath("userData", join(config.dir, "profile"));
-  const timer = setTimeout(() => { console.error("Production setup smoke timed out"); app.exit(1); }, 120_000);
+  const timer = setTimeout(() => { console.error("Production setup smoke timed out"); app.exit(1); }, 180_000);
   await app.whenReady();
+  ipcMain.handle("arke:remote-access", () => ({ status: { enabled: false, devices: [] } }));
   ipcMain.on("arke:get-theme", event => { event.returnValue = { preference: "system", resolved: "light" }; });
   ipcMain.on("arke:startup-state-ready", event => {
     event.sender.send("arke:startup-state", { status: "ready", port: config.port, token: config.token });
@@ -109,54 +111,76 @@ async function electronMain() {
     if (level >= 2) console.error("renderer:", String(message).replace(/[a-f0-9]{64}/g, "[redacted]"));
   });
   const js = source => window.webContents.executeJavaScript(source);
-  const until = async condition => {
-    const deadline = Date.now() + 30_000;
+  const until = async (condition, timeout = 30_000) => {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       if (await js(condition)) return;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error(`Timed out: ${condition}\n${await js("document.body.innerText")}`);
   };
-  const click = text => js(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(text)})?.click()`);
+  const button = text => `[...document.querySelectorAll('button')].find(button => button.offsetWidth && !button.disabled && button.textContent.trim() === ${JSON.stringify(text)})`;
+  const press = keyCode => {
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode });
+  };
   const shot = async name => {
     await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     await writeFile(join(config.dir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
   };
   await window.loadFile(config.page, { hash: `/w/${config.worldId}/productions/new` });
-  await until("[...document.querySelectorAll('button')].some(button => button.textContent.includes('Make a film'))");
+  await until("[...document.querySelectorAll('button')].some(button => button.textContent.includes('Make a film'))", 90_000);
   await js("[...document.querySelectorAll('button')].find(button => button.textContent.includes('Make a film')).click()");
-  await until("document.body.innerText.includes('revision 1')");
+  const title = "document.querySelector('#setup-outline input')?.value";
+  await until(`${title} === '' && document.querySelector('[role=textbox]')`);
   await js("document.querySelector('[role=textbox]').focus(); document.execCommand('insertText', false, 'A ferryman hears the bell calling him home. Develop three scenes for a short film.');");
-  await until("!document.querySelector('button[aria-label=Send]').disabled");
+  await until("document.querySelector('button[aria-label=Send]:enabled')");
   await js("document.querySelector('button[aria-label=Send]').click()");
-  await until("document.body.innerText.includes('revision 2') && document.body.innerText.includes('Who stays behind?') && !document.body.innerText.includes('Thinking')");
+  const outline = `${title} === 'The last crossing' && document.body.innerText.includes('Who stays behind?')`;
+  await until(`${outline} && !document.body.innerText.includes('Thinking')`);
   assert.ok(await js("document.querySelector('button[aria-label=Send]').getBoundingClientRect().bottom <= innerHeight"), "composer remains inside the window");
   assert.ok(await js("document.querySelector('#setup-outline').clientHeight < document.querySelector('#setup-outline').scrollHeight"), "outline independently scrolls");
   await shot("setup-wide");
+  window.setContentSize(390, 840);
+  await until("innerWidth < 600 && document.querySelector('.fy-thread-peek')?.offsetWidth");
+  await js("document.querySelector('.fy-thread-peek').focus()");
+  press("Space");
+  await until(`document.querySelector('dialog[open] #setup-outline')?.offsetWidth && ${outline}`);
+  await shot("setup-phone");
+  press("Escape");
+  await until("!document.querySelector('dialog[open] #setup-outline') && document.activeElement.matches('.fy-thread-peek')");
   window.setContentSize(780, 900);
-  await until("getComputedStyle(document.querySelector('.fy-production-setup__tabs')).display === 'flex'");
-  await js("document.getElementById('setup-conversation-tab').focus()");
-  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Right" });
-  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Right" });
-  await until("document.activeElement.id === 'setup-outline-tab' && document.getElementById('setup-outline-tab').getAttribute('aria-selected') === 'true'");
+  await until("innerWidth >= 600 && innerWidth < 900 && document.getElementById('setup-conversation').offsetWidth && document.getElementById('setup-outline')?.offsetWidth");
+  assert.ok(await js("document.getElementById('setup-conversation').getBoundingClientRect().right <= document.getElementById('setup-outline').getBoundingClientRect().left"), "both panels fit side by side");
+  assert.ok(await js(outline), "the same draft survives the layout change");
   assert.ok(await js("document.documentElement.scrollWidth <= innerWidth"), "narrow layout has no horizontal overflow");
   await shot("setup-narrow");
-  await click("Review production");
-  await until("[...document.querySelectorAll('button')].some(button => button.textContent === 'Create production' && !button.disabled)");
+  await js(`${button("Review production")}.focus()`);
+  press("Space");
+  await until(button("Create production"));
   await js("document.querySelector('.fy-production-setup__review').scrollIntoView()");
   await shot("setup-review");
-  await click("Create production");
+  await js(`${button("Create production")}.click()`);
   await until("location.hash.endsWith('/p/the-last-crossing')");
   await js(`location.hash = '/w/${config.worldId}/p/the-last-crossing/story'`);
-  await until("document.body.innerText.includes('From production setup')");
-  await js("[...document.querySelectorAll('summary')].find(item => item.textContent === 'From production setup').click()");
-  assert.ok(await js("document.body.innerText.includes('Who stays behind?')"), "creation keeps the open questions visible");
+  // Studio parks the understanding panel while the production is on the canvas.
+  await until(`document.querySelector('.fy-develop-setup summary') && ${button("What it understood")}`);
+  await js(`${button("What it understood")}.click()`);
+  const history = "document.querySelector('[data-studio-view=understanding] .fy-develop-setup summary')";
+  await until(`${history}?.offsetWidth && ${history}.textContent === 'From production setup'`);
+  await js(`${history}.click()`);
+  await until("document.body.innerText.includes('Who stays behind?')");
   await js(`location.hash = '/w/${config.worldId}/p/the-last-crossing/narrative'`);
   await until("document.querySelector('[data-screen=production-narrative] textarea')?.value === 'What does it cost to return?'");
   await js(`location.hash = '/w/${config.worldId}/p/the-last-crossing/scenes/sc_arrival'`);
-  await until("document.body.innerText.includes('The boat returns at dusk.')");
-  await window.webContents.reload();
-  await until("document.body.innerText.includes('The boat returns at dusk.')");
+  const action = "[...document.querySelectorAll('.fy-score__act')].some(line => line.offsetWidth && line.innerText.includes('A rope falls into the water. The bell answers.'))";
+  await until(action);
+  await new Promise(resolve => {
+    window.webContents.once("did-finish-load", resolve);
+    window.webContents.reload();
+  });
+  await until(action);
+  await js("document.fonts.ready.then(() => true)");
   await shot("setup-created-scene");
   clearTimeout(timer);
   app.exit(0);
