@@ -120,6 +120,30 @@ async function openLineEntry(state: ClientState, start = "Shot coverage") {
 }
 
 describe("the Score tab", () => {
+  it("opens coverage on the exact repeated line from the Cut without making a choice (#3819)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes[0]!;
+    const lines = scene.script!.blocks;
+    lines[2]!.text = lines[1]!.text;
+    const commands = captureCommands();
+    const m = await mount(state, SCENE_PATH + "?view=score&block=" + lines[2]!.id);
+    await act(async () => { await import("../src/screens/scene-workspace/coverage-repairs.js"); });
+    const target = q(m, `[data-score-block="${lines[2]!.id}"]`)!;
+    assert.equal(target.getAttribute("tabindex"), "-1");
+    assert.equal(q(m, `[data-score-block="${lines[1]!.id}"]`)!.getAttribute("tabindex"), null);
+    assert.match(target.textContent!, /No linked shot/);
+    assert.ok(target.querySelector('select[aria-label="Choose a shot for this line"]'));
+    await click(all(m, ".fy-score button").find(el => el.textContent === "Shot coverage")!);
+    assert.equal(q(m, ".fy-score__coverage"), null);
+    assert.deepEqual(commands(), []);
+  });
+
+  it("ignores a missing screenplay target instead of opening another line (#3819)", async () => {
+    const m = await mount(withScript(), SCENE_PATH + "?view=score&block=blk_absent");
+    assert.equal(q(m, ".fy-score__coverage"), null);
+    assert.equal(q(m, "[data-score-block][tabindex]"), null);
+  });
+
   it("writes an action and dialogue before the first shot, then keeps both in Read (#3818)", async () => {
     let state = structuredClone(FIXTURE_STATE);
     const film = state.world!.productions.find(p => p.meta.id === "saltlight")!;

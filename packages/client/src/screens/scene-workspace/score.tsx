@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   STAGE_CAST_COLOURS,
   canEditScreenplay,
@@ -85,6 +85,7 @@ export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | n
 }
 
 export function SceneScoreRead({
+  initialBlock,
   start,
   world,
   production,
@@ -98,6 +99,7 @@ export function SceneScoreRead({
   refusalVersion = 0,
   proposed = false,
 }: {
+  initialBlock?: string | null;
   start?: ScoreStartProps | undefined;
   world: WorldBundle;
   production: ProductionBundle;
@@ -117,9 +119,14 @@ export function SceneScoreRead({
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
-  const [showCoverage, setShowCoverage] = useState(false);
-  const [planning, setPlanning] = useState(false);
   const saved = !proposed && !newShotIds.size;
+  // Consume the Cut link once. A later save or a view change must not steal focus.
+  const [target] = useState(() => initialBlock && saved && canEditScreenplay(production, scene) &&
+    scene.script?.blocks.some(block => block.id === initialBlock && block.kind === "dialogue") ? initialBlock : null);
+  const initialLine = useRef<HTMLLIElement>(null);
+  useEffect(() => { initialLine.current?.focus(); }, []);
+  const [showCoverage, setShowCoverage] = useState(!!target);
+  const [planning, setPlanning] = useState(false);
   const entry = useMemo(() => saved ? screenplayEntry(production, scene) : undefined, [saved, production, scene]);
   const canReview = saved && (!!scene.script?.blocks.length || !!entry);
   const editable = canReview && showCoverage && canEditScreenplay(production, scene);
@@ -168,7 +175,8 @@ export function SceneScoreRead({
     const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
     return (
       <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}
-        data-score-block={entry.blockId} tabIndex={planning && coverage ? -1 : undefined}>
+        data-score-block={entry.blockId} ref={entry.blockId === target ? initialLine : undefined}
+        tabIndex={coverage && (planning || entry.blockId === target) ? -1 : undefined}>
         {still(entry.shotId, "line")}
         {entry.kind === "dialogue" ? (
           <div className="fy-score__say" style={colour === undefined ? undefined : ({ "--who": colour } as CSSProperties)}>

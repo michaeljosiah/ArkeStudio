@@ -131,6 +131,7 @@ export function SceneWorkspace({
     const params = new URLSearchParams(searchParams);
     params.delete("view");
     params.delete("beat");
+    params.delete("block");
     setSearchParams(params, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -857,6 +858,7 @@ export function SceneWorkspace({
             /></Suspense>
           ) : view === "score" && (score.beats.length > 0 || shots.length === 0) ? (
             <SceneScoreRead
+              initialBlock={searchParams.get("view") === "score" ? searchParams.get("block") : null}
               start={score.beats.length ? undefined : {
                 books,
                 locked: staged !== undefined || sceneFile === undefined || commandPending,

@@ -1231,6 +1231,14 @@ Restore the file, record an exception for the name and reopen the world.
 Verify that the Take Score uses the screenplay words. The transcript and
 review note stay out of the request. The fixture uses a transcriber double.
 
+Give a speaker two identical lines with an action between them. Link
+only the first. At 1,360 and 390 pixels, open **Take Score timing**
+before the last picture arrives and again afterwards. Check that only
+the linked line can be recorded. Choose **Open dialogue 2 in Read**.
+Check focus on the second occurrence and verify that opening coverage
+writes nothing. Link a shot, return to the Cut and check the new
+recording choice. Run `delivery-scopes`, `cut-scenes` and `scene-score`.
+
 #### Keep one line from a guide
 
 In `cut-scenes`, open the second occurrence of the same words at 1360

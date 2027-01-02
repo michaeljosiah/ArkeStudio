@@ -1056,6 +1056,14 @@ show unrecorded lines from `filmReadingPlan`. Keep the controls keyed by
 occurrence, speaker and words so a picture arriving during recording
 preserves the open sheet. When Picture is complete, display the checks
 and frame intervals from `animaticDecision`.
+
+Before a line has a shot, it has no performance target. `filmReadingPlan`
+keeps unlinked dialogue separate from recording choices. With pictures
+present, `AnimaticIssue.unlinkedBlockId` points to the same occurrence.
+The Cut links to `?view=score&block=<id>`. The scene consumes the address
+once. Read opens coverage and focuses the saved line by its unique ID.
+Neither words nor position identify a recording.
+
 `scene-workspace/line-doors.tsx` shares capture, voice assignment, price
 and transfer confirmation. From the Cut, save with `select: false` for
 word checking and audition in Other readings. The character dialog keeps

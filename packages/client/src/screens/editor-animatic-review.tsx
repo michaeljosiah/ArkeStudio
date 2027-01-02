@@ -104,9 +104,23 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
   const readingDisabled = disabled || busy || !!hold || !!active;
   // Start recording with missing pictures. Keep the same keyed
   // controls when the last picture arrives during a recording.
-  const checks = decision && !decision.ok && range
-    ? decision.issues.map(issue => ({ issue, line: issue.missingLine ? readings?.missing.get(issue.missingLine) : undefined }))
-    : missingPictures && readings ? Array.from(readings.missing.values(), line => ({ issue: undefined, line })) : [];
+  const checks: { issue?: AnimaticIssue; line?: RehearsalLine | undefined; blockId?: string | undefined }[] =
+    decision && !decision.ok && range ? decision.issues.map(issue => ({
+      issue, line: issue.missingLine ? readings?.missing.get(issue.missingLine) : undefined, blockId: issue.unlinkedBlockId,
+    })) : missingPictures && readings ? [
+      ...Array.from(readings.missing.values(), line => ({ line })),
+      ...Array.from(readings.unlinked.keys(), blockId => ({ blockId })),
+    ] : [];
+  const openLine = (blockId: string, hasIssue: boolean) => {
+    const line = readings?.unlinked.get(blockId);
+    if (!line) return null;
+    return <>
+      {!hasIssue && <>Link “{line.text.slice(0, 65)}” to a shot before choosing its reading. </>}
+      <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score&block=${encodeURIComponent(blockId)}`}>
+        Open dialogue {line.number} in Read
+      </Link>
+    </>;
+  };
   const importedDialogue = decision && !decision.ok && range?.plan.audio.some(item => item.role === "dialogue");
   // Keep the route to the screenplay when the guide is set aside first.
   const mutedDialogue = range && production.timeline?.status === "ready" && production.timeline.timeline.tracks.some(track =>
@@ -155,7 +169,7 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
       <p><Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=score`}>Open screenplay</Link>
         {" "}and choose Shot coverage → Add dialogue if this scene has spoken lines.
         {importedDialogue && " Keep the imported track for reference while you prepare the readings."}</p>}
-    {!!checks.length && <ul aria-label="Animatic checks">{checks.map(({ issue, line }, index) =>
+    {!!checks.length && <ul aria-label="Animatic checks">{checks.map(({ issue, line, blockId }, index) =>
       <li key={line ? lineKey(line) : index}>
         {issue && range ? <>
           <Button size="sm" variant="ghost" onClick={() => onSeek(issue.startFrame / range.plan.frameRate)}>
@@ -163,7 +177,8 @@ export function AnimaticReview({ production, range, missingPictures, incompleteA
           </Button>{" "}
           Cut {issue.endFrame === issue.startFrame + 1 ? `frame ${issue.startFrame}` : `frames ${issue.startFrame}–${issue.endFrame - 1}`} · {issue.reason}{" "}
           {issue.shotId && <Link to={`/w/${worldId}/p/${production.meta.id}/scenes/${sceneId}?view=storyboard&shot=${encodeURIComponent(issue.shotId)}`}>Open shot</Link>}
-        </> : <>“{line?.text}”</>}
+        </> : line && <>“{line.text}”</>}
+        {blockId && openLine(blockId, !!issue)}
         {line && world && scene && <ReadingActions world={world} production={production} scene={scene} line={line} disabled={readingDisabled} />}
         {issue?.words && <WordCheck key={JSON.stringify([worldId, production.meta.id, issue.words])}
           words={issue.words} worldId={worldId} productionId={production.meta.id} disabled={disabled} />}

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { IsoDateTimeSchema, SceneIdSchema, prefixedIdSchema } from "./ids.js";
 import { FullSha256Schema } from "./audio.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
-import { scoreCoverage } from "./arke-score.js";
+import { canEditScreenplay, scoreCoverage } from "./arke-score.js";
 import { resolvePerformanceLine, performanceLineKey } from "./performance.js";
 import type { Sheet } from "./world.js";
 import { sceneBeats } from "./beats.js";
@@ -43,9 +43,19 @@ export function unrecordedFilmLines(production: ProductionBundle, sceneId: strin
  * Never treat an earlier performance as permission to record or order its replacement. */
 export function filmReadingPlan(production: ProductionBundle, scene: SceneRecord, sheets: readonly Pick<Sheet, "id" | "type" | "retired">[]) {
   const missing = new Map<string, RehearsalLine>(), retakes: RehearsalLine[] = [];
+  const unlinked = new Map<string, { number: number; text: string }>();
   const recorded = recordedFilmShots(production, scene.id);
-  if (!recorded) return { missing, retakes };
+  if (!recorded) return { missing, retakes, unlinked };
   const coverage = scoreCoverage(scene);
+  // No performance target exists until a shot covers the line. Identify the occurrence even when its words repeat.
+  if (scene.script && canEditScreenplay(production, scene)) {
+    let number = 0;
+    for (const block of scene.script.blocks) {
+      if (block.kind !== "dialogue") continue;
+      number++;
+      if (!coverage.get(block.id)?.length) unlinked.set(block.id, { number, text: block.text });
+    }
+  }
   for (const line of deriveRehearsalLines(scene, sheets)) {
     if (line.reason || !line.text.trim() || (!line.blockId && scene.script?.blocks.length)) continue;
     const links = line.blockId ? coverage.get(line.blockId) : undefined;
@@ -63,7 +73,7 @@ export function filmReadingPlan(production: ProductionBundle, scene: SceneRecord
     if (shotId === line.shotId) retakes.push(line);
     else if (resolvePerformanceLine(scene, shotId, line.blockId).ok) retakes.push({ ...line, id: key(shotId), shotId });
   }
-  return { missing, retakes };
+  return { missing, retakes, unlinked };
 }
 
 /**
