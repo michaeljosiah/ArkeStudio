@@ -43,6 +43,7 @@ function DialogueGuide({ guide, disabled, onCommands }: {
 /** Show the same reference choices before approval as the Take Score uses. */
 const TakePreparation = memo(function TakePreparation({ world, production, scene }: { world: WorldBundle; production: ProductionBundle; scene: SceneRecord }) {
   const root = "/w/" + world.meta.worldId;
+  const fromScene = `?attach=scene:${production.meta.id}:${scene.id}&film=Animatic`;
   const issues = new Map<string, React.ReactNode>();
   for (const shot of orderedShots(scene)) {
     const edit = <Link to={root + "/p/" + production.meta.id + "/scenes/" + scene.id + "/shots/" + shot.id}>Edit shot {shot.number}</Link>;
@@ -55,7 +56,7 @@ const TakePreparation = memo(function TakePreparation({ world, production, scene
     for (const id of shotPlaces(scene, shot, world.sheets)) {
       const { file, place, view } = takeRoomPicture(world, production.meta.id, scene, shot, id);
       if (view?.stale || !file || !isWorldImagePath(file)) issues.set("room:" + id, <>
-        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference?attach=scene:" + production.meta.id + ":" + scene.id}>{place?.name ?? "Location"}</Link>}
+        {view?.stale ? edit : <Link to={root + "/locations/" + id + "/reference" + fromScene}>{place?.name ?? "Location"}</Link>}
         {" "}· Choose a {view?.stale ? "current room view" : "room picture"}.
       </>);
     }
@@ -63,7 +64,7 @@ const TakePreparation = memo(function TakePreparation({ world, production, scene
       const { face, body, wardrobe, sheet } = takeCastPictures(world, production.meta.id, scene.id, shot, id);
       const needs = [!face && "main photo", !body && "body reference", !wardrobe && "costume"].filter(Boolean);
       if (needs.length) issues.set("cast:" + id + ":" + needs.join(), <>
-        <Link to={root + "/cast/" + id + (face ? "/looks" : "/kit")}>{sheet?.name ?? "Cast member"}</Link>
+        <Link to={root + "/cast/" + id + (face ? "/looks" : "/kit") + fromScene}>{sheet?.name ?? "Cast member"}</Link>
         {" "}· If visible, add {needs.join(", ")}. {(!body || !wardrobe) && "One full-length Costume look can be both the body reference and the film costume."}
       </>);
     }
