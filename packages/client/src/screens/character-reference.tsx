@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
+import { useReferenceChoice, useReferenceScene } from "./scene-reference.js";
 import {
   bodyReferenceLook,
   compilationIsStale,
@@ -13,11 +14,9 @@ import {
   type ProductionBundle,
   type ReferenceKit,
   type ReviewDecision,
-  type SizeTier,
   type Sheet,
   type Take,
 } from "@arke-studio/contracts";
-import { resolveModel, worldModel } from "../components/dispatch-bar.js";
 import { authoredPrompt, GenerationDialog } from "../components/generation-dialog.js";
 import { Portrait, sheetPortraitPath } from "../components/portrait.js";
 import { Button, Callout, Checkbox, IconButton, cx } from "../components/ui.js";
@@ -90,7 +89,7 @@ function CharacterSheetPreview({
   );
 }
 
-export function CharacterHeader({ active }: { active: "reference" | "looks" | "voice" }) {
+export function CharacterHeader({ active, preset }: { active: "reference" | "looks" | "voice"; preset?: ReturnType<typeof useReferenceScene> }) {
   const { worldId, sheetId } = useParams();
   const navigate = useNavigate();
   const world = useOpenWorldGuard(worldId);
@@ -116,6 +115,7 @@ export function CharacterHeader({ active }: { active: "reference" | "looks" | "v
       <div className="fy-character-head__name">
         <h1>{sheet?.name ?? "Character"}</h1>
         <p>{sheet?.role ?? "Character"}</p>
+        {preset?.animatic && <Link className="fy-linkbtn" to={preset.animatic}>Back to animatic</Link>}
       </div>
       <span className="fy-character-head__push" />
       <nav className="fy-seg fy-character-tabs" aria-label="Character pages">
@@ -130,7 +130,7 @@ export function CharacterHeader({ active }: { active: "reference" | "looks" | "v
           type="button"
           className={cx("fy-seg__item", active === "reference" && "fy-seg__item--active")}
           aria-current={active === "reference" ? "page" : undefined}
-          onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/kit`)}
+          onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/kit${preset?.search ?? ""}`)}
         >
           Reference
         </button>
@@ -138,7 +138,7 @@ export function CharacterHeader({ active }: { active: "reference" | "looks" | "v
           type="button"
           className={cx("fy-seg__item", active === "looks" && "fy-seg__item--active")}
           aria-current={active === "looks" ? "page" : undefined}
-          onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/looks`)}
+          onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/looks${preset?.search ?? ""}`)}
         >
           More looks
         </button>
@@ -167,15 +167,6 @@ export function mainPhotoPromptFor(sheet: Sheet | null | undefined): string {
   ]
     .filter((part): part is string => part !== null)
     .join(" ");
-}
-
-/**
- * The image model this screen is actually on — the bar's answer, not a second opinion. These
- * hosts gate references and prompts on it, and resolving it differently from the bar meant the
- * screen could compute "no references" against one model while submitting another.
- */
-function shownImageModel(state: ReturnType<typeof useStore>["state"], chosenId?: string): ManifestModel | null {
-  return resolveModel(state, "image", chosenId, worldModel(state, "image")).model;
 }
 
 /**
@@ -246,6 +237,7 @@ export function CharacterReferenceScreen() {
   const world = useOpenWorldGuard(worldId);
   const sheet = useSheet(worldId, sheetId);
   const { state } = useStore();
+  const preset = useReferenceScene(world);
   const photoUpload = useMainPhotoAcceptance()[sheetId ?? ""];
   const sheetUpload = useCharacterSheetAcceptance()[sheetId ?? ""];
   const [portraitSubject, setPortraitSubject] = useState<string | null>(null);
@@ -315,7 +307,7 @@ export function CharacterReferenceScreen() {
   const remote = isRemoteSession();
   return (
     <div data-screen="reference-kit">
-      <CharacterHeader active="reference" />
+      <CharacterHeader active="reference" preset={preset} />
       <main className="fy-reference-grid">
         <DropCard onFiles={canDrop ? (files) => void dropMainPhoto(world.meta.worldId, sheetId, files) : null}>
           <div className="fy-reference-card__image fy-reference-card__image--photo fy-imghost">
@@ -357,7 +349,7 @@ export function CharacterReferenceScreen() {
             >
               {photoUploading ? <Loading inline size={13} /> : <Upload />}
             </IconButton>
-            <Button onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/main-photo`)}>
+            <Button onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/main-photo${preset?.search ?? ""}`)}>
               {photo ? "Replace" : "Create"}
             </Button>
           </div>
@@ -434,7 +426,7 @@ export function CharacterReferenceScreen() {
             >
               <ImageMark />
             </IconButton>
-            <Button disabled={!photo || runningSheet} onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/model-sheet`)}>
+            <Button disabled={!photo || runningSheet} onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/model-sheet${preset?.search ?? ""}`)}>
               {runningSheet ? "Generating" : compilation ? "Regenerate" : "Generate"}
             </Button>
           </div>
@@ -465,7 +457,7 @@ export function CharacterReferenceScreen() {
           <div className="fy-reference-card__dispatch">
             <span>1 reference: Character sheet</span>
             <span>multiple: Main photo + Character sheet</span>
-            <Button variant="ghost" onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/looks`)}>
+            <Button variant="ghost" onClick={() => navigate(`/w/${worldId}/cast/${sheetId}/looks${preset?.search ?? ""}`)}>
               More looks
             </Button>
           </div>
@@ -501,7 +493,8 @@ export function GenerateCharacterSheetScreen() {
    * would be sent, and an edit *is* the override.
    */
   const [style, setStyle] = useState<string | null>(null);
-  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>({});
+  const preset = useReferenceScene(world);
+  const { choice, setChoice, model: chosenModel, unavailable } = useReferenceChoice(state, preset?.animatic ? preset.modelId : undefined);
   const [requested, setRequested] = useState(false);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const earlierTakeIds = useRef(new Set<string>());
@@ -528,7 +521,6 @@ export function GenerateCharacterSheetScreen() {
   if (!world || !sheet || !sheetId) return null;
   const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId);
   const photo = kit ? mainPhotoFor(kit) : null;
-  const chosenModel = shownImageModel(state, choice.modelId);
   const referencesAsText = !carriesIdentity(chosenModel);
   // ALL of this sheet's composite takes, reviewed or not. The auto-accept at finalization
   // (the human's-own-action rule) reviews the take the moment it lands, so a screen that only
@@ -552,7 +544,7 @@ export function GenerateCharacterSheetScreen() {
   const generatedPath = generatedTake
     ? `references/${sheetId}/takes/${generatedTake.id}/${generatedTake.media}`
     : null;
-  const back = () => navigate(`/w/${worldId}/cast/${sheetId}/kit`);
+  const back = () => navigate(`/w/${worldId}/cast/${sheetId}/kit${preset?.search ?? ""}`);
   const inherited = world.artDirection.description;
   const words = style ?? inherited;
   /*
@@ -637,7 +629,7 @@ export function GenerateCharacterSheetScreen() {
         choice={choice}
         onChoice={setChoice}
         submitLabel="Generate"
-        submitDisabled={!photo || !carriesIdentity(chosenModel) || (requested && !generatedTake && !dispatchError)}
+        submitDisabled={unavailable || !photo || !carriesIdentity(chosenModel) || (requested && !generatedTake && !dispatchError)}
         {...(dispatchError !== null ? { why: dispatchError } : {})}
         onSubmit={() => {
           // Seeded from ALL takes, reviewed included — a previously accepted composite must not
@@ -712,7 +704,8 @@ export function ReplaceMainPhotoScreen() {
   const acceptance = useMainPhotoAcceptance()[sheetId ?? ""];
   const [prompt, setPrompt] = useState(() => mainPhotoPromptFor(sheet));
   const [count, setCount] = useState(4);
-  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>({});
+  const preset = useReferenceScene(world);
+  const { choice, setChoice, model, unavailable } = useReferenceChoice(state, preset?.animatic ? preset.modelId : undefined);
   // Whether the accepted main photo rides along as an identity reference. Its own control, and
   // not the upload button's business: one press used to do both, and the refs strip then showed
   // the *current* photo captioned as though it were the file just chosen.
@@ -739,9 +732,9 @@ export function ReplaceMainPhotoScreen() {
   useEffect(() => {
     if (acceptance?.status === "accepted" && sheetId) {
       clearMainPhotoAcceptance(sheetId);
-      navigate(`/w/${worldId}/cast/${sheetId}/kit`);
+      navigate(`/w/${worldId}/cast/${sheetId}/kit${preset?.search ?? ""}`);
     }
-  }, [acceptance?.status, navigate, sheetId, worldId]);
+  }, [acceptance?.status, navigate, sheetId, worldId, preset?.search]);
 
   /*
    * Previews in flight, the same way the kit page watches sheet jobs. Without this the panel said
@@ -796,12 +789,11 @@ export function ReplaceMainPhotoScreen() {
   // The chosen model decides what can travel, so it decides what this screen shows travelling.
   // A silent downgrade from image identity to text description is the failure the bar exists to
   // prevent, and it has to be visible where the references are, not only in the bar's own line.
-  const model = shownImageModel(state, choice.modelId);
   const carriesReferences = model !== null && model.unverified !== true && model.accepts.referenceImages > 0;
   const canImport = canPickFiles();
   const remote = isRemoteSession();
   const refs = carryIdentity && photo && carriesReferences ? [`references/${sheetId}/${photo.file}`] : [];
-  const back = () => navigate(`/w/${worldId}/cast/${sheetId}/kit`);
+  const back = () => navigate(`/w/${worldId}/cast/${sheetId}/kit${preset?.search ?? ""}`);
   /*
    * A picture already in the studio, as the photo (issue 3146). The same browsing as "Add a
    * reference image" below, and deliberately not the same slot: a reference only steers a
@@ -941,7 +933,7 @@ export function ReplaceMainPhotoScreen() {
         choice={choice}
         onChoice={setChoice}
         submitLabel="Generate previews"
-        submitDisabled={generating}
+        submitDisabled={unavailable || generating}
         onSubmit={() => {
           setAsking(true);
           generateMainPhoto(world.meta.worldId, sheetId, prompt.trim(), count, refs, {
@@ -1181,7 +1173,6 @@ export function CharacterLooksScreen() {
   const [kind, setKind] = useState<"costume" | "pose-expression" | "condition-age">("costume");
   const [mode, setMode] = useState<"stay-close" | "push-it">("stay-close");
   const [prompt, setPrompt] = useState("");
-  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>({});
   // Four was hard-coded at the call site while the frame already carried a count — the estimate
   // said four and there was no way to ask for fewer.
   const [count, setCount] = useState(4);
@@ -1194,12 +1185,8 @@ export function CharacterLooksScreen() {
   // The scene dialog's `Add a look` door lands here with the scene named (SPEC-044 R-12): one
   // press attaches the chosen look to it, so nobody hunts through the select for the scene
   // they just came from.
-  const [searchParams] = useSearchParams();
-  const preset = (() => {
-    const [scope, productionId, sceneId] = (searchParams.get("attach") ?? "").split(":");
-    const scene = scope === "scene" ? world?.productions.find((production) => production.meta.id === productionId)?.scenes.find((candidate) => candidate.id === sceneId) : undefined;
-    return scene !== undefined && productionId !== undefined && sceneId !== undefined ? { productionId, sceneId, number: scene.number } : null;
-  })();
+  const preset = useReferenceScene(world);
+  const { choice, setChoice, model: chosenModel, unavailable } = useReferenceChoice(state, preset?.animatic ? preset.modelId : undefined);
   // Read once per world change, not per render: it walks every shot of every scene, and this page
   // re-renders on every queue tick while a look is selected.
   const castIn = useMemo(
@@ -1209,7 +1196,6 @@ export function CharacterLooksScreen() {
   if (!world || !sheet || !sheetId) return null;
   const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId);
   const photo = kit ? mainPhotoFor(kit) : null;
-  const chosenModel = shownImageModel(state, choice.modelId);
   // What a new look is drawn from besides its words (issue 3473), read by the rule the coordinator
   // sends it with: the main photo, then the body reference on a model with room for a second
   // picture. The dialog shows both before the press, and counts both in what it prices.
@@ -1230,7 +1216,7 @@ export function CharacterLooksScreen() {
   const useIn = selectedLook ? lookUseOptions(world.productions, castIn, preset?.productionId ?? null, selectedLook.attachedTo) : null;
   return (
     <div data-screen="character-looks">
-      <CharacterHeader active="looks" />
+      <CharacterHeader active="looks" preset={preset} />
       <main className="fy-looks-grid">
         {/*
           The ask is a dialog now (design 66); the gallery is the page.
@@ -1351,7 +1337,7 @@ export function CharacterLooksScreen() {
           choice={choice}
           onChoice={setChoice}
           submitLabel="Explore"
-          submitDisabled={!photo || !carriesIdentity(chosenModel)}
+          submitDisabled={unavailable || !photo || !carriesIdentity(chosenModel)}
           {...(!photo
             ? { why: `${sheet.name} has no accepted main photo yet — a look is explored from one.` }
             : !carriesIdentity(chosenModel)

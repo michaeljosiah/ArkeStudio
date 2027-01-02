@@ -1,6 +1,6 @@
-import { productionModel, resolveModel, worldModel } from "../components/dispatch-bar.js";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
+import { useReferenceChoice, useReferenceScene } from "./scene-reference.js";
 import {
   MAX_ACTIVE_LOCATION_VIEWS,
   designatedCompilation,
@@ -14,7 +14,6 @@ import {
   type LocationView,
   type ReferenceKit,
   type ReviewDecision,
-  type SizeTier,
   type Take,
   type WorldBundle,
 } from "@arke-studio/contracts";
@@ -170,7 +169,8 @@ export function filedPictureSources(world: WorldBundle): PickerSource[] {
  * The head a location's Reference and Plan tabs share: the place's name, one line under it that
  * the tab writes, and the tabs with the one being read drawn as where you are.
  */
-export function LocationHeader({ worldId, sheetId, name, line, active }: {
+export function LocationHeader({ worldId, sheetId, name, line, active, animatic }: {
+  animatic?: string | null;
   worldId: string;
   sheetId: string;
   name: string;
@@ -186,6 +186,7 @@ export function LocationHeader({ worldId, sheetId, name, line, active }: {
       <div>
         <h1>{name}</h1>
         <p>{line}</p>
+        {animatic && <Link className="fy-linkbtn" to={animatic}>Back to animatic</Link>}
       </div>
       <span className="fy-character-head__push" />
       <nav className="fy-seg fy-location-tabs">
@@ -234,16 +235,8 @@ export function LocationReferenceScreen() {
   // The scene dialog's `Add a plate` door lands here with the scene named (SPEC-044 R-18): each
   // view then offers one press that makes it that scene's plate, the same attachment the dialog's
   // own cards make.
-  const [searchParams] = useSearchParams();
-  const preset = (() => {
-    const [scope, productionId, sceneId] = (searchParams.get("attach") ?? "").split(":");
-    const scene = scope === "scene" ? world?.productions.find((production) => production.meta.id === productionId)?.scenes.find((candidate) => candidate.id === sceneId) : undefined;
-    return scene !== undefined && productionId !== undefined && sceneId !== undefined ? { productionId, sceneId, number: scene.number } : null;
-  })();
-  const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>(() => {
-    const modelId = productionModel(state, preset?.productionId, "image");
-    return modelId ? { modelId } : {};
-  });
+  const preset = useReferenceScene(world);
+  const { choice, setChoice, model: viewModel, unavailable } = useReferenceChoice(state, preset?.modelId);
   // A landed upload says itself — the candidate appears below. What it must not do is linger,
   // or the next press of Upload would find the slot already occupied and go quietly dead.
   useEffect(() => {
@@ -278,14 +271,13 @@ export function LocationReferenceScreen() {
   const angleName = typedAngleName ?? (establishing ? "Establishing view" : "");
   // What the request will carry, by the rule the coordinator builds it with (`viewCarries`): the
   // establishing view first, unless this view is to be the establishing one.
-  const viewModel = resolveModel(state, "image", choice.modelId, worldModel(state, "image")).model;
   const anchorFile = establishing || replacingEstablishing ? undefined : views[0]?.file;
   const stagedView = world.stagedReferences[stagedReferenceKey("location-view", sheetId)] ?? null;
   const ask = viewReferenceAsk(drawn, sheetId, anchorFile, viewModel, stagedView);
 
   return (
     <div data-screen="location-reference">
-      <LocationHeader worldId={worldId} sheetId={sheetId} name={sheet.name} line={`${sheet.status} · location reference set`} active="reference" />
+      <LocationHeader worldId={worldId} sheetId={sheetId} name={sheet.name} line={`${sheet.status} · location reference set`} active="reference" animatic={preset?.animatic ?? null} />
       <main className={cx("fy-locref", !sheetFile && "fy-locref--uncompiled")}>
         <section className="fy-locref__views">
           {views.length > 0 && <div className="fy-locref__sechead">
@@ -606,7 +598,7 @@ export function LocationReferenceScreen() {
             choice={choice}
             onChoice={setChoice}
             submitLabel="Generate"
-            submitDisabled={angleName.trim() === "" || ask.incomplete}
+            submitDisabled={unavailable || angleName.trim() === "" || ask.incomplete}
             {...(angleName.trim() === ""
               ? { why: "An angle needs a name — it is what the view is called once you accept it." }
               : ask.incomplete

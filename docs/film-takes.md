@@ -35,8 +35,12 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    layout choose **Review layout with reads**.
 3. In **Animatic**, review the drawing brief for each missing picture. Check the
    room picture and each visible character’s main photo, body reference and
-   costume before approval. A full-length Costume look can serve as both body
-   and costume when you choose it for both. Watch the scene and approve it.
+   costume before approval. Open a name under **Before ordering a take** to
+   work on that reference. If you chose an image model for the film, the
+   picker starts there. Check the model and price before generating.
+   In **More looks**, one full-length Costume look can serve as the body
+   reference and the costume. Choose it for both, then use **Back to animatic**
+   to watch the scene and approve it.
 4. Ask Arke to prepare a take, for example “Prepare shots 2 and 3 at 480p.
    Keep the voices local.” Choose **Review Take Score** under the reply.
    **Takes** opens the selected shots and checks the files again. If the score
