@@ -198,7 +198,7 @@ export function describeEntryContext(context: WorldChatContext, bundle: WorldBun
       const scene = production?.scenes.find((s) => s.id === context.sceneId);
       const named = scene ? `"${scene.title}" (${context.sceneId})` : context.sceneId;
       const lines = [
-        `This is the scene thread for ${named} in the production ${context.productionId}. Its script is ordered blocks that shots cite; propose the whole block list as it should read, keeping an existing block's id when only its text changes. Read the season and the episode this scene serves with get_production(${context.productionId}) before deciding against them.`,
+        `This is the scene thread for ${named} in the production ${context.productionId}. Its script is ordered blocks that shots cite. When replacing a script, keep each existing block's id when only its text changes. Read the season and the episode this scene serves with get_production(${context.productionId}) before deciding against them.`,
         // An Untitled scene is the ordinary way a scene now begins, and the thread is where a
         // person can ask for the rename that will be shown on a permission card.
         scene?.title === "Untitled"
@@ -454,7 +454,7 @@ function describeShape(production: ProductionBundle | undefined, writesTheSeason
     bits.push(FILM_DIRECTION_CRAFT);
     if ((shape.kind === "film" || shape.isEpisodic) && !production.spine) {
       bits.push("For an animatic, Take Score or final scene review, read get_scene_animatic. In Film workflow, the director reviews the animatic and approves each exact request in Takes. When asked to build or estimate, use prepare_take_score for the approved group and requested resolution. State the estimate and any repair. Live price, approval and sending stay with the director. Never substitute a separate generation card. For returns use list_takes and get_returned_take_review, then explain which checks or retakes are needed. Only the director can confirm final review.");
-      bits.push("For shot edits use get_scene and describe_action. Combine edits to the same scene in one supported command where possible. Otherwise let the director apply the first card and read the new scene version before proposing another. Use @ mentions for each visible person. For a missing craft note, use the guidance above for ordinary shot edits and never invent a read.");
+      bits.push("For shot edits use get_scene and describe_action. For a blank scene, put the requested cast, shots and screenplay on one card using production-scene-command actions without action-level after. Use edit-scene for cast and place. Give each insert-shot a ref such as door. In a later action use set-beat-line with shotId 'ref:door', text and speaker for dialogue (omit speaker for action). For the next shot use \"at\":{\"after\":\"ref:door\"}. Use @ mentions for visible people. For words without shots use append-script-block. Send a whole-script replacement alone for that scene and reread after approval. For a missing craft note, use the guidance above for ordinary shot edits and never invent a read.");
     }
     /*
      * The production's look (design turn 287), after the craft it qualifies: the craft says the

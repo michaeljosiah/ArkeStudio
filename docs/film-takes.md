@@ -49,6 +49,12 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    Open a returned take to compare it with the order. A verified matching
    replacement keeps the approved drawings. Other edits need review.
 
+In an empty scene, try asking Arke “Write a four-shot scene at the kiosk.
+Give each of the two characters one line. Put the cast, shots and linked
+screenplay on one card.” Review the words, speakers and pictures together
+before approving. For a full rewrite of an existing script, approve the
+script first so Arke can read the new version before changing shots.
+
 If a scene card goes stale, **Draft a fresh request** puts a follow-up in
 the composer. Review it before sending. The old card remains unapplied.
 

@@ -262,6 +262,20 @@ describe("parsing a turn result", () => {
     }
   });
 
+  it("repairs a script replacement paired with a conflicting scene card before presenting either (#3829)", () => {
+    const script = WORLD_CHAT_SHAPE_EXAMPLES.worldActions["production-scene"];
+    const base = WORLD_CHAT_SHAPE_EXAMPLES.worldActions["production-scene-command"];
+    const cast = { ...base, command: { kind: "edit-scene" as const, cast: { "bray-half-hitch": {} } } };
+    for (const actions of [[script, cast], [cast, script], [script, base]]) {
+      const result = parseTurnResult(turn({ actions }), true);
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.match(correctiveMessage(result.problems), /replace-script.*production-scene-command.*set-beat-line/);
+    }
+    for (const other of [{ ...cast, sceneId: "sc_05" }, { ...cast, productionId: "other" }]) {
+      assert.equal(parseTurnResult(turn({ actions: [script, other] }), true).ok, true);
+    }
+  });
+
   it("rejects an oversized merged scene batch before turn completion", () => {
     const { command: _command, ...action } = WORLD_CHAT_SHAPE_EXAMPLES.worldActions["production-scene-command"];
     const raw = turn({ actions: [{ ...action, commands: Array.from({ length: 24 }, () => ({ kind: "edit-scene" as const, title: "The bell" })) },
