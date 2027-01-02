@@ -46,8 +46,11 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    Use **Review animatic** or **Review returned take** on a status reply to
    open the scene or compare the footage.
    If this profile can’t unlock a saved key, enter it in Settings on this device.
-   Open a returned take to compare it with the order. A verified matching
-   replacement keeps the approved drawings. Other edits need review.
+   Compare the return with the order and play it with the approved sound.
+   You can ask Arke “Prepare a card to accept Take 2 for shot 1.” Check
+   the current selection and candidate before approving. The card says
+   what Arke inspected. A matching replacement keeps the approved
+   drawings. Other edits need review.
 
 In an empty scene, try asking Arke “Write a four-shot scene at the kiosk.
 Give each of the two characters one line. Put the cast, shots and linked

@@ -1,9 +1,30 @@
 import { mainPhotoFor, type ConversationActionCard, type WorldBundle, type ProductionBundle } from "@arke-studio/contracts";
+import { reviewableTakesForShot, shotLabel } from "../lib/selectors.js";
 import { useWorld } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { mediaUrl } from "../lib/media.js";
 import { LookCompare } from "./look-compare.js";
 import { PosterVideo } from "./player.js";
+
+/** Display the same numbers as Takes. Keep the saved identifiers for media and approval. */
+export function takeReviewLabels(action: ConversationActionCard, world: WorldBundle | null | undefined) {
+  const { title, body, affectedTargets } = action.shown;
+  if (action.actionKind !== "world-chat-production-take-review" || body.family !== "take-review") return;
+  const production = world?.meta.worldId === action.worldId
+    ? world.productions.find(p => p.meta.id === action.productionId) : undefined;
+  const shotId = affectedTargets.find(target => target.kind === "shot")?.id
+    ?? production?.takes.find(t => t.id === body.mediaId)?.coversShots[0];
+  const takes = production && shotId ? reviewableTakesForShot(production, shotId) : [];
+  function label(id: string, fallback: string) {
+    const index = takes.findIndex(t => t.id === id);
+    return index < 0 ? fallback : `Take ${index + 1}`;
+  }
+  return {
+    title: title.replace(body.mediaId, label(body.mediaId, "take")),
+    currentSelection: body.currentSelection && label(body.currentSelection, body.mediaKind === "image" ? "Selected image" : "Previous take"),
+    history: body.reviewHistory?.map(line => line.replace(/ for (sh_\S+) · /, (_, id: string) => ` for ${shotLabel(production, id)} · `)),
+  };
+}
 
 /** Seconds to the hundredth, with no trailing zeros: 4, 5.13, 9.97. */
 const seconds2 = (value: number) => String(Math.round(value * 100) / 100);
