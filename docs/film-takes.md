@@ -20,6 +20,18 @@ Bench take when you want to enlarge the frames you already have.
    To revisit questions from setup, open **Develop** and choose
    **What it understood → From production setup**.
 
+## Write before choosing shots
+
+In an empty film or episode scene, open **Score → Read**. Under
+**Build this scene**, choose **Write screenplay**. Choose **Add action**
+or **Add dialogue**. For dialogue, choose **Who speaks**. If the list
+is empty, add a character to the production first.
+
+Type the line and choose **Save words**. Keep adding lines in order.
+You can save the same words twice. Each line has its own place in the
+screenplay. To plan pictures later, open **Shot coverage** and choose
+**Suggest dialogue shots**, or add a shot on the Storyboard.
+
 ## Write a screenplay for shots you already have
 
 Open the film or episode scene and choose **Score → Read → Shot coverage**.
@@ -28,8 +40,9 @@ before you have drawings. If the scene needs pictures or has imported
 Dialogue and you haven't written the lines yet, choose **Open screenplay**.
 
 1. Choose **Add dialogue** or **Add action**.
-2. Choose **Shot for this line**. For dialogue, choose **Who speaks**.
-   Add the character first if you don't see them.
+2. Under **Shot for this line**, choose a shot or **Link a shot later**.
+   If no shot is available, the line stays unlinked. For dialogue,
+   choose **Who speaks**. Add the character first if you don't see them.
 3. Type one line and choose **Save words**. Repeat for each line, even
    when someone says the same words twice. **Discard draft** drops only
    the unsaved line.

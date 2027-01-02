@@ -105,13 +105,15 @@ export const SceneDefaultsPatchSchema = z
   .strict();
 export type SceneDefaultsPatch = { [Field in keyof ShotFraming]?: string | null };
 
+const screenplayWords = {
+  text: z.string().min(1).max(16_000).refine(text => text.trim() === text, "Keep the exact line without surrounding spaces."),
+  speaker: SlugSchema.optional(),
+};
+
 /** One bounded scene mutation. Arbitrary graph replacement is deliberately absent. */
 export const SceneCommandSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("edit-unlinked-block"), blockId: ScriptBlockSchema.shape.id,
-    text: z.string().min(1).max(16_000).refine(text => text.trim() === text, "Keep the exact line without surrounding spaces."),
-    speaker: SlugSchema.optional(),
-  }).strict(),
+  z.object({ kind: z.literal("append-script-block"), ...screenplayWords }).strict(),
+  z.object({ kind: z.literal("edit-unlinked-block"), blockId: ScriptBlockSchema.shape.id, ...screenplayWords }).strict(),
   z.object({
     kind: z.literal("join-script-blocks"), blockId: ScriptBlockSchema.shape.id,
     nextBlockId: ScriptBlockSchema.shape.id.describe("The immediately following line with no links of its own. Keep the first line's ID."),

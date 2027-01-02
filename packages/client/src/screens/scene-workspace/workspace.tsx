@@ -67,7 +67,7 @@ import { PlanExportButton } from "./plan-export-button.js";
 import { PlansPanel } from "./plans.js";
 import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
 import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
-import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
+import { SceneScoreRead, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { preloadable } from "../../lib/preloadable.js";
 
@@ -855,16 +855,15 @@ export function SceneWorkspace({
               onScore={(patch) => write({ kind: "set-score", score: patch })}
               onScoreBeat={(beat) => askArke(`Score beat ${beat.number}, "${beat.name}", from its intent${beat.intent === undefined ? "" : `: "${beat.intent}"`}. Write its turn, feel, tempo and tell; each line's playing, body and eyes, every look with its moment and a glance given once on its word; the listener; and the nots that would make it obvious. Propose it as one set-score card; don't make anything.`)}
             /></Suspense>
-          ) : view === "score" && score.beats.length === 0 && shots.length === 0 ? (
-            <ScoreStart
-              books={books}
-              locked={staged !== undefined || sceneFile === undefined || commandPending}
-              onAdapt={(book, chapter) => askArke(`Adapt scene ${scene.number}, "${scene.title}", from chapter ${chapter.order}, "${chapter.title}", of ${book.title}: read get_script_against_chapter and the chapter, and write the script with screen-dialogue, every line the book quotes word for word and the talk it reports spoken, marked as added. Put its Score on the same card, as replace-script with score: the beats from the chapter's, each line's playing, body and eyes, the locks and the sound. Then propose its shots on their set-ups. Don't make anything.`)}
-              onTalkToArke={talkToArke}
-              onAddFirstShot={() => write({ kind: "insert-shot", at: { atStart: true }, shot: { title: UNTITLED_SHOT, description: "" } })}
-            />
-          ) : view === "score" && score.beats.length > 0 ? (
+          ) : view === "score" && (score.beats.length > 0 || shots.length === 0) ? (
             <SceneScoreRead
+              start={score.beats.length ? undefined : {
+                books,
+                locked: staged !== undefined || sceneFile === undefined || commandPending,
+                onAdapt: (book, chapter) => askArke(`Adapt scene ${scene.number}, "${scene.title}", from chapter ${chapter.order}, "${chapter.title}", of ${book.title}: read get_script_against_chapter and the chapter, and write the script with screen-dialogue, every line the book quotes word for word and the talk it reports spoken, marked as added. Put its Score on the same card, as replace-script with score: the beats from the chapter's, each line's playing, body and eyes, the locks and the sound. Then propose its shots on their set-ups. Don't make anything.`),
+                onTalkToArke: talkToArke,
+                onAddFirstShot: () => write({ kind: "insert-shot", at: { atStart: true }, shot: { title: UNTITLED_SHOT, description: "" } }),
+              }}
               world={world}
               production={production}
               write={locked || scoreProposed ? undefined : write}

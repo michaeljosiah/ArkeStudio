@@ -9,11 +9,12 @@ import type { ProductionBundle, WorldBundle } from "./client-state.js";
 import { stampScreenSources } from "./screen-adaptation.js";
 import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
-import { canEditScreenplay, hasShotOnlyLine, isAddedBlock } from "./arke-score.js";
+import { canEditScreenplay, hasShotOnlyLine, isAddedBlock, screenplayEntry } from "./arke-score.js";
 import { sha256Hex } from "./sha256.js";
 import { pickableSheets } from "./world.js";
 
 export type SemanticSceneCommand =
+  | { kind: "append-script-block"; text: string; speaker?: string }
   | { kind: "edit-unlinked-block"; blockId: string; text: string; speaker?: string }
   | { kind: "join-script-blocks"; blockId: string; nextBlockId: string }
   | { kind: "split-script-block"; blockId: string; firstLine: string }
@@ -117,10 +118,38 @@ export function screenplayJoin(production: ProductionBundle, scene: SceneRecord,
   return { text, nextBlockId: id };
 }
 
+/** Preview, save and draft acknowledgement must distinguish even two identical consecutive lines. */
+export function appendedBlockId(sceneId: string, version: number, index: number, text: string, speaker?: string) {
+  const key = sha256Hex(JSON.stringify([sceneId, version, index, text, speaker])).slice(0, 20);
+  return `blk_line-${key}`;
+}
+
+function activeSpeaker(bundle: WorldBundle, productionId: string, speaker: string) {
+  return pickableSheets(bundle.sheets, productionId).some(sheet => sheet.id === speaker && sheet.type === "character" && !sheet.retired);
+}
+
 /** The same graph candidate for a preview and the locked scene authority (SPEC-051 R-15/R-16).
  * Caller supplies the complete production snapshot, including preceding dry-run commands. */
 export function sceneCommandCandidate(bundle: WorldBundle, productionId: string, record: SceneRecord, command: SemanticSceneCommand, newShotId: NewShotId = nextShotIdIn): GraphScene {
   switch (command.kind) {
+    case "append-script-block": {
+      const production = bundle.productions.find(p => p.meta.id === productionId);
+      if (!production || !screenplayEntry(production, record)) {
+        throw new SceneOperationRefused(["Choose a film or episode scene with distinct lines and check its shot dialogue and links."]);
+      }
+      const { text, speaker } = command;
+      if (speaker && !activeSpeaker(bundle, productionId, speaker)) {
+        throw new SceneOperationRefused(["Choose an available speaker for dialogue."]);
+      }
+      const blocks = record.script?.blocks ?? [];
+      const id = appendedBlockId(record.id, record.version, blocks.length, text, speaker);
+      if (blocks.some(block => block.id === id) || record.score?.lines?.[id] ||
+        production.performances.some(read => read.target.sceneId === record.id && read.target.blockId === id)) {
+        throw new SceneOperationRefused(["This would reuse a previous line. Check its direction and readings."]);
+      }
+      const block = ScriptBlockSchema.parse({ id, text, ...(speaker ? { kind: "dialogue", speaker } : { kind: "action" }) });
+      return editScene({ ...record, script: { blocks: [...blocks, block] } }, {});
+    }
     case "edit-unlinked-block":
     case "join-script-blocks":
     case "split-script-block":
@@ -139,8 +168,7 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
           throw new SceneOperationRefused(["This line has a shot now. Review its coverage before editing."]);
         }
         const { speaker, text } = command;
-        if (line.kind === "dialogue" ? !speaker || !pickableSheets(bundle.sheets, productionId)
-          .some(sheet => sheet.id === speaker && sheet.type === "character" && !sheet.retired) : speaker || line.speaker) {
+        if (line.kind === "dialogue" ? !speaker || !activeSpeaker(bundle, productionId, speaker) : speaker || line.speaker) {
           throw new SceneOperationRefused(["Choose an available speaker for dialogue and leave actions without a speaker."]);
         }
         blocks[from] = { ...line, text, ...(speaker ? { speaker } : {}) };

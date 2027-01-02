@@ -10,7 +10,7 @@ import {
   planCast,
   sceneScore,
   sceneUnderLook,
-  screenplayEntryShots,
+  screenplayEntry,
   scoreCoverage,
   type ArtifactSidecar,
   type ProductionBundle,
@@ -85,6 +85,7 @@ export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | n
 }
 
 export function SceneScoreRead({
+  start,
   world,
   production,
   scene,
@@ -97,6 +98,7 @@ export function SceneScoreRead({
   refusalVersion = 0,
   proposed = false,
 }: {
+  start?: ScoreStartProps | undefined;
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -118,8 +120,8 @@ export function SceneScoreRead({
   const [showCoverage, setShowCoverage] = useState(false);
   const [planning, setPlanning] = useState(false);
   const saved = !proposed && !newShotIds.size;
-  const entryShots = useMemo(() => saved ? screenplayEntryShots(production, scene) : [], [saved, production, scene]);
-  const canReview = saved && (!!scene.script?.blocks.length || !!entryShots.length);
+  const entry = useMemo(() => saved ? screenplayEntry(production, scene) : undefined, [saved, production, scene]);
+  const canReview = saved && (!!scene.script?.blocks.length || !!entry);
   const editable = canReview && showCoverage && canEditScreenplay(production, scene);
   const newLine = `${world.meta.worldId}/${production.meta.id}/${scene.id}/new`;
   const coverage = useMemo(() => canReview && showCoverage ? scoreCoverage(scene) : undefined, [canReview, showCoverage, scene]);
@@ -188,15 +190,20 @@ export function SceneScoreRead({
       </li>
     );
   };
+  if (start && !coverage) {
+    return <ScoreStart {...start} onWrite={entry ? () => setShowCoverage(true) : undefined} />;
+  }
   return (
     <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read" data-proposed={proposed || undefined}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       {canReview ? (
-        <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>Shot coverage</Button>
+        <Button size="sm" variant="ghost" aria-pressed={showCoverage} onClick={() => setShowCoverage(!showCoverage)}>
+          {start ? "Back to scene options" : "Shot coverage"}
+        </Button>
       ) : null}
-      {coverage && entryShots.length > 0 && <Suspense fallback={null}>
+      {coverage && entry && <Suspense fallback={null}>
         <ScoreWords key={newLine} address={newLine}
-          add={{ shots: entryShots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
+          add={{ sceneId: scene.id, shots: entry.shots, characters, blocks }} version={scene.version} write={write} refusalVersion={refusalVersion} />
       </Suspense>}
       {editable && scene.script && <Suspense fallback={null}>
         <ScreenplayTools key={`${newLine}:${scene.version}`} production={production} scene={scene} blocks={scene.script.blocks} characters={characters} write={write} />
@@ -237,12 +244,16 @@ export interface ScoreBook { productionId: string; title: string; chapters: Read
  * with Adapt a chapter first. Its menu opens the world's books and their chapters, numbered; a
  * chapter chosen asks Arke, in the scene's dock, to adapt it, and Arke answers with one card.
  */
-export function ScoreStart({ books, locked, onAdapt, onTalkToArke, onAddFirstShot }: {
+type ScoreStartProps = {
   books: readonly ScoreBook[];
   locked: boolean;
   onAdapt: (book: ScoreBook, chapter: ScoreBook["chapters"][number]) => void;
   onTalkToArke: () => void;
   onAddFirstShot: () => void;
+};
+
+function ScoreStart({ books, locked, onAdapt, onTalkToArke, onAddFirstShot, onWrite }: ScoreStartProps & {
+  onWrite: (() => void) | undefined;
 }) {
   const { open, setOpen, press, panel } = usePopover();
   return (
@@ -272,6 +283,7 @@ export function ScoreStart({ books, locked, onAdapt, onTalkToArke, onAddFirstSho
             </span>
           )}
           <Button variant={books.length === 0 ? "primary" : "outline"} size="sm" onClick={onTalkToArke}>Talk to Arke</Button>
+          {onWrite && <Button variant="outline" size="sm" disabled={locked} onClick={onWrite}>Write screenplay</Button>}
           <Button variant="outline" size="sm" disabled={locked} onClick={onAddFirstShot}>Add first shot</Button>
         </div>
       </div>

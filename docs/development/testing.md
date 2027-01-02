@@ -1086,6 +1086,14 @@ mention and both previous citation digests. A refusal keeps the choice.
 Ambiguous links and a line with surrounding spaces must prevent a write.
 Run the manual beat line cases in `scene-commands.test.ts` as well.
 
+Start a film or episode scene with no shots. Choose **Write screenplay**
+in Read. Add an action and two identical replies. Reopen the scene.
+Check line order, distinct IDs, no shot links and the unchanged Cut.
+With saved shots, choose **Link a shot later**. A different addition of
+the same words must leave your draft visible. Repeat with a storyboard
+whose only spoken line is in a shot. Verify that starting a screenplay
+cannot hide it.
+
 Give two speakers identical words. Remove the second line’s link. In
 a film or episode, choose its speaker before assigning a picture. Edit
 the words, close and reopen coverage, save and reload. Verify the same

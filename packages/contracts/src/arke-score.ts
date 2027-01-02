@@ -283,14 +283,18 @@ export function canEditScreenplay(production: ProductionBundle, scene: SceneReco
 
 /** A first script replaces the Score's shot-based reading. Never hide a
  * shot's own dialogue or reuse a link to a missing block by adding a line. */
-export function screenplayEntryShots(production: ProductionBundle, scene: SceneRecord) {
-  if (!filmScreenplay(production)) return [];
+export function screenplayEntry(production: ProductionBundle, scene: SceneRecord) {
+  if (!filmScreenplay(production)) return undefined;
   const shots = orderedShots(scene);
   const blocks = scene.script?.blocks ?? [];
   const ids = new Set(blocks.map(block => block.id));
   if (ids.size !== blocks.length || duplicateShotIds(shots).size ||
-    shots.some(shot => (!blocks.length && spokenLine(shot)) || shot.covers?.some(link => !ids.has(link.blockId)))) return [];
-  return shots.filter(shot => !hasShotOnlyLine(shot));
+    shots.some(shot => (!blocks.length && spokenLine(shot)) || shot.covers?.some(link => !ids.has(link.blockId)))) return undefined;
+  return { shots: shots.filter(shot => !hasShotOnlyLine(shot)) };
+}
+
+export function screenplayEntryShots(production: ProductionBundle, scene: SceneRecord) {
+  return screenplayEntry(production, scene)?.shots ?? [];
 }
 
 /** The scene's lines in order, each with the shot it plays in. */

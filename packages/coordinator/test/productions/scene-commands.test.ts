@@ -172,6 +172,35 @@ describe("manual beat lines (#1384)", () => {
     assert.equal(saved.version, before.version + 1);
   });
 
+  it("saves the first action and dialogue before the first shot, refusing stale repeats (#3818)", async () => {
+    const dir = await makeTempWorld();
+    const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    delete raw.script;
+    await writeFile(path, JSON.stringify({ ...raw, shots: [] }));
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const input = { productionId: PRODUCTION, sceneFile: SCENE, sceneId: SCENE_ID, baseVersion: raw.version };
+    const action = sceneCommandFrom({ kind: "append-script-block", text: "A light moves." });
+    const reply = sceneCommandFrom({ kind: "append-script-block", text: "Wait.", speaker: "maren-kest" });
+    const preview = sceneCommandBatchCandidate(store.getBundle(), PRODUCTION, await sceneOnDisk(store), [action]);
+    try {
+      await applySceneCommand(store, { ...input, command: action });
+      const stable = await worldPrint(dir);
+      await assert.rejects(applySceneCommand(store, { ...input, command: action }), SceneVersionMoved);
+      assert.equal(await worldPrint(dir), stable);
+      await applySceneCommand(store, { ...input, baseVersion: raw.version + 1, command: reply });
+    } finally { await store.close(); }
+    const reopened = await WorldStore.open(dir, { clock: CLOCK });
+    closeOnCleanup(() => reopened.close());
+    const saved = await sceneOnDisk(reopened);
+    assert.equal(saved.version, raw.version + 2);
+    assert.deepEqual(saved.script!.blocks[0], preview.script!.blocks[0]);
+    assert.deepEqual(saved.script!.blocks.map(line => [line.kind, line.text, line.speaker]),
+      [["action", "A light moves.", undefined], ["dialogue", "Wait.", "maren-kest"]]);
+    assert.deepEqual(orderedShots(saved), []);
+    assert.deepEqual([...scoreCoverage(saved).values()], [[], []]);
+  });
+
   it("reopens a rewrite and speaker choice before linking the new line to any shot (#3818)", async () => {
     const dir = await makeTempWorld();
     const path = join(dir, "productions", PRODUCTION, "scenes", `${SCENE}.json`);
