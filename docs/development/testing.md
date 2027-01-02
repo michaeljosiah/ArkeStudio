@@ -1517,6 +1517,13 @@ decoded picture and both channels. Require review for each moved cut.
 An old final segment ending at frame 210 must never supply the spare
 frames, even if the original movie runs longer.
 
+With both voices three frames late, try an early first cut at 69 with
+the last cut at 138. Then try cuts at 72 and 135. In both cases the
+filed segment must reach 216. Check source frames 3–212, with scene
+cuts at 66 and 135 in the first case and 69 and 132 in the second.
+In the monitor, seek to each proposed cut and the first spoken word.
+Reopening must keep the same source frames.
+
 For automatic placement, order two shots with six spare frames and
 enable **Put this take on the working Cut if all checks pass**. When
 the picture cut and both lines are on time, wait for the visual checks,

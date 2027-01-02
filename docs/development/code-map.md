@@ -1551,8 +1551,8 @@ holds one entry. `returnRestoration` checks the master, held lead-in and
 each replacement in that entry before replaying any later voice choices.
 
 For consecutive shots, `returnTailFrames` checks each detected cut
-against the ordered tail in whole frames. Earlier cuts can shift
-either way. For checked dialogue with matching cuts or a late final cut,
+against the ordered tail in whole frames. Each cut can shift either way.
+Only a late final cut sets a positive camera trim. For checked dialogue,
 `takes/arrival.ts` reserves complete frames up to the ordered tail in
 the new final segment. The plan, cost shares and existing segments stay
 intact. `comparePass` checks the saved end before using those frames.

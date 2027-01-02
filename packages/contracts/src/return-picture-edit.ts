@@ -125,7 +125,7 @@ export function returnPictureProposals(review: Pick<Review,
   // A different delivery of the words cannot move a cut that already
   // fits under the masters. Keeping returned dialogue is checked separately.
   const moved = filedTail ? [] : returnConforms(mapping.windows, review.info?.hasAudio ? review.dialogue : undefined);
-  if (moved.length || (!tailSlip && review.findings.length) || cuts?.length !== slots.length - 1 ||
+  if (moved.length || (!filedTail && review.findings.length) || cuts?.length !== slots.length - 1 ||
     mapping.windows.length !== slots.length) return moved;
   const checked = review.info?.hasAudio && review.decision?.request.sound === "checked-return-or-master";
   const group = returnGroupSlip(mapping.windows, tailSlip,

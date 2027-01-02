@@ -41,9 +41,10 @@ export function returnTailFrames(request: Pick<TakeRequest, "pieces" | "tailFram
     if (!Number.isSafeInteger(shift) || !same(cut * frameRate, frame) || Math.abs(shift) > tailFrames ||
       (i && cut <= scan.cuts[i - 1]!)) return 0;
   }
-  if (shift < 0 || shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
-  if (use === "file" && request.sound === "checked-return-or-master" &&
-    (shift || scan.cuts.every((at, i) => same(at * frameRate, pieces[i + 1]!.takeStart)))) {
+  // An early cut needs no camera trim. It can still precede late speech.
+  shift = Math.max(0, shift);
+  if (shift >= Math.round(scan.cuts[0]! * frameRate) || durationFrames + shift > scan.durationSec * frameRate + 1e-6) return 0;
+  if (use === "file" && request.sound === "checked-return-or-master") {
     return Math.min(tailFrames, Math.floor(scan.durationSec * frameRate + 1e-6) - durationFrames);
   }
   return shift;

@@ -2155,6 +2155,7 @@ for (const replyTiming of ["aligned", "short", "early"]) it(replyTiming === "ear
 
 for (const [firstCut, finalCut, delay] of [
   [75, 144, 6], [69, 144, 6], [69, 144, 3], [69, 144, 0], [72, 138, 0], [72, 138, 3], [69, 141, 6],
+  [69, 138, 3], [72, 135, 3], [72, 135, 0],
 ] as const) it(
   `keeps both readings on cue across cuts at ${firstCut} and ${finalCut} with voices ${delay} frames late in Episode 2 scene 5 (#3827)`,
   { skip: !hasMediaTools }, async t => {
