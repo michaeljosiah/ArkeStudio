@@ -1362,6 +1362,7 @@ for (const size of [1360, 390]) it(`starts with dialogue before either picture e
   assert.match(timing(), /Open screenplay/);
   assert.doesNotMatch(timing(), /Approve animatic|Build Take Score|Record a line/);
   const scripted = structuredClone(empty);
+  delete scripted.world!.sheets.find(sheet => sheet.id === "maren-kest")!.voice;
   const scene = scripted.world!.productions[0]!.scenes.find(item => item.id === "sc_04")!;
   if (!("shots" in scene)) throw new Error("Expected a shot fixture");
   scene.script = { blocks: ["blk_one", "blk_two"].map(id => ({ id, kind: "dialogue", text: "Wait.", speaker: "maren-kest" })) };
@@ -1371,6 +1372,18 @@ for (const size of [1360, 390]) it(`starts with dialogue before either picture e
   await act(async () => __setStateForTest(scripted));
   const buttons = () => all('[aria-label="Animatic checks"] button').filter(item => item.textContent === "Record a line");
   assert.equal(buttons().length, 2, "shared coverage once, repeated words twice");
+  const pick = all('[aria-label="Animatic checks"] button').find(item => item.textContent === "Choose Maren Kest’s voice")!;
+  assert.ok(pick, timing().slice(0, 620));
+  await click(pick);
+  const catalogue = await waitForReadingControl('[data-testid="voice-catalogue"]');
+  assert.ok(catalogue.querySelector('[data-testid="voice-assign"]')!.hasAttribute("disabled"));
+  assert.deepEqual(sent.map(item => ClientMessageSchema.parse(item).kind), ["voice-candidates"]);
+  const request = ClientMessageSchema.parse(sent[0]);
+  assert.ok(request.kind === "voice-candidates" && request.sheetId === "maren-kest" && request.worldId === scripted.world!.meta.worldId);
+  await click(Array.from(catalogue.querySelectorAll("button")).find(button => button.textContent === "Cancel")!);
+  assert.equal(find('[data-testid="voice-catalogue"]'), null);
+  assert.equal(sent.length, 1, "no voice assignment, preview or quote");
+  sent = [];
   assert.equal(all('[aria-label="Missing pictures"] li').length, 2);
   assert.doesNotMatch(timing(), /Open screenplay|Approve animatic|Build Take Score/);
   await click(buttons()[1]!);
@@ -1685,14 +1698,14 @@ it("saves a missing recording for review without selecting it, recasting or edit
   assert.equal(sent.length, 1);
 });
 
-async function waitForAudition(selector: string) {
+async function waitForReadingControl(selector: string) {
   for (let i = 0; i < 100 && !find(selector); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   assert.ok(find(selector), selector);
   return find(selector);
 }
 
 async function hearRecording(label: string) {
-  const audio = await waitForAudition(`audio[aria-label="${label}"]`);
+  const audio = await waitForReadingControl(`audio[aria-label="${label}"]`);
   assert.match(audio.getAttribute("src")!, /^blob:/);
   const events = props(audio) as Record<string, (e: unknown) => void>;
   const state = { currentTime: 0, played: { length: 1, start: () => 0, end: () => 1 }, duration: 1,
@@ -1742,7 +1755,14 @@ it("compares another recording with the script before choosing it (#3819)", asyn
   await act(async () => __setStateForTest(unknown));
   assert.match(list.textContent!, /Selected recording · Length unknown/);
   assert.doesNotMatch(list.textContent!, /50 frames|NaN|0\.000 s/);
-  await click(list.querySelector("button")!);
+  t.mock.method(globalThis, "fetch", async () => new Response("recording"));
+  const button = (label: string) => all(".fy-taketiming button").find(item => item.textContent === label)!;
+  await click(button("Check words locally and listen"));
+  const mismatch = await hearRecording("Alternate reading");
+  const audio = find('audio[aria-label="Alternate reading"]');
+  assert.equal((props(audio) as { autoPlay?: boolean }).autoPlay, true);
+  await mismatch("onPlay");
+  assert.equal(button("Choose for this line"), undefined);
   const check = ClientMessageSchema.parse(sent[0]);
   assert.ok(check.kind === "check-performance-words" && check.performanceId === id && check.alternateFor === selected);
   const next = structuredClone(mounted!);
@@ -1752,11 +1772,7 @@ it("compares another recording with the script before choosing it (#3819)", asyn
       differences: [], boundaryAlignment: "unavailable" } }];
   await act(async () => { __setStateForTest(next); });
   assert.match(list.textContent!, /Missing “bray”. Extra “listen”/);
-  t.mock.method(globalThis, "fetch", async () => new Response("recording"));
-  const button = (label: string) => all(".fy-taketiming button").find(item => item.textContent === label)!;
-  await click(button("Hear reading"));
-  const mismatch = await hearRecording("Alternate reading");
-  await mismatch("onPlay");
+  assert.equal(find('audio[aria-label="Alternate reading"]'), audio, "a comparison arriving during playback does not restart the file");
   await mismatch("onEnded");
   assert.equal(button("Choose for this line"), undefined);
   await click(button("Close audition"));
@@ -2345,7 +2361,7 @@ it("checks one separated recording once and rejects speech, silent playback, ski
   assert.equal(all(".fy-taketiming button").filter(item => item.textContent === "Listen alone").length, 1);
   assert.ok(button("Approve animatic").hasAttribute("disabled"));
   await click(button("Listen alone"));
-  assert.match((await waitForAudition(".fy-taketiming fieldset [role=alert]")).textContent!, /Cannot verify/);
+  assert.match((await waitForReadingControl(".fy-taketiming fieldset [role=alert]")).textContent!, /Cannot verify/);
   await click(button("Close audition"));
   bytes = "effect";
   const play = async (label: string) => {

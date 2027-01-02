@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   narrationFindings, openingFinding, pendingTopviewTake, turnFindings,
@@ -461,14 +461,19 @@ function readingPosition(scene: SceneRecord, shot: ReturnType<typeof orderedShot
   return "Shot " + shot.number + (lines.length > 1 ? " · Line " + (lines.findIndex(block => block.id === blockId) + 1) : "");
 }
 
+const LineVoiceDialog = lazy(() => import("./character-voice.js").then(module => ({ default: module.LineVoiceDialog })));
+
 const ReadingActions = memo(function ReadingActions({ world, production, scene, line, disabled, retake }: {
   world: WorldBundle; production: ProductionBundle; scene: SceneRecord; line: RehearsalLine; disabled: boolean; retake?: boolean;
 }) {
   const sheet = world.sheets.find(item => item.id === line.speakerSheetId);
   const model = useLineReader(world, sheet);
   const connected = useStoreSelector(store => store.connection === "open");
-  const [open, setOpen] = useState<"record" | "generate" | null>(null);
+  const [open, setOpen] = useState<"record" | "generate" | "voice" | null>(null);
   const close = useCallback(() => setOpen(null), []);
+  useEffect(() => {
+    if (open === "voice" && (sheet?.voice || disabled || !connected)) close();
+  }, [open, sheet?.voice, disabled, connected, close]);
   const shot = orderedShots(scene).find(item => item.id === line.shotId);
   if (!sheet || !shot) return null;
   const review = sheet.name + " · " + readingPosition(scene, shot, line.blockId);
@@ -477,9 +482,15 @@ const ReadingActions = memo(function ReadingActions({ world, production, scene, 
     {review}{retake && <p>“{line.text}”</p>}{" "}
     <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("record")}>{retake ? "Record again" : "Record a line"}</Button>
     {model && <Button size="sm" variant="ghost" disabled={disabled || !connected} onClick={() => setOpen("generate")}>{retake ? "Generate again" : "Generate a line"}</Button>}
-    {!model && <p>{sheet.voice ? "This voice is unavailable." : "To generate a line, assign a voice first."}{" "}
-      <Link to={`/w/${world.meta.worldId}/cast/${sheet.id}/voice`}>{sheet.voice ? "Check" : "Choose"} {sheet.name}’s voice</Link>
+    {!model && <p>{sheet.voice ? "This voice is unavailable." : "To generate a line, assign a voice for this character across the world."}{" "}
+      {!sheet.voice && <Button size="sm" variant="secondary" disabled={disabled || !connected} onClick={() => setOpen("voice")}>
+        Choose {sheet.name}’s voice
+      </Button>}{" "}
+      <Link to={`/w/${world.meta.worldId}/cast/${sheet.id}/voice`}>{sheet.name}’s voice settings</Link>
     </p>}
+    {open === "voice" && !sheet.voice && <Suspense fallback={<span role="status">Opening voices…</span>}>
+      <LineVoiceDialog world={world} sheet={sheet} onClose={close} />
+    </Suspense>}
     {open === "record" && <RecordLineSheet {...props} />}
     {open === "generate" && model && <GenerateLineSheet {...props} model={model} />}
   </div>;
@@ -548,7 +559,8 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
         {selected && <><br />Selected recording · {recordingLength(recordings.get(selected)?.provenance.outputTechnical.durationSec, rate)}</>}
       </p>
       {words.status === "unchecked" && <WordCheck worldId={worldId} productionId={production.meta.id}
-        disabled={disabled} alternateFor={selected} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
+        disabled={disabled || busy} alternateFor={selected}
+        {...(!hold && active !== read.id && { onListen: () => listen(read.id) })} words={{ performanceId: read.id, expectedHash: read.provenance.outputHash,
           expectedTextHash: target.authoredTextHash }} />}
       {words.status === "mismatch" && <p>Transcript “{words.comparison.observedText}”. {wordDifferences(words)}</p>}
       {words.status === "match" && <p>Transcript matches the script. Listen for missed or repeated words.</p>}
@@ -558,7 +570,8 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
       {hold ? null : active !== read.id
         ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => listen(read.id)}>Hear reading</Button>
         : <>
-          <Audition key={JSON.stringify([read.provenance.outputHash, target.authoredTextHash, selectionHash, reviewHash, words.status])}
+          <Audition key={JSON.stringify([read.provenance.outputHash, target.authoredTextHash, selectionHash, reviewHash,
+            words.status === "exception" ? words.check.requestId : null])}
             label="Alternate reading" startOnLoad hash={read.provenance.outputHash}
             url={urlFor(`productions/${production.meta.id}/performances/${read.id}/${read.file}`)}>
             {heard => !conflict && (words.status === "match" || words.status === "exception") && <>
@@ -585,7 +598,8 @@ const OtherReadings = memo(function OtherReadings({ production, sceneId, worldId
   </>;
 });
 
-function WordCheck({ words, worldId, productionId, disabled, measureTiming, alternateFor }: {
+function WordCheck({ words, worldId, productionId, disabled, measureTiming, alternateFor, onListen }: {
+  onListen?: () => void;
   alternateFor?: string | null;
   measureTiming?: true;
   words: NonNullable<AnimaticIssue["words"]>; worldId: string; productionId: string; disabled: boolean;
@@ -611,7 +625,10 @@ function WordCheck({ words, worldId, productionId, disabled, measureTiming, alte
       if (send({ kind: "check-performance-words", worldId, productionId, requestId, ...target,
         ...(alternateFor !== undefined ? { alternateFor } : {}),
         ...(measureTiming ? { measureTiming } : {}),
-        ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) return;
+        ...(transcript ? { exception: { expectedTranscriptHash: await animaticDigest(transcript), reason: reason.trim() } } : {}) })) {
+        onListen?.();
+        return;
+      }
     } catch { /* Keep the typed reason on a failed send. */ }
     pending.current = null;
     setBusy(false);
@@ -625,7 +642,8 @@ function WordCheck({ words, worldId, productionId, disabled, measureTiming, alte
         onChange={event => setReason(event.currentTarget.value)} /></label>{" "}
     </>}
     <Button size="sm" variant="ghost" disabled={busy || disabled || (!!transcript && !reason.trim())} onClick={check}>
-      {busy ? "Checking…" : measureTiming ? "Measure speech locally" : transcript ? "Keep with exception" : "Check words locally"}
+      {busy ? "Checking…" : measureTiming ? "Measure speech locally" : transcript ? "Keep with exception"
+        : onListen ? "Check words locally and listen" : "Check words locally"}
     </Button>
     {notice && <p role="status">{notice}</p>}
   </div>;

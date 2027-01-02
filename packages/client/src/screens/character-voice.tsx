@@ -780,6 +780,15 @@ export function CharacterVoiceScreen() {
   );
 }
 
+export function LineVoiceDialog({ world, sheet, onClose }: {
+  world: WorldBundle; sheet: Sheet; onClose: () => void;
+}) {
+  const candidates = useVoiceCandidates()[sheet.id];
+  const models = useStore().state?.app.manifest?.models;
+  useEffect(() => requestVoiceCandidates(world.meta.worldId, sheet.id), [world.meta.worldId, sheet.id]);
+  return <ChooseVoiceDialog world={world} sheet={sheet} candidates={candidates} models={models} initialTab="all" onClose={onClose} />;
+}
+
 /**
  * The catalogue (design 132c), ranked against the written voice.
  *

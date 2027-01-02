@@ -29,9 +29,12 @@ returns to the usual scene tools. Both views use the same scene and Cut.
    choose **Show** beside that line or use @ in the shot description.
    Plain names alone leave the speaker off screen. Keep reaction shots as they are.
 2. In **Performances**, record, import or generate each line. For generation,
-   choose the character’s voice first. Check the words, hear the whole reading
-   and choose it. If the shots are already on the Cut, choose **Place selected
-   readings → Add to Dialogue**. This keeps the picture timings. For a first
+   choose a voice beside the line and assign it to the character. This sets
+   their voice throughout the world. Choose **Generate a line** and review
+   the quote. In **Other readings**, choose **Check words locally and listen**,
+   hear the whole recording and press **Choose for this line**. If the shots
+   are already on the Cut, choose **Place selected readings → Add to
+   Dialogue**. This keeps the picture timings. For a first
    layout choose **Review layout with reads**.
 3. In **Animatic**, review the drawing brief for each missing picture. Check the
    room picture and each visible character’s main photo, body reference and
@@ -911,7 +914,9 @@ a two-second recording uses 48 frames. A 50-frame alternate needs two
 more frames at the same start. These lengths cover the whole recordings.
 Check trims and room before the next cue in **Review placement**.
 If Studio shows **Length unknown**, check the recording first.
-Choose **Check words locally** if needed.
+Choose **Check words locally and listen** to start both together. If a
+recording is already playing or the Cut is running, **Check words locally**
+runs the check alone.
 Compare the transcript and any missing or extra words. When a new Cut
 recording or a locally checked WAV matches the script, Studio also checks
 for a repeat across the longest pause. If it hears the whole line on
