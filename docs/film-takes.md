@@ -1768,6 +1768,11 @@ earlier, from 72 and 138 to 69 and 135. Compare the reaction and the
 start of the last shot before you decide. If you prefer the original
 cuts, leave the take out of the Cut.
 
+If the movie already cuts to the last shot three frames early, the
+same trim brings it forward another three frames. With cuts at 72 and
+135 in the movie, the proposed edit cuts at 69 and 132. Compare frames
+132–137 with the approved reaction before you choose.
+
 If a reaction changes the pause as well as the cut, check the new
 picture frame above **Review pause change**. Listen to both sides of
 the reply before confirming. **Cancel** leaves both changes out.

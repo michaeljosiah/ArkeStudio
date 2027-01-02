@@ -2058,12 +2058,13 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     late.dialogue = measured;
     assert.equal(returnPictureProposals(late)[0]?.sourceIn, 6, "a muted order keeps its camera trim");
     late.decision.request.sound = "checked-return-or-master";
-    for (const [firstCut, lastCut, delay] of [[47, 106, 3], [47, 106, 0], [50, 100, 3]] as const) {
+    for (const [firstCut, lastCut, delay] of [[47, 106, 3], [47, 106, 0], [50, 100, 3], [47, 100, 3], [50, 97, 3]] as const) {
       const preview = structuredClone(late);
-      if (lastCut === 100) {
-        // The camera was on time. Only the spoken words need the reserved frames.
+      if (lastCut <= 100) {
+        // Only the spoken words need the reserved frames, even if a cut came early.
         preview.cuts = [firstCut, lastCut];
-        preview.findings = [];
+        preview.findings = preview.cuts.flatMap((frame, i) => frame === preview.slots[i + 1]!.takeStart
+          ? [] : [{ frame, message: "Moved cut" }]);
         preview.tailSlip = 0;
         preview.filedTail = 6;
         preview.slots[0]!.filed!.outSec = preview.slots[1]!.filed!.inSec = firstCut / 24;

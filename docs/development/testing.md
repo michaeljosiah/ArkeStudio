@@ -1517,6 +1517,13 @@ decoded picture and both channels. Require review for each moved cut.
 An old final segment ending at frame 210 must never supply the spare
 frames, even if the original movie runs longer.
 
+With both voices three frames late, try an early first cut at 69 with
+the last cut at 138. Then try cuts at 72 and 135. In both cases the
+filed segment must reach 216. Check source frames 3–212, with scene
+cuts at 66 and 135 in the first case and 69 and 132 in the second.
+In the monitor, seek to each proposed cut and the first spoken word.
+Reopening must keep the same source frames.
+
 For automatic placement, order two shots with six spare frames and
 enable **Put this take on the working Cut if all checks pass**. When
 the picture cut and both lines are on time, wait for the visual checks,
@@ -1832,10 +1839,12 @@ also covers a shorter fragment, unrelated words and a scripted repeat.
 
 The **Production Chat film** jobs run returns with two and three shots
 on Windows and Linux with FFmpeg and FFprobe installed. From
-`packages/coordinator`, repeat that step with
+`packages/coordinator`, run the two groups separately. Node applies the
+four-minute timeout to the whole file, including every FFmpeg decode.
 
 ```sh
-node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides|keeps both readings on cue" test/productions/topview-dialogue.test.ts
+node --import tsx --test --test-timeout=240000 --test-name-pattern="checks both voice guides" test/productions/topview-dialogue.test.ts
+node --import tsx --test --test-timeout=240000 --test-name-pattern="keeps both readings on cue" test/productions/topview-dialogue.test.ts
 ```
 
 Check that both native subtests ran. When shortening the two-shot

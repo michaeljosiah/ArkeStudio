@@ -88,13 +88,13 @@ export function returnSlotConform(slot: ReturnWindow, sourceIn: number): ReturnC
 export function returnGroupSlip(windows: readonly ReturnWindow[], shift: number, dialogue?: ReturnDialogue, filedTail = shift): ReturnConform | null {
   const first = windows[0], last = windows.at(-1);
   if (!first || !last || windows.length < 2 || !Number.isSafeInteger(shift) || shift < 0 ||
-    shift < first.sourceIn || shift >= first.sourceEnd || last.sourceIn !== last.plannedIn + shift ||
-    last.sourceIn + last.duration > last.sourceEnd) return null;
+    shift < first.sourceIn || shift >= first.sourceEnd || shift !== Math.max(0, last.sourceIn - last.plannedIn) ||
+    last.plannedIn + last.duration + shift > last.sourceEnd) return null;
   let duration = 0;
   for (const [i, window] of windows.entries()) {
     if (window.sourceEnd <= window.sourceIn || window.plannedIn !== duration || window.sceneStart !== first.sceneStart + duration) return null;
     if (i && window.sourceIn !== windows[i - 1]!.sourceEnd) return null;
-    if (!shift && window.sourceIn !== duration) return null;
+    if (!filedTail && window.sourceIn !== duration) return null;
     duration += window.duration;
   }
   if (filedTail && dialogue) {
