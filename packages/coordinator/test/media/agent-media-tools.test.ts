@@ -10,6 +10,7 @@ import { qualityInSnapshot } from "../../src/world-chat/media-measure.js";
 import { hashDistance, repeatHash } from "../../src/world-chat/cut-repeats.js";
 import { decodePng } from "../../src/references/png.js";
 import { measureReturnPicture } from "../../src/takes/return-picture.js";
+import { measureBoardCuts } from "../../src/takes/board-cuts.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
 import { AnalyzeAudioArgsSchema, buildFfmpegArgs, returnPicture } from "@arke-studio/contracts";
@@ -40,7 +41,30 @@ if (process.env["ARKE_PEOPLE_PYTHON"]) test("local OpenCV sees a portrait and st
     assert.ok(strip.samples.find(s => s.frame === 24)!.counts![channel] > 0);
     assert.deepEqual(strip.samples[0]!.counts, { faces: 0, bodies: 0 });
     assert.deepEqual(strip.samples.at(-1)!.counts, strip.samples[0]!.counts);
+
+    // One native frame between the regular samples, beside the change of view.
+    const edge = join(folder, file + "-edge.mp4");
+    await generate(["-loop", "1", "-framerate", "24", "-i", image, "-frames:v", "48",
+      "-vf", "drawbox=color=0xababab:t=fill:enable='lt(n,15)',drawbox=color=black:t=fill:enable='gte(n,16)'",
+      "-c:v", "mpeg4", "-q:v", "1", edge]);
+    const cuts = await measureBoardCuts(tools, edge, signal());
+    const checked = await measureReturnPicture(tools, edge, mediaHash, signal(), cuts);
+    assert.ok(checked?.evidence.people);
+    const index = checked.evidence.samples.findIndex(sample => sample.at === 15 / 24);
+    assert.ok(index >= 0 && checked.evidence.people.counts[index]![channel] > 0);
   }
+});
+
+test("native return strip catches a figure in the last frame before the measured camera cut (#3827)", { skip: !available }, async () => {
+  const folder = await tempDir("arke-return-edge-"), path = join(folder, "cut.mp4");
+  await generate(["-f", "lavfi", "-i", "color=c=0x303030:size=160x90:rate=24:duration=2",
+    "-vf", "drawbox=x=60:y=10:w=14:h=14:color=0x999999:t=fill:enable='eq(n,32)',drawbox=x=55:y=24:w=24:h=48:color=0x999999:t=fill:enable='eq(n,32)',drawbox=color=0x999999:t=fill:enable='gte(n,33)'",
+    "-c:v", "mpeg4", "-q:v", "1", "-video_track_timescale", "12288", path]);
+  const cuts = await measureBoardCuts(tools, path, signal());
+  assert.deepEqual(cuts?.cuts, [33 / 24]);
+  const scan = await measureReturnPicture(tools, path, "sha256:" + "a".repeat(64), signal(), cuts);
+  assert.deepEqual(scan?.evidence.samples.filter(s => s.finding), [{ at: 32 / 24, endSec: 33 / 24, finding: "change" }]);
+  assert.ok(scan?.evidence.samples.some(s => s.at === 33 / 24 && !s.finding));
 });
 
 test("native return strip holds a faint three-frame figure and source frame 35 alone at 24 fps (#3827)", { skip: !available }, async () => {

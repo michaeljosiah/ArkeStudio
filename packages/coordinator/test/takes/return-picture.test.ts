@@ -38,7 +38,7 @@ it("sends only the displayed samples to an explicitly configured local counter (
     return indices.map(i => ({ faces: i >= 12 ? 1 : 0, bodies: i === 47 ? 1 : 0 }));
   })!;
   assert.throws(() => counter(40, 4, [new Uint8Array(160), new Uint8Array(160)], stop.signal));
-  const scan = await measureReturnPicture(toolsFor(picture), "clip.mp4", hash, stop.signal, counter);
+  const scan = await measureReturnPicture({ ...toolsFor(picture), countPeople: counter }, "clip.mp4", hash, stop.signal);
   const source = { id: "source", mediaHash: hash, params: { topviewPicture: scan!.evidence } };
   const { samples } = returnPicture(source, "film", 24, 2)!;
   assert.deepEqual(samples.filter(s => s.finding).map(s => [s.frame, s.finding, s.peopleChanged]),
@@ -63,9 +63,9 @@ it("falls back to the complete light strip on partial, malformed or failed count
   const expected = scanReturnPicture(picture, 2, hash);
   for (const count of [async () => [{ faces: 1, bodies: 0 }], async () => Array(10).fill({ faces: -1, bodies: 1 }),
     async () => { throw new Error("worker failed"); }]) {
-    assert.deepEqual(await measureReturnPicture(tools, "clip.mp4", hash, stop.signal, count), expected);
+    assert.deepEqual(await measureReturnPicture({ ...tools, countPeople: count }, "clip.mp4", hash, stop.signal), expected);
   }
-  assert.equal(await measureReturnPicture(tools, "clip.mp4", hash, stop.signal, async () => stop.abort()), null);
+  assert.equal(await measureReturnPicture({ ...tools, countPeople: async () => stop.abort() }, "clip.mp4", hash, stop.signal), null);
 });
 
 it("compares endpoints and retains native flash and flare frames between quarter seconds (#3827)", () => {
@@ -164,6 +164,57 @@ it("keeps an isolated flare specific and leaves a moving figure alone (#3827)", 
   }
   const { samples } = scanReturnPicture(picture, 2, hash)!.evidence;
   assert.deepEqual(samples.filter(item => item.finding), [{ at: 11 / 24, endSec: .5, finding: "flare" }]);
+});
+
+it("holds a one-frame change on either side of a measured cut between strip samples (#3827)", () => {
+  for (const edge of [15, 16]) {
+    const picture = clip();
+    for (const frame of picture.frames.slice(16)) frame.fill(140);
+    picture.frames[edge]!.fill(edge === 15 ? 140 : 60, 0, 72);
+    picture.times[15] = .62;
+    picture.times[16] = .67;
+    const { samples } = scanReturnPicture(picture, 2, hash, [.67])!.evidence;
+    assert.deepEqual(samples.filter(sample => sample.finding),
+      [{ at: picture.times[edge], endSec: picture.times[edge + 1], finding: "change" }]);
+    assert.deepEqual(samples.filter(sample => sample.at > .5 && sample.at < .75).map(sample => sample.at), [.62, .67]);
+  }
+});
+
+it("shows both sides of a clean cut to the local people check without comparing different angles (#3827)", async () => {
+  const picture = clip();
+  for (const frame of picture.frames.slice(16)) frame.fill(140);
+  const measured = { durationSec: 2, cuts: [16 / 24] };
+  const counted: number[] = [];
+  const tools = { ...toolsFor(picture), countPeople: async (_w: number, _h: number, frames: Uint8Array[]) =>
+    frames.map(frame => {
+      const i = picture.frames.findIndex(candidate => candidate === frame);
+      counted.push(i);
+      return { faces: i >= 16 ? 1 : 0, bodies: 0 };
+    }) };
+  const scan = await measureReturnPicture(tools, "clip.mp4", hash, new AbortController().signal, measured);
+  assert.deepEqual(counted, [0, 6, 12, 15, 16, 18, 24, 30, 36, 42, 47]);
+  const source = { id: "source", mediaHash: hash,
+    params: { topviewPicture: scan!.evidence, topviewCuts: { sourceHash: hash, ...measured } } };
+  const approval = { approvalId: ulid(), approvalDigest: hash, pieces: [0, 16].map((takeStart, i) => ({
+    clipId: `cl_${i}`, shotId: `sh_${i}`, startFrame: takeStart, endFrame: i ? 48 : 16,
+    sceneStart: takeStart, takeStart, takeEnd: i ? 48 : 16,
+  })) };
+  const { samples } = returnPicture(source, "film", 24, 2, [], approval)!;
+  assert.deepEqual(samples.filter(sample => sample.finding), []);
+  assert.deepEqual(returnPicture(source, "film", 24, 2)!.samples.filter(s => s.peopleChanged).map(s => s.frame), [16]);
+});
+
+it("keeps motion beside a cut clear and ignores a cut scan for another duration (#3827)", async () => {
+  const picture = clip();
+  for (const frame of picture.frames.slice(16)) frame.fill(140);
+  picture.frames[15]!.fill(140, 0, 72);
+  picture.frames[14]!.fill(140, 72, 144);
+  const cut = 16 / 24;
+  assert.deepEqual(scanReturnPicture(picture, 2, hash, [cut])!.evidence.samples.filter(s => s.finding), []);
+  picture.frames[14]!.fill(60);
+  const tools = { ...toolsFor(picture), countPeople: async () => [] };
+  const scan = await measureReturnPicture(tools, "clip.mp4", hash, new AbortController().signal, { durationSec: 4, cuts: [cut] });
+  assert.deepEqual(scan, scanReturnPicture(picture, 2, hash));
 });
 
 it("holds only the first and last native frames when a figure appears there alone (#3827)", () => {

@@ -1466,6 +1466,12 @@ alone doesn’t change the count. Building the new Take Score leaves the
 original and the Cut in place. Check the fresh price before generating.
 
 Check **First** and **Last** for a figure visible for just one frame.
+For a new return, the strip also shows both sides of each detected cut.
+If the camera changes at source frame 33, check frames 32 and 33. A
+figure that appears only on frame 32 can hold that frame for review.
+Use **Watch change** to see how the figure arrived or left. The strip
+uses the cut in the returned movie, even when the planned cut differs.
+
 If a figure appears briefly in a still shot, check **Abrupt picture change**
 even when the quarter-second samples look fine. When the same picture
 returns within 200 ms, one finding can cover all the changed frames.

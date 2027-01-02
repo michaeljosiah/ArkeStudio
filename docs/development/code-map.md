@@ -1708,8 +1708,12 @@ For picture continuity (SPEC-069 R-68), coordinator `takes/return-picture.ts`
 reads native frame times and files a grayscale strip beside the source clip.
 `media/agent-media-tools.ts` reads the filter’s presentation timestamps and
 time base so rounded seconds cannot shift a finding to the previous frame.
-At the first or last frame it checks two quiet steps on the available side
-of a local change. Inside the clip, two local jumps with a still interval
+For new Topview returns, `takes/arrival.ts` passes the existing board cut
+measurement to the strip scan during preparation or recovery. Keep the
+frames on both sides of each measured cut, including cuts outside the
+plan. At the first or last frame of a view, check two quiet steps inside
+that view for a local change. Filing a pass again reuses its saved strip.
+Inside the clip, two local jumps with a still interval
 between them can mark a brief appearance or disappearance. If the same
 settled picture returns within 200 ms, one finding holds the interval from
 the first changed frame up to but excluding the first restored frame.
