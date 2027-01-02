@@ -2019,12 +2019,11 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     expectPictureFrame(video, 40);
     await click("Return to approved plan");
 
-    // The first boundary is three frames late, the second six. The
-    // guide follows the six-frame trim while the transcript stays put.
+    // The guide follows the last cut's six-frame trim. The transcript
+    // stays put even if the first cut arrived early.
     const late = structuredClone(current);
     const [a, b] = late.slots;
     assert.ok(a?.filed?.cut && b?.filed?.cut);
-    a.filed.outSec = b.filed.inSec = 53 / 24;
     b.takeEnd = 100;
     b.endFrame = 400;
     b.filed.outSec = 106 / 24;
@@ -2033,24 +2032,28 @@ it("compares neighbouring cuts at the same approved scene frame, plays muted and
     late.slots.push({ ...b, shotId: "sh_14", clipId: "three", segmentId: "tk_three",
       sceneStart: 100, startFrame: 400, endFrame: 433, takeStart: 100, takeEnd: 133,
       filed: { inSec: 106 / 24, outSec: 139 / 24, cut: { planned: { inSec: 100 / 24, outSec: 133 / 24 }, in: "cut" } } });
-    late.cuts = [53, 106];
     late.tailSlip = 6;
-    late.mapping = returnWindows(late.slots, { ...scan, cuts: late.cuts.map(at => at / 24) }, late.fps, scan.durationSec);
-    await act(async () => root.render(<ReturnMonitor world={world} review={late} />));
-    await click("Proposed cut · 47");
-    expectPictureFrame(video, 53);
-    assert.match(container.textContent!, /Approved sh_12 · Scene frame 47 · Proposed sh_13/);
-    await click("Cue · 18");
-    expectPictureFrame(video, 18);
-    await click("First word · 17");
-    expectPictureFrame(video, 17);
-    await click("Return to approved plan");
-    const [conform] = returnPictureProposals(late);
-    assert.ok(conform);
-    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...late, conform }} />));
-    await click("Detected · 53");
-    assert.match(container.textContent!, /Approved sh_12 · Scene frame 47 · On Cut sh_13/);
-    assert.doesNotMatch(container.textContent!, /The approved cuts stay in place/);
+    for (const [source, scene] of [[53, 47], [50, 44], [47, 41]] as const) {
+      a.filed.outSec = b.filed.inSec = source / 24;
+      late.cuts = [source, 106];
+      late.mapping = returnWindows(late.slots, { ...scan, cuts: late.cuts.map(at => at / 24) }, late.fps, scan.durationSec);
+      const preview = structuredClone(late);
+      await act(async () => root.render(<ReturnMonitor world={world} review={preview} />));
+      await click("Proposed cut · " + scene);
+      expectPictureFrame(video, source);
+      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${scene} · Proposed sh_13`));
+      await click("Cue · 18");
+      expectPictureFrame(video, 18);
+      await click("First word · 17");
+      expectPictureFrame(video, 17);
+      await click("Return to approved plan");
+      const [conform] = returnPictureProposals(preview);
+      assert.ok(conform);
+      await act(async () => root.render(<ReturnMonitor world={world} review={{ ...preview, conform }} />));
+      await click("Detected · " + source);
+      assert.ok(container.textContent!.includes(`Approved sh_12 · Scene frame ${scene} · On Cut sh_13`));
+      assert.doesNotMatch(container.textContent!, /The approved cuts stay in place/);
+    }
     await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
     assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
     assert.deepEqual(production, before);

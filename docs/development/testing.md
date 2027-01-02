@@ -1486,15 +1486,18 @@ while its dip follows the trimmed reply. With no verified picture
 trim, different voice offsets cannot supply one.
 
 For the three-shot case, order 210 frames with six spare and both
-readings six frames late. Use the detected cuts at 75 and 144. Check
-the proposal moves only the first cut, from 72 to 69. Both readings
-must stay on cue. Reject automatic placement and a final segment ending
-at 210. Place the complete group, reopen, Undo and Redo. Decode all
+readings six frames late. With cuts at 75 and 144, the first cut
+moves from 72 to 69. Repeat with cuts at 69 and 144. The first cut
+now moves from 72 to 63. Both readings must stay on cue and the last
+cut at 138. Reject automatic placement and a final segment ending
+at 210. Shorten the reply by two frames and check the longer closing
+pause needs confirmation. Place the original group, reopen, Undo and Redo. Decode all
 210 frames against movie frames 6–215 and check both audio channels.
 `return-mapping.test.ts` checks both directions of the interior move,
 short coverage, a missing tail frame, fractional cuts and extra cuts.
 In the monitor, compare the approved drawing, proposed shot and saved
-picture at the same frame. Only the guide jump follows the trim.
+picture at the same frame for an early, on-time and late first cut.
+Only the guide jump follows the trim.
 
 In `topview-return.test.tsx`, check **Timing before trims** while
 previewing a correction. An uncertain transcript must leave the cut
