@@ -255,6 +255,15 @@ speakers and test a duplicate block ID. Change an approved action to
 dialogue without a reading and seek to the linked shot at Cut frame 516.
 The saved approval must survive and the seek must send no command.
 
+For a change of order run contracts `scene-operations`, coordinator
+`productions/scene-commands` and client `scene-score` and
+`production-card-body`. Open **Score → Read → Shot coverage → Reorder
+screenplay**. Move the reply before the question by keyboard. Check
+Cancel, a stale scene and a repeated move. Reopen after saving. Compare
+the order against the approval and check the shot links, recordings,
+Cut and selections. The old Take Score must be unavailable while the
+order differs. Move the reply back and compare the audio inputs and cues.
+
 Move a boundary by six frames and check both intervals and the film seek.
 Check a changed image at the same path, a trim, a split and an older
 snapshot. An earlier scene moving the whole range should show no picture

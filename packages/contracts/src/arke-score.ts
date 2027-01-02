@@ -265,11 +265,21 @@ function linkChoices(shots: readonly Shot[], { id: blockId, text }: ScriptBlock)
   });
 }
 
+function filmScreenplay(production: ProductionBundle) {
+  const shape = productionShape(production.meta);
+  return !production.spine && shape.medium === "video" && (shape.kind === "film" || shape.isEpisodic);
+}
+
+/** A screenplay can be ordered before it has a single shot. Never guess between repeated IDs. */
+export function canReorderScreenplay(production: ProductionBundle, scene: SceneRecord) {
+  const blocks = scene.script?.blocks ?? [];
+  return filmScreenplay(production) && blocks.length > 1 && new Set(blocks.map(block => block.id)).size === blocks.length;
+}
+
 /** A first script replaces the Score's shot-based reading. Never hide a
  * shot's own dialogue or reuse a link to a missing block by adding a line. */
 export function screenplayEntryShots(production: ProductionBundle, scene: SceneRecord) {
-  const shape = productionShape(production.meta);
-  if (production.spine || shape.medium !== "video" || (shape.kind !== "film" && !shape.isEpisodic)) return [];
+  if (!filmScreenplay(production)) return [];
   const shots = orderedShots(scene);
   const blocks = scene.script?.blocks ?? [];
   const ids = new Set(blocks.map(block => block.id));

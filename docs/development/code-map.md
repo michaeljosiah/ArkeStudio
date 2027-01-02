@@ -767,6 +767,16 @@ picker uses `pickableSheets` and excludes retired characters. It keeps
 the original mention text and never refreshes a citation. The command
 goes through `useSceneWriter` with the current scene version.
 
+Read loads `LineCoverage` in `coverage-repairs.tsx` when Shot coverage
+opens. `ReorderScreenplay` in `dialogue-shots.tsx` uses the same block
+labels as the conversation picker. `move-script-block` names one block
+and its destination by ID. A null destination means the end of the scene.
+Contracts `scene-command-candidate.ts` checks `canReorderScreenplay` and
+changes only the order of the existing blocks. The normal versioned scene
+writer commits it. The proposal card and animatic comparison share
+`screenplayChanges` in `animatic-approval.ts`. They compare surviving
+block IDs so inserting a line does not count as reordering the others.
+
 `scene-workspace/dialogue-shots.tsx` opens on demand under Shot coverage.
 It selects a contiguous script range by block ID. `stageSceneDraft` in
 `lib/global-chat.ts` preserves a saved draft and uses the scene subject

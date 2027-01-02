@@ -1,9 +1,56 @@
 import { useMemo, useState } from "react";
-import { actionLinkChoices, dialogueLinkChoices, type ProductionBundle, type SceneRecord, type ScoreLine, type ScriptBlock } from "@arke-studio/contracts";
+import { actionLinkChoices, dialogueLinkChoices, takeShotCast, type ProductionBundle, type SceneRecord, type ScoreCoverageLink, type ScoreLine, type ScriptBlock, type WorldBundle } from "@arke-studio/contracts";
 import { Button, Select } from "../../components/ui.js";
 import type { SceneWriter } from "./scene-writer.js";
+import { ScoreWords } from "./score-words.js";
 
-export function LinkShot({ production, scene, blockId, kind, another, write }: {
+export function LineCoverage({ world, scene, production, entry, links, block, address, characters, knownSpeaker,
+  write, refusalVersion, onOpenShot }: {
+  world: WorldBundle;
+  scene: SceneRecord;
+  production: ProductionBundle;
+  entry: ScoreLine;
+  links: readonly ScoreCoverageLink[];
+  block: ScriptBlock | undefined;
+  address: string;
+  characters: ReadonlyMap<string, string>;
+  knownSpeaker: boolean;
+  write: SceneWriter["write"] | undefined;
+  refusalVersion: number;
+  onOpenShot: (id: string) => void;
+}) {
+  return <>
+    {links.length === 0 ? "No linked shot" : links.map(({ shot, status, confirm }) => (
+      <div key={shot.id}>
+        <Button size="sm" variant="ghost" onClick={() => onOpenShot(shot.id)}>Shot {shot.number}</Button>
+        {entry.kind === "dialogue" && status === "fresh" && <span>
+          {!entry.speaker || !knownSpeaker ? "Check speaker"
+            : takeShotCast(shot, world.sheets).visible.has(entry.speaker) ? "Speaker on screen" : "Speaker off screen"}
+        </span>}
+        {status === "ambiguous" ? <span>Ambiguous link</span> : null}
+        {confirm ? <>
+          <span>Text changed</span>
+          <Button size="sm" variant="outline" disabled={!write}
+            aria-label={`Confirm shot ${shot.number} still covers this line`}
+            onClick={() => write?.({ kind: "edit-shot", shotId: shot.id, change: confirm() })}>Still covers this line</Button>
+        </> : null}
+      </div>
+    ))}
+    {block?.kind === "dialogue" && links[0] ? (
+      <LineSpeaker key={`speaker:${scene.id}:${scene.version}`} block={block} shotId={links[0].shot.id} characters={characters} write={write} />
+    ) : null}
+    {block && links[0] && (block.kind === "action" ? !block.speaker : block.speaker && characters.has(block.speaker)) ? (
+      <ScoreWords key={address} address={address} block={block} shotId={links[0].shot.id} version={scene.version}
+        write={write} refusalVersion={refusalVersion} />
+    ) : null}
+    {entry.blockId ? (
+      <LinkShot key={`shot:${scene.id}:${scene.version}`} production={production} scene={scene}
+        blockId={entry.blockId} kind={entry.kind} another={block?.kind === "dialogue"} write={write} />
+    ) : null}
+  </>;
+}
+
+function LinkShot({ production, scene, blockId, kind, another, write }: {
   production: ProductionBundle;
   scene: SceneRecord;
   blockId: string;
@@ -42,7 +89,7 @@ export function LinkShot({ production, scene, blockId, kind, another, write }: {
 }
 
 /** One speaker per script block, however many shots cover it. Never save the display text with mentions expanded. */
-export function LineSpeaker({ block, shotId, characters, write }: {
+function LineSpeaker({ block, shotId, characters, write }: {
   block: ScriptBlock;
   shotId: string;
   characters: ReadonlyMap<string, string>;

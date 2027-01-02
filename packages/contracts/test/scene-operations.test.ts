@@ -22,6 +22,9 @@ import {
   setBoardPrompt,
   clearBoardPrompt,
   sceneCommandCandidate,
+  animaticScriptChanges,
+  scoreCoverage,
+  sha256Hex,
   stageFrameKey,
   type GraphScene,
   type Scene,
@@ -70,6 +73,45 @@ const legacy = (ids: string[]): Scene =>
   }) as unknown as Scene;
 
 const graph = (ids: string[]): GraphScene => migrateLegacyScene(legacy(ids));
+
+it("moves the second identical line ahead of the first without relinking either reading (#3818)", () => {
+  const scene = graph(["sh_12", "sh_13"]);
+  const first = { id: "blk_question", kind: "dialogue" as const, speaker: "ade", text: "You knew." };
+  const reply = { ...first, id: "blk_reply", speaker: "ife" };
+  const action = { id: "blk_hold", kind: "action" as const, text: "She waits." };
+  scene.script = { blocks: [first, action, reply] };
+  const shots = orderedShots(scene);
+  const link = { blockId: first.id, textDigest: `sha256:${sha256Hex(first.text)}` };
+  shots[0]!.covers = [link, { ...link, blockId: reply.id }];
+  shots[1]!.covers = [link, { ...link, blockId: action.id }];
+  const world = { productions: [{ meta: { id: "pilot", medium: "video", kind: "series" } }] } as WorldBundle;
+  const original = structuredClone(scene);
+  const move = { kind: "move-script-block" as const, blockId: reply.id, before: first.id };
+  assert.deepEqual(SceneCommandSchema.parse(move), move);
+  const actionCard = { kind: "production-scene-command", productionId: "pilot", sceneId: scene.id,
+    command: move, checkReceiptIds: [newId("check")] };
+  assert.ok(ModelWorldChatActionSchema.safeParse(actionCard).success);
+  assert.ok(!SceneCommandSchema.safeParse({ ...move, text: "Changed" }).success);
+  const next = sceneCommandCandidate(world, "pilot", scene, move);
+  assert.deepEqual(scene, original);
+  assert.deepEqual(next, { ...original, script: { blocks: [reply, first, action] } });
+  assert.deepEqual([...scoreCoverage(next)].map(([id, links]) => [id, links.map(link => link.status)]), [
+    [reply.id, ["fresh"]], [first.id, ["fresh", "fresh"]], [action.id, ["changed"]],
+  ]);
+  const approval = { productionId: "pilot", snapshot: JSON.stringify({ sceneId: scene.id, productionId: "pilot", script: original.script }) };
+  assert.deepEqual(animaticScriptChanges(approval, next)?.map(change => change.reasons), [["Order"], ["Order"], ["Order"]]);
+  const restored = sceneCommandCandidate(world, "pilot", next, { ...move, before: null });
+  assert.deepEqual(restored, original);
+  assert.deepEqual(animaticScriptChanges(approval, restored), []);
+  for (const before of [null, reply.id, "blk_absent"]) {
+    assert.throws(() => sceneCommandCandidate(world, "pilot", scene, { ...move, before }), SceneOperationRefused);
+  }
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene, { ...move, blockId: "blk_absent" }), SceneOperationRefused);
+  const other = { productions: [{ meta: { id: "pilot", medium: "video", kind: "music-video" } }] } as WorldBundle;
+  assert.throws(() => sceneCommandCandidate(other, "pilot", scene, move), SceneOperationRefused);
+  scene.script.blocks.push({ ...first });
+  assert.throws(() => sceneCommandCandidate(world, "pilot", scene, move), SceneOperationRefused);
+});
 
 const nodeIdOf = (record: SceneRecord, shotId: string): string => {
   const sequence = linearizeSceneFlow(record);
